@@ -237,6 +237,11 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             foreach (var b in briefs.Where(b => held.Contains(b.Id) && !dated.Contains(b.BriefDate)))
                 if (PresentedBy(b) is ({ } id, var name) && id != filled[WeekStart(b.BriefDate)])
                     db.RotationOverrides.Add(new RotationOverride { Date = b.BriefDate, AnalystId = id, AnalystName = name, ChangeId = null });
+            // The rest of a filled week's days that no day kept or moved pass to its analyst, and so do briefs already
+            // started for them, which name whoever started them since nobody had the week.
+            var names = roster.ToDictionary(r => r.UserId, r => r.DisplayName);
+            await FollowAsync(db, filled.SelectMany(w => BusinessDays(w.Key, w.Key.AddDays(6), clock.Days)
+                .Where(d => !dated.Contains(d)).Select(d => (d, (string?)null, w.Value, names[w.Value]))), ct);
         }
         await db.SaveChangesAsync(ct);
         return filled.Count;
@@ -310,9 +315,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             row.UpdatedAtUtc = DateTimeOffset.UtcNow;
             row.UpdatedBy = user.UserId;
             // The week's days that no change moves and that weren't presented pass to the new analyst, and so do their briefs.
+            // In a week nobody had (was is null), a brief already started names whoever started it, and passes too.
             var moved = overrides.Select(o => o.Date).ToHashSet();
-            if (was is not null)
-                await FollowAsync(db, days.Where(d => !moved.Contains(d) && !heldDays.Contains(d)).Select(d => (d, was, m.UserId, m.DisplayName)), ct);
+            await FollowAsync(db, days.Where(d => !moved.Contains(d) && !heldDays.Contains(d)).Select(d => (d, was, m.UserId, m.DisplayName)), ct);
         }
         if (corrected.Count > 0)
         {
@@ -451,8 +456,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             }
             foreach (var d in give) Set(d, change.PartnerId, change.PartnerName);
             foreach (var d in take) Set(d, change.RequesterId, change.RequesterName);
-            await FollowAsync(db, give.Select(d => (d, change.RequesterId, change.PartnerId, change.PartnerName))
-                .Concat(take.Select(d => (d, change.PartnerId, change.RequesterId, change.RequesterName))), ct);
+            await FollowAsync(db, give.Select(d => (d, (string?)change.RequesterId, change.PartnerId, change.PartnerName))
+                .Concat(take.Select(d => (d, (string?)change.PartnerId, change.RequesterId, change.RequesterName))), ct);
             Decide(change, RotationChangeStatus.Approved);
             change.DecisionNote = ArticleService.CleanOrNull(note, 500);
             await db.SaveChangesAsync(ct);
@@ -590,7 +595,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             .ToListAsync(ct);
         var firstWeek = WeekStart(first);
         var weeks = await db.RotationWeeks.AsNoTracking().Where(w => w.WeekStart >= firstWeek && w.WeekStart <= last).ToDictionaryAsync(w => w.WeekStart, ct);
-        var moves = new List<(DateOnly, string, string, string)>();
+        var moves = new List<(DateOnly, string?, string, string)>();
         foreach (var o in held)
         {
             var earlier = others.Select(c => (Change: c, Who: Assigns(c, o.Date))).Where(x => x.Who is not null)
@@ -613,7 +618,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     // until its meeting: one whose presenter is still who held the day takes whoever holds it now, so its emails and the
     // "not ready" reminder name the right analyst. A presenter set by hand to someone else is kept; a past day is left be.
     // So is a brief whose meeting was held (HeldAsync): Back to ready clears its times, and its presenter stays who held it.
-    private async Task FollowAsync(IAppDbContext db, IEnumerable<(DateOnly Date, string From, string ToId, string ToName)> moves, CancellationToken ct)
+    // With no From (a week nobody had), the brief names whoever started it, not anyone the rota chose, so it passes too.
+    private async Task FollowAsync(IAppDbContext db, IEnumerable<(DateOnly Date, string? From, string ToId, string ToName)> moves, CancellationToken ct)
     {
         var byDay = moves.Where(m => m.Date >= clock.Today && m.From != m.ToId).GroupBy(m => m.Date).ToDictionary(g => g.Key, g => g.Last());
         if (byDay.Count == 0) return;
@@ -623,7 +629,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         foreach (var b in briefs.Where(b => !held.Contains(b.Id)))
         {
             var m = byDay[b.BriefDate];
-            if (b.AnalystId != m.From) continue;
+            if (b.AnalystId == m.ToId || (m.From is not null && b.AnalystId != m.From)) continue;
             b.AnalystId = m.ToId;
             b.AnalystName = m.ToName;
             b.EditVersion = Guid.NewGuid();
