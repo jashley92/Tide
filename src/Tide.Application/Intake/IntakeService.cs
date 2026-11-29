@@ -728,7 +728,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (filter.Status == FeedItemStatus.New)
             {
                 // Untouched items fold into Older after a while (never one naming what we run); what names it comes first.
-                var aged = await AgedAsync(db, all.Where(i => named[i.Id] is null).ToList(), ct);
+                var aged = await AgedAsync(db, all.Where(i => named[i.Id] is null).ToList(), AgeCutoff(), ct);
                 all = all.Where(i => aged.Contains(i.Id) == filter.Older).OrderBy(i => named[i.Id] is null).ToList();
             }
             var view = all;   // the New tab's "same CVE" looks across the view, past the two filters below
@@ -939,9 +939,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and still untouched, naming no
     // KEV-listed CVE and no CVE with an EPSS score of AgeExemptEpss or more. (A KEV item never hides in a slow week.) The
     // caller leaves out those naming a product on Our stack, which never age either.
-    private async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, CancellationToken ct)
+    private static async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var cutoff = AgeCutoff();
         var old = items.Where(i => i.FetchedAtUtc < cutoff).ToList();
         if (old.Count == 0) return [];
         var cves = old.SelectMany(i => i.CveList).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -951,19 +950,25 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         return old.Where(i => !i.CveList.Any(exempt.Contains)).Select(i => i.Id).ToHashSet();
     }
 
-    // Before this, an untouched new item may have aged into Older (IntakeOptions.AgeDays, at least a day).
-    private DateTimeOffset AgeCutoff() => time.GetUtcNow().AddDays(-Math.Max(1, options.CurrentValue.AgeDays));
+    /// <summary>Before this, an untouched new item may have aged into Older (<see cref="IntakeOptions.AgeDays"/>, at
+    /// least a day).</summary>
+    public static DateTimeOffset AgeCutoff(DateTimeOffset now, int ageDays) => now.AddDays(-Math.Max(1, ageDays));
 
-    // How many new items aged out of New into Older (see IntakeOptions.AgeDays). Only items older than the cutoff can
-    // have aged, so only those are read.
-    private async Task<int> OlderCount(IAppDbContext db, CancellationToken ct)
+    private DateTimeOffset AgeCutoff() => AgeCutoff(time.GetUtcNow(), options.CurrentValue.AgeDays);
+
+    /// <summary>Of the new items <paramref name="q"/> finds, the ones that aged out of New into Older, as Triage's tabs
+    /// split them. Only items older than the cutoff can have aged, so only those are read.</summary>
+    public static async Task<HashSet<Guid>> AgedAmongAsync(IAppDbContext db, IQueryable<FeedItem> q, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var cutoff = AgeCutoff();
-        var items = await Light(db.FeedItems.AsNoTracking()
-            .Where(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        if (items.Count == 0) return [];
         var weRun = Stack.StackService.Matcher(await Stack.StackService.EntriesAsync(db, ct));
-        return (await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), ct)).Count;
+        return await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), cutoff, ct);
     }
+
+    // How many new items aged out of New into Older (see IntakeOptions.AgeDays).
+    private async Task<int> OlderCount(IAppDbContext db, CancellationToken ct) =>
+        (await AgedAmongAsync(db, db.FeedItems.AsNoTracking().Where(i => !i.Source!.IsRetired), AgeCutoff(), ct)).Count;
 
     /// <summary>How many items wait in each state.</summary>
     public async Task<IReadOnlyDictionary<FeedItemStatus, int>> CountsAsync(CancellationToken ct = default) => (await TallyAsync(ct)).Counts;

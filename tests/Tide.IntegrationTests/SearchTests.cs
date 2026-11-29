@@ -448,6 +448,50 @@ public class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task NothingMatching_TheTriageCount_IsWhatItsLinkToTriagesNewTabShows_WhenTheItemAgedIntoOlder()
+    {
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            var aged = DateTimeOffset.UtcNow.AddDays(-10);   // untouched past Intake:AgeDays, so it's in Older
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = "Loader hides in signed drivers", Url = "https://aged.example.net/", UrlHash = Guid.NewGuid().ToString("N"),
+                Status = FeedItemStatus.New, PublishedAtUtc = aged, FetchedAtUtc = aged,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var r = await Search().SearchAsync("hides in signed");
+        // Search's "Look in Triage" opens triage?q=<words>, with older=true when InTriageOlder says the items are there.
+        var shown = (await _db.Intake().InboxPageAsync(new InboxFilter(Search: "hides in signed", Older: r.InTriageOlder))).Total;
+
+        r.InTriageOlder.Should().BeTrue("the one item for the words aged into Older");
+        r.InTriage.Should().Be(1).And.Be(shown, "the new items Search says Triage has for the words are the ones its link shows");
+    }
+
+    [Fact]
+    public async Task NothingMatching_TheTriageCount_IsOfTheNewTab_WhenSomeItemsAreStillInIt()
+    {
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            FeedItem Item(string url, int daysAgo) => new()
+            {
+                Source = feed, Title = "Loader hides in signed drivers", Url = url, UrlHash = Guid.NewGuid().ToString("N"),
+                Status = FeedItemStatus.New, PublishedAtUtc = DateTimeOffset.UtcNow.AddDays(-daysAgo), FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-daysAgo),
+            };
+            db.FeedItems.AddRange(Item("https://aged.example.net/", 10), Item("https://fresh.example.net/", 0));
+            await db.SaveChangesAsync();
+        }
+
+        var r = await Search().SearchAsync("hides in signed");
+
+        r.InTriageOlder.Should().BeFalse("one item for the words is still in New, where the link goes");
+        r.InTriage.Should().Be(1).And.Be((await _db.Intake().InboxPageAsync(new InboxFilter(Search: "hides in signed"))).Total);
+    }
+
+    [Fact]
     public async Task Lookup_Cve_ListsItsArticles_AndSaysWhoIsOnIt()
     {
         var a = await Article("Firewall bug", cves: ["CVE-2026-12345"]);
@@ -906,6 +950,27 @@ public partial class SearchLookupPageTests(TideApp app) : IClassFixture<TideApp>
 
         var viewer = Nothing(await Page(words, Person("Viewer")));
         viewer.Should().NotContain("Triage", "a Viewer doesn't triage");
+    }
+
+    [Fact]
+    public async Task NothingMatching_LinksTriagesOlder_WhenTheItemsWithTheWordsAgedIntoIt()
+    {
+        var words = Unique("lungfish");
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            var feed = new Source { Name = Unique("Words feed"), Url = $"https://{Unique("feed")}.example.net/rss" };
+            var aged = DateTimeOffset.UtcNow.AddDays(-10);   // untouched past Intake:AgeDays
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = $"Campaign {words} returns", Url = $"https://{Unique("item")}.example.net/", UrlHash = Unique("hash"),
+                Status = FeedItemStatus.New, PublishedAtUtc = aged, FetchedAtUtc = aged,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Nothing(await Page(words)).Should().Contain("1 new item in Triage has it in the title or CVEs, untouched long enough to be in Older")
+            .And.Contain($"href=\"triage?q={Uri.EscapeDataString(words)}&older=true\"");
     }
 
     // The "Nothing matches" card and what follows it, as it reads.
