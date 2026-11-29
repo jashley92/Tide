@@ -1791,28 +1791,41 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // --- retention ------------------------------------------------------------------------------------------------
 
     /// <summary>Deletes items older than <c>Intake:RetentionDays</c> that nobody shortlisted or promoted (or dismissed
-    /// without a date to keep them out, see <see cref="Prunable"/>).</summary>
+    /// without a date to keep them out, see <see cref="Prunable"/>). Works through them <see cref="PruneBatch"/> at a
+    /// time, so a backlog of any size (retention lowered on a busy inbox, the job off for a while) stays within the
+    /// database's limit on statement parameters and finishes.</summary>
     public async Task<int> PruneAsync(CancellationToken ct = default)
     {
         var cutoff = RetentionCutoff(time.GetUtcNow());
         await using var db = await dbs.CreateAsync(ct);
-        var old = await Prunable(db.FeedItems, cutoff).Select(i => i.Id).ToListAsync(ct);
-        if (old.Count == 0) return 0;
-        var ids = old.ToHashSet();
-        // Items that point at a pruned one keep standing; the link is dropped.
-        foreach (var other in await db.FeedItems.Where(i => (i.SimilarToId != null && ids.Contains(i.SimilarToId.Value))
-                                                         || (i.DuplicateOfId != null && ids.Contains(i.DuplicateOfId.Value))).ToListAsync(ct))
+        var total = 0;
+        var after = Guid.Empty;
+        while (true)
         {
-            if (other.SimilarToId is { } s && ids.Contains(s)) other.SimilarToId = null;
-            if (other.DuplicateOfId is { } d && ids.Contains(d)) other.DuplicateOfId = null;
+            // Keyset paging by id: an item read but kept below (no longer prunable) is not read again.
+            var ids = await Prunable(db.FeedItems, cutoff).Where(i => i.Id.CompareTo(after) > 0).OrderBy(i => i.Id)
+                .Select(i => i.Id).Take(PruneBatch).ToListAsync(ct);
+            if (ids.Count == 0) return total;
+            after = ids[^1];
+            // Items that point at a pruned one keep standing; the link is dropped.
+            foreach (var other in await db.FeedItems.Where(i => (i.SimilarToId != null && ids.Contains(i.SimilarToId.Value))
+                                                             || (i.DuplicateOfId != null && ids.Contains(i.DuplicateOfId.Value))).ToListAsync(ct))
+            {
+                if (other.SimilarToId is { } s && ids.Contains(s)) other.SimilarToId = null;
+                if (other.DuplicateOfId is { } d && ids.Contains(d)) other.DuplicateOfId = null;
+            }
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            // Deleted only while still prunable, checked as the statement runs: an item a colleague promoted, attached or
+            // shortlisted since it was read above stays (deleted from what was read, it took the promoted item from under
+            // its article, or failed the promotion part way and left its draft behind). Its kept text and its place in any
+            // split go with it (cascade).
+            total += await Prunable(db.FeedItems.Where(i => ids.Contains(i.Id)), cutoff).ExecuteDeleteAsync(ct);
+            if (ids.Count < PruneBatch) return total;
         }
-        await db.SaveChangesAsync(ct);
-        // Deleted only while still prunable, checked as the statement runs: an item a colleague promoted, attached or
-        // shortlisted since it was read above stays (deleted from what was read, it took the promoted item from under its
-        // article, or failed the promotion part way and left its draft behind). Its kept text and its place in any split
-        // go with it (cascade).
-        return await Prunable(db.FeedItems.Where(i => old.Contains(i.Id)), cutoff).ExecuteDeleteAsync(ct);
     }
+
+    private const int PruneBatch = 500;
 
     // A dismissal or duplicate mark on an item the feed gave no usable date for (none, or one after the fetch, which
     // StoreAsync dates when it was fetched) is kept: only a past date keeps a pruned item from being stored again, so a
