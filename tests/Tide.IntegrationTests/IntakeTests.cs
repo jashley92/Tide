@@ -868,6 +868,22 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Prune_ABacklogPastTheDatabaseParameterLimit_IsStillPruned()
+    {
+        var source = await Source();
+        await using (var ctx = _db.Context())
+        {
+            var old = DateTimeOffset.UtcNow.AddDays(-200);
+            for (var i = 0; i < 40000; i++)
+                ctx.FeedItems.Add(new FeedItem { SourceId = source, Title = "t" + i, Url = "https://x.example/" + i, UrlHash = "h" + i, PublishedAtUtc = old.AddHours(-1), FetchedAtUtc = old, Status = FeedItemStatus.New });
+            await ctx.SaveChangesAsync();
+        }
+        (await _db.Intake().PruneAsync()).Should().Be(40000, "a large backlog (retention lowered, or the job off for a while) is pruned in batches");
+        await using var check = _db.Context();
+        (await check.FeedItems.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task Prune_ADismissedItemTheFeedStillLists_DoesntComeBackAsNew()
     {
         const string url = "https://kev.example.gov/kev.json";
