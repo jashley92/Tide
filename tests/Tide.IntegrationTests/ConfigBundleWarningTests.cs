@@ -79,6 +79,27 @@ public sealed class ConfigBundleWarningTests : IDisposable
         change.Detail.Should().StartWith("not a review rule");
     }
 
+    [Theory]
+    [InlineData(nameof(ReviewRule.Off))]
+    [InlineData(nameof(ReviewRule.Threats))]
+    [InlineData(nameof(ReviewRule.AmberAndAbove))]
+    public async Task TurningReviewOffOrLooseningIt_IsWarned_ButNotTighteningIt(string incoming)
+    {
+        // Review held for threats and anything AMBER or above: a bundle that requires it for less (or never) lets
+        // something go out unreviewed that couldn't before, as a raised ceiling lets more go out.
+        var reviews = new ReviewService(_db, _db.User, _db.Rotation(), _db.Clock, TimeProvider.System);
+        await reviews.SaveRuleAsync(ReviewRule.AmberOrThreats);
+        var c = await Preview(new(ReviewService.RuleKey, incoming));
+        c.Kind.Should().Be(BundleChangeKind.Update);
+        c.Warning.Should().BeTrue($"{incoming} needs review for less than AmberOrThreats does");
+        c.Detail.Should().StartWith(incoming == nameof(ReviewRule.Off) ? "Turns review off" : "Loosens review")
+            .And.Contain(incoming == nameof(ReviewRule.Threats) ? "AMBER" : "threats");
+
+        await reviews.SaveRuleAsync(ReviewRule.Off);
+        (await Preview(new(ReviewService.RuleKey, nameof(ReviewRule.AmberOrThreats)))).Warning
+            .Should().BeFalse("requiring review for more holds more back");
+    }
+
     [Fact]
     public async Task RaisingTheTeamCeiling_IsWarned_WithFromAndTo()
     {
