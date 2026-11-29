@@ -65,11 +65,15 @@ public readonly record struct Period(PeriodKind Kind, int Year, int Index)
         return new(PeriodKind.Week, ISOWeek.GetYear(dt), ISOWeek.GetWeekOfYear(dt));
     }
 
-    /// <summary>Reads a key ("2026-09", "2026-Q3", "2026-W44"); its form decides the kind. Null when it's none of them.</summary>
+    /// <summary>
+    /// Reads a key ("2026-09", "2026-Q3", "2026-W44"); its form decides the kind. Null when it's none of them, or in a
+    /// year an address can't hold (<see cref="Org.AddressDay"/>): the last periods of 9999 have no day after them.
+    /// </summary>
     public static Period? Parse(string? key)
     {
         var k = (key ?? "").Trim();
-        if (k.Length < 6 || k[4] != '-' || !int.TryParse(k.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year) || year < 1900)
+        if (k.Length < 6 || k[4] != '-' || !int.TryParse(k.AsSpan(0, 4), NumberStyles.None, CultureInfo.InvariantCulture, out var year)
+            || year is < Org.AddressDay.FirstYear or > Org.AddressDay.LastYear)
             return null;
         var rest = k.AsSpan(5);
         if (rest.Length == 2 && (rest[0] == 'Q' || rest[0] == 'q') && rest[1] is >= '1' and <= '4')

@@ -435,8 +435,8 @@ app.MapGet("/rotation/my.ics", async (Tide.Application.Rotation.RotationService 
 // The opening metrics over a range, as CSV.
 app.MapGet("/metrics/export.csv", async (string? from, string? to, MetricsService metrics, OrgClock clock, CancellationToken ct) =>
 {
-    var end = DateOnly.TryParseExact(to, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : clock.CurrentBriefDate;
-    var start = DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : MetricHistoryRange.Last(MetricHistoryRange.DefaultDays, end).From;
+    var end = AddressDay.Parse(to) ?? clock.CurrentBriefDate;
+    var start = AddressDay.Parse(from) ?? MetricHistoryRange.Last(MetricHistoryRange.DefaultDays, end).From;
     try
     {
         var history = await metrics.HistoryAsync(start, end, ct);
