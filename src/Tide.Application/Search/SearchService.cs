@@ -1,7 +1,9 @@
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Indicators;
+using Tide.Application.Intake;
 using Tide.Application.Mitre;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
@@ -103,10 +105,11 @@ public sealed record SeenWith(
 /// went: hits if any found some, else no hits if any came back clean, else not run when a hunt is waiting or a sweep is
 /// open, and null when nothing hunts for it. A CVE has no hunt result: a hunt searches for indicators.
 /// <see cref="NewInTriage"/> is how many new items in Triage's inbox name it, for someone who triages; null for anyone
-/// else, who can't see them.
+/// else, who can't see them. They're the ones in Triage's New tab, or when every one aged into Older
+/// (<see cref="NewInTriageOlder"/>), those there.
 /// </summary>
 public sealed record LookupSummary(int Articles, DateOnly? LastBriefed, DateOnly? OnBrief, int Actions, int OpenActions, HuntResult? Hunted,
-    int? NewInTriage = null)
+    int? NewInTriage = null, bool NewInTriageOlder = false)
 {
     /// <summary>Nothing in TIDE has it: no article, no action, nothing new in Triage. Never said to someone who can't see
     /// Triage, which may have it.</summary>
@@ -152,10 +155,11 @@ public sealed record CveLookup(
 /// <summary>The answer to a search: an indicator or CVE lookup when the query is one, and the text hits. When nothing
 /// matches, <see cref="InTriage"/> is how many new items in Triage's inbox Triage's own search box would find for the
 /// words (up to <see cref="SearchService.MaxSightings"/>), for someone who triages: feed items aren't searched here until
-/// they're promoted. Null otherwise.</summary>
+/// they're promoted. Null otherwise. They're the ones in Triage's New tab, or when every one aged into Older
+/// (<see cref="InTriageOlder"/>), those there.</summary>
 public sealed record SearchResults(
     string Query, IReadOnlyList<string> Terms, IndicatorLookup? Indicator, CveLookup? Cve,
-    HitList<ArticleHit> Articles, HitList<ActionHit> Actions, HitList<StoryHit> Stories, int? InTriage = null)
+    HitList<ArticleHit> Articles, HitList<ActionHit> Actions, HitList<StoryHit> Stories, int? InTriage = null, bool InTriageOlder = false)
 {
     public bool Empty => Indicator is null && Cve is null && Articles.Items.Count == 0 && Actions.Items.Count == 0 && Stories.Items.Count == 0;
 }
@@ -166,7 +170,7 @@ public sealed record SearchResults(
 /// indicators on the same host, and what was done about it. Open to the team (it shows every TLP, as the article pages
 /// do); Readers have the published archive instead.
 /// </summary>
-public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user)
+public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, IOptionsMonitor<IntakeOptions>? intake = null, TimeProvider? time = null)
 {
     public const int MaxHits = 50;
     public const int MaxSightings = 200;
@@ -208,20 +212,24 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user)
             await ActionsAsync(db, terms, Skip(pages.Actions, pages.Size), Size(pages.Size), ct),
             numberOnly ? HitList<StoryHit>.None : await StoriesAsync(db, terms, Skip(pages.Stories, pages.Size), Size(pages.Size), ct));
         // Nothing here: the words may be on an item not yet promoted. Counted only then, and only for someone who triages.
-        return results.Empty && !numberOnly && user.Has(Permission.WriteArticles)
-            ? results with { InTriage = await InTriageAsync(db, q, ct) }
-            : results;
+        if (!results.Empty || numberOnly || !user.Has(Permission.WriteArticles)) return results;
+        // The new items Triage's search box finds for the same words: the whole text in the title or the CVEs
+        // (IntakeService.InboxPageAsync), so its link to Triage shows the same items.
+        var p = SearchText.Contains(q);
+        var (inTriage, older) = await InTriageAsync(db, i => EF.Functions.Like(i.Title, p, SearchText.Escape) || EF.Functions.Like(i.Cves!, p, SearchText.Escape), ct);
+        return results with { InTriage = inTriage, InTriageOlder = older };
     }
 
-    // The new items in Triage's inbox (of a source still read) that Triage's search box finds for the same words: the
-    // whole text in the title or the CVEs (IntakeService.InboxPageAsync), so its link to Triage shows the same items.
-    private static Task<int> InTriageAsync(IAppDbContext db, string words, CancellationToken ct)
+    // How many new items in Triage's inbox (of a source still read) match, up to MaxSightings, as its tabs split them: those
+    // in New, or when every one aged into Older (IntakeOptions.AgeDays), those in Older and true, so a link to Triage
+    // opens the tab that has them.
+    private async Task<(int Count, bool Older)> InTriageAsync(IAppDbContext db, Expression<Func<FeedItem, bool>> match, CancellationToken ct)
     {
-        var p = SearchText.Contains(words);
-        return db.FeedItems.AsNoTracking()
-            .Where(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired
-                        && (EF.Functions.Like(i.Title, p, SearchText.Escape) || EF.Functions.Like(i.Cves!, p, SearchText.Escape)))
-            .OrderBy(i => i.Id).Take(MaxSightings).CountAsync(ct);
+        var q = db.FeedItems.AsNoTracking().Where(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired).Where(match);
+        var cutoff = IntakeService.AgeCutoff((time ?? TimeProvider.System).GetUtcNow(), (intake?.CurrentValue ?? new IntakeOptions()).AgeDays);
+        var aged = (await IntakeService.AgedAmongAsync(db, q, cutoff, ct)).Count;
+        var inNew = await q.CountAsync(ct) - aged;
+        return inNew > 0 || aged == 0 ? (Math.Min(inNew, MaxSightings), false) : (Math.Min(aged, MaxSightings), true);
     }
 
     private static int Size(int size) => Math.Clamp(size, 1, MaxHits);
@@ -401,7 +409,7 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user)
             actions, sweeping, seenWith, LookupSummary.Of(onIds.Count, briefs, itself, hunted: true, triages ? 0 : null));
     }
 
-    private static async Task<CveLookup> CveAsync(IAppDbContext db, string cveId, bool triages, CancellationToken ct)
+    private async Task<CveLookup> CveAsync(IAppDbContext db, string cveId, bool triages, CancellationToken ct)
     {
         var record = await db.CveRecords.AsNoTracking().FirstOrDefaultAsync(c => c.CveId == cveId, ct);
         var articleIds = await Lookups.About(db, cveId).ToListAsync(ct);
@@ -414,17 +422,20 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user)
             : [.. newest.SelectMany(a => a.Briefs)];
         return new CveLookup(cveId, record, new HitList<LookupArticle>(newest, articleIds.Count), actions,
             await SeenWithAsync(db, newest, null, cveId, ct),
-            LookupSummary.Of(articleIds.Count, briefs, actions, hunted: false, triages ? await NewInTriageAsync(db, cveId, ct) : null));
+            await CveSummaryAsync(db, cveId, articleIds.Count, briefs, actions, triages, ct));
     }
 
-    // The new items in Triage's inbox (of a source still read) whose title or summary names the CVE, up to MaxSightings.
-    // Their CVEs are a comma-separated list: the id is matched whole, between commas, so a longer id that starts with this
-    // one isn't counted (nor uses up the count).
-    private static Task<int> NewInTriageAsync(IAppDbContext db, string cveId, CancellationToken ct) =>
-        db.FeedItems.AsNoTracking()
-            .Where(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired
-                        && EF.Functions.Like("," + i.Cves + ",", SearchText.Contains("," + cveId + ","), SearchText.Escape))
-            .OrderBy(i => i.Id).Take(MaxSightings).CountAsync(ct);   // ordered only so the capped read is one EF doesn't warn of
+    // The new items in Triage's inbox whose CVEs name it are counted for someone who triages. Their CVEs are a
+    // comma-separated list: the id is matched whole, between commas, so a longer id that starts with this one isn't counted.
+    private async Task<LookupSummary> CveSummaryAsync(IAppDbContext db, string cveId, int articles, IReadOnlyCollection<LookupBrief> briefs,
+        HitList<ActionHit> actions, bool triages, CancellationToken ct)
+    {
+        var summary = LookupSummary.Of(articles, briefs, actions, hunted: false, null);
+        if (!triages) return summary;
+        var p = SearchText.Contains("," + cveId + ",");
+        var (inTriage, older) = await InTriageAsync(db, i => EF.Functions.Like("," + i.Cves + ",", p, SearchText.Escape), ct);
+        return summary with { NewInTriage = inTriage, NewInTriageOlder = older };
+    }
 
     // The articles of <paramref name="q"/> as a lookup lists them, in its order.
     private static async Task<List<LookupArticle>> LookupArticlesAsync(IAppDbContext db, IQueryable<Article> q, CancellationToken ct)
