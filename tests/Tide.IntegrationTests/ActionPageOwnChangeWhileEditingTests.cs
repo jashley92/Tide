@@ -42,4 +42,28 @@ public class ActionPageOwnChangeWhileEditingTests(TideApp app) : IClassFixture<T
         saved.Status.Should().Be(ActionStatus.InProgress, "the move went through");
         saved.Title.Should().Be("Edited title by me", "nobody else changed the action; the person's own status move shouldn't make their edit stale");
     }
+
+    [Fact]
+    public async Task ChoosingEditAgainWhileEditing_KeepsTheUnsavedEdits()
+    {
+        int number;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var actions = scope.ServiceProvider.GetRequiredService<ActionService>();
+            var team = (await scope.ServiceProvider.GetRequiredService<TeamService>().ListAsync())[0];
+            number = await actions.CreateAsync(new ActionForm { Title = "Edit chosen twice", Kind = ActionKind.Block, TeamId = team.Id });
+        }
+
+        await using var r = await RenderAsync<ActionPage>(app, "/actions/" + number, new() { ["Number"] = (int?)number });
+        var field = typeof(ActionPage).GetField("_editing", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        await r.Click(p => p.Run(ActionFlow.Edit));
+        var editing = (ActionForm)field.GetValue(r.Component)!;
+        editing.Title = "Typed, not saved";
+
+        // More > Edit again, with the edit card still open.
+        await r.Click(p => p.Run(ActionFlow.Edit));
+
+        ((ActionForm)field.GetValue(r.Component)!).Title.Should().Be("Typed, not saved",
+            "choosing Edit while the edit card is open shouldn't silently throw away what was typed");
+    }
 }

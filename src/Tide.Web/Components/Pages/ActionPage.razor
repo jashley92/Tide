@@ -764,9 +764,10 @@ else
         return Task.CompletedTask;
     }
 
+    // Edit chosen again (More, the Next line, ?do=edit) while the edit card is open keeps what's typed in it.
     private Task Edit()
     {
-        StartEdit();
+        if (_editing is null) StartEdit();
         return Task.CompletedTask;
     }
 
