@@ -95,21 +95,19 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
             .OrderByDescending(r => r.Current).ThenBy(r => r.Name, StringComparer.Ordinal).Take(TopCount).Select(Top).ToList();
         var byTeam = report.Actions.Where(r => r.Group == "Raised by team" && (r.Current > 0 || r.Previous > 0)).Select(Top).ToList();
 
+        // Every value dated in the period counts, including one entered ahead of today for the next brief day (on a
+        // weekend, "today's numbers" are Monday's). Only the days that can be missing stop at today.
+        var history = await metrics.HistoryAsync(period.Start, period.End, ct);
         var end = period.End < clock.Today ? period.End : clock.Today;
-        // A period that hasn't started yet has no values. HistoryAsync reads a range given backwards the right way round,
-        // so asking it for this one would read the days from today to the period's start, which aren't in it.
-        var started = end >= period.Start;
-        var history = await metrics.HistoryAsync(started ? period.Start : clock.Today, end, ct);
-        IReadOnlyList<MetricValue> inPeriod = started ? history.Values : [];
         var businessDays = Enumerable.Range(0, Math.Max(0, end.DayNumber - period.Start.DayNumber + 1))
             .Select(i => period.Start.AddDays(i)).Count(clock.Days.IsWorkingDay);
         var reportMetrics = history.Metrics.Where(m => !m.IsRetired).Select(m =>
         {
-            var values = inPeriod.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
+            var values = history.Values.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
             var numbers = values.Select(v => v.Value).ToList();
             return new ReportMetric(m, m.Group?.Name ?? "", numbers.Count > 0 ? numbers[^1] : null,
                 numbers.Count > 0 ? Math.Round(numbers.Average(), 1) : null, numbers.Count > 0 ? numbers.Min() : null, numbers.Count > 0 ? numbers.Max() : null,
-                Math.Max(0, businessDays - values.Select(v => v.BriefDate).Distinct().Count(clock.Days.IsWorkingDay)),
+                Math.Max(0, businessDays - values.Select(v => v.BriefDate).Where(d => d <= end).Distinct().Count(clock.Days.IsWorkingDay)),
                 numbers.Count(n => MetricMath.LevelOf(m, n) != MetricLevel.Normal));
         }).ToList();
 
