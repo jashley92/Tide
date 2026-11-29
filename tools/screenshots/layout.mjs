@@ -586,6 +586,46 @@ const pressQuickly = (key, times) => async page => {
 };
 
 /**
+ * Setup: J then O pressed straight after it, over the same slow connection as pressQuickly, with window.open
+ * recorded rather than opening a tab. O is meant for the row J moved to, as an X or S pressed there would be.
+ */
+const jThenOpen = async page => {
+  await page.routeWebSocket(/_blazor/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(m => setTimeout(() => server.send(m), 50));
+    server.onMessage(m => setTimeout(() => ws.send(m), 50));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await settle(page);
+  // A row with a source link of its own, then the next one too, so both J's start and its end can be opened.
+  await page.locator('.tide-triage-row.selected').focus();
+  for (let i = 0; i < 12; i++) {
+    const both = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.tide-triage-row')];
+      const at = rows.findIndex(r => r.classList.contains('selected'));
+      return !!rows[at]?.querySelector('a.tide-triage-link') && !!rows[at + 1]?.querySelector('a.tide-triage-link');
+    });
+    if (both) break;
+    await pressJ(page);
+  }
+  await page.evaluate(() => { window.__tideOpened = []; window.open = url => { window.__tideOpened.push(url); return null; }; });
+  await page.keyboard.press('j');
+  await page.keyboard.press('o');
+  await page.waitForTimeout(1500);
+  await idle(page);
+};
+
+/** The one source O opened is the selected row's: the row J moved to before it, not the row J left. */
+const openedTheSelected = {
+  name: 'opened: the selected row\'s source',
+  check: page => page.evaluate(() => {
+    const opened = window.__tideOpened ?? [];
+    const link = document.querySelector('.tide-triage-row.selected a.tide-triage-link')?.href;
+    return opened.length === 1 && opened[0] === link ? [] : [`opened ${JSON.stringify(opened)}, but the selected row's source is ${link}`];
+  }),
+};
+
+/**
  * Setup: the first line covered by an article (a coverage flag) is selected, by a click on it: a report's own line, or
  * with `group` a suggested group's. Every letter is spaced wider, as a font wider than this machine's would set it, so
  * a rule that holds holds by the page's construction (truncation, widths), not by pixels to spare.
@@ -4689,6 +4729,8 @@ const pages = [
   { name: 'triage-keys', route: '/triage', setup: pressQuickly('j', 10), widths: [1440], rules: [selectedAsAimed()] },
   { name: 'triage-keys-next-page', route: '/triage?row=45', setup: pressQuickly('j', 10), widths: [1440], rules: [selectedAsAimed()] },
   { name: 'triage-keys-previous-page', route: '/triage?page=2&row=4', setup: pressQuickly('k', 10), widths: [1440], rules: [selectedAsAimed()] },
+  // O pressed straight after J opens the source of the row J moved to, as X, S and P pressed there act on it.
+  { name: 'triage-keys-j-then-open', route: '/triage', setup: jThenOpen, widths: [1440], rules: [openedTheSelected] },
   { name: 'stack-add-focus', route: '/stack', widths: [1440], rules: [addFormTakesFocus] },
   // Our stack: a product no team owns says so in its Team cell, as the No owning team filter does.
   // The filters above the table, outside its card, with a team to choose and the count said as the order; Right now the
