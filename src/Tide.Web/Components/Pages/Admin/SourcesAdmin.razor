@@ -528,24 +528,70 @@
     // The polling and CVE settings in force: saved here, else the server's.
     private void ReadSettings()
     {
+        _loaded = [];
+        ReadIntake(); ReadAgent(); ReadSponsored(); ReadAds(); ReadAgeing(); ReadGrouping(); ReadCve();
+    }
+
+    // Each section's save reads back only that section, so what's typed unsaved in another one stays (and still
+    // counts as a change there).
+    private void ReadIntake()
+    {
         var i = IntakeOptionsMonitor.CurrentValue;
         _intake = (i.Enabled, i.MinPollMinutes, i.RetentionDays, (int)i.ReadBudget.TotalSeconds, i.PullNowMinutes);   // as the reader takes it
         PulledBy = i.PulledByTime;
-        _skipSponsored = i.SkipSponsored;
+        Baseline(IntakeValues());
+    }
+
+    private void ReadAgent()
+    {
+        var i = IntakeOptionsMonitor.CurrentValue;
         GlobalAgent = i.UserAgent == UserAgentChoice.Inherit ? UserAgentChoice.Tide : i.UserAgent;
         CustomAgent = i.CustomUserAgent ?? "";
         _agentProblem = null;
+        Baseline(AgentValues(custom: true));
+    }
+
+    private void ReadSponsored()
+    {
+        var i = IntakeOptionsMonitor.CurrentValue;
+        _skipSponsored = i.SkipSponsored;
         Markers = Lines(i.SponsoredMarkers ?? SponsoredFilter.DefaultMarkers);
         Exceptions = Lines(i.SponsoredExceptions ?? SponsoredFilter.DefaultExceptions);
-        _ageDays = i.AgeDays;
-        _groupHours = i.GroupWindowHours;
-        IgnoredWords = Lines(i.GroupIgnoredWords ?? "");
+        Baseline(SponsoredValues());
+    }
+
+    private void ReadAds()
+    {
+        var i = IntakeOptionsMonitor.CurrentValue;
         AdSelectors = Lines(i.AdSelectors ?? Tide.Application.Assist.ArticleCleanup.DefaultSelectors);
         AdLabels = Lines(i.AdLabels ?? Tide.Application.Assist.ArticleCleanup.DefaultLabels);
+        Baseline(AdValues());
+    }
+
+    private void ReadAgeing()
+    {
+        _ageDays = IntakeOptionsMonitor.CurrentValue.AgeDays;
+        Baseline(AgeingValues());
+    }
+
+    private void ReadGrouping()
+    {
+        var i = IntakeOptionsMonitor.CurrentValue;
+        _groupHours = i.GroupWindowHours;
+        IgnoredWords = Lines(i.GroupIgnoredWords ?? "");
+        Baseline(GroupingValues());
+    }
+
+    private void ReadCve()
+    {
         var c = CveOptionsMonitor.CurrentValue;
         _cve = (c.Enabled, c.RefreshHours);
-        _loaded = new[] { IntakeValues(), AgentValues(custom: true), SponsoredValues(), AdValues(), AgeingValues(), GroupingValues(), CveValues() }
-            .SelectMany(v => v).ToDictionary();
+        Baseline(CveValues());
+    }
+
+    private void Baseline(Dictionary<string, string?> values)
+    {
+        foreach (var (key, value) in values) _loaded[key] = value;
     }
 
     // The settings as the page showed them when it read them: a save sends only what was changed here, so another
@@ -619,7 +665,7 @@
     private Task SaveIntakeSettings() => Run(async () =>
     {
         await Settings.SaveAsync(IntakeValues(), loaded: _loaded);
-        ReadSettings();
+        ReadIntake();
         Toasts.Show(_intake.Enabled ? "Polling is on. Due sources are polled within a minute." : "Polling settings saved; polling is off.");
     });
 
@@ -635,7 +681,7 @@
         return Run(async () =>
         {
             await Settings.SaveAsync(AgentValues(custom: GlobalAgent == UserAgentChoice.Custom), loaded: _loaded);
-            ReadSettings();
+            ReadAgent();
             Toasts.Show("Saved. The next request sends " + UserAgents.Global(IntakeOptionsMonitor.CurrentValue));
         });
     }
@@ -643,21 +689,21 @@
     internal Task SaveSponsored() => Run(async () =>
     {
         await Settings.SaveAsync(SponsoredValues(), loaded: _loaded);
-        ReadSettings();
+        ReadSponsored();
         Toasts.Show(_skipSponsored ? "Sponsored items are skipped from the next poll." : "Sponsored-item settings saved; sponsored items are taken in.");
     });
 
     internal Task SaveAds() => Run(async () =>
     {
         await Settings.SaveAsync(AdValues(), loaded: _loaded);
-        ReadSettings();
+        ReadAds();
         Toasts.Show("Saved.");
     });
 
     internal Task SaveAgeing() => Run(async () =>
     {
         await Settings.SaveAsync(AgeingValues(), loaded: _loaded);
-        ReadSettings();
+        ReadAgeing();
         Toasts.Show("Saved.");
     });
 
@@ -665,7 +711,7 @@
     {
         var builtIn = BuiltInTyped();
         await Settings.SaveAsync(GroupingValues(), loaded: _loaded);
-        ReadSettings();
+        ReadGrouping();
         Toasts.Show(builtIn.Count == 0 ? "Saved. Triage groups by these from its next load."
             : $"Saved, leaving out {string.Join(", ", builtIn.Take(5))}{(builtIn.Count > 5 ? "…" : "")}: always ignored already.");
     });
@@ -673,7 +719,7 @@
     internal Task SaveCve() => Run(async () =>
     {
         await Settings.SaveAsync(CveValues(), loaded: _loaded);
-        ReadSettings();
+        ReadCve();
         Toasts.Show(_cve.Enabled ? "CVE enrichment is on. A refresh that's due starts within a minute." : "CVE enrichment settings saved; the scheduled refresh is off.");
     });
     private SourceForm? _form;
