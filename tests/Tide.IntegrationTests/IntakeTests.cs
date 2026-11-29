@@ -836,6 +836,28 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Retire_ASourceWhoseItemsWerePruned_IsRetiredNotDeleted()
+    {
+        var source = await Source();
+        await using (var ctx = _db.Context())
+        {
+            ctx.FeedItems.Add(new FeedItem
+            {
+                SourceId = source, Title = "seen", Url = "https://x.example/seen", UrlHash = "seen",
+                FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-200), Status = FeedItemStatus.Dismissed,
+            });
+            await ctx.SaveChangesAsync();
+        }
+        (await _db.Intake().PruneAsync()).Should().Be(1);
+
+        await _db.Intake().SetSourceRetiredAsync(source, true);
+
+        var kept = (await _db.Intake().SourcesAsync(includeRetired: true)).SingleOrDefault(s => s.Id == source);
+        kept.Should().NotBeNull("it produced items, so it's been used: retiring keeps it for history, as the confirm says");
+        kept!.IsRetired.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Prune_ADismissedItemTheFeedStillLists_DoesntComeBackAsNew()
     {
         const string url = "https://kev.example.gov/kev.json";
