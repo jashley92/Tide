@@ -1,5 +1,8 @@
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using System.Reflection;
 using Tide.Application.Abstractions;
 using Tide.Application.Intake;
@@ -10,9 +13,24 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
+/// <summary>Polling on, but without the scheduled poller: it could take a just-saved source's item before the page's own
+/// poll does (and publish for it), so the page's publish is the only one these tests can hear.</summary>
+public sealed class FeedsAppNoPoller : FeedsApp
+{
+    protected override void ConfigureWebHost(IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.ConfigureTestServices(s =>
+        {
+            foreach (var job in s.Where(d => d.ServiceType == typeof(IHostedService) && d.ImplementationType == typeof(IntakeHostedService)).ToList())
+                s.Remove(job);
+        });
+    }
+}
+
 /// <summary>Administration › Sources bringing items in by hand: open Triage inboxes and the sidebar's count must hear it,
 /// as they do for Triage's Pull now and Pull all.</summary>
-public class SourcesAdminPollHeardTests(FeedsApp app) : IClassFixture<FeedsApp>
+public class SourcesAdminPollHeardTests(FeedsAppNoPoller app) : IClassFixture<FeedsAppNoPoller>
 {
     private static string Feed(string key) => $"https://{key}.example.com/feed";
 

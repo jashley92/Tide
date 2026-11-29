@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.Administer)]
 @layout AdminLayout
 @inject IntakeService Intake
+@inject ChangeFeed Changes
 @inject CveService Cves
 @inject Microsoft.Extensions.Options.IOptionsMonitor<IntakeOptions> IntakeOptionsMonitor
 @inject OrgClock Clock
@@ -835,6 +836,7 @@
             return;
         }
         var result = await Intake.PollNowAsync(id);
+        Changes.Publish(ChangeFeed.Triage);
         if (result.Error is null) Toasts.Show($"Source saved and polled: {result.New} new of {result.Seen}{Filtered(result)}.");
         else Toasts.Error($"Source saved, but its first poll failed: {result.Error}");
     });
@@ -845,6 +847,8 @@
         try
         {
             var result = await Intake.PollNowAsync(s.Id);
+            // Feed-item saves raise no change of their own: open inboxes and the sidebar's count hear of the poll here.
+            Changes.Publish(ChangeFeed.Triage);
             if (result.Error is null) Toasts.Show($"{s.Name}: {result.New} new of {result.Seen}{Filtered(result)}.");
             else Toasts.Error($"{s.Name}: {result.Error}");
             await Load();
