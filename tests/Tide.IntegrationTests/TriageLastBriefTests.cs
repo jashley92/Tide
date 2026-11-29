@@ -14,7 +14,7 @@ namespace Tide.IntegrationTests;
 /// Triage's "Since last brief" follows the latest held meeting while the page is open: a meeting a colleague ends after
 /// the page was opened moves the cutoff the next time the list is read. Its own app, so its briefs are the latest.
 /// </summary>
-public class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
+public partial class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
     public async Task SinceLastBrief_FollowsAMeetingHeldAfterThePageOpened()
@@ -38,7 +38,7 @@ public class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await RenderAsync<Triage>(app, "/triage?since=true");
         var first = await r.HtmlOnce("Zelvora loader");
         first.Should().Contain("Zelvora loader before the new meeting", "it came after the last meeting");
-        var firstTitle = Regex.Match(first, @"Since the last brief \([^)]*\)").Value;
+        var firstTitle = PillTitle().Match(first).Value;
         firstTitle.Should().NotBeEmpty();
 
         // A colleague ends today's meeting; a new item arrives after it and a colleague's triage is heard.
@@ -56,6 +56,9 @@ public class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
         // held, which came after it.
         html.Should().Contain("href=\"https://lastbrief.example/1\"")
             .And.NotContain("href=\"https://lastbrief.example/0\"", "the cutoff is now the meeting just held, which came after it");
-        Regex.Match(html, @"Since the last brief \([^)]*\)").Value.Should().NotBeEmpty().And.NotBe(firstTitle, "the pill's title names the meeting just held");
+        PillTitle().Match(html).Value.Should().NotBeEmpty().And.NotBe(firstTitle, "the pill's title names the meeting just held");
     }
+
+    [GeneratedRegex(@"Since the last brief \([^)]*\)")]
+    private static partial Regex PillTitle();
 }
