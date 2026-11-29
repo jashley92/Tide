@@ -886,7 +886,8 @@ public class IntakeServiceTests : IDisposable
             ctx.FeedItems.Add(new FeedItem
             {
                 SourceId = source, Title = "seen", Url = "https://x.example/seen", UrlHash = "seen",
-                FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-200), Status = FeedItemStatus.Dismissed,
+                PublishedAtUtc = DateTimeOffset.UtcNow.AddDays(-201), FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-200),
+                Status = FeedItemStatus.Dismissed,
             });
             await ctx.SaveChangesAsync();
         }
