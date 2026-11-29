@@ -97,7 +97,8 @@ marked, with why, and not saved. Before a value is typed the box shows the one i
 ### Locking a sent day
 
 Once a day's brief is Sent (by email, marked distributed, or finished as Not sent), its numbers are fixed for everyone
-but administrators (`MetricsService.IsLockedAsync`), so the page agrees with what went out. A save to a locked day is
+but administrators (`MetricsService.IsLockedAsync`), so the page agrees with what went out. They fix as soon as a
+real send of the brief starts, while it is still sending or its outcome is unknown, because its email already carries them. A save to a locked day is
 refused ("An administrator can correct them"). A box whose typing hadn't saved when the form locked is named in a
 toast with what was typed. Imports never touch a sent day either. A day finished as Not sent says its fixed numbers
 never went out (`FinishedNotSentAsync`).

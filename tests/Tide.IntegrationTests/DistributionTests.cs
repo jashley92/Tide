@@ -244,6 +244,11 @@ public class DistributionTests : IDisposable
             .ThrowAsync<InvalidOperationException>("the team edition froze the day's numbers when its send started");
 
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        string key;
+        await using (var ctx = _db.Context()) key = (await ctx.MetricDefinitions.SingleAsync()).Key;
+        var import = await _db.MetricImports().UploadAsync("numbers.csv", System.Text.Encoding.UTF8.GetBytes($"date,metric_key,value\n{Day:yyyy-MM-dd},{key},77\n"));
+        import.Problems.Should().Contain("has been sent, so its numbers are fixed", "an import holds off the day too");
+
         await using (var ctx = _db.Context())
         {
             (await ctx.BriefSends.SingleAsync()).SentAtUtc = DateTimeOffset.UtcNow.AddHours(-1);
