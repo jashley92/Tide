@@ -8,7 +8,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>The rotation calendar's first and last rows, which run into the months either side.</summary>
-public class RotationCalendarEdgeTests(TideApp app) : IClassFixture<TideApp>
+public partial class RotationCalendarEdgeTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
     public async Task TheLastWeeksDaysAfterTheMonthsEnd_ShowWhoPresents_AsTheFirstWeeksDaysBeforeItDo()
@@ -33,11 +33,17 @@ public class RotationCalendarEdgeTests(TideApp app) : IClassFixture<TideApp>
         after.Should().NotBe(default(DateOnly), "some month in two years ends midweek");
 
         var html = System.Net.WebUtility.HtmlDecode(await r.Html());
-        var rows = Regex.Matches(html, "<tr class=\"[^\"]*\">(.*?)</tr>", RegexOptions.Singleline).Select(m => m.Groups[1].Value).ToList();
-        var cells = Regex.Matches(rows[^1], "<td class=\"([^\"]*)\">(.*?)</td>", RegexOptions.Singleline).ToList();
+        var rows = Row().Matches(html).Select(m => m.Groups[1].Value).ToList();
+        var cells = Cell().Matches(rows[^1]).ToList();
         var cell = cells[(int)after.DayOfWeek - 1];
 
         cell.Groups[1].Value.Should().NotContain("tide-rota-out", $"{after} is a working day in the calendar's last row, so it shows who presents");
         cell.Groups[2].Value.Should().Contain($">{after.Day}</div>");
     }
+
+    [GeneratedRegex("<tr class=\"[^\"]*\">(.*?)</tr>", RegexOptions.Singleline)]
+    private static partial Regex Row();
+
+    [GeneratedRegex("<td class=\"([^\"]*)\">(.*?)</td>", RegexOptions.Singleline)]
+    private static partial Regex Cell();
 }
