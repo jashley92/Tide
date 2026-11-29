@@ -61,6 +61,7 @@ Topics are published by `ChangeInterceptor.TopicsOf` for each added, modified or
 | `ArticleTechnique`, `ArticleCve` | `article:{id}`, `article-summary:{id}` (what its story's page shows of it) |
 | `ArticleAdversary` | `article-tags:{id}` (not the article's topic: a tag doesn't move its edit version), `adversaries`, `article-summary:{id}` |
 | `ArticleProduct` | `article-tags:{id}` |
+| `ArticleReview`, `ReviewComment` | `reviews` (not the article's topic: a review doesn't change the article) |
 | `Brief` | `brief:{id}`, `brief-day:{yyyy-MM-dd}` |
 | `BriefItem`, `BriefSend`, `BriefCorrection` | `brief:{id}` |
 | `MeetingAttendee`, `MeetingNote` | `meeting:{briefId}` (not the brief's topic: a join or a note isn't an edit) |
@@ -167,6 +168,7 @@ What pages do with it:
 | Adversaries list and profile (`AdversariesPage`) | `adversaries` | re-read; a profile's edit form keeps what's typed and shows `ChangedElsewhere` with Reload when a colleague changed that profile (only a change to the one shown is told) |
 | External teams | `teams` | re-reads the list; the add and edit forms keep what's typed; an edit of a team a colleague changed shows `ChangedElsewhere` (its save is refused until Reload); an edit of a team that's gone closes, and says so |
 | We run and Threat actors cards (`TagCard`) | `article-tags:{id}` | re-read the tags |
+| The editor's review line (`ReviewCard`), the review page (`ReviewPage`), Today's Reviews asked of you (`ReviewsForYou`) and the Send dialog's review hold (`DistributePanel`) | `reviews` | re-read the review, the list or the brief's review gaps; the review page keeps what's typed and never swaps in words changed since it was read; the Send dialog keeps its ticks |
 | The top bar's For you bell (`ForYouBell`, on every page of the main layout) | `notices:{userId}`, the signed-in person's own | re-counts; a notice made since the tab last told one shows a toast (`NoticeService.NewSinceAsync`), unless the person turned that off. Like the brief chip it hears its own circuit's saves, so a notice marked seen in this tab or another moves the count |
 
 The rule across all of them: TIDE never reloads over a draft. A page with nothing unsaved re-reads in place and names

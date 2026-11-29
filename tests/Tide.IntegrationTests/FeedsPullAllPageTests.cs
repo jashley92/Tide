@@ -20,7 +20,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The app with polling on, its outbound requests answered by <see cref="Http"/>, on a clock a test sets:
 /// Wednesday 4 November 2026, 9:00 in New York (the organization's zone), an hour after the default cutoff.</summary>
-public sealed class FeedsApp : TideApp
+public class FeedsApp : TideApp
 {
     public FakeHttp Http { get; } = new();
     public TestClock Clock { get; } = new(new DateTimeOffset(2026, 11, 4, 14, 0, 0, TimeSpan.Zero));

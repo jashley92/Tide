@@ -58,6 +58,11 @@ public sealed class ChangeFeed
     /// <summary>The team's playbooks: one saved, edited, moved, retired, restored or deleted.</summary>
     public const string Playbooks = "playbooks";
 
+    /// <summary>Any article's review: one asked, taken back, commented on, resolved or decided (the editor's review line,
+    /// the review page, Today's reviews asked of you and the brief's review hold). Apart from the article's own topic: a
+    /// review doesn't change the article, so its editor needn't reload.</summary>
+    public const string Reviews = "reviews";
+
     public static string Article(Guid id) => $"article:{id}";
 
     /// <summary>One person's For you notices: one was written for them, or they saw some (in another tab, too).</summary>

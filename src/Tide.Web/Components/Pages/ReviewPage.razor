@@ -10,6 +10,9 @@
 @inject ICurrentUser Me
 @inject IJSRuntime JS
 @inject PrerenderHandoff Handoff
+@inject ChangeFeed Feed
+@inject ChangeOrigin Origin
+@implements IDisposable
 
 @* EP-80: the review of an article, as the reviewer works it: the article as each edition will carry it, comments on its
    parts (select words in the preview, then "Use the selected words"), the checklist, and Approve or Ask for changes.
@@ -147,6 +150,20 @@ else
     // The article changed since it was shown. A reload after a comment keeps showing (and recording as read) what the
     // reviewer read, and says so, until they choose to read the new version: it never swaps the words silently.
     private bool _changed;
+
+    // The writer resolving a comment or taking the request back redraws the review, read as after a comment: words
+    // changed in between are offered, not swapped in.
+    private LiveChanges? _live;
+
+    protected override void OnInitialized() =>
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Reviews, InvokeAsync, async _ =>
+        {
+            if (_busy || _loadedFor == default) return;
+            await Load();
+            StateHasChanged();
+        });
+
+    public void Dispose() => _live?.Dispose();
 
     protected override async Task OnParametersSetAsync()
     {

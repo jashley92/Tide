@@ -92,7 +92,7 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
 
         var metrics = (await db.MetricDefinitions.ToListAsync(ct)).ToDictionary(m => m.Key, StringComparer.OrdinalIgnoreCase);
         var dates = file.Rows.Select(r => ParseDate(r.Date)).OfType<DateOnly>().Distinct().ToList();
-        var sent = (await db.Briefs.Where(b => b.Status == BriefStatus.Sent && dates.Contains(b.BriefDate)).Select(b => b.BriefDate).ToListAsync(ct)).ToHashSet();
+        var sent = (await MetricsService.LockedDays(db).Where(d => dates.Contains(d)).ToListAsync(ct)).ToHashSet();
         var existing = (await db.MetricValues.Where(v => dates.Contains(v.BriefDate)).ToListAsync(ct))
             .ToDictionary(v => (v.DefinitionId, v.BriefDate));
         var today = clock.Today;

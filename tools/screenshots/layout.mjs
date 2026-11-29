@@ -586,6 +586,46 @@ const pressQuickly = (key, times) => async page => {
 };
 
 /**
+ * Setup: J then O pressed straight after it, over the same slow connection as pressQuickly, with window.open
+ * recorded rather than opening a tab. O is meant for the row J moved to, as an X or S pressed there would be.
+ */
+const jThenOpen = async page => {
+  await page.routeWebSocket(/_blazor/, ws => {
+    const server = ws.connectToServer();
+    ws.onMessage(m => setTimeout(() => server.send(m), 50));
+    server.onMessage(m => setTimeout(() => ws.send(m), 50));
+  });
+  await page.reload({ waitUntil: 'load' });
+  await settle(page);
+  // A row with a source link of its own, then the next one too, so both J's start and its end can be opened.
+  await page.locator('.tide-triage-row.selected').focus();
+  for (let i = 0; i < 12; i++) {
+    const both = await page.evaluate(() => {
+      const rows = [...document.querySelectorAll('.tide-triage-row')];
+      const at = rows.findIndex(r => r.classList.contains('selected'));
+      return !!rows[at]?.querySelector('a.tide-triage-link') && !!rows[at + 1]?.querySelector('a.tide-triage-link');
+    });
+    if (both) break;
+    await pressJ(page);
+  }
+  await page.evaluate(() => { window.__tideOpened = []; window.open = url => { window.__tideOpened.push(url); return null; }; });
+  await page.keyboard.press('j');
+  await page.keyboard.press('o');
+  await page.waitForTimeout(1500);
+  await idle(page);
+};
+
+/** The one source O opened is the selected row's: the row J moved to before it, not the row J left. */
+const openedTheSelected = {
+  name: 'opened: the selected row\'s source',
+  check: page => page.evaluate(() => {
+    const opened = window.__tideOpened ?? [];
+    const link = document.querySelector('.tide-triage-row.selected a.tide-triage-link')?.href;
+    return opened.length === 1 && opened[0] === link ? [] : [`opened ${JSON.stringify(opened)}, but the selected row's source is ${link}`];
+  }),
+};
+
+/**
  * Setup: the first line covered by an article (a coverage flag) is selected, by a click on it: a report's own line, or
  * with `group` a suggested group's. Every letter is spaced wider, as a font wider than this machine's would set it, so
  * a rule that holds holds by the page's construction (truncation, widths), not by pixels to spare.
@@ -2159,6 +2199,17 @@ const clipboard = { permissions: ['clipboard-read', 'clipboard-write'] };
 
 /** A rule run in the page: `fn(arg)` returns what's wrong (nothing, when it holds). */
 const holds = (name, fn, arg) => ({ name, check: page => page.evaluate(fn, arg) });
+
+/** The page is still dark a moment after it opened dark: an address the page puts right as its circuit starts doesn't
+ * reload the document and lose the theme the person chose. */
+const staysDark = {
+  name: 'the page stays in the dark theme it opened in',
+  check: async page => {
+    await page.waitForTimeout(2000);
+    const theme = await page.evaluate(() => document.documentElement.getAttribute('data-bs-theme'));
+    return theme === 'dark' ? [] : [`the theme is ${theme} after the address was put right (${new URL(page.url()).search})`];
+  },
+};
 
 /** Each shown match of `selector` lies wholly within the window: nothing to scroll to, nothing cut off at its edge. */
 const inWindow = selector => holds(`wholly in the window: ${selector}`, selector =>
@@ -4339,6 +4390,10 @@ const pages = [
   // The page reads the tab from ?view= (each tab with its count). The tabs are one row at every width: when wider fonts
   // don't leave room, the row scrolls sideways inside itself, so there's no fits() on it; noSidewaysScroll checks that the
   // page never does. The Escalated badge stays on the number's line, the title wrapping before them.
+  // An address the page puts right (another name for a view, Mine held to My teams, a page past the end) keeps the theme.
+  { name: 'actions-renamed-view-dark', route: '/actions?view=all', context: { theme: 'dark' }, widths: [1440], rules: [staysDark] },
+  { name: 'actions-held-to-mine-dark', route: '/actions?view=mine&assignee=none&layout=list', context: { theme: 'dark' }, widths: [1440], rules: [staysDark] },
+  { name: 'actions-page-past-end-dark', route: '/actions?view=open&layout=list&page=99', context: { theme: 'dark' }, widths: [1440], rules: [staysDark] },
   { name: 'actions-list', route: '/actions?view=open&layout=list', widths: [1920, 1440, 1000, 780],
     rules: [noSidewaysScroll, visible('.tide-action-ref'), visible('.tide-tabbar-count'), oneRow('[role=group][aria-label="Views"]'),
       visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'),
@@ -4674,6 +4729,8 @@ const pages = [
   { name: 'triage-keys', route: '/triage', setup: pressQuickly('j', 10), widths: [1440], rules: [selectedAsAimed()] },
   { name: 'triage-keys-next-page', route: '/triage?row=45', setup: pressQuickly('j', 10), widths: [1440], rules: [selectedAsAimed()] },
   { name: 'triage-keys-previous-page', route: '/triage?page=2&row=4', setup: pressQuickly('k', 10), widths: [1440], rules: [selectedAsAimed()] },
+  // O pressed straight after J opens the source of the row J moved to, as X, S and P pressed there act on it.
+  { name: 'triage-keys-j-then-open', route: '/triage', setup: jThenOpen, widths: [1440], rules: [openedTheSelected] },
   { name: 'stack-add-focus', route: '/stack', widths: [1440], rules: [addFormTakesFocus] },
   // Our stack: a product no team owns says so in its Team cell, as the No owning team filter does.
   // The filters above the table, outside its card, with a team to choose and the count said as the order; Right now the
@@ -4921,6 +4978,13 @@ const pages = [
   // Help's Guides: each guide's name, what it shows and Start, within its row.
   { name: 'help-guides', route: '/help', setup: wideFont, widths: [1920, 1440, 780],
     rules: [noSidewaysScroll, visible('#help-guides'), fits('.tide-help-guides > li'), fits('.tide-help-guide-text'), visible('#help-guide-present')] },
+  // Help's keyboard shortcuts: a group to a line, Everywhere open, every group opened here, its keys and what they do
+  // within the card.
+  { name: 'help-keys', route: '/help#help-keys', setup: async page => {
+      await wideFont(page);
+      await page.$$eval('.tide-help-keys > details', ds => ds.forEach(d => { d.open = true; }));
+    }, widths: [1920, 1440, 780],
+    rules: [noSidewaysScroll, visible('#help-keys'), fits('#help-keys'), fits('.tide-help-keys .tide-shortcuts-table')] },
   // Learn to present, in rehearsal (it changes nothing): the title slide's step beside the slides' bar; the rail's step
   // on the rail docked, or on Rail where it's shut; raising, pointed at on the rail's Raise (disabled) and kept off the
   // rail; ending, on End the meeting (disabled); Escape ends the guide and focus is on the page's heading.

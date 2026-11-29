@@ -261,6 +261,9 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             source.ETag = null;
             source.LastModified = null;
         }
+        // The backoff was earned by the old address, or while it sat paused: a corrected address, or a source turned
+        // back on, keeps its own schedule instead of waiting up to 16 intervals for its next poll.
+        if (source.Url != url || (form.Enabled && !source.Enabled)) source.ConsecutiveFailures = 0;
         (source.OnlyCategories, source.SkipCategories, source.OnlyTitleWords, source.SkipTitleWords) = (only, skip, onlyWords, skipWords);
         source.Name = name;
         source.Kind = form.Kind;
@@ -292,6 +295,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var source = await SourceAsync(db, id, ct);
         if (source.Enabled == enabled) return;
         source.Enabled = enabled;
+        if (enabled) source.ConsecutiveFailures = 0;   // turned back on, it polls at its own interval, not the backoff's
         source.EditVersion = Guid.NewGuid();   // the form carries "Poll it": a form opened before can't turn it back on
         await db.SaveChangesAsync(ct);
     }
@@ -585,7 +589,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             try
             {
                 using var ms = new MemoryStream(fetch.Content, writable: false);
-                var parsed = source.Kind == SourceKind.CisaKev ? FeedParser.KevItems(FeedParser.ParseKev(ms)) : FeedParser.ParseFeed(ms);
+                var parsed = source.Kind == SourceKind.CisaKev ? FeedParser.KevItems(FeedParser.ParseKev(ms)) : FeedParser.ParseFeed(ms, source.Url);
                 var kept = parsed;
                 var sponsored = new List<SponsoredSkip>();
                 if (source.Kind == SourceKind.Feed)
@@ -729,7 +733,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (filter.Status == FeedItemStatus.New)
             {
                 // Untouched items fold into Older after a while (never one naming what we run); what names it comes first.
-                var aged = await AgedAsync(db, all.Where(i => named[i.Id] is null).ToList(), ct);
+                var aged = await AgedAsync(db, all.Where(i => named[i.Id] is null).ToList(), AgeCutoff(), ct);
                 all = all.Where(i => aged.Contains(i.Id) == filter.Older).OrderBy(i => named[i.Id] is null).ToList();
             }
             var view = all;   // the New tab's "same CVE" looks across the view, past the two filters below
@@ -874,7 +878,9 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var since = now.AddDays(-days);
         var quiet = now.AddDays(-PauseAfterDays);
         var sources = await ByName(db.Sources.AsNoTracking().Where(s => !s.IsRetired)).ToListAsync(ct);
-        var items = await db.FeedItems.AsNoTracking().Where(i => i.FetchedAtUtc >= since)
+        // The pause check looks back PauseAfterDays even when the learning window is shorter (RetentionDays < 60).
+        var from = since < quiet ? since : quiet;
+        var items = await db.FeedItems.AsNoTracking().Where(i => i.FetchedAtUtc >= from)
             .Select(i => new { i.SourceId, i.Status, i.FetchedAtUtc, i.StatusAtUtc }).ToListAsync(ct);
         var lastPromoted = (await db.FeedItems.AsNoTracking().Where(i => i.Status == FeedItemStatus.Promoted)
                 .Select(i => new { i.SourceId, At = i.StatusAtUtc ?? i.FetchedAtUtc }).ToListAsync(ct))
@@ -882,11 +888,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var bySource = items.ToLookup(i => i.SourceId);
         return sources.Select(s =>
         {
-            var mine = bySource[s.Id].ToList();
+            var all = bySource[s.Id].ToList();
+            var mine = all.Where(i => i.FetchedAtUtc >= since).ToList();
             var decided = mine.Where(i => i.Status is FeedItemStatus.Promoted or FeedItemStatus.Dismissed or FeedItemStatus.Duplicate).ToList();
             var waits = decided.Where(i => i.StatusAtUtc >= i.FetchedAtUtc).Select(i => i.StatusAtUtc!.Value - i.FetchedAtUtc).Order().ToList();
             var weeks = Math.Max(1d, Math.Min(days, (now - s.CreatedAtUtc).TotalDays)) / 7d;
-            var recent = mine.Where(i => i.FetchedAtUtc >= quiet).ToList();
+            var recent = all.Where(i => i.FetchedAtUtc >= quiet).ToList();
             var pause = s.Enabled && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
                         && !recent.Any(i => i.Status is FeedItemStatus.Promoted or FeedItemStatus.Shortlisted);
             return new SourceRecord(s, mine.Count / weeks, decided.Count, decided.Count(i => i.Status == FeedItemStatus.Promoted),
@@ -937,9 +944,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and still untouched, naming no
     // KEV-listed CVE and no CVE with an EPSS score of AgeExemptEpss or more. (A KEV item never hides in a slow week.) The
     // caller leaves out those naming a product on Our stack, which never age either.
-    private async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, CancellationToken ct)
+    private static async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var cutoff = AgeCutoff();
         var old = items.Where(i => i.FetchedAtUtc < cutoff).ToList();
         if (old.Count == 0) return [];
         var cves = old.SelectMany(i => i.CveList).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -949,19 +955,25 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         return old.Where(i => !i.CveList.Any(exempt.Contains)).Select(i => i.Id).ToHashSet();
     }
 
-    // Before this, an untouched new item may have aged into Older (IntakeOptions.AgeDays, at least a day).
-    private DateTimeOffset AgeCutoff() => time.GetUtcNow().AddDays(-Math.Max(1, options.CurrentValue.AgeDays));
+    /// <summary>Before this, an untouched new item may have aged into Older (<see cref="IntakeOptions.AgeDays"/>, at
+    /// least a day).</summary>
+    public static DateTimeOffset AgeCutoff(DateTimeOffset now, int ageDays) => now.AddDays(-Math.Max(1, ageDays));
 
-    // How many new items aged out of New into Older (see IntakeOptions.AgeDays). Only items older than the cutoff can
-    // have aged, so only those are read.
-    private async Task<int> OlderCount(IAppDbContext db, CancellationToken ct)
+    private DateTimeOffset AgeCutoff() => AgeCutoff(time.GetUtcNow(), options.CurrentValue.AgeDays);
+
+    /// <summary>Of the new items <paramref name="q"/> finds, the ones that aged out of New into Older, as Triage's tabs
+    /// split them. Only items older than the cutoff can have aged, so only those are read.</summary>
+    public static async Task<HashSet<Guid>> AgedAmongAsync(IAppDbContext db, IQueryable<FeedItem> q, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var cutoff = AgeCutoff();
-        var items = await Light(db.FeedItems.AsNoTracking()
-            .Where(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        if (items.Count == 0) return [];
         var weRun = Stack.StackService.Matcher(await Stack.StackService.EntriesAsync(db, ct));
-        return (await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), ct)).Count;
+        return await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), cutoff, ct);
     }
+
+    // How many new items aged out of New into Older (see IntakeOptions.AgeDays).
+    private async Task<int> OlderCount(IAppDbContext db, CancellationToken ct) =>
+        (await AgedAmongAsync(db, db.FeedItems.AsNoTracking().Where(i => !i.Source!.IsRetired), AgeCutoff(), ct)).Count;
 
     /// <summary>How many items wait in each state.</summary>
     public async Task<IReadOnlyDictionary<FeedItemStatus, int>> CountsAsync(CancellationToken ct = default) => (await TallyAsync(ct)).Counts;
@@ -1143,7 +1155,9 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var at = time.GetUtcNow();
         if (await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New), status, reason, null, ct, at) > 0)
             return new(at, FromNew: true);
-        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status != FeedItemStatus.Promoted), status, reason, null, ct, at) > 0)
+        var stale = at - ClaimTimeout;
+        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && (i.Status != FeedItemStatus.Promoted || (i.ArticleId == null && i.StatusAtUtc < stale))),
+                status, reason, null, ct, at) > 0)
             return new(at, FromNew: false);
         if (await db.FeedItems.AnyAsync(i => i.Id == id, ct)) throw new InvalidOperationException("That item is already an article.");
         throw new KeyNotFoundException("That item is gone.");
@@ -1277,7 +1291,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         RequireTriage();
         await using var db = await dbs.CreateAsync(ct);
-        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status != FeedItemStatus.Promoted), status, reason, duplicateOf, ct) > 0) return;
+        // A promote that never finished (no article, its claim timed out) can be decided again, as a promote can take it over.
+        var stale = time.GetUtcNow() - ClaimTimeout;
+        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && (i.Status != FeedItemStatus.Promoted || (i.ArticleId == null && i.StatusAtUtc < stale))),
+                status, reason, duplicateOf, ct) > 0) return;
         if (await db.FeedItems.AnyAsync(i => i.Id == id, ct)) throw new InvalidOperationException("That item is already an article.");
         throw new KeyNotFoundException("That item is gone.");
     }
@@ -1476,6 +1493,11 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     /// <summary>How long a promotion may hold an item before another analyst can take it over (it never finished).</summary>
     internal static readonly TimeSpan ClaimTimeout = TimeSpan.FromMinutes(5);
+
+    /// <summary>Whether an item is held by a promotion that never finished: promoted, with no article, its claim timed out.
+    /// It can be promoted again (the claim is taken over), or shortlisted, dismissed or put back.</summary>
+    public static bool Unfinished(FeedItem item, DateTimeOffset now) =>
+        item.Status == FeedItemStatus.Promoted && item.ArticleId is null && item.StatusAtUtc < now - ClaimTimeout;
 
     // The foreign keys Undo checks by name rather than by count: the reports (each must be one this promote claimed) and
     // the article's brief items (only on the brief this step put it on); and a brief's own items, when it's removed.
@@ -1716,10 +1738,14 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (title.Length is 0 or > 500) throw new ArgumentException("A proposed item needs a title of at most 500 characters.");
         var address = ArticleService.CheckUrl(url, "The item's address") ?? throw new ArgumentException("A proposed item needs its http or https address.");
         summary = string.IsNullOrWhiteSpace(summary) ? null : summary.Trim() is var t && t.Length > FeedItem.MaxExcerpt ? t[..FeedItem.MaxExcerpt] : summary.Trim();
+        // An address can pass the length check as typed and still have no canonical form: each non-ASCII character is
+        // several once encoded. Refused here, before the caller's source is made for an item that can't be stored.
+        var canonical = UrlCanonicalizer.Canonicalize(address)
+            ?? throw new ArgumentException("The item's address is too long once its characters are encoded (2,000 at most).");
         var sourceId = await ApiSourceAsync(caller, ct);
         var now = time.GetUtcNow();
         var parsed = new ParsedItem(title, address, now, summary, FeedParser.CvesIn(title + " " + summary));
-        var hash = UrlCanonicalizer.Hash(UrlCanonicalizer.Canonicalize(address)!);
+        var hash = UrlCanonicalizer.Hash(canonical);
         await using (var db = await dbs.CreateAsync(ct))
         {
             var added = await StoreAsync(db, sourceId, [parsed], now, RetentionCutoff(now), ct);
@@ -1774,31 +1800,49 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     // --- retention ------------------------------------------------------------------------------------------------
 
-    /// <summary>Deletes items older than <c>Intake:RetentionDays</c> that nobody shortlisted or promoted.</summary>
+    /// <summary>Deletes items older than <c>Intake:RetentionDays</c> that nobody shortlisted or promoted (or dismissed
+    /// without a date to keep them out, see <see cref="Prunable"/>). Works through them <see cref="PruneBatch"/> at a
+    /// time, so a backlog of any size (retention lowered on a busy inbox, the job off for a while) stays within the
+    /// database's limit on statement parameters and finishes.</summary>
     public async Task<int> PruneAsync(CancellationToken ct = default)
     {
         var cutoff = RetentionCutoff(time.GetUtcNow());
         await using var db = await dbs.CreateAsync(ct);
-        var old = await Prunable(db.FeedItems, cutoff).Select(i => i.Id).ToListAsync(ct);
-        if (old.Count == 0) return 0;
-        var ids = old.ToHashSet();
-        // Items that point at a pruned one keep standing; the link is dropped.
-        foreach (var other in await db.FeedItems.Where(i => (i.SimilarToId != null && ids.Contains(i.SimilarToId.Value))
-                                                         || (i.DuplicateOfId != null && ids.Contains(i.DuplicateOfId.Value))).ToListAsync(ct))
+        var total = 0;
+        var after = Guid.Empty;
+        while (true)
         {
-            if (other.SimilarToId is { } s && ids.Contains(s)) other.SimilarToId = null;
-            if (other.DuplicateOfId is { } d && ids.Contains(d)) other.DuplicateOfId = null;
+            // Keyset paging by id: an item read but kept below (no longer prunable) is not read again.
+            var ids = await Prunable(db.FeedItems, cutoff).Where(i => i.Id.CompareTo(after) > 0).OrderBy(i => i.Id)
+                .Select(i => i.Id).Take(PruneBatch).ToListAsync(ct);
+            if (ids.Count == 0) return total;
+            after = ids[^1];
+            // Items that point at a pruned one keep standing; the link is dropped.
+            foreach (var other in await db.FeedItems.Where(i => (i.SimilarToId != null && ids.Contains(i.SimilarToId.Value))
+                                                             || (i.DuplicateOfId != null && ids.Contains(i.DuplicateOfId.Value))).ToListAsync(ct))
+            {
+                if (other.SimilarToId is { } s && ids.Contains(s)) other.SimilarToId = null;
+                if (other.DuplicateOfId is { } d && ids.Contains(d)) other.DuplicateOfId = null;
+            }
+            await db.SaveChangesAsync(ct);
+            db.ChangeTracker.Clear();
+            // Deleted only while still prunable, checked as the statement runs: an item a colleague promoted, attached or
+            // shortlisted since it was read above stays (deleted from what was read, it took the promoted item from under
+            // its article, or failed the promotion part way and left its draft behind). Its kept text and its place in any
+            // split go with it (cascade).
+            total += await Prunable(db.FeedItems.Where(i => ids.Contains(i.Id)), cutoff).ExecuteDeleteAsync(ct);
+            if (ids.Count < PruneBatch) return total;
         }
-        await db.SaveChangesAsync(ct);
-        // Deleted only while still prunable, checked as the statement runs: an item a colleague promoted, attached or
-        // shortlisted since it was read above stays (deleted from what was read, it took the promoted item from under its
-        // article, or failed the promotion part way and left its draft behind). Its kept text and its place in any split
-        // go with it (cascade).
-        return await Prunable(db.FeedItems.Where(i => old.Contains(i.Id)), cutoff).ExecuteDeleteAsync(ct);
     }
 
+    private const int PruneBatch = 500;
+
+    // A dismissal or duplicate mark on an item the feed gave no usable date for (none, or one after the fetch, which
+    // StoreAsync dates when it was fetched) is kept: only a past date keeps a pruned item from being stored again, so a
+    // feed still listing it would bring it back as New, the decision lost, every retention period.
     private static IQueryable<FeedItem> Prunable(IQueryable<FeedItem> items, DateTimeOffset cutoff) => items
-        .Where(i => i.FetchedAtUtc < cutoff && (i.Status == FeedItemStatus.New || i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate));
+        .Where(i => i.FetchedAtUtc < cutoff && (i.Status == FeedItemStatus.New
+            || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
     private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));
 

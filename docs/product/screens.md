@@ -76,6 +76,9 @@ Every route, its component and the permission it needs are in the [route table](
   the context rail and `]`, then Triage, Articles, Actions, Search, presenting or the meeting, and Administration, as
   they apply to you. **Skip tour** or Escape ends it at any step; Help's **Take the tour** starts it again. Someone who
   already used TIDE gets *What's new* instead.
+- **Keyboard shortcuts.** `?` lists the keys of the page you're on. Help's **Keyboard shortcuts** lists every page's,
+  a group to a line that opens to its table, for the pages your role can open (linked from the `?` overlay as
+  *Every page's shortcuts*).
 - **A live meeting** shows as a banner across every page ("Brief meeting is live · Join"), with the presenter and how
   many are in it.
 - **On a phone** (640px or narrower) the sidebar becomes a bar across the top with a menu button, and wide tables
@@ -672,6 +675,9 @@ One box at the top of every page.
 - **Words.** Words or "phrases" search across articles, actions and stories. That covers bullets, indicators, CVEs,
   ATT&CK techniques by name and captions, with the matches marked. Each kind's heading says how many matched, 50 to a
   page and up to 1,000 deep; past that the articles read "1,000+" and the page asks for another word.
+- **Nothing matches.** The page says what to try: fewer words when there were several (every one must match), and,
+  for someone who triages, how many new items in Triage have the words in their title or CVEs, with **Look in
+  Triage** (its search box filled) when there are some. Feed items are searched here only once they're promoted.
 - **An indicator.** Paste an IP address, domain, URL, hash or email address, defanged or not. The lookup opens with
   one line that says whether the team knows it and whether anyone is on it ("On 1 article · briefed Mon Nov 9 ·
   2 actions open · no hunt result yet", "Not on any article yet · no action raised · 1 new in triage" for a CVE in
@@ -711,7 +717,8 @@ for, and each runs that button, asking what the button would ask:
 
 Typing `>` first lists only the commands. Each says how it went where its button does (a toast, mostly). In present
 mode `Ctrl+K` goes to places only: no commands over the slides. `?`
-lists the page's keyboard shortcuts, with the switch that turns single-letter shortcuts off. In a text box,
+lists the page's keyboard shortcuts, with the switch that turns single-letter shortcuts off. `/` goes to the page's
+search or filter box (Triage's, the Actions filter, a list's filter, Search's), or the top bar's. In a text box,
 `Ctrl+Enter` (`⌘ Enter` on a Mac) does its form's main action: posts the comment or note, saves the template or
 settings, records the reply. Where there's no one action (a filter, the article editor), it does nothing.
 

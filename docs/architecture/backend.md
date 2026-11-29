@@ -404,6 +404,7 @@ pause briefly so a burst is one reload. How pages subscribe is in [collaboration
 | `saved-queries` | A saved hunt query |
 | `outreach-templates` | An outreach template |
 | `playbooks` | A playbook or its steps |
+| `reviews` | Any article's review or review comment: asked, taken back, commented on, resolved or decided |
 | `triage` | A triage split or its undo (saved), or new items from a poll (`IntakeHostedService` publishes it) |
 
 ## Errors
