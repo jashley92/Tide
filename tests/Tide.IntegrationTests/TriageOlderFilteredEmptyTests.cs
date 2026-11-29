@@ -1,6 +1,5 @@
 using System.Net;
 using System.Reflection;
-using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Domain.Entities;
@@ -45,9 +44,7 @@ public class TriageOlderFilteredEmptyTests(TideApp app) : IClassFixture<TideApp>
         counts[FeedItemStatus.New].Should().NotBe(olderCount, "the test needs New and Older to differ");
 
         html.Should().Contain("Nothing matches these filters", "Older has items; the filters hide them").And.NotContain("Inbox zero");
-        var said = Regex.Match(html, @"(\d[\d,]*) items? in \w+ (is|are) hidden by them\.");
-        said.Success.Should().BeTrue();
-        int.Parse(said.Groups[1].Value.Replace(",", ""), System.Globalization.CultureInfo.InvariantCulture).Should().Be(olderCount,
-            "the Older view's filters hide Older's items, not New's {0}", counts[FeedItemStatus.New]);
+        var said = $"{olderCount} item{(olderCount == 1 ? "" : "s")} in Older {(olderCount == 1 ? "is" : "are")} hidden by them.";
+        html.Should().Contain(said, "the Older view's filters hide Older's items, not New's {0}", counts[FeedItemStatus.New]);
     }
 }

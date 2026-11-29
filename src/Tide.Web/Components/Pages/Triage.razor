@@ -135,11 +135,11 @@ else
         @if (_loaded)
         {
             @* Filtered to nothing isn't an empty tab: say so, how many the filters hide, and offer Clear. *@
-            @if (Narrowed && _counts.GetValueOrDefault(_status) is > 0 and var hidden)
+            @if (Narrowed && ViewCount is > 0 and var hidden)
             {
                 <div id="triage-filtered-empty">
                     <EmptyState Icon="bi-funnel" Title="Nothing matches these filters">
-                        <ChildContent>@Words.Plural(hidden, "item") in @TabName(_status) @(hidden == 1 ? "is" : "are") hidden by them.</ChildContent>
+                        <ChildContent>@Words.Plural(hidden, "item") in @(InOlder ? "Older" : TabName(_status)) @(hidden == 1 ? "is" : "are") hidden by them.</ChildContent>
                         <Actions><button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearFilters">Clear the filters</button></Actions>
                     </EmptyState>
                 </div>
@@ -1120,6 +1120,10 @@ else
 
     /// <summary>The focus call waiting for the next render (for the tests).</summary>
     internal string? PendingFocus => _focus;
+
+    /// <summary>How many items the list holds before the filters: Older's own count in the Older view, which New's leaves out.</summary>
+    private int ViewCount => InOlder ? _olderCount : _counts.GetValueOrDefault(_status);
+    private bool InOlder => _older && _status == FeedItemStatus.New;
 
     private string EmptyText => _status switch
     {
