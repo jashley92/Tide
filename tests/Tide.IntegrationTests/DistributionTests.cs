@@ -228,6 +228,35 @@ public class DistributionTests : IDisposable
         (await _db.Briefs().GetAsync(Day))!.Items.Should().Contain(i => i.ArticleId == late);
     }
 
+    [Fact]
+    public async Task Send_WhoseOutcomeIsUnknown_HoldsTheDaysNumbers_SoTheLockedOnesAreTheEmailedOnes()
+    {
+        var metrics = _db.Metrics();
+        var group = await metrics.AddGroupAsync("Alert queue");
+        var metric = await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = "Older than 24 hours" });
+        await metrics.SaveValueAsync(metric, Day, 11, null);
+        await Brief();
+        var send = await _db.Distribution(new ThrowingEmailSender()).SendAsync(await _db.Distribution().PlanAsync(Day, Edition.Team));
+        send.Status.Should().Be(SendStatus.Unknown);
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await FluentActions.Invoking(() => _db.Metrics().SaveValueAsync(metric, Day, 99, null)).Should()
+            .ThrowAsync<InvalidOperationException>("the team edition froze the day's numbers when its send started");
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.BriefSends.SingleAsync()).SentAtUtc = DateTimeOffset.UtcNow.AddHours(-1);
+            await ctx.SaveChangesAsync();
+        }
+        await _db.Distribution().SettleAsync(send.Id, went: true);
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.BriefSends.SingleAsync()).EmailHtml.Should().Contain("11");
+            (await ctx.MetricValues.SingleAsync()).Value.Should().Be(11, "the locked number is the one the email carried");
+        }
+    }
+
     private async Task<Guid> LateArticleAsync()
     {
         var articles = _db.Articles();
