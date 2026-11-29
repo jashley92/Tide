@@ -63,8 +63,10 @@ public static class ApiEndpoints
                 Results.Ok(await s.StackAsync(ApiTokenAuthenticationHandler.Ceiling(http.User), ct)))
             .Scope(ApiScopes.StackRead);
 
+        // The defaults read "today" as an explicit ?to=today does: the current brief day, which on a weekend or holiday
+        // is the next one, whose numbers may already be in.
         api.MapGet("/metrics", async (string? from, string? to, ApiService s, OrgClock clock, CancellationToken ct) =>
-                (from is null ? clock.Today.AddDays(-30) : Day(from, clock)) is { } f && (to is null ? clock.Today : Day(to, clock)) is { } t
+                (from is null ? clock.CurrentBriefDate.AddDays(-30) : Day(from, clock)) is { } f && (to is null ? clock.CurrentBriefDate : Day(to, clock)) is { } t
                     ? Results.Ok(await s.MetricsAsync(f, t, ct))
                     : Results.Problem(statusCode: 400, detail: "Give from and to as yyyy-MM-dd."))
             .Scope(ApiScopes.MetricsRead);
