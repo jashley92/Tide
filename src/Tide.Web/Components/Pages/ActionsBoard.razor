@@ -413,10 +413,16 @@ else
                 .GroupBy(x => x.Id!.Value).ToDictionary(g => g.Key, g => g.Last().ActorName);
             try
             {
-                var was = _rows;
+                var (was, chosen) = (_rows, SelectedRow);
                 _holders = await ActionSvc.HoldersAsync();
                 await Fetch();
-                if (!_asBoard) _marks?.Apply(LiveDiff.Of(was, _rows, r => r.Id, r => r));
+                if (!_asBoard)
+                {
+                    // The selected action stays selected where it's still on the page, as the focused row does, rather
+                    // than whichever action a colleague's change moved into its place.
+                    if (chosen is not null) SelectRow(chosen);
+                    _marks?.Apply(LiveDiff.Of(was, _rows, r => r.Id, r => r));
+                }
             }
             catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
             StateHasChanged();
