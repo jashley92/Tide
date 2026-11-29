@@ -272,8 +272,8 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Whether the current user can no longer change <paramref name="day"/>'s numbers: its brief has been sent
-    /// (what went out is the record), unless they're an administrator.</summary>
+    /// <summary>Whether the current user can no longer change <paramref name="day"/>'s numbers: its brief has been sent, or
+    /// a send of it is out or unconfirmed (what went out is the record), unless they're an administrator.</summary>
     public async Task<bool> IsLockedAsync(DateOnly day, CancellationToken ct = default)
     {
         if (user.Has(Permission.Administer)) return false;
@@ -290,8 +290,15 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
             && !db.BriefSends.Any(s => s.BriefId == b.Id && !s.IsTest && s.Status == SendStatus.Sent), ct);
     }
 
+    // A send that is out or unconfirmed already carries the day's numbers in its frozen email, so they hold from then on.
     private static Task<bool> IsLockedAsync(IAppDbContext db, DateOnly day, CancellationToken ct) =>
-        db.Briefs.AnyAsync(b => b.BriefDate == day && b.Status == BriefStatus.Sent, ct);
+        LockedDays(db).AnyAsync(d => d == day, ct);
+
+    /// <summary>The days whose numbers are fixed: their brief was sent, or a real send of it is out or unconfirmed.</summary>
+    internal static IQueryable<DateOnly> LockedDays(IAppDbContext db) =>
+        db.Briefs.Where(b => b.Status == BriefStatus.Sent
+                             || db.BriefSends.Any(s => s.BriefId == b.Id && !s.IsTest && (s.Status == SendStatus.Sending || s.Status == SendStatus.Unknown)))
+            .Select(b => b.BriefDate);
 
     // --- administering -------------------------------------------------------------------------------------------
 
