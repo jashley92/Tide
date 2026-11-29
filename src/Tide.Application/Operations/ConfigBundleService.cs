@@ -467,6 +467,11 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             return;
         }
         tags.TryGetValue(t.Key, out var tag);
+        if (tag is null && string.Equals(t.Key, ArticleFilter.None, StringComparison.OrdinalIgnoreCase))
+        {
+            changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, "the key \"none\" is kept for articles with no scorecard tag"));
+            return;
+        }
         var same = tag is not null && cat is not null && tag.CategoryId == cat.Id && tag.Name == t.Name && tag.Description == t.Description
             && tag.SortOrder == t.SortOrder && tag.IsRetired == t.IsRetired;
         changes.Add(new(ScorecardArea, item, same ? BundleChangeKind.Unchanged : tag is null ? BundleChangeKind.Add : BundleChangeKind.Update));

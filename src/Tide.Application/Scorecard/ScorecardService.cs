@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
+using Tide.Application.Articles;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 
@@ -80,7 +81,9 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         var clean = AdminLists.Name(name);
         await using var db = await dbs.CreateAsync(ct);
         if (!await db.ScorecardCategories.AnyAsync(c => c.Id == categoryId, ct)) throw new KeyNotFoundException("That category no longer exists.");
-        var key = await AdminLists.UniqueKeyAsync(KeyFor(clean), k => db.ScorecardTags.AnyAsync(t => t.Key == k, ct));
+        // "none" is the filter's and trend chart's No-scorecard-tag value, so a tag named None takes "none-2".
+        var key = await AdminLists.UniqueKeyAsync(KeyFor(clean),
+            k => k == ArticleFilter.None ? Task.FromResult(true) : db.ScorecardTags.AnyAsync(t => t.Key == k, ct));
         var order = await db.ScorecardTags.Where(t => t.CategoryId == categoryId).Select(t => (int?)t.SortOrder).MaxAsync(ct) ?? -1;
         var tag = new ScorecardTag { CategoryId = categoryId, Key = key, Name = clean, Description = AdminLists.Description(description), SortOrder = order + 1 };
         db.ScorecardTags.Add(tag);

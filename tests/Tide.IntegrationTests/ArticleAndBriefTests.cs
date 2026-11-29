@@ -648,6 +648,7 @@ public class ScorecardServiceTests : IDisposable
         var untagged = await _db.Articles().CreateAsync("No tag at all");
 
         var key = (await svc.ListAsync()).Single(c => c.Id == cat).Tags.Single().Key;
+        key.Should().Be("none-2", "\"none\" is the No-scorecard-tag filter value");
         var page = await _db.Articles().PageAsync(new ArticleFilter { Tag = key }, ArticleSort.Written, true, 50);
         page.Rows.Select(r => r.Id).Should().Equal([tagged], "the tag's own filter lists the article carrying it, not the ones with no tag");
     }
