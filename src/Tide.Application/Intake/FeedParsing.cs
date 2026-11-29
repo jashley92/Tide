@@ -301,8 +301,9 @@ public static partial class FeedParser
             var entries = new List<KevEntry>();
             foreach (var v in list.EnumerateArray())
             {
-                var id = Str(v, "cveID")?.Trim().ToUpperInvariant();
-                if (id is null || !IocExtractor.Cve().IsMatch(id)) continue;
+                // Only a value that is wholly a CVE id: it becomes the CVE record's key.
+                var id = IocExtractor.NormalizeCve(Str(v, "cveID"));
+                if (id is null) continue;
                 entries.Add(new KevEntry(id, Str(v, "vendorProject") ?? "", Str(v, "product") ?? "", Str(v, "vulnerabilityName") ?? id,
                     Str(v, "shortDescription"), Day(Str(v, "dateAdded")), Day(Str(v, "dueDate")),
                     string.Equals(Str(v, "knownRansomwareCampaignUse"), "Known", StringComparison.OrdinalIgnoreCase)));
