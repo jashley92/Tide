@@ -197,8 +197,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     };
 
     /// <summary>Why an incoming setting widens what leaves the organization, or null when it doesn't: it raises an
-    /// edition's ceiling, adds recipients to a list TIDE mails, turns on email to people outside TIDE, or rewords an email
-    /// that goes to them. <paramref name="current"/> is the value in force (saved, or the server's); <paramref name="value"/>
+    /// edition's ceiling, adds recipients to a list TIDE mails, turns on email to people outside TIDE, rewords an email
+    /// that goes to them, or requires review before a send for less (or nothing). <paramref name="current"/> is the value in force (saved, or the server's); <paramref name="value"/>
     /// the incoming one, as it would be stored.</summary>
     internal static string? Widens(string key, string? current, string value)
     {
@@ -239,11 +239,32 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             return added.Count == 0 ? null
                 : $"Adds escalation steps that email people outside TIDE (escalation contacts, external teams): {string.Join("; ", added)}.";
         }
+        if (key == Reviews.ReviewService.RuleKey)
+        {
+            // AMBER and above, and threats, are each a part of the rule (AmberOrThreats is both): a rule without a part
+            // the one in force has lets those articles go out unreviewed. The rule in force is read as ReviewService reads
+            // it; none saved is Off, which nothing loosens.
+            if (!EnumNames.TryParseExact<Reviews.ReviewRule>(value, out var to)) return null;
+            var from = Enum.TryParse<Reviews.ReviewRule>(current, out var f) ? f & Reviews.ReviewRule.AmberOrThreats : Reviews.ReviewRule.Off;
+            var dropped = from & ~to;
+            if (dropped == 0) return null;
+            return to == Reviews.ReviewRule.Off
+                ? $"Turns review off: {ReviewNeeded(from)} will go out without it."
+                : $"Loosens review: {ReviewNeeded(dropped)} will no longer wait for it before a send.";
+        }
         if (Distribution.EmailTemplateCatalog.Parse(key) is { } t && Distribution.EmailCopyRules.GoesOutside(t.Template)
             && Distribution.EmailTemplateCatalog.Normalize(t.Part, current) != value)
             return $"Changes the {t.Part.ToString().ToLowerInvariant()} of the {t.Template.Title} email, which goes to people outside TIDE: {Content.Words.Ellipsis(value, 80)}";
         return null;
     }
+
+    // What a review rule (or the part of one) holds for review, as the access page words it.
+    private static string ReviewNeeded(Reviews.ReviewRule rule) => rule switch
+    {
+        Reviews.ReviewRule.AmberAndAbove => "anything marked AMBER or above",
+        Reviews.ReviewRule.Threats => "threats",
+        _ => "threats and anything marked AMBER or above",
+    };
 
     // A setting's key as the catalogue (or the email templates) names it; any other as it came.
     private static string CanonicalKey(string? key)

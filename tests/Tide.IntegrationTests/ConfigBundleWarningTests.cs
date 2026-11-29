@@ -92,6 +92,8 @@ public sealed class ConfigBundleWarningTests : IDisposable
         var c = await Preview(new(ReviewService.RuleKey, incoming));
         c.Kind.Should().Be(BundleChangeKind.Update);
         c.Warning.Should().BeTrue($"{incoming} needs review for less than AmberOrThreats does");
+        c.Detail.Should().StartWith(incoming == nameof(ReviewRule.Off) ? "Turns review off" : "Loosens review")
+            .And.Contain(incoming == nameof(ReviewRule.Threats) ? "AMBER" : "threats");
 
         await reviews.SaveRuleAsync(ReviewRule.Off);
         (await Preview(new(ReviewService.RuleKey, nameof(ReviewRule.AmberOrThreats)))).Warning
