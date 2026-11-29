@@ -52,7 +52,9 @@ public sealed class IntakeHostedService(IServiceScopeFactory scopes, ChangeFeed 
         jobs.Scheduled(JobMonitor.CveRefresh, enriching, enriching ? jobs.Get(JobMonitor.CveRefresh).NextDueUtc ?? now : null, CveInterval(cve.CurrentValue),
             CveService.LongestRun(cve.CurrentValue));
         jobs.Scheduled(JobMonitor.Prune, true, _lastPrune == DateTimeOffset.MinValue ? now : _lastPrune + TimeSpan.FromDays(1));
-        await Step("Polling the sources", JobMonitor.FeedPoll, async sp =>
+        // Off, nothing is polled, so no run is recorded (as JobMonitor.PassAsync does for the other jobs): the history
+        // isn't filled with a "0 new items" success every minute.
+        if (polling) await Step("Polling the sources", JobMonitor.FeedPoll, async sp =>
         {
             var taken = await sp.GetRequiredService<IntakeService>().PollDueAsync(stoppingToken);
             if (taken > 0) changes.Publish(ChangeFeed.Triage);
