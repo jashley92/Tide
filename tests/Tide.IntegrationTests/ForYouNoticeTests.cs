@@ -280,6 +280,27 @@ public class ForYouNoticeTests : IDisposable
     }
 
     [Fact]
+    public async Task ANewNotice_IsListed_EvenBehindAPanelFullOfNewerSeenOnes()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var ctx = _db.Context())
+        {
+            Notice N(string label, DateTimeOffset made, DateTimeOffset? seen) =>
+                new() { UserId = Sam, Kind = NoticeKind.ReviewAsked, SubjectId = Guid.NewGuid(), ActorId = Me, ActorName = label, CreatedAtUtc = made, SeenAtUtc = seen };
+            ctx.Notices.Add(N("waiting", now.AddDays(-3), null));
+            for (var i = 0; i < NoticeService.MaxListed; i++)
+                ctx.Notices.Add(N($"seen-{i}", now.AddDays(-2).AddMinutes(i), now.AddDays(-1)));
+            await ctx.SaveChangesAsync();
+        }
+
+        As(Sam, "Sam");
+        var forYou = _db.ForYou();
+        (await forYou.UnseenCountAsync()).Should().Be(1);
+        (await forYou.ListAsync()).Should().Contain(n => !n.Seen,
+            "the bell says one is new, so the panel lists it ahead of ones already seen");
+    }
+
+    [Fact]
     public async Task ANewNotice_IsHeardOnTheRecipientsTopic()
     {
         await People();
