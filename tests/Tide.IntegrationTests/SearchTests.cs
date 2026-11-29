@@ -448,6 +448,28 @@ public class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task NothingMatching_TheTriageCount_IsWhatItsLinkToTriagesNewTabShows_WhenTheItemAgedIntoOlder()
+    {
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            var aged = DateTimeOffset.UtcNow.AddDays(-10);   // untouched past Intake:AgeDays, so it's in Older
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = "Loader hides in signed drivers", Url = "https://aged.example.net/", UrlHash = Guid.NewGuid().ToString("N"),
+                Status = FeedItemStatus.New, PublishedAtUtc = aged, FetchedAtUtc = aged,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var inTriage = (await Search().SearchAsync("hides in signed")).InTriage;
+        // Search's "Look in Triage" opens triage?q=<words>: the New tab, with the words in its box and no older=true.
+        var shown = (await _db.Intake().InboxPageAsync(new InboxFilter(Search: "hides in signed"))).Total;
+
+        inTriage.Should().Be(shown, "the new items Search says Triage has for the words are the ones its link shows");
+    }
+
+    [Fact]
     public async Task Lookup_Cve_ListsItsArticles_AndSaysWhoIsOnIt()
     {
         var a = await Article("Firewall bug", cves: ["CVE-2026-12345"]);
