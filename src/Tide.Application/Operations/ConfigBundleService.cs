@@ -539,7 +539,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
         {
             var name = (h.Name ?? "").Trim();
             var item = $"{h.Date:yyyy-MM-dd} {name}";
-            if (name.Length is 0 or > Holiday.MaxName || Org.WorkingDays.IsWeekend(h.Date) || h.Date.Year is < 2000 or > 2100)
+            if (name.Length is 0 or > Holiday.MaxName || Org.WorkingDays.IsWeekend(h.Date) || !Org.HolidayService.InKeptYears(h.Date))
             {
                 changes.Add(new(HolidaysArea, item, BundleChangeKind.Skipped, $"not a weekday from 2000 to 2100 with a name of up to {Holiday.MaxName} characters"));
                 continue;
