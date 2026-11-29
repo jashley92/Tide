@@ -638,7 +638,8 @@ rows they describe. See [The audit log](#the-audit-log).
 
 Somewhere items come from: an RSS or Atom feed, the CISA KEV catalog, or the API. Administrators manage sources. A
 source is polled on its own interval while it's enabled. Once it has items it's retired, never deleted
-(`IntakeService` deletes a retired source only if it has no items). Written by `IntakeService`; also by
+(`IntakeService` deletes a retired source only if it has no items, was never polled successfully and isn't an API
+caller's, so one whose old items retention pruned is still retired). Written by `IntakeService`; also by
 `ConfigBundleService` when a configuration bundle is imported.
 
 | Column | Type | Null | Meaning |

@@ -296,13 +296,18 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Retires (or brings back) a source. One that never produced an item is deleted instead.</summary>
+    /// <summary>
+    /// Retires (or brings back) a source. One that never produced an item is deleted instead: it has no item now, was
+    /// never polled successfully and isn't an API caller's (made by its first proposal). Having no item now isn't enough,
+    /// as retention prunes the old items nobody kept.
+    /// </summary>
     public async Task SetSourceRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var source = await SourceAsync(db, id, ct);
-        if (retired && !await db.FeedItems.AnyAsync(i => i.SourceId == id, ct)) db.Sources.Remove(source);
+        var neverUsed = source.LastSuccessAtUtc is null && source.Kind != SourceKind.Api;
+        if (retired && neverUsed && !await db.FeedItems.AnyAsync(i => i.SourceId == id, ct)) db.Sources.Remove(source);
         else
         {
             source.IsRetired = retired;
