@@ -4827,6 +4827,8 @@ const pages = [
   // The entry's More menu closes when done with, as every popout does.
   { name: 'library-more-popout', route: '/library/queries', widths: [1920, 1440, 780, 400],
     rules: popoutCloses('the entry’s More menu', { wrap: '.tide-library-entry .tide-menubutton', opener: '.tide-menubutton-btn', panel: '.tide-menubutton-pop', inside: '[role=menuitem]' }) },
+  // A page past the end of a library's list shows its last page and keeps the theme while the address is put right.
+  { name: 'library-page-past-end-dark', route: '/library/queries?page=99', context: { theme: 'dark' }, widths: [1440], rules: [staysDark] },
   { name: 'library-search', route: '/library/queries?q=sweep', setup: wideFonts, widths: [1440, 780], rules: [noSidewaysScroll, visible('#library-find'), visible('.tide-library-list')] },
   // The selected entry's context in the rail: docked and open from 1500px, with the list and the entry fitting beside
   // it (about 870px); closed below that until asked for, and never a sideways scroll. Wider letters (LETTER_SPACING).
