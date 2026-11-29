@@ -2241,7 +2241,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         comment.EditedAtUtc = DateTimeOffset.UtcNow;
         comment.EditedByName = user.DisplayName;
         comment.EditVersion = Guid.NewGuid();
-        db.ActionEvents.Add(Event(user, a.Id, $"{user.DisplayName} edited a comment from {comment.AtUtc.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}."));
+        db.ActionEvents.Add(Event(user, a.Id, $"{user.DisplayName} edited a comment from {clock.DayOf(comment.AtUtc).ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}."));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
         {

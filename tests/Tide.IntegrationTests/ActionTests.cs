@@ -499,6 +499,26 @@ public class ActionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task EditingAComment_DatesItInTheHistory_ByTheOrganizationsDay()
+    {
+        var team = await Team();
+        var svc = _db.Actions(new OrgClock(Options.Create(new OrgOptions { TimeZone = "America/New_York" })));
+        var action = (await svc.GetAsync(await svc.CreateAsync(new ActionForm { Title = "Patch", TeamId = team })))!.Action;
+        await svc.AddCommentAsync(action.Id, "Pached the gateways.");
+        var comment = (await svc.GetAsync(action.Number))!.Action.Comments.Single();
+        // Written at 9pm in New York on March 2, which is already March 3 in UTC.
+        await using (var ctx = _db.PlainContext())
+            await ctx.ActionComments.Where(c => c.Id == comment.Id)
+                .ExecuteUpdateAsync(u => u.SetProperty(c => c.AtUtc, new DateTimeOffset(2026, 3, 3, 2, 0, 0, TimeSpan.Zero)));
+
+        await svc.EditCommentAsync(comment.Id, "Patched the gateways.");
+
+        var after = (await svc.GetAsync(action.Number))!.Action;
+        after.Events.Should().Contain(e => e.Text.Contains("edited a comment from Mar 2."),
+            "the comment was written on March 2 in the organization's time zone");
+    }
+
+    [Fact]
     public async Task LikelyDuplicates_AreOpenActionsOfTheSameKindAndTeam_AnywhereInTheStory()
     {
         var team = await Team();
