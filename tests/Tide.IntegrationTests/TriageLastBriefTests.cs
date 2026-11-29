@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Abstractions;
@@ -35,7 +36,10 @@ public class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
         }
 
         await using var r = await RenderAsync<Triage>(app, "/triage?since=true");
-        (await r.HtmlOnce("Zelvora loader")).Should().Contain("Zelvora loader before the new meeting", "it came after the last meeting");
+        var first = await r.HtmlOnce("Zelvora loader");
+        first.Should().Contain("Zelvora loader before the new meeting", "it came after the last meeting");
+        var firstTitle = Regex.Match(first, @"Since the last brief \([^)]*\)").Value;
+        firstTitle.Should().NotBeEmpty();
 
         // A colleague ends today's meeting; a new item arrives after it and a colleague's triage is heard.
         await using (var scope = app.Services.CreateAsyncScope())
@@ -48,6 +52,10 @@ public class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
         app.Services.GetRequiredService<ChangeFeed>().Publish(new Change(ChangeFeed.Triage, "dev:robin", "Robin", Guid.NewGuid()));
 
         var html = await r.HtmlOnce("Pantherline wiper");
-        html.Should().NotContain("Zelvora loader before the new meeting", "the cutoff is now the meeting just held, which came after it");
+        // Its row goes (only the live ghost saying it left this list stays a moment): the cutoff is now the meeting just
+        // held, which came after it.
+        html.Should().Contain("href=\"https://lastbrief.example/1\"")
+            .And.NotContain("href=\"https://lastbrief.example/0\"", "the cutoff is now the meeting just held, which came after it");
+        Regex.Match(html, @"Since the last brief \([^)]*\)").Value.Should().NotBeEmpty().And.NotBe(firstTitle, "the pill's title names the meeting just held");
     }
 }

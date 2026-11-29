@@ -1386,7 +1386,7 @@ else
         {
             _sources = await Intake.SourcesAsync(includeRetired: true);
             _sourceOptions = [.. _sources.Select(s => new FilterOption(s.Id.ToString(), s.Name))];
-            _lastBriefAt = await Intake.LastBriefAtAsync();
+            _lastBriefAt = await Intake.LastBriefAtAsync();   // for the address's "since" below; Load reads it again
             _presenting = await Promoter.PresentsAsync();
             var prefs = await Prefs.GetAsync([UserPreferences.TriageReading, BriefTickPreference]);
             _readingPref = prefs[UserPreferences.TriageReading];
@@ -1648,6 +1648,9 @@ else
         {
             var status = _status;
             var sourcesTab = _sourcesTab;
+            // Read each time: a colleague may have held a meeting since the page opened, which moves "Since last brief",
+            // its title and the KEV round-up's cutoff.
+            _lastBriefAt = await Intake.LastBriefAtAsync();
             // The Sources tab shows no items: only the tab counts and the polled sources are read for it.
             var page = sourcesTab ? new InboxPage([], 0, 1) : await Intake.InboxPageAsync(new InboxFilter(status, _sourceId, _search, Since: _sinceLast ? _lastBriefAt : null,
                 Older: _older && status == FeedItemStatus.New, Sort: _sort, Page: _page, Cves: _cveFilter, Named: _named));
