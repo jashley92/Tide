@@ -55,15 +55,16 @@ public sealed class NoticeService(IAppDbContextFactory dbs, ICurrentUser user, T
     }
 
     /// <summary>The person's notices, newest first: every new one and those seen in the last <see cref="KeepSeenDays"/>
-    /// days, at most <see cref="MaxListed"/>.</summary>
+    /// days, at most <see cref="MaxListed"/>. New ones fill the list first, so a notice the bell counts is never pushed
+    /// out by newer ones already seen.</summary>
     public async Task<IReadOnlyList<ForYouNotice>> ListAsync(CancellationToken ct = default)
     {
         if (!CanReceive) return [];
         await using var db = await dbs.CreateAsync(ct);
         var since = time.GetUtcNow().AddDays(-KeepSeenDays);
         var rows = await Mine(db, Allowed()).Where(n => n.SeenAtUtc == null || n.SeenAtUtc >= since)
-            .OrderByDescending(n => n.CreatedAtUtc).Take(MaxListed).ToListAsync(ct);
-        return await ShownAsync(db, rows, ct);
+            .OrderBy(n => n.SeenAtUtc != null).ThenByDescending(n => n.CreatedAtUtc).Take(MaxListed).ToListAsync(ct);
+        return await ShownAsync(db, [.. rows.OrderByDescending(n => n.CreatedAtUtc)], ct);
     }
 
     /// <summary>The person's new notices made after <paramref name="afterUtc"/>, oldest first: what a toast announces
