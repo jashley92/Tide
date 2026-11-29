@@ -117,6 +117,35 @@ public class ReviewTests : IDisposable
     [InlineData("", false)]
     public void Reviewers_AreThoseWhoseRolesWriteArticles(string roles, bool can) => ReviewService.CanWrite(roles).Should().Be(can);
 
+    // A review asked, commented on, resolved, decided or taken back is heard on the change feed, so the writer's editor,
+    // the reviewer's Today list and a presenter's brief page held for review update without a reload.
+    [Fact]
+    public async Task EachReviewStep_IsHeardOnTheChangeFeed()
+    {
+        await People();
+        var article = await Article();
+        var heard = new List<string>();
+        _db.Feed.Changed += c => { lock (heard) heard.Add(c.Topic); };
+
+        async Task Heard(string step, Func<Task> act)
+        {
+            lock (heard) heard.Clear();
+            await act();
+            lock (heard) heard.Should().NotBeEmpty($"{step} changes what the other person's open page shows");
+        }
+
+        var review = Guid.Empty;
+        await Heard("asking for a review", async () => review = await Reviews().AskAsync(article, Sam, null));
+        As(Sam, "Sam");
+        var comment = Guid.Empty;
+        await Heard("a comment", async () => comment = await Reviews().CommentAsync(review, "general", null, "Check the TLP."));
+        await Heard("resolving a comment", () => Reviews().ResolveAsync(comment));
+        await Heard("the decision", async () => await Reviews().DecideAsync(review, approve: true, [], await Read(article)));
+        As(Author, "Test Analyst");
+        var again = await Reviews().AskAsync(article, Sam, null);
+        await Heard("taking a request back", () => Reviews().WithdrawAsync(again));
+    }
+
     [Fact]
     public async Task AReview_IsAsked_Commented_Resolved_AndApproved_UntilTheArticleChanges()
     {
