@@ -76,6 +76,20 @@ public class HolidayTests : IDisposable
     }
 
     [Fact]
+    public async Task ACalendarFile_WithALongNameEndingInAnEmoji_IsCutOnACharacterBoundary()
+    {
+        // The 100th UTF-16 unit is the first half of the emoji's surrogate pair.
+        var ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270104\nSUMMARY:" + new string('a', 99) + "\U0001F389 festival\nEND:VEVENT\nEND:VCALENDAR\n";
+
+        await Holidays().ImportAsync(Encoding.UTF8.GetBytes(ics));
+
+        var stored = (await Holidays().ListAsync()).Single().Name;
+        stored.Should().NotContain("�");
+        char.IsHighSurrogate(stored[^1]).Should().BeFalse();
+        stored.Should().Be(new string('a', 99));
+    }
+
+    [Fact]
     public async Task CopyingAYear_KeepsEachDateAndName_ForTheNextYear()
     {
         await Holidays().AddAsync(new DateOnly(2026, 12, 25), "Christmas Day");
