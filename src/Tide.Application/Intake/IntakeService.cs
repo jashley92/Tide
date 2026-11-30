@@ -727,7 +727,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         // What only this process can tell (which items aged into Older, which name what we run, which CVEs are on KEV,
         // what the team used before) is worked out over every matching item, read light: only what matching, ageing and
         // grouping need. The rows shown are read in full below. Otherwise the database counts and cuts the page.
-        var light = filter.Status == FeedItemStatus.New || likelySort || filter.Named || filter.Cves == InboxCves.Kev;
+        var light = filter.Status is FeedItemStatus.New or FeedItemStatus.Shortlisted || likelySort || filter.Named || filter.Cves == InboxCves.Kev;
         List<FeedItem> all, pageItems;
         int total;
         Dictionary<Guid, Stack.StackEntry?> named;
@@ -749,6 +749,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                 atOlder = filter.At is { } at && aged.Contains(at);
                 all = all.Where(i => aged.Contains(i.Id) == filter.Older).OrderBy(i => named[i.Id] is null).ToList();
             }
+            // Shortlisted, the other tab still to decide, also puts what names a product we run first.
+            else if (filter.Status == FeedItemStatus.Shortlisted) all = all.OrderBy(i => named[i.Id] is null).ToList();
             var view = all;   // the New tab's "same CVE" looks across the view, past the two filters below
             if (filter.Named) all = all.Where(i => named[i.Id] is not null).ToList();
             HashSet<string>? kev = null;

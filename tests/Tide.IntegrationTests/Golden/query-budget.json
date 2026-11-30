@@ -145,12 +145,12 @@
       "rowsRead": 1622
     },
     "Today": {
-      "reads": 42,
+      "reads": 41,
       "saves": 0,
       "rowsWritten": 0,
-      "parameters": 495,
+      "parameters": 492,
       "maxParameters": 100,
-      "rowsRead": 2471
+      "rowsRead": 3449
     },
     "Trends(24 months)": {
       "reads": 7,
@@ -201,12 +201,12 @@
       "rowsRead": 1699
     },
     "Triage.Inbox(Shortlisted)": {
-      "reads": 19,
+      "reads": 18,
       "saves": 0,
       "rowsWritten": 0,
-      "parameters": 717,
+      "parameters": 714,
       "maxParameters": 150,
-      "rowsRead": 1460
+      "rowsRead": 2408
     },
     "Webhooks.Deliver": {
       "reads": 5,
@@ -363,12 +363,12 @@
       "rowsRead": 1622
     },
     "Today": {
-      "reads": 42,
+      "reads": 41,
       "saves": 0,
       "rowsWritten": 0,
-      "parameters": 495,
+      "parameters": 492,
       "maxParameters": 100,
-      "rowsRead": 2471
+      "rowsRead": 3449
     },
     "Trends(24 months)": {
       "reads": 7,
@@ -419,12 +419,12 @@
       "rowsRead": 1699
     },
     "Triage.Inbox(Shortlisted)": {
-      "reads": 19,
+      "reads": 18,
       "saves": 0,
       "rowsWritten": 0,
-      "parameters": 717,
+      "parameters": 714,
       "maxParameters": 150,
-      "rowsRead": 1460
+      "rowsRead": 2408
     },
     "Webhooks.Deliver": {
       "reads": 5,

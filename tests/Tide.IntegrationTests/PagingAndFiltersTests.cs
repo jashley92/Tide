@@ -368,7 +368,8 @@ public partial class PagingAndFiltersPageTests(TideApp app) : IClassFixture<Tide
     }
 
     // 60 dismissed items from a source of the test's own, newest first by n, so the source filter isolates them.
-    private async Task<(Guid Source, List<Guid> Ids)> Seed(string key, int count = 60, Func<int, string?>? cves = null, Func<int, string>? title = null)
+    private async Task<(Guid Source, List<Guid> Ids)> Seed(string key, int count = 60, Func<int, string?>? cves = null, Func<int, string>? title = null,
+        FeedItemStatus status = FeedItemStatus.Dismissed)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -376,7 +377,7 @@ public partial class PagingAndFiltersPageTests(TideApp app) : IClassFixture<Tide
         var now = DateTimeOffset.UtcNow;
         var items = Enumerable.Range(0, count).Select(n => new FeedItem
         {
-            Source = source, Status = FeedItemStatus.Dismissed, Title = title?.Invoke(n) ?? $"Paging {key} {Guid.NewGuid():N}", Url = $"https://paging.example/{key}/{n}",
+            Source = source, Status = status, Title = title?.Invoke(n) ?? $"Paging {key} {Guid.NewGuid():N}", Url = $"https://paging.example/{key}/{n}",
             UrlHash = $"paging-{key}-{n}", Cves = cves?.Invoke(n), PublishedAtUtc = now.AddMinutes(-n), FetchedAtUtc = now.AddMinutes(-n),
         }).ToList();
         db.Add(source);
@@ -513,6 +514,27 @@ public partial class PagingAndFiltersPageTests(TideApp app) : IClassFixture<Tide
         await using var r = await ComponentHarness.RenderAsync<Triage>(app, $"/triage?tab=dismissed&source={source}");
         var html = WebUtility.HtmlDecode(await r.HtmlOnce("items"));
         html.Should().Contain("Zorbatron flaw f").And.NotContain(">Matches what we run<").And.NotContain(">Everything else<");
+    }
+
+    [Fact]
+    public async Task Triage_Shortlisted_PutsWhatWeRunFirst_UnderOneHeadingEach()
+    {
+        // Shortlisted is still to decide, like New: what names a product on Our stack comes first, under its own heading,
+        // and the rest follow under one "Everything else", whatever order the items came out in.
+        await using (var setup = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            await setup.ServiceProvider.GetRequiredService<StackService>().SaveAsync(new StackForm { Name = "Vexatron" });
+        string[] titles = ["Other story g", "Vexatron flaw g", "Another story g", "Vexatron patch g", "Third story g"];
+        var (source, _) = await Seed("g", 5, _ => null, n => titles[n], FeedItemStatus.Shortlisted);
+        await using var r = await ComponentHarness.RenderAsync<Triage>(app, $"/triage?tab=shortlisted&source={source}");
+        var html = WebUtility.HtmlDecode(await r.HtmlOnce("items"));
+        html.Should().Contain(">Matches what we run<", Exactly.Once()).And.Contain(">Everything else<", Exactly.Once());
+        int At(string text) => html.IndexOf(text, StringComparison.Ordinal);
+        At(">Matches what we run<").Should().BeLessThan(At("Vexatron flaw g"));
+        At("Vexatron flaw g").Should().BeLessThan(At("Vexatron patch g"), "newest first within a section");
+        At("Vexatron patch g").Should().BeLessThan(At(">Everything else<"));
+        At(">Everything else<").Should().BeLessThan(At("Other story g"));
+        At("Other story g").Should().BeLessThan(At("Another story g"));
+        At("Another story g").Should().BeLessThan(At("Third story g"));
     }
 
     // A board of 45 open cards and 25 in progress, none of them this person's to move.
