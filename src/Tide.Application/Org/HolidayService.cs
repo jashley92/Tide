@@ -255,7 +255,13 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         return clean;
     }
 
-    private static string Trimmed(string name) => name.Length > Holiday.MaxName ? name[..Holiday.MaxName].TrimEnd() : name;
+    // Not cutting a surrogate pair in two, which would save a replacement character.
+    private static string Trimmed(string name)
+    {
+        if (name.Length <= Holiday.MaxName) return name;
+        var cut = char.IsHighSurrogate(name[Holiday.MaxName - 1]) ? Holiday.MaxName - 1 : Holiday.MaxName;
+        return name[..cut].TrimEnd();
+    }
 
     private static string Day(DateOnly d) => d.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture);
 
