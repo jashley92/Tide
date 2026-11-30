@@ -430,6 +430,8 @@ under the name it was added with (`<name>.zip` zipped). Headers: `Cache-Control:
 
 Changes an action's status, with an outcome when closing it and a note. Nothing else about the action changes: not
 its title, team, assignee or due date (`ApiService.UpdateActionAsync`, then `ActionService.SetStatusAsync`).
+The status the action already has, with no note (and, when it's closed, the outcome it has), changes nothing: no
+history line, and an edit a colleague has open still saves.
 
 **Request body:**
 

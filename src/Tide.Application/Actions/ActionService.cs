@@ -1812,7 +1812,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>
     /// Moves an action to a status. Closing it Done needs an outcome; a hunt or sweep closed Done needs one that says
-    /// what was found. Reopening clears the closure.
+    /// what was found. Reopening clears the closure. The status it already has, with no note (and, closed, the outcome it
+    /// has), changes nothing.
     /// </summary>
     public async Task SetStatusAsync(Guid id, ActionStatus status, ActionOutcome outcome, string? note, string? overLimitReason = null,
         CancellationToken ct = default)
@@ -1820,6 +1821,10 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (!Enum.IsDefined(status) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
+        // The status it has, with nothing new to say (no note, and when closed the outcome it has), changes nothing: no
+        // history line and the same edit version, so an edit opened before still saves (as a move to its own column).
+        if (a.Status == status && (!ActionItem.IsClosedStatus(status) || a.Outcome == outcome)
+            && ArticleService.CleanOrNull(note, 2000, multiline: true) is null) return;
         await RequireNoHitsOnRecordAsync(db, a, outcome, ct);
         var over = await OverLimit(db, a, status, overLimitReason, ct);
         var was = a.Status;
