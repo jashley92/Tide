@@ -235,7 +235,7 @@ else
                             @if (Promotable(item))
                             {
                                 <button type="button" class="tide-triage-title tide-triage-title-btn" title="Promote to an article" disabled="@_busy"
-                                        @onclick:stopPropagation="true" @onclick="() => PromoteFromTitle(i)">@item.Title</button>
+                                        @onclick:stopPropagation="true" @onclick="async () => { PromoteFromTitle(i); await LeaveArrival(); }">@item.Title</button>
                             }
                             else if (item.Status == FeedItemStatus.Promoted && item.ArticleId is { } articleId)
                             {
@@ -388,6 +388,7 @@ else
         var was = _selected;
         Select(i);
         if (i != was) await Follow();
+        await LeaveArrival();
     }
 
     // The pane shows the newly selected item's kept text, or offers to read it. Hidden (opened by itself on a window too
@@ -813,6 +814,7 @@ else
     {
         var address = _sourcesTab ? "triage?tab=sources" : PageHref(_page);
         _addressPage = _sourcesTab ? 1 : _page;
+        _arrived = null;
         await JS.StopAsync("tideRows.remember", address);
     }
 
@@ -1118,6 +1120,10 @@ else
     private PrioritySuggestion? _suggested;
     private string? _focus;   // a tideTriage call that moves focus once the next render is on screen
 
+    // The item the address names (at=), and whether it opens that item's promote form (promote=true): what Arrive
+    // selected and opened. Null once the address names no item.
+    private (Guid Id, bool Promote)? _arrived;
+
     /// <summary>The focus call waiting for the next render (for the tests).</summary>
     internal string? PendingFocus => _focus;
 
@@ -1190,7 +1196,7 @@ else
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@_busy" aria-keyshortcuts="Enter"><span class="bi bi-pencil-square" aria-hidden="true"></span> @submit</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-stay" data-promote-stay disabled="@_busy" aria-keyshortcuts="Shift+Enter"
                         @onclick="() => SubmitPromote(stay: true)"><span class="bi bi-inbox" aria-hidden="true"></span> @stay</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-cancel" @onclick="CancelPromote">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-cancel" @onclick="CancelPromoteClicked">Cancel</button>
                 <span class="form-text m-0">Enter writes it, Shift+Enter keeps triaging, Esc cancels</span>
             </div>
         </form>;
@@ -1529,8 +1535,22 @@ else
             BuildLines();
         }
         SelectItem(at);
-        if (FilterValues.Flag(PromoteParam) && Current?.Row is { } row && row.Item.Id == at && Promotable(row.Item)) OpenPromote(row);
+        var promote = FilterValues.Flag(PromoteParam) && Current?.Row is { } row && row.Item.Id == at && Promotable(row.Item);
+        if (promote) OpenPromote(Current!.Row!);
         else _focus = "tideRows.focusSelected";
+        _arrived = (at, promote);
+    }
+
+    // Once the promote form the address opened closes, or another row is selected, the address names the row selected
+    // now, without the form, so a reload or a copied link shows the list as it was left rather than the form again.
+    private async Task LeaveArrival()
+    {
+        if (_arrived is not { } arrived || _sourcesTab) return;
+        var id = Current?.Row?.Item.Id;
+        if (id == arrived.Id && (!arrived.Promote || _promoting == arrived.Id)) return;
+        _arrived = id is { } now ? (now, false) : null;
+        _addressPage = _page;
+        await JS.StopAsync("tideRows.remember", Address(_status, _sourceId, _search, _sinceLast, id, id is null ? _selected : 0, _page, _cveFilter, _named, _older));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1870,6 +1890,7 @@ else
         {
             // The form has the keys (triage.js sends only Esc while it's open).
             if (action == "cancel") CancelPromote();
+            await LeaveArrival();
             StateHasChanged();
             return;
         }
@@ -1904,6 +1925,7 @@ else
             case "promote": await Act(TriageStep.Promote); break;
             case "restore": await Act(TriageStep.Restore); break;
         }
+        await LeaveArrival();
         StateHasChanged();
     }
 
@@ -2263,6 +2285,12 @@ else
         _promoting = null;
         _promotingGroup = null;
         _focus = "tideTriage.focusRow";
+    }
+
+    private async Task CancelPromoteClicked()
+    {
+        CancelPromote();
+        await LeaveArrival();
     }
 
     /// <summary>

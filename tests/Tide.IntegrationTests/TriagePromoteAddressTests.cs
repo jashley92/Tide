@@ -57,8 +57,13 @@ public class TriagePromoteAddressTests(ScriptedTideApp app) : IClassFixture<Scri
                 Source = source, Title = title, Url = "https://promote-address.example/1", UrlHash = "promote-address-1", Cves = "CVE-2026-7790",
                 PublishedAtUtc = at, FetchedAtUtc = at, Status = FeedItemStatus.New,
             };
+            var below = new FeedItem
+            {
+                Source = source, Title = "promote-address: a second, older report", Url = "https://promote-address.example/2", UrlHash = "promote-address-2",
+                PublishedAtUtc = at.AddMinutes(-1), FetchedAtUtc = at.AddMinutes(-1), Status = FeedItemStatus.New,
+            };
             db.Add(source);
-            db.Add(item);
+            db.AddRange(item, below);
             await db.SaveChangesAsync();
             id = item.Id;
         }
@@ -72,7 +77,12 @@ public class TriagePromoteAddressTests(ScriptedTideApp app) : IClassFixture<Scri
 
         // The address now: the last one the page wrote, or the one it was opened at if it wrote none.
         var scripts = (ScriptedTideApp.Scripts)r.Scope.ServiceProvider.GetRequiredService<IJSRuntime>();
-        var address = scripts.Sent("tideRows.remember") is [.., { } last] ? last : opened;
-        address.Should().NotContain("promote=true", "a reload or a copied link would open the cancelled promote form again");
+        string Address() => scripts.Sent("tideRows.remember") is [.., { } last] ? last : opened;
+        Address().Should().NotContain("promote=true", "a reload or a copied link would open the cancelled promote form again")
+            .And.Contain($"at={id}", "the item stays selected");
+
+        // J: the address follows the selection, so a reload doesn't take it back to the item the link named.
+        await r.Click(t => t.OnTriageKey("next"));
+        Address().Should().NotContain($"at={id}").And.NotContain("promote=true");
     }
 }
