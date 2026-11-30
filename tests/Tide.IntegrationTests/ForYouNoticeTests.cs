@@ -208,6 +208,28 @@ public class ForYouNoticeTests : IDisposable
     }
 
     [Fact]
+    public async Task AWithdrawnRotationRequest_NoLongerReadsAsALiveAskToThePartner()
+    {
+        await People();
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };   // to set the rotation up
+        var rotation = _db.Rotation();
+        await rotation.AddMemberAsync(Me, "Test Analyst");
+        await rotation.AddMemberAsync(Robin, "Robin");
+        var week = RotationService.WeekStart(_db.Clock.Today).AddDays(7);
+        await rotation.SetWeekAsync(week, Me);
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+
+        var change = await rotation.RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = week, GiveTo = week });
+        await _db.Rotation().CancelAsync(change.Id);   // the requester withdraws it before Robin answers
+
+        As(Robin, "Robin");
+        var shown = (await _db.ForYou().ListAsync()).Should().ContainSingle().Subject;
+        var unseen = await _db.ForYou().UnseenCountAsync();
+        (shown.Link is null || (unseen == 0 && shown.Seen)).Should().BeTrue(
+            $"there's nothing left to approve, yet it shows '{shown.Line}' linking to {shown.Link ?? "nothing"}, counted new: {unseen}");
+    }
+
+    [Fact]
     public async Task SeenIsEachPersonsOwn_OneByOneOrAll_AndTheCountFollows()
     {
         await People();
