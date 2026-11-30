@@ -635,6 +635,25 @@ public class ScorecardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ATagNamedNone_ListsItsOwnArticles_NotTheUntaggedOnes()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
+        var svc = _db.Scorecard();
+        var cat = await svc.AddCategoryAsync("Impact", null);
+        var none = await svc.AddTagAsync(cat, "None", null);
+        var tagged = await _db.Articles().CreateAsync("Tagged with None");
+        var form = ArticleForm.From((await _db.Articles().GetAsync(tagged))!);
+        form.TagIds = [none];
+        await _db.Articles().SaveAsync(form);
+        var untagged = await _db.Articles().CreateAsync("No tag at all");
+
+        var key = (await svc.ListAsync()).Single(c => c.Id == cat).Tags.Single().Key;
+        key.Should().Be("none-2", "\"none\" is the No-scorecard-tag filter value");
+        var page = await _db.Articles().PageAsync(new ArticleFilter { Tag = key }, ArticleSort.Written, true, 50);
+        page.Rows.Select(r => r.Id).Should().Equal([tagged], "the tag's own filter lists the article carrying it, not the ones with no tag");
+    }
+
+    [Fact]
     public async Task OnlyAnAdmin_ChangesTheScorecard()
     {
         var act = () => _db.Scorecard().AddCategoryAsync("x", null);
