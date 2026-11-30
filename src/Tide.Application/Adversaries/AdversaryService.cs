@@ -146,8 +146,13 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         var id = p.Id;
         var merged = p.MergedIntoId is { } into ? await db.Adversaries.Where(x => x.Id == into).Select(x => x.Name).FirstOrDefaultAsync(ct) : null;
         var tagged = (await db.ArticleAdversaries.AsNoTracking().Where(t => t.AdversaryId == id).Select(t => t.ArticleId).ToListAsync(ct)).ToHashSet();
+        // A merged profile's tags moved to the one it was merged into (MergeAsync), and a link of it tags that one: an article
+        // tagged there counts as tagged here, so it isn't offered as Tag the N (a click that would tag none).
+        var linked = p.MergedIntoId is not null && await LiveTargetAsync(db, id, ct) is { } target && target != id
+            ? [.. tagged, .. await db.ArticleAdversaries.AsNoTracking().Where(t => t.AdversaryId == target).Select(t => t.ArticleId).ToListAsync(ct)]
+            : tagged;
         var articles = Of(p, all, tagged)
-            .Select(a => new AdversaryArticle(a.Id, a.Title, a.On, a.Status, tagged.Contains(a.Id), a.Priority)).OrderByDescending(a => a.On).ToList();
+            .Select(a => new AdversaryArticle(a.Id, a.Title, a.On, a.Status, linked.Contains(a.Id), a.Priority)).OrderByDescending(a => a.On).ToList();
         var ids = articles.Select(a => a.Id).ToList();
         var actions = await db.Actions.AsNoTracking().Include(a => a.Team).Where(a => a.ArticleId != null && ids.Contains(a.ArticleId.Value)).ToListAsync(ct);
         var techniques = (await db.ArticleTechniques.AsNoTracking().Where(t => ids.Contains(t.ArticleId)).ToListAsync(ct))

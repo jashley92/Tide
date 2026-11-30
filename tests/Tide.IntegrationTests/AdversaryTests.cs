@@ -104,7 +104,9 @@ public class AdversaryServiceTests : IDisposable
 
         // Its tag moved to Scattered Spider; Tag the N would tag 0 and the offer would stay.
         (await _db.Adversaries().LinkAsync(libra, [article])).Should().Be(0);
-        (await _db.Adversaries().GetAsync(libra))!.Untagged.Should().BeEmpty("the article is already tagged with the profile it was merged into");
+        var detail = (await _db.Adversaries().GetAsync(libra))!;
+        detail.Untagged.Should().BeEmpty("the article is already tagged with the profile it was merged into");
+        detail.Articles.Should().ContainSingle(a => a.Id == article && a.Tagged, "it stays on the old name's timeline");
     }
 
     [Fact]
