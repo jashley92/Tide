@@ -260,13 +260,28 @@ public class WhatsNewTests
     public void TheBuiltInCatalog_HasV1161sNotes_AndNoHighlights_SoWhatsNewStaysOnV116()
     {
         var c = ReleaseNotesCatalog.Embedded;
-        c.Newest.Should().Be(V("1.16.1"));
         var v = c.Releases.Single(r => r.Version == V("1.16.1"));
         v.Notes.Should().Contain("-KeepAllUpgradeBackups").And.Contain("No migrations.");
         v.Highlights.Should().BeNull();
         var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
         c.Due(V("1.16.1"), V("1.16.0"), everyone).Should().BeEmpty("someone who saw 1.16.0's has nothing new to see");
         c.Due(V("1.16.1"), null, everyone).Single().Version.Should().Be(V("1.16.0"), "a new install still sees the latest highlights");
+    }
+
+    [Fact]
+    public void TheBuiltInCatalog_HasV117sHighlights_ForEveryGroup_AndItsFullNotes()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        c.Newest.Should().Be(V("1.17.0"));
+        var v = c.Releases.Single(r => r.Version == V("1.17.0"));
+        v.Notes.Should().Contain("HotScanIndexes").And.Contain("ActionLaneRank").And.Contain("ForYouNotices").And.Contain("reduced motion");
+        v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
+        v.Highlights.Sections[RoleGroup.Analysts].Should().Contain("Motion").And.Contain("For you");
+        v.Highlights.Sections[RoleGroup.Presenters].Should().Contain("READY");
+        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("three migrations");
+        v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Drag cards");
+        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
+        c.Due(V("1.17.0"), V("1.16.1"), everyone).Single().Version.Should().Be(V("1.17.0"), "someone who saw 1.16's sees 1.17.0's");
     }
 
     [Fact]

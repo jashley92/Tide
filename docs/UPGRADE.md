@@ -224,6 +224,97 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.17.0
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds three migrations, in this order: `ForYouNotices` (a
+`Notices` table for the For you bell), `ActionLaneRank` (a `LaneRank` column on `Actions`, the board's own order) and
+`HotScanIndexes` (the `FeedItems` status index also holds `SourceId`, and `Actions` gets a filtered index on
+`ClosedDate`). None of the earlier ones change. On a DbaApplies install, the DBA applies them first. No settings are
+added or renamed, and the deploy scripts are unchanged.
+
+**Behaves differently**
+- **More cloud addresses are refused.** Feeds, article fetches, enrichment and webhooks always refuse a cloud
+  platform's metadata or host service outside the link-local range (168.63.129.16, 100.100.100.200, 192.0.0.192,
+  `fd00:ec2::254`, `fd20:ce::254`), whether or not private networks are allowed. `192.0.0.0/24` and `192.88.99.0/24`
+  are refused as reserved, `198.18.0.0/15` counts as private, and a Teredo address is judged as the IPv4 address it
+  carries.
+- **The AI provider's redirects aren't followed.** A 3xx answer from `Ai:Endpoint` is reported as an error
+  (*The AI provider answered HTTP 302.*), so the key and the article text go only to the configured endpoint.
+- **The antiforgery cookie is marked Secure over HTTPS.** Behind a proxy that ends TLS and forwards plain HTTP without
+  forwarded headers, the request doesn't look like HTTPS, so the cookie stays as it was.
+- **A setting that can't be read no longer stops the site.** If a `Files` or `Audit` value in appsettings won't bind,
+  the removed-file purge and the audit archive log an error, count as off and read it again at their next 15-minute
+  poll. The activity file skips its write and tries again in 30 seconds.
+- **Configuration bundles carry the review rule** (it shows on Setting sources) and a turned-off query template. The
+  import preview warns when a bundle turns review off or loosens it, and a bundle with one scorecard tag key under
+  two categories imports.
+- **The API.** `GET /metrics` with no `to` ends on the current brief day, as `?to=today` does. `POST /metrics` without
+  a note keeps the day's saved note. A status `PATCH` that leaves an action open keeps its note on the history line,
+  and one to the status the action already has, with no note, changes nothing. A proposed address that's too long
+  once encoded is refused with a reason, and no source is made for it.
+- **Emails.** `{{` typed into an action's title, description or ticket link stays as typed in reminder and digest
+  emails instead of being filled in. The digest says how a cancelled or not-applicable action closed, and the
+  escalation ladder no longer emails a retired external team.
+- **Intake.** A feed whose links are relative (or an RSS `<link/>` left empty) no longer loses its items. A CVE id is
+  taken only with ASCII digits, and a KEV entry only when its `cveID` is wholly one. The daily feed-item prune
+  finishes however large the backlog is, and with intake off a pass no longer records a *Polling the sources* run.
+- **Notices are kept for 30 days once seen**, and 90 unseen. The reminder job's daily prune removes older ones. Like
+  reminder marks, they're per-person bookkeeping and aren't audited.
+
+**New**
+- **Motion and depth.** Live data moves like an instrument: corner brackets on hover, press and focus, a scan pass
+  on new and changed rows, rolling counts, a scan bar instead of a spinner for slow actions and pages, and charts
+  that sweep in once. Dialogs, menus and pickers unfold, the context rail lays on like a sheet, and toasts slip in.
+  The brief reads like paper: serif brief and slide titles, a *READY* stamp and a page turn in Present mode. *Promote
+  and keep triaging* sends the row into the sidebar's Articles count. Surfaces are raised with elevation, and numbers
+  are monospace. With reduced motion set in the system, nothing moves: changes fade instead.
+- **Drag cards on the board.** A card lifts, follows the pointer and settles where it's let go; Esc cancels and touch
+  drags after a hold. Each lane keeps the team's own order, for everyone. *Sort* (each person's choice) switches the
+  board to due date or priority.
+- **The For you bell.** In the top bar, for anyone who can work on actions or articles: a count and a panel of what's
+  addressed to them (an article handed to them, a review asked, an action assigned or handed to their team, a
+  rotation swap or cover asked or decided), and a toast as one arrives. *My notifications* › *In TIDE* turns the toast
+  off; the bell stays. Readers and visitors don't get one.
+- **`/` goes to the page's search box**, or the top bar's on a page without one. Help lists every page's keyboard
+  shortcuts.
+- **Search with no match says what to try**, and for someone who triages, how many new Triage items have the words,
+  with *Look in Triage*.
+
+**Changes**
+- **A brief is held while a send of it is out or unconfirmed.** Its articles, the day's numbers, its presenter, title
+  slide line and team note can't change, and Triage's *Undo* of a promote into it is refused.
+- **Triage**: *Undo* pressed while another step is saving waits and runs; a promote that never finished can be tried
+  again or put back; `O` or `Enter` straight after `J` opens the right item; *Poll now*, a new source's first poll and
+  a deleted draft update open Triage pages and the sidebar count; *Since last brief* follows a meeting held after the
+  page opened; an address and its punycode form are one item; filtered to nothing, it says the filters hide items
+  rather than *Inbox zero*; and `at=` links, *Likely used* and a cancelled promote form behave on reload.
+- **Briefs and meetings**: ending a meeting no longer carries articles onto a brief already held; undoing a removal
+  from a presented brief keeps its tick; a presented article stays Presented when an older editor tries to set it back;
+  a report removed from an article goes back to Triage; a past day's brief keeps its tab and edition in the address;
+  and Present's *Go to today's brief* opens the current brief day.
+- **Actions**: a colleague's change no longer moves the selection on the list or acts through a dialog left open on
+  another action; an open edit still saves after your own status move, *Take* or hunt result; *Edit* chosen again keeps
+  unsaved edits; hand-offs refused because a colleague got there first say so and leave the writer as it was; the
+  layout switch keeps another tab's default; and the escalation ladder's reminders can be turned off when it's the only
+  reminder.
+- **Rotation**: filling empty weeks keeps who presented held days and carries on after a taken-out analyst; the
+  calendar shows who presents on the last week's days after the month ends; and a decided or withdrawn request reads
+  right in the bell.
+- **Administration**: retiring a team keeps the stack products it owns, and retiring a source whose old items were
+  pruned retires it; saving one section on Sources keeps unsaved edits in the others, and a profile's *Watch* or
+  *Retire* keeps what's typed in its form; *Move up* and *Move down* on Scorecard and Metrics pass a hidden retired
+  item; a source with a corrected address or resumed polling polls on its own schedule, not the failure backoff;
+  holidays added by hand are held to 2000 to 2100, and imported names keep non-Latin letters and emoji whole.
+- **Search, reports and metrics**: Search keeps each section's page in the address; *Add an existing article* adds
+  only what the typed words find; indicator lookup counts every article; the month under way counts its next brief
+  day; a note on an imported metric value keeps the import; Trends starts a new period kind at its own range; a
+  scorecard tag named *None* or imported with capitals filters correctly; a STIX object keeps one created time; and
+  year-9999 dates no longer crash pages and CSVs.
+- **Faster on large sites.** The sidebar's new-item count (every navigation), Triage's tab tally, Workload and the
+  team digest read indexes instead of whole tables, and the article editor's *Similar articles* seeks by address hash.
+  On SQLite with 48,000 feed items, the count went from about 95 ms to 1.2 ms and the tally from 470 ms to 14 ms.
+- **The dark theme stays** when Actions or a library page puts its address right.
+
 ### v1.16.1
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
