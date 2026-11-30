@@ -89,6 +89,21 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AStatusChangeThatDoesntCloseTheAction_KeepsItsNoteOnTheHistoryLine()
+    {
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team });
+
+        (await _db.Api().UpdateActionAsync(number, new ApiActionUpdate("Blocked", null, "Waiting on vendor ticket CHG-4411"), null))!
+            .Status.Should().Be("Blocked");
+
+        await using var ctx = _db.Context();
+        var id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        (await ctx.ActionEvents.Where(e => e.ActionId == id).Select(e => e.Text).ToListAsync())
+            .Should().Contain(t => t.Contains("CHG-4411"), "the API takes a status and a note, and the note isn't thrown away");
+    }
+
+    [Fact]
     public async Task AProposedItem_LandsInNew_UnderASourceNamedForTheCaller()
     {
         var id = await _db.Api().ProposeAsync(new ApiProposal("Suspicious sign-ins from 203.0.113.9, CVE-2026-4242", "https://siem.example.org/alerts/77", "Rule 12 fired."));
