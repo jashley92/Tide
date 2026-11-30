@@ -1,5 +1,6 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -141,6 +142,61 @@ public partial class TriageSelectionTests(TideApp app) : IClassFixture<TideApp>
         Triage.Address(FeedItemStatus.New, null, null, sinceLast: false, null, 0, page: 2).Should().Be("triage?tab=new&page=2");
     }
 
+    // A target item behind a full page of newer ones in the same tab, linked to by `query` (the target's id filled in): the
+    // page that's opened, with the target the one row selected, and the address the page wrote.
+    private async Task Arrive(FeedItemStatus status, int fetchedDaysAgo, string query, Func<string, Task>? also = null)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var key = Guid.NewGuid().ToString("N");
+        var source = new Source { Name = "Arrival feed " + key, Url = $"https://arrival.example/{key}/feed" };
+        var now = DateTimeOffset.UtcNow;
+        var ahead = Enumerable.Range(0, Tide.Application.Intake.InboxFilter.PageSize + 1).Select(n => new FeedItem
+        {
+            Source = source, Status = status, Title = $"Arrival {Guid.NewGuid():N} ahead {n}", Url = $"https://arrival.example/{key}/{n}",
+            UrlHash = $"arrival-{key}-{n}", PublishedAtUtc = now.AddDays(1).AddMinutes(-n), FetchedAtUtc = now,
+        }).ToList();
+        var target = new FeedItem
+        {
+            Source = source, Status = status, Title = $"Arrival {key} target", Url = $"https://arrival.example/{key}/target",
+            UrlHash = $"arrival-{key}-target", PublishedAtUtc = now.AddDays(-20 - fetchedDaysAgo), FetchedAtUtc = now.AddDays(-fetchedDaysAgo),
+        };
+        db.Add(source);
+        db.AddRange(ahead);
+        db.Add(target);
+        await db.SaveChangesAsync();
+        try
+        {
+            await using var r = await ComponentHarness.RenderAsync<Triage>(app, "/" + string.Format(System.Globalization.CultureInfo.InvariantCulture, query, target.Id));
+            var html = await r.HtmlOnce("tide-triage-row");
+            RowTags(html).Should().ContainSingle(t => t.Contains(" selected")).Which
+                .Should().Contain($"aria-label=\"{target.Title}\"", "the link names this item, so the page that holds it opens with it selected");
+            if (also is not null) await also(html);
+        }
+        finally
+        {
+            var ids = ahead.Select(i => i.Id).Append(target.Id).ToList();
+            await db.FeedItems.Where(i => ids.Contains(i.Id)).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, FeedItemStatus.Duplicate));
+        }
+    }
+
+    [Fact]
+    public Task AnAtLink_ToAnItemPastNewsFirstPage_OpensThePageThatHoldsIt() =>
+        // The links with only at= (Our stack's "In triage now", the API's Location): a report published weeks ago but
+        // fetched just now.
+        Arrive(FeedItemStatus.New, 0, "triage?at={0}");
+
+    [Fact]
+    public Task AnAtLink_ToAnItemThatAgedIntoOlder_OpensOlder() =>
+        // The API's Location followed after the item has sat untouched for longer than New keeps it.
+        Arrive(FeedItemStatus.New, 30, "triage?at={0}",
+            html => { html.Should().Contain("Back to New", "the item is in Older, so Older is what's shown"); return Task.CompletedTask; });
+
+    [Fact]
+    public Task ThePromoteLink_ToAShortlistedItemPastTheFirstPage_OpensItsForm() =>
+        // The brief's Add article > Promote, on a Shortlisted tab longer than a page.
+        Arrive(FeedItemStatus.Shortlisted, 0, "triage?tab=shortlisted&at={0}&promote=true",
+            html => { html.Should().Contain("tide-promote-form", "the link asks for the item's promote form"); return Task.CompletedTask; });
     [GeneratedRegex("<li class=\"tide-triage-row[^>]*>")]
     private static partial Regex TriageRowTag();
 }

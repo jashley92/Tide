@@ -77,9 +77,11 @@ public sealed record PollResult(int New, int Seen, string? Error)
 /// <see cref="Older"/> (the New tab only) shows the items that aged out of New instead of those still in it.
 /// <see cref="Sort"/> <see cref="InboxSort.Likely"/> (New and Shortlisted) orders by what the team promoted before (EP-81).
 /// <see cref="Cves"/> keeps items naming a CVE (or a KEV-listed one), <see cref="Named"/> those naming a product on Our
-/// stack. <see cref="Page"/> is which <see cref="Take"/> rows of them, counting from 1.</summary>
+/// stack. <see cref="Page"/> is which <see cref="Take"/> rows of them, counting from 1. <see cref="At"/> asks instead for
+/// the page that holds that item, when the view has it (a link to one item: triage?at=).</summary>
 public sealed record InboxFilter(FeedItemStatus Status = FeedItemStatus.New, Guid? SourceId = null, string? Search = null, int Take = InboxFilter.PageSize,
-    DateTimeOffset? Since = null, bool Older = false, InboxSort Sort = InboxSort.Newest, int Page = 1, InboxCves Cves = InboxCves.All, bool Named = false)
+    DateTimeOffset? Since = null, bool Older = false, InboxSort Sort = InboxSort.Newest, int Page = 1, InboxCves Cves = InboxCves.All, bool Named = false,
+    Guid? At = null)
 {
     /// <summary>Rows on a page of the inbox.</summary>
     public const int PageSize = 50;
@@ -94,8 +96,11 @@ public enum InboxCves
 }
 
 /// <summary>A page of the inbox: its rows, how many items match in all, and which page it is (the last, when the one
-/// asked for is past the end).</summary>
-public sealed record InboxPage(IReadOnlyList<InboxRow> Rows, int Total, int Page);
+/// asked for is past the end). <see cref="AtOlder"/>: on the New tab, the <see cref="InboxFilter.At"/> item aged into Older.</summary>
+public sealed record InboxPage(IReadOnlyList<InboxRow> Rows, int Total, int Page)
+{
+    public bool AtOlder { get; init; }
+}
 
 /// <summary>
 /// Where a feed item overlaps what's already been covered: an article (and the first brief that briefed it, if any: one
@@ -727,6 +732,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         int total;
         Dictionary<Guid, Stack.StackEntry?> named;
         Dictionary<Guid, Likelihood?>? likely = null;
+        var atOlder = false;
+        // The page that holds the item asked for, when it's among these (in the order shown).
+        void PageOf(List<Guid> ids)
+        {
+            if (filter.At is { } at && ids.IndexOf(at) is >= 0 and var ix) page = ix / take + 1;
+        }
         if (light)
         {
             all = await Light(q).ToListAsync(ct);
@@ -735,6 +746,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             {
                 // Untouched items fold into Older after a while (never one naming what we run); what names it comes first.
                 var aged = await AgedAsync(db, all.Where(i => named[i.Id] is null).ToList(), AgeCutoff(), ct);
+                atOlder = filter.At is { } at && aged.Contains(at);
                 all = all.Where(i => aged.Contains(i.Id) == filter.Older).OrderBy(i => named[i.Id] is null).ToList();
             }
             var view = all;   // the New tab's "same CVE" looks across the view, past the two filters below
@@ -759,13 +771,20 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                     .ThenByDescending(i => likely[i.Id]?.Score ?? 0.5).ToList();
             }
             total = all.Count;
+            PageOf([.. all.Select(i => i.Id)]);
             page = Math.Min(page, Content.Words.Pages(total, take));
             pageItems = all.Skip((page - 1) * take).Take(take).ToList();
             all = view;
         }
         else
         {
-            total = await q.CountAsync(ct);
+            if (filter.At is null) total = await q.CountAsync(ct);
+            else
+            {
+                var ids = await q.Select(i => i.Id).ToListAsync(ct);
+                total = ids.Count;
+                PageOf(ids);
+            }
             page = Math.Min(page, Content.Words.Pages(total, take));
             all = pageItems = await Light(q.Skip((page - 1) * take).Take(take)).ToListAsync(ct);
             named = all.ToDictionary(i => i.Id, i => weRun(i.Title, i.Excerpt));
@@ -806,7 +825,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             Watching = watching[i.Id],
             Likely = likely?.GetValueOrDefault(i.Id),
         }).ToList();
-        return new InboxPage(rows, total, page);
+        return new InboxPage(rows, total, page) { AtOlder = atOlder };
     }
 
     // Each split among the items shown, noted on its newest report (where the group's line was): the latest split there.

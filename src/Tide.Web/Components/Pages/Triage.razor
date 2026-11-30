@@ -1396,11 +1396,18 @@ else
             _readingPref = prefs[UserPreferences.TriageReading];
             _toBrief = prefs[BriefTickPreference] == UserPreferences.On;
         }
+        var shown = (_page, _older);   // adopted: the page, or Older, the prerender read (an at= item's, a past-the-end page's last)
         Use(Asked());
         _ticking = Time.CreateTimer(_ => { if (_sourcesTab && !_disposed) _ = InvokeAsync(StateHasChanged); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         _page = _addressPage = TableView.PageFrom(PageParam);
         if (!adopted) _selected = RowSelection.From(RowParam);   // adopted, the row Arrive selected stays while it's read again
-        if (read) await Load();
+        if (read) await LoadArriving();
+        else if (shown != (_page, _older))
+        {
+            // The prerender couldn't write the address: the rows kept are of that page, and the address says so now.
+            (_page, _older) = shown;
+            await RememberTab();
+        }
         Arrive();
         await Follow();
         if (!_failed) PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
@@ -1439,7 +1446,17 @@ else
     // The page stays open when a link changes only the query. A pager link, or Back to another page, shows that page; a
     // link to another tab or filters (the sidebar's Triage from Dismissed, Back to before a tab was chosen) shows those,
     // from the page and row it names. The page's own moves write the address as they go, so they match what's shown.
-    protected override Task OnParametersSetAsync() => ShowAddress(Asked(), TableView.PageFrom(PageParam), RowParam);
+    protected override Task OnParametersSetAsync()
+    {
+        // The first call is for the address OnInitializedAsync just showed, at the page it turned to (an at= item's, or
+        // the last for one past the end) though the router still holds the page the address named.
+        if (!_paramsShown)
+        {
+            _paramsShown = true;
+            return Task.CompletedTask;
+        }
+        return ShowAddress(Asked(), TableView.PageFrom(PageParam), RowParam);
+    }
 
     // A link to the address the router last heard of (the sidebar's Triage after a tab was chosen on the page, a pager
     // link after J or K turned the page) leaves the query's values as they were, so OnParametersSetAsync isn't called:
@@ -1467,7 +1484,7 @@ else
             (_page, _addressPage, _selected) = (page, page, RowSelection.From(row));
             (_promoting, _promotingGroup, _attaching) = (null, null, false);
             _marks.Clear();
-            await Load();
+            await LoadArriving();
             Arrive();
             await Follow();
             return;
@@ -1658,6 +1675,19 @@ else
 
     private Task Load() => Load(null);
 
+    // While the list is read for an arrival from the address: the at= item, looked for past the page the address names,
+    // on the page (or in New's Older view) that holds it. A link with only at= (Our stack's rail, the API's Location, the
+    // brief's Promote) names no page.
+    private Guid? _seek;
+    private bool _paramsShown;
+
+    private async Task LoadArriving()
+    {
+        _seek = FilterValues.Id(AtParam);
+        try { await Load(); }
+        finally { _seek = null; }
+    }
+
     // Counts the reads started, so only the latest one's rows are shown.
     private int _loads;
 
@@ -1672,12 +1702,18 @@ else
         {
             var status = _status;
             var sourcesTab = _sourcesTab;
+            var inOlder = _older && status == FeedItemStatus.New;
+            var seek = _seek;
             // Read each time: a colleague may have held a meeting since the page opened, which moves "Since last brief",
             // its title and the KEV round-up's cutoff.
             _lastBriefAt = await Intake.LastBriefAtAsync();
             // The Sources tab shows no items: only the tab counts and the polled sources are read for it.
-            var page = sourcesTab ? new InboxPage([], 0, 1) : await Intake.InboxPageAsync(new InboxFilter(status, _sourceId, _search, Since: _sinceLast ? _lastBriefAt : null,
-                Older: _older && status == FeedItemStatus.New, Sort: _sort, Page: _page, Cves: _cveFilter, Named: _named));
+            var filter = new InboxFilter(status, _sourceId, _search, Since: _sinceLast ? _lastBriefAt : null,
+                Older: inOlder, Sort: _sort, Page: _page, Cves: _cveFilter, Named: _named, At: seek);
+            var page = sourcesTab ? new InboxPage([], 0, 1) : await Intake.InboxPageAsync(filter);
+            // Arriving at an item that aged into Older: Older's page that holds it.
+            var toOlder = page.AtOlder && !inOlder;
+            if (toOlder) page = await Intake.InboxPageAsync(filter with { Older = true });
             var rows = page.Rows;
             var missed = !sourcesTab && status == FeedItemStatus.New ? await Intake.MissedAsync() : [];
             var (counts, older) = await Intake.TallyAsync();
@@ -1696,10 +1732,12 @@ else
             // Only this page's items stay chosen, and only while they can still be decided: another page, tab or filter,
             // or a colleague's decision, lets them go (the selection bar says so).
             _picked.IntersectWith(_rows.Where(r => Promotable(r.Item.Status)).Select(r => r.Item.Id));
-            // A page past the end (an old link, or the list shrank under it) is the last one, and the address says so.
+            // A page past the end (an old link, or the list shrank under it) is the last one, and the address says so; so
+            // is the page, or Older, that holds the item an at= link names.
             var askedPage = _page;
             (_total, _page) = (page.Total, page.Page);
-            if (!sourcesTab && _page != askedPage) await RememberTab();
+            if (toOlder) _older = true;
+            if (!sourcesTab && (_page != askedPage || toOlder)) await RememberTab();
             _olderCount = !sourcesTab && status == FeedItemStatus.New ? older : 0;
             _readAt = reading;
             BuildLines();
