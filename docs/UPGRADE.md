@@ -224,6 +224,15 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.17.1
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
+
+**Changes**
+- **Shortlisted puts what we run first.** Items that name a product on Our stack come first, under *Matches what we
+  run*, and the rest follow under one *Everything else*, as on New. Before v1.17.0, Shortlisted kept time order and
+  drew an *Everything else* heading after each item we run; v1.17.0 drew no headings there at all.
+
 ### v1.17.0
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds three migrations, in this order: `ForYouNotices` (a
