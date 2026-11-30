@@ -224,6 +224,16 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.17.2
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
+
+**Fixes**
+- **Present mode turns the page back.** Going back a slide turns the page in as going on turns it away, instead of the
+  slide going blank and blinking in.
+- **The brackets no longer flash the scroll bar.** The corners that close in on a hovered or focused row or card, a card
+  landing and a Copy button that copied now close in by their offset, so they never make the page wider for a moment.
+
 ### v1.17.1
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
