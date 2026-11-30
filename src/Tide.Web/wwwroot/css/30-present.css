@@ -64,7 +64,10 @@ html:has(.tide-present), html:has(.tide-present) body { overflow: hidden; scroll
 /* The shade turning with the page (present.js): darkest at the edge that lifts. */
 .tide-slide > .tide-page-shade { grid-area: 1 / 1; z-index: 4; transform-origin: left center; pointer-events: none; opacity: 0; will-change: transform, opacity;
     background: linear-gradient(to left, rgb(0 0 0 / .45), rgb(0 0 0 / .08) 60%, transparent); }
-.tide-slide > .tide-slide-body.tide-page-over { position: relative; z-index: 3; background: var(--tide-slide-bg); }
+/* Turning in, the slide's own body is drawn as the copy turning away is: without its edge fades (a mask, redrawn every
+   frame of a 3D turn, left the page blank on some screens until it lay flat) and on a layer of its own. */
+.tide-slide > .tide-slide-body.tide-page-over { position: relative; z-index: 3; background: var(--tide-slide-bg); overflow: hidden;
+    -webkit-mask-image: none; mask-image: none; will-change: transform, opacity; }
 .tide-scrollfade.is-more-below { --tide-fade-bottom: 3.5em; }
 /* "More ↓": at the bottom of the slide while there's more below; and, for a follower who scrolled by hand, the way back
    to the presenter's place beside it. */
