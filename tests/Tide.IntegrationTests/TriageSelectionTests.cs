@@ -1,5 +1,6 @@
-using System.Text.RegularExpressions;
+﻿using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -139,6 +140,44 @@ public partial class TriageSelectionTests(TideApp app) : IClassFixture<TideApp>
     {
         Triage.Address(FeedItemStatus.New, null, null, sinceLast: false, null, 4, page: 2).Should().Be("triage?tab=new&page=2&row=4");
         Triage.Address(FeedItemStatus.New, null, null, sinceLast: false, null, 0, page: 2).Should().Be("triage?tab=new&page=2");
+    }
+
+    [Fact]
+    public async Task AnAtLink_ToAnItemPastNewsFirstPage_OpensThePageThatHoldsIt()
+    {
+        // The links with only at= (Our stack's "In triage now", the API's Location): an item that New's first page doesn't
+        // hold, a report published weeks ago but fetched just now, behind a full page of newer ones.
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var key = Guid.NewGuid().ToString("N");
+        var source = new Source { Name = "Arrival feed " + key, Url = $"https://arrival.example/{key}/feed" };
+        var now = DateTimeOffset.UtcNow;
+        var ahead = Enumerable.Range(0, Tide.Application.Intake.InboxFilter.PageSize + 1).Select(n => new FeedItem
+        {
+            Source = source, Title = $"Arrival {Guid.NewGuid():N} ahead {n}", Url = $"https://arrival.example/{key}/{n}",
+            UrlHash = $"arrival-{key}-{n}", PublishedAtUtc = now.AddDays(1).AddMinutes(-n), FetchedAtUtc = now,
+        }).ToList();
+        var target = new FeedItem
+        {
+            Source = source, Title = $"Arrival {key} target", Url = $"https://arrival.example/{key}/target",
+            UrlHash = $"arrival-{key}-target", PublishedAtUtc = now.AddDays(-20), FetchedAtUtc = now,
+        };
+        db.Add(source);
+        db.AddRange(ahead);
+        db.Add(target);
+        await db.SaveChangesAsync();
+        try
+        {
+            await using var r = await ComponentHarness.RenderAsync<Triage>(app, $"/triage?at={target.Id}");
+            var html = await r.HtmlOnce("tide-triage-row");
+            RowTags(html).Should().ContainSingle(t => t.Contains(" selected")).Which
+                .Should().Contain($"aria-label=\"{target.Title}\"", "the link names this item, so the page that holds it opens with it selected");
+        }
+        finally
+        {
+            var ids = ahead.Select(i => i.Id).Append(target.Id).ToList();
+            await db.FeedItems.Where(i => ids.Contains(i.Id)).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, FeedItemStatus.Duplicate));
+        }
     }
 
     [GeneratedRegex("<li class=\"tide-triage-row[^>]*>")]
