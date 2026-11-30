@@ -455,6 +455,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             .ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
         var tags = (await db.ScorecardTags.ToListAsync(ct)).DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+        // A new key is stored lower-case, as the app's own keys are: the Articles address lowercases tag and category, and
+        // SQLite compares them exactly, so "Phishing" would count on Trends while its Open in Articles list stayed empty.
         // A tag key is one tag whichever category carries it: a repeat under a later category is skipped, so the preview
         // (which adds nothing to tags) plans what the import does, and the import isn't refused as stale every time.
         var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -470,7 +472,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             changes.Add(new(ScorecardArea, c.Name, same ? BundleChangeKind.Unchanged : cat is null ? BundleChangeKind.Add : BundleChangeKind.Update));
             if (apply && !same)
             {
-                if (cat is null) db.ScorecardCategories.Add(categories[c.Key] = cat = new ScorecardCategory { Key = c.Key });
+                if (cat is null) db.ScorecardCategories.Add(categories[c.Key] = cat = new ScorecardCategory { Key = c.Key.ToLowerInvariant() });
                 cat.Name = c.Name;
                 cat.Description = c.Description;
                 cat.SortOrder = c.SortOrder;
@@ -505,7 +507,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             && tag.SortOrder == t.SortOrder && tag.IsRetired == t.IsRetired;
         changes.Add(new(ScorecardArea, item, same ? BundleChangeKind.Unchanged : tag is null ? BundleChangeKind.Add : BundleChangeKind.Update));
         if (!apply || same || cat is null) return;
-        if (tag is null) db.ScorecardTags.Add(tags[t.Key] = tag = new ScorecardTag { Key = t.Key });
+        if (tag is null) db.ScorecardTags.Add(tags[t.Key] = tag = new ScorecardTag { Key = t.Key.ToLowerInvariant() });
         tag.Category = cat;
         tag.CategoryId = cat.Id;
         tag.Name = t.Name;
