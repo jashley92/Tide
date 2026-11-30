@@ -193,7 +193,13 @@ window.tidePresent = (function () {
                 if (el) sizes.observe(el);
                 if (c) sizes.observe(c);
             }
-            if (el !== shown) fittedFor = '';
+            if (el !== shown) {
+                fittedFor = '';
+                if (edits) {
+                    edits.disconnect();
+                    if (el) edits.observe(el, { subtree: true, childList: true, attributes: true, characterData: true });
+                }
+            }
             shown = el;
             shownContent = c;
         }
@@ -265,6 +271,10 @@ window.tidePresent = (function () {
         page.classList.remove('tide-scrollfade', 'tide-page-over');   // a copy taken mid-turn would sit over the page turning in
         page.classList.add('tide-page-turning');
         slide.appendChild(page);
+        keepRoom(page, last.room);
+        // Its own height, as it was drawn: the slide no longer keeps the More pill's strip for it (30-present.css).
+        page.style.height = last.height + 'px';
+        page.style.alignSelf = 'start';
         if (last.top) page.scrollTop = last.top;   // (setting it lays the page out at once: only when it's needed)
         const at = function (deg) { return 'perspective(4000px) rotateY(' + (still ? 0 : deg) + 'deg)'; };
         // The page is solid paper while it turns, uncovering the next one by turning over until it's nearly edge on, and
@@ -276,7 +286,7 @@ window.tidePresent = (function () {
         const flat = { transform: at(0), opacity: 1 }, lifting = { transform: at(-20), opacity: 1, offset: lift };
         const turnedOver = { transform: at(-78), opacity: 1, offset: gone }, away = { transform: at(-90), opacity: 0 };
         const shade = still ? null : document.createElement('div');
-        const done = function () { page.remove(); if (shade) shade.remove(); now.classList.remove('tide-page-over'); };
+        const done = function () { page.remove(); if (shade) shade.remove(); now.classList.remove('tide-page-over'); keepRoom(now, null); };
         const play = function (el, frames, ease) {
             const opts = { duration: dur, easing: ts.token(ease), fill: 'backwards' };
             turning = el.animate(frames, opts);
@@ -305,11 +315,41 @@ window.tidePresent = (function () {
         // Both ways take the same easing, so turning back is the turn on played in reverse. An ease-out here (front-loaded)
         // had the page in from edge on to nearly flat in its first five frames, so it blinked in rather than turned.
         if (inward) {
+            const room = barRoom(now);
             now.classList.add('tide-page-over');
+            keepRoom(now, room);
             play(now, [away, turnedOver, lifting, flat], '--tide-ease-grab');
             return;
         }
         play(page, [flat, lifting, turnedOver, away], '--tide-ease-grab');
+    }
+
+    // A page turns clipped (a page that scrolls, turned in 3D, is drawn late or not at all), so it has no scroll bar while
+    // it turns. Without one it would be wider, and what wraps on it (a table's rows) would snap to new lines as it turns:
+    // the bar's room is kept as padding instead. Its room: the bar's width and the padding on that side; null with none.
+    function barRoom(el) {
+        const bar = el.offsetWidth - el.clientWidth;
+        return bar > 0 ? { bar: bar, pad: parseFloat(getComputedStyle(el).paddingRight) || 0 } : null;
+    }
+    function keepRoom(el, room) {
+        el.style.paddingRight = room ? (room.pad + room.bar) + 'px' : '';
+    }
+
+    // The page as it's drawn now, to turn when the slide changes (by then .NET has taken it away).
+    function capture(el) {
+        return { page: el.cloneNode(true), top: el.scrollTop, room: barRoom(el), height: el.offsetHeight };
+    }
+
+    // Anything changing on the page shown (a row marked reviewed, a status moved, its scroll bar coming) takes the copy
+    // again, once a frame at most, so the page that turns away is the page as it last was. Not while it's itself
+    // turning in: when that ends, the change it makes takes it.
+    let edits = null, retake = 0;
+    function onEdits() {
+        if (retake) return;
+        retake = requestAnimationFrame(function () {
+            retake = 0;
+            if (shown && shown.isConnected && !shown.classList.contains('tide-page-over') && lastPage) lastPage = capture(shown);
+        });
     }
 
     function settle() {
@@ -319,7 +359,7 @@ window.tidePresent = (function () {
         if (!el || sizeOf(el) === fittedFor) return;
         fit(el);
         fittedFor = sizeOf(el);
-        lastPage = { page: el.cloneNode(true), top: el.scrollTop };
+        lastPage = capture(el);
     }
 
     function onCardSizes(entries) {
@@ -518,6 +558,7 @@ window.tidePresent = (function () {
                 cardSizes = new ResizeObserver(onCardSizes);
             }
             children = new MutationObserver(function () { turn(); schedule(); });
+            edits = new MutationObserver(onEdits);
             if (document.fonts) document.fonts.ready.then(schedule, function () { /* fonts never settled: the next resize re-fits */ });
             schedule();
         },
@@ -529,7 +570,10 @@ window.tidePresent = (function () {
             document.removeEventListener('scroll', onScroll, true);
             document.removeEventListener('click', onClick);
             intents.forEach(function (n) { document.removeEventListener(n, onIntent, { capture: true, passive: true }); });
-            for (const o of [sizes, cardSizes, children]) if (o) o.disconnect();
+            for (const o of [sizes, cardSizes, children, edits]) if (o) o.disconnect();
+            if (retake) cancelAnimationFrame(retake);
+            edits = null;
+            retake = 0;
             if (frame) cancelAnimationFrame(frame);
             if (sendTimer) clearTimeout(sendTimer);
             sizes = null;

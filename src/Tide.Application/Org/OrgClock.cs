@@ -30,6 +30,10 @@ public sealed class OrgOptions
     /// <summary>Business days a Blocked action may go without an update before that slide asks about it (1 to 30).</summary>
     public int StaleBlockedDays { get; set; } = Actions.StaleLimits.DefaultBlockedDays;
 
+    /// <summary>When the meeting goes through the rest of its open actions after the ones that need review: Off (the
+    /// default), Every, or weekdays such as "Monday,Thursday" (<see cref="Actions.OpenActionsRoll"/>).</summary>
+    public string OpenActionsReview { get; set; } = Actions.OpenActionsRoll.OffValue;
+
     /// <summary>Days a page's "Show me around" link shows after a person's first sign-in, or after a release changed the
     /// page (1 to 90; <see cref="Operations.GuideLinkService"/>).</summary>
     public int GuideLinkDays { get; set; } = DefaultGuideLinkDays;
@@ -61,7 +65,7 @@ public sealed class OrgOptions
 public sealed class OrgClock : IDisposable
 {
     private sealed record Snapshot(TimeZoneInfo Zone, TimeOnly MeetingTime, string TeamName, bool ActionBesideSlide, Actions.StaleLimits Stale,
-        int GuideLinkDays, TimeOnly SentBy, TimeOnly PostedBy, int MeetingMinutes);
+        int GuideLinkDays, TimeOnly SentBy, TimeOnly PostedBy, int MeetingMinutes, Actions.OpenActionsRoll Roll);
 
     private readonly TimeProvider _time;
     private readonly IDisposable? _listening;
@@ -106,6 +110,9 @@ public sealed class OrgClock : IDisposable
     /// (<see cref="OrgOptions.StaleOpenDays"/>, <see cref="OrgOptions.StaleBlockedDays"/>).</summary>
     public Actions.StaleLimits StaleLimits => _now.Stale;
 
+    /// <summary>When the meeting goes through the rest of its open actions (<see cref="OrgOptions.OpenActionsReview"/>).</summary>
+    public Actions.OpenActionsRoll OpenActionsRoll => _now.Roll;
+
     /// <summary>Days a page's "Show me around" link shows (<see cref="OrgOptions.GuideLinkDays"/>).</summary>
     public int GuideLinkDays => _now.GuideLinkDays;
 
@@ -130,7 +137,7 @@ public sealed class OrgClock : IDisposable
         new(StaleDays(o.StaleOpenDays), StaleDays(o.StaleBlockedDays)),
         Math.Clamp(o.GuideLinkDays, OrgOptions.MinGuideLinkDays, OrgOptions.MaxGuideLinkDays),
         TimeOr(o.SentBy, OrgOptions.DefaultSentBy), TimeOr(o.PostedBy, OrgOptions.DefaultPostedBy),
-        Math.Clamp(o.MeetingMinutes, OrgOptions.MinMeetingMinutes, OrgOptions.MaxMeetingMinutes));
+        Math.Clamp(o.MeetingMinutes, OrgOptions.MinMeetingMinutes, OrgOptions.MaxMeetingMinutes), Actions.OpenActionsRoll.Parse(o.OpenActionsReview));
 
     // A server's time as given, or the default when it isn't one (a saved one always is: the page checks it).
     private static TimeOnly TimeOr(string? value, TimeOnly fallback) =>

@@ -225,6 +225,11 @@
 .tide-slide-open .tide-slide-next { font-weight: var(--tide-weight-semibold); }
 /* Where the slide has the room, the thing to do reads on one line, and the action and who have it wrap instead. */
 @container (min-width: 1000px) { .tide-slide-open .tide-slide-next { white-space: nowrap; } }
+/* The open actions review (Present): what the presenter records of each, in a row that wraps where the slide is narrow;
+   the update being written spans the row under it. Controls keep the page's size, not the slide's. */
+.tide-slide-roll-do { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; font-size: 1rem; }
+.tide-slide-roll-do :is(select, input[type=date]) { width: auto; min-width: 0; }
+.tide-slide-roll .tide-slide-roll-note td { border-top: 0; padding-top: 0; font-size: 1rem; }
 /* The wrap-up's three lists (not raised, who is doing what, not discussed): side by side where the slide has room for
    them, one under another where it hasn't. Each item's words wrap within its column. */
 .tide-wrap { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 15em), 1fr)); gap: .6em 2em; width: min(72em, 92cqw); margin: .6em auto 0; text-align: start; }

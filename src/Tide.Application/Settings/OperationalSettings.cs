@@ -27,6 +27,8 @@ public static class OperationalSettings
     /// meeting's "Needs an update" slide asks about it (<see cref="StaleLimits"/>): 1 to 30, 2 and 5 by default.</summary>
     public const string StaleOpenDays = "Org:StaleOpenDays";
     public const string StaleBlockedDays = "Org:StaleBlockedDays";
+    /// <summary>When the meeting goes through the rest of its open actions (<see cref="Actions.OpenActionsRoll"/>).</summary>
+    public const string OpenActionsReview = "Org:OpenActionsReview";
     // How long a page's Show me around link shows (OrgOptions.GuideLinkDays).
     public const string GuideLinkDays = "Org:GuideLinkDays";
     // How long the brief's meeting is meant to take (OrgOptions.MeetingMinutes).
@@ -136,6 +138,7 @@ public static class OperationalSettings
         [ActionBesideSlide] = Switch,
         [StaleOpenDays] = Number("Business days an open action may go without an update", StaleLimits.MinDays, StaleLimits.MaxDays),
         [StaleBlockedDays] = Number("Business days a blocked action may go without an update", StaleLimits.MinDays, StaleLimits.MaxDays),
+        [OpenActionsReview] = OpenActionsRoll.Normalize,
         [GuideLinkDays] = Number("Days a page's Show me around link shows", OrgOptions.MinGuideLinkDays, OrgOptions.MaxGuideLinkDays),
         [MeetingMinutes] = Number("The meeting's length in minutes", OrgOptions.MinMeetingMinutes, OrgOptions.MaxMeetingMinutes),
         [SentBy] = Time("The brief's sent-by time"),
@@ -239,6 +242,7 @@ public static class OperationalSettings
         s.Use(ActionBesideSlide, v => o.ActionBesideSlide = bool.Parse(v));
         s.Use(StaleOpenDays, v => o.StaleOpenDays = int.Parse(v, Invariant));
         s.Use(StaleBlockedDays, v => o.StaleBlockedDays = int.Parse(v, Invariant));
+        s.Use(OpenActionsReview, v => o.OpenActionsReview = v);
         s.Use(GuideLinkDays, v => o.GuideLinkDays = int.Parse(v, Invariant));
         s.Use(MeetingMinutes, v => o.MeetingMinutes = int.Parse(v, Invariant));
         s.Use(SentBy, v => o.SentBy = v);

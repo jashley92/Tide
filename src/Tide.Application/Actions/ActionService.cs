@@ -188,12 +188,15 @@ public sealed record OutstandingAction(ActionRow Row, int DaysLate, bool NoOneTo
     /// <summary>What its last update was, in short ("comment by Sam"), on the meeting's slide.</summary>
     public string? LastUpdate { get; init; }
 
+    /// <summary>"quiet 6 business days" since a person last updated it, or "updated today".</summary>
+    public string Quiet => QuietDays == 0 ? "updated today" : $"quiet {Words.Plural(QuietDays, "business day")}";
+
     /// <summary>Why the meeting looks at it, each reason it has: "escalated", "3 days late", "quiet 6 business days (Blocked)".</summary>
     public IReadOnlyList<string> Reasons => [.. new[]
     {
         Row.Escalated ? "escalated" : null,
         ActionSla.LateText(DaysLate),
-        Stale ? $"quiet {Words.Plural(QuietDays, "business day")}{(Row.Status == ActionStatus.Blocked ? " (Blocked)" : "")}" : null,
+        Stale ? $"{Quiet}{(Row.Status == ActionStatus.Blocked ? " (Blocked)" : "")}" : null,
     }.OfType<string>()];
 
     /// <summary>How pressing it is, for the meeting's order: escalated, then P1 and P2 overdue, then blocked and quiet too
@@ -1030,6 +1033,80 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // A Visitor, from a seat in that day's live meeting: its slide (MeetingAccess).
         if (!Briefs.MeetingAccess.SeatedOn(user, meetings, asOf)) RequireRead(user);
         await using var db = await dbs.CreateAsync(ct);
+        return await MeetingActions(db, asOf, ceiling, ct);
+    }
+
+    /// <summary>
+    /// The rest of the open actions, for the meeting's open actions review (<see cref="OpenActionsRoll"/>): every open
+    /// action not on <see cref="MeetingActionsAsync"/>'s slide (<paramref name="onReview"/>, as the caller just read it),
+    /// other than an external team's (which the meeting looks at only once it's overdue) or one raised from an article
+    /// above <paramref name="ceiling"/>. Soonest due first, those with no due date last; P1 first within a day. Each says
+    /// how long it's been quiet and what its last update was. Read lean: only what the slide shows.
+    /// </summary>
+    public async Task<IReadOnlyList<OutstandingAction>> MeetingRollAsync(DateOnly asOf, TlpLevel ceiling, IReadOnlyCollection<Guid> onReview,
+        CancellationToken ct = default)
+    {
+        if (!Briefs.MeetingAccess.SeatedOn(user, meetings, asOf)) RequireRead(user);
+        await using var db = await dbs.CreateAsync(ct);
+        var open = await db.Actions.AsNoTracking().WhereOpen().Where(a => !a.Team!.IsExternal && !onReview.Contains(a.Id)).Select(a => new
+        {
+            a.Id, a.Number, a.Title, a.Kind, a.Priority, a.TeamId, TeamName = a.Team!.Name, a.AssigneeId, a.AssigneeName, a.DueDate, a.Status,
+            a.ArticleId, a.CreatedAtUtc, a.EscalatedForDue,
+            Commented = a.Comments.Max(c => (DateTimeOffset?)c.AtUtc),
+            Updated = a.Events.Where(e => e.ByName != ReminderService.EscalatedBy).Max(e => (DateTimeOffset?)e.AtUtc),
+        }).ToListAsync(ct);
+        if (open.Count == 0) return [];
+        var rows = open.Select(a => new ActionRow(a.Id, a.Number, a.Title, a.Kind, a.Priority, a.TeamId, a.TeamName, a.AssigneeId, a.AssigneeName,
+            a.DueDate, a.Status, ActionOutcome.None, null, a.ArticleId, null, null, 0, a.CreatedAtUtc, EscalatedForDue: a.EscalatedForDue,
+            LastActivityUtc: LastActivity(a.Commented, a.Updated, a.CreatedAtUtc))).ToList();
+        var (tlpOf, nobodys) = await HoldingAsync(db, rows, ct);
+        rows = [.. rows.Where(r => tlpOf(r) is not { } t || t <= ceiling)
+            .OrderBy(r => r.DueDate is null).ThenBy(r => r.DueDate).ThenBy(r => r.Priority).ThenBy(r => r.Number)];
+        var said = await LastUpdatesAsync(db, rows, ct);
+        return [.. rows.Select(r => new OutstandingAction(r, ActionSla.DaysLate(r.DueDate, asOf), r.AssigneeId is null && nobodys.Contains(r.TeamId), tlpOf(r))
+        {
+            QuietDays = NeedsUpdate.QuietDays(clock.DayOf(r.LastActivityUtc ?? r.CreatedAtUtc), asOf, clock.Days),
+            LastUpdate = said.GetValueOrDefault(r.Id),
+        })];
+    }
+
+    /// <summary>The history line <see cref="MarkReviewedAsync"/> writes.</summary>
+    public const string ReviewedInMeeting = "Reviewed in the meeting: no change.";
+
+    /// <summary>
+    /// Records that the meeting went over an open action and nothing changed: a line in its history, by whoever is
+    /// presenting, which counts as an update (its quiet days start again). Whoever may comment on it may.
+    /// </summary>
+    public async Task MarkReviewedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        var a = await FindAsync(db, id, ct);
+        await RequireComment(db, a, ct);
+        if (!ActionItem.OpenStatuses.Contains(a.Status)) throw new ArgumentException("This action is closed.");
+        db.ActionEvents.Add(Event(user, a.Id, ReviewedInMeeting));
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>
+    /// Takes back <see cref="MarkReviewedAsync"/> (a click by mistake): its history line goes, while it's still the
+    /// action's latest, written by whoever takes it back. After anything else, it stays.
+    /// </summary>
+    public async Task UnmarkReviewedAsync(Guid id, CancellationToken ct = default)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        var a = await FindAsync(db, id, ct);
+        await RequireComment(db, a, ct);
+        var latest = await db.ActionEvents.Where(e => e.ActionId == a.Id).OrderByDescending(e => e.AtUtc).FirstOrDefaultAsync(ct);
+        var commented = await db.ActionComments.Where(c => c.ActionId == a.Id).MaxAsync(c => (DateTimeOffset?)c.AtUtc, ct);
+        if (latest is not { Text: ReviewedInMeeting } || latest.ByName != user.DisplayName || commented > latest.AtUtc)
+            throw new ArgumentException("Something else was recorded on it since, so it stays reviewed.");
+        db.ActionEvents.Remove(latest);
+        await db.SaveChangesAsync(ct);
+    }
+
+    // MeetingActionsAsync on a context the caller holds.
+    private async Task<OpenActionsReview> MeetingActions(IAppDbContext db, DateOnly asOf, TlpLevel ceiling, CancellationToken ct)
+    {
         var (limits, days) = (clock.StaleLimits, clock.Days);
         var external = (await db.Teams.AsNoTracking().Where(t => t.IsExternal).Select(t => t.Id).ToListAsync(ct)).ToHashSet();
         // Every open action, with only what deciding and ranking take (the full row's many counts are read for the few

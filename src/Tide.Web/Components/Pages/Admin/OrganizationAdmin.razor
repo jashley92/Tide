@@ -97,6 +97,29 @@
                 the holidays below don't count. 1 to 30.</div>
         </div>
         <div class="col-md-6">
+            <label class="tide-field-label" for="org-roll">Go through the other open actions</label>
+            <select id="org-roll" class="form-select form-select-sm tide-maxw-xs" @bind="RollWhen" aria-describedby="org-roll-help">
+                <option value="@RollOff">Never</option>
+                <option value="@RollEvery">At every meeting</option>
+                <option value="@RollDays">On these days</option>
+            </select>
+            @if (RollWhen == RollDays)
+            {
+                <div class="d-flex flex-wrap gap-3 mt-2" role="group" aria-label="The days to go through them">
+                    @foreach (var d in Tide.Application.Actions.OpenActionsRoll.Week)
+                    {
+                        var day = d;
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="org-roll-@day" checked="@RollOn.Contains(day)" @onchange="e => RollDay(day, e)" />
+                            <label class="form-check-label" for="org-roll-@day">@day</label>
+                        </div>
+                    }
+                </div>
+            }
+            <div class="form-text" id="org-roll-help">Lists the other open actions after Actions that need review, ten per slide. The
+                presenter can skip it for a meeting.</div>
+        </div>
+        <div class="col-md-6">
             <label class="tide-field-label" for="org-guide-link-days">Show me around links show for</label>
             <div class="input-group input-group-sm tide-maxw-xs">
                 <input id="org-guide-link-days" type="number" class="form-control" min="@OrgOptions.MinGuideLinkDays" max="@OrgOptions.MaxGuideLinkDays" step="1"
@@ -200,6 +223,26 @@
     internal string StaleOpen { get; set; } = "";
     internal string StaleBlocked { get; set; } = "";
 
+    // When the meeting goes through the other open actions (internal so a test can set it): never, every meeting, or
+    // on the days ticked (Org:OpenActionsReview).
+    internal const string RollOff = "off", RollEvery = "every", RollDays = "days";
+    internal string RollWhen { get; set; } = RollOff;
+    internal HashSet<DayOfWeek> RollOn { get; set; } = [];
+
+    private void RollDay(DayOfWeek day, ChangeEventArgs e)
+    {
+        if (e.Value is true) RollOn.Add(day);
+        else RollOn.Remove(day);
+    }
+
+    // As saved: on these days with none ticked is never.
+    private string RollValue => RollWhen switch
+    {
+        RollEvery => Tide.Application.Actions.OpenActionsRoll.EveryValue,
+        RollDays => Tide.Application.Actions.OpenActionsRoll.OnDays(RollOn).ToString(),
+        _ => Tide.Application.Actions.OpenActionsRoll.OffValue,
+    };
+
     // The days a page's Show me around link shows (internal so a test can set it), as typed.
     internal string GuideLinkDays { get; set; } = "";
 
@@ -286,6 +329,8 @@
         ActionBeside = Clock.ActionBesideSlide;
         (StaleOpen, StaleBlocked) = (Clock.StaleLimits.OpenDays.ToString(System.Globalization.CultureInfo.InvariantCulture), Clock.StaleLimits.BlockedDays.ToString(System.Globalization.CultureInfo.InvariantCulture));
         GuideLinkDays = Clock.GuideLinkDays.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        var roll = Clock.OpenActionsRoll;
+        (RollWhen, RollOn) = (roll.Every ? RollEvery : roll.IsOff ? RollOff : RollDays, [.. roll.Days]);
         MeetingMinutes = Clock.MeetingMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture);
         _zones = OperationalSettings.TimeZoneChoices(Zone);
         // A Windows id from the server (Eastern Standard Time) is shown as its IANA one, which is what's saved.
@@ -307,6 +352,7 @@
         [OperationalSettings.ActionBesideSlide] = ActionBeside ? "true" : "false",
         [OperationalSettings.StaleOpenDays] = StaleOpen,
         [OperationalSettings.StaleBlockedDays] = StaleBlocked,
+        [OperationalSettings.OpenActionsReview] = RollValue,
         [OperationalSettings.GuideLinkDays] = GuideLinkDays,
         [OperationalSettings.MeetingMinutes] = MeetingMinutes,
     };

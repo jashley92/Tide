@@ -336,6 +336,79 @@ else
                             }</div>
                     </div>
                 }
+                else if (RollPage(_slide) is { } rollPage)
+                {
+                    @* The rest of the open actions, a page at a time (ActionService.MeetingRollAsync): soonest due first. The
+                       presenter records what the room says of each: nothing changed (Reviewed, an update in its history), a
+                       short update (a comment), or a new status or due date. Team edition only. *@
+                    var rows = _roll.Skip(rollPage * OpenActionsRoll.PageSize).Take(OpenActionsRoll.PageSize).ToList();
+                    <div>
+                        <div class="tide-slide-kicker"><span>Open actions</span><span>&middot; team edition only</span>@if (RollSlides > 1) { <span>&middot; @(rollPage + 1) of @RollSlides</span> }</div>
+                        <h2>@RollTitle</h2>
+                        <table class="tide-slide-open tide-slide-roll">
+                            <thead><tr><th scope="col">Action</th><th scope="col">Who</th><th scope="col">Due</th><th scope="col">Last update</th>@if (CanRoll) { <th scope="col"><span class="visually-hidden">In the meeting</span></th> }</tr></thead>
+                            <tbody>
+                                @foreach (var o in rows)
+                                {
+                                    var id = o.Row.Id;
+                                    <tr @key="id">
+                                        <td><PriorityBadge Priority="o.Row.Priority" /> <ActionRef Number="o.Row.Number" Title="@o.Row.Title" Link="false" TitleClass="tide-slide-row-title" />@if (CanOpenAction)
+                                            {
+                                                var n = o.Row.Number;
+                                                <button type="button" class="tide-slide-row-open" aria-label="Open @Ui.ActionLabel(n), @o.Row.Title" data-card-opener="action:@n" @onclick="() => ShowAction(n)"></button>
+                                            }</td>
+                                        <td>@o.Row.TeamName <span class="tide-present-help">&middot; <HolderText Label="o.Holder" Short="true" Links="!_visitor" /> &middot; <span class="text-nowrap">@ActionService.StatusName(o.Row.Status)</span></span></td>
+                                        <td class="text-nowrap">@if (o.Row.DueDate is { } due)
+                                            {
+                                                @Ui.ShortDay(due)
+                                                @if (o.DaysLate > 0) { <span class="tide-slide-late"> &middot; @o.Late</span> }
+                                            }
+                                            else
+                                            {
+                                                <span class="tide-present-help">none</span>
+                                            }</td>
+                                        <td><span class="tide-slide-why">@o.Quiet</span>@if (o.LastUpdate is { } lastUpdate)
+                                            {
+                                                <span class="tide-slide-waited">last: @lastUpdate</span>
+                                            }</td>
+                                        @if (CanRoll)
+                                        {
+                                            var label = $"{Ui.ActionLabel(o.Row.Number)}, {o.Row.Title}";
+                                            <td class="tide-slide-roll-do">
+                                                <button type="button" class="btn btn-sm @(_rollReviewed.Contains(id) ? "btn-success" : "btn-outline-secondary")" disabled="@_busy"
+                                                        aria-pressed="@Ui.Aria(_rollReviewed.Contains(id))" aria-label="@($"Reviewed, no change: {label}")" @onclick="() => RollReviewed(o)"><span class="bi bi-check2" aria-hidden="true"></span> Reviewed</button>
+                                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" aria-expanded="@Ui.Aria(_rollNoteFor == id)"
+                                                        aria-label="@($"Add an update to {label}")" @onclick="() => ToggleRollNote(id)">Update&hellip;</button>
+                                                <select class="form-select form-select-sm" aria-label="@($"Status of {label}")" disabled="@_busy" @onchange="e => RollStatus(o, e)">
+                                                    @foreach (var st in ActionItem.OpenStatuses)
+                                                    {
+                                                        <option value="@st" selected="@(st == o.Row.Status)">@ActionService.StatusName(st)</option>
+                                                    }
+                                                </select>
+                                                <input type="date" class="form-control form-control-sm" aria-label="@($"Due date of {label}")" disabled="@_busy"
+                                                       value="@(o.Row.DueDate?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))" @onchange="e => RollDue(o, e)" />
+                                            </td>
+                                        }
+                                    </tr>
+                                    @if (CanRoll && _rollNoteFor == id)
+                                    {
+                                        <tr class="tide-slide-roll-note">
+                                            <td colspan="5">
+                                                <div class="d-flex gap-2" data-submit-scope>
+                                                    <input class="form-control form-control-sm" maxlength="2000" aria-label="@($"The update on {Ui.ActionLabel(o.Row.Number)}")"
+                                                           placeholder="Add an update" @bind="_rollNote" @bind:event="oninput" />
+                                                    <button type="button" class="btn btn-primary btn-sm" data-submit disabled="@(_busy || string.IsNullOrWhiteSpace(_rollNote))" @onclick="() => RollNote(o)">Add</button>
+                                                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => ToggleRollNote(id)">Cancel</button>
+                                                </div>
+                                            </td>
+                                        </tr>
+                                    }
+                                }
+                            </tbody>
+                        </table>
+                        <div class="tide-present-help mt-2">@Ui.Plural(_roll.Count, "open action"), soonest due first.</div>
+                    </div>
+                }
                 else if (_slide > NoteSlides && _slide <= NoteSlides + MetricsSlides)
                 {
                     var ms = MetricPlan[_slide - 1 - NoteSlides];
@@ -1076,6 +1149,15 @@ else
                             }
                     </section>
                 }
+                @if (InCharge && RollToday && _roll.Count > 0)
+                {
+                    @* The organization goes through the rest of the open actions at this meeting: the presenter can skip
+                       them for this one, for everyone (Org:OpenActionsReview sets which meetings). *@
+                    <div class="form-check form-switch mt-2">
+                        <input class="form-check-input" type="checkbox" role="switch" id="rail-roll-skip" checked="@RollSkipped" @onchange="ToggleRollSkip" />
+                        <label class="form-check-label" for="rail-roll-skip">Skip open actions today</label>
+                    </div>
+                }
                 @if (_slide > 0 && _slide < last)
                 {
                     <p class="tide-present-rail-next"><span class="tide-present-rail-next-label">Up next</span> @SlideTitle(edition, _slide + 1)</p>
@@ -1118,7 +1200,7 @@ else
                     </section>
                 }
                 </fieldset>
-                <p class="tide-present-help tide-present-rail-foot">@(RehearsalAsked ? "A rehearsal: these controls do nothing here." : "Only on your page: never on a follower's.")</p>
+                <p class="tide-present-help tide-present-rail-foot">@(RehearsalAsked ? "Rehearsal: these controls do nothing." : "Only you see this.")</p>
             </aside>
         }
 
@@ -1337,6 +1419,7 @@ else
         var brief = await BriefSvc.GetAsync(date);
         var metrics = brief is null ? null : await MetricsSvc.GetDayAsync(date);
         var open = brief is null ? OpenActionsReview.None : await ActionSvc.MeetingActionsAsync(date, teamMax);
+        var roll = brief is null ? [] : await ReadRoll(date, teamMax, open);
         var canCreate = CurrentUser.Has(Permission.WriteArticles);
         var canPresent = CurrentUser.Has(Permission.PresentBriefs);
         var (canWork, canNote) = (CurrentUser.Has(Permission.WorkActions), MeetingSvc.CanNote);
@@ -1349,17 +1432,17 @@ else
         var cves = brief is null ? new Dictionary<string, CveRecord>() : await CvesOf(brief);
         var stack = await StackOf(brief);
         if (Day != day) return;
-        DayRead = (publicMax, teamMax, brief, metrics, open, canCreate, teams, teamsByKind, actions, cves, canPresent, record, stack, canWork, canNote);
+        DayRead = (publicMax, teamMax, brief, metrics, open, canCreate, teams, teamsByKind, actions, cves, canPresent, record, stack, canWork, canNote, roll);
     }
 
     // What a read of the day sets, as one: the read and Adopt both go through it, so neither can miss a part.
     private (TlpLevel PublicMax, TlpLevel TeamMax, Brief? Brief, Tide.Application.Metrics.MetricDay? Metrics, OpenActionsReview Open, bool CanCreate,
         IReadOnlyList<Team> Teams, IReadOnlyDictionary<ActionKind, Guid> TeamsByKind, ILookup<Guid, EditionAction>? Actions,
         IReadOnlyDictionary<string, CveRecord> Cves, bool CanPresent, MeetingRecord Record, IReadOnlyDictionary<Guid, IReadOnlyList<StackProduct>> StackOf,
-        bool CanWork, bool CanNote) DayRead
+        bool CanWork, bool CanNote, IReadOnlyList<OutstandingAction> Roll) DayRead
     {
-        get => (_publicMax, _teamMax, _brief, _metrics, _open, _canCreate, _teams, _teamsByKind, _actions, _cves, _canPresent, _record, _stackOf, _canWork, _canNote);
-        set => (_publicMax, _teamMax, _brief, _metrics, _open, _canCreate, _teams, _teamsByKind, _actions, _cves, _canPresent, _record, _stackOf, _canWork, _canNote) = value;
+        get => (_publicMax, _teamMax, _brief, _metrics, _open, _canCreate, _teams, _teamsByKind, _actions, _cves, _canPresent, _record, _stackOf, _canWork, _canNote, _roll);
+        set => (_publicMax, _teamMax, _brief, _metrics, _open, _canCreate, _teams, _teamsByKind, _actions, _cves, _canPresent, _record, _stackOf, _canWork, _canNote, _roll) = value;
     }
 
     /// <summary>The key the prerender kept what it read under (<see cref="PrerenderHandoff"/>), for the interactive draw.</summary>
@@ -1433,7 +1516,8 @@ else
         // Back on the actions that need review (however this page came to it: a key, following, a reload): its rows are
         // read again, so what changed while it was off screen shows.
         var key = _brief is null ? null : SlideKey(_slide);
-        if (key == "open" && _drawnKey is not null && _drawnKey != "open") _ = InvokeAsync(RereadReview);
+        // So are the rest of the open actions, coming to their first page shown (not on paging through them).
+        if (_drawnKey is not null && (key == "open" && _drawnKey != "open" || IsRollKey(key) && !IsRollKey(_drawnKey))) _ = InvokeAsync(RereadReview);
         _drawnKey = key;
         if (!firstRender) return;
         // The elapsed time in the footer ticks once a minute. Started before the await below, so a page closed during it
@@ -1501,6 +1585,8 @@ else
             return shortName ? group ?? "Numbers" : "Numbers: " + (group ?? "all 0");
         }
         if (OpenSlides == 1 && n == OpenAt) return ReviewTitle;
+        if (RollPage(n) is { } rollPage)
+            return RollSlides == 1 ? RollTitle : shortName ? $"{RollTitle} {rollPage + 1}" : $"{RollTitle} ({rollPage + 1} of {RollSlides})";
         return ArticleAt(e, n) is not { } x ? "Wrap-up"
             : shortName ? $"{n - LeadSlides} · {FirstWords(x.Article.Title, 2)}" : $"{n - LeadSlides}. {x.Article.Title}";
     }
@@ -1571,6 +1657,77 @@ else
     /// <summary>The open actions slide's title, wherever it's named.</summary>
     internal const string ReviewTitle = "Actions that need review";
 
+    // The rest of the open actions (ActionService.MeetingRollAsync), in pages of OpenActionsRoll.PageSize straight after
+    // the actions that need review: on the team edition, at a meeting the organization goes through them at
+    // (Org:OpenActionsReview), unless the presenter skipped them for this one (the meeting's, so everyone's slides agree).
+    private IReadOnlyList<OutstandingAction> _roll = [];
+    internal IReadOnlyList<OutstandingAction> Roll => _roll;
+    private bool _rollSkippedHere;
+    private bool RollSkipped => _view?.RollSkipped ?? _rollSkippedHere;
+    private bool RollToday => TeamEdition && Clock.OpenActionsRoll.On(_date);
+    private int RollSlides => RollToday && !RollSkipped && _roll.Count > 0 ? Words.Pages(_roll.Count, OpenActionsRoll.PageSize) : 0;
+    private int RollAt => OpenAt + OpenSlides;
+
+    /// <summary>The open actions review's title, wherever it's named.</summary>
+    internal const string RollTitle = "Open actions";
+    private const string RollKey = "roll:";
+    private static bool IsRollKey(string? key) => key?.StartsWith(RollKey, StringComparison.Ordinal) == true;
+
+    // Which page of the open actions review slide n is (0 the first), if it's one.
+    private int? RollPage(int n) => RollSlides > 0 && n >= RollAt && n < RollAt + RollSlides ? n - RollAt : null;
+
+    // The rest of the open actions, when the organization goes through them at this day's meeting: those not on the
+    // actions that need review just read.
+    private async Task<IReadOnlyList<OutstandingAction>> ReadRoll(DateOnly date, TlpLevel teamMax, OpenActionsReview review) =>
+        Clock.OpenActionsRoll.On(date) ? await ActionSvc.MeetingRollAsync(date, teamMax, [.. review.Rows.Select(o => o.Row.Id)]) : [];
+
+    // Whether this page records what the room says of each of the rest of the open actions: the presenter's, in the
+    // meeting (a rehearsal changes nothing), able to comment on actions.
+    private bool CanRoll => InCharge && _readsTeam && (_canWork || _canCreate);
+
+    // What the room said of each in this meeting: reviewed (or changed); the one an update is being written for.
+    private readonly HashSet<Guid> _rollReviewed = [];
+    private Guid? _rollNoteFor;
+    private string _rollNote = "";
+
+    private void ToggleRollNote(Guid id)
+    {
+        _rollNoteFor = _rollNoteFor == id ? null : id;
+        _rollNote = "";
+    }
+
+    // Each records what the room said, marks the row done for this meeting (or not, taking a review back), and reads
+    // the list again.
+    private Task RollStep(OutstandingAction o, Func<Task> step, bool reviewed = true) => Run(async () =>
+    {
+        await step();
+        if (reviewed) _rollReviewed.Add(o.Row.Id);
+        else _rollReviewed.Remove(o.Row.Id);
+        await ReloadActionLists();
+    });
+
+    // Reviewed again takes it back (a click by mistake), while nothing else has been recorded on it since.
+    internal Task RollReviewed(OutstandingAction o) => _rollReviewed.Contains(o.Row.Id)
+        ? RollStep(o, () => ActionSvc.UnmarkReviewedAsync(o.Row.Id), reviewed: false)
+        : RollStep(o, () => ActionSvc.MarkReviewedAsync(o.Row.Id));
+
+    private Task RollNote(OutstandingAction o) => RollStep(o, async () =>
+    {
+        await ActionSvc.AddCommentAsync(o.Row.Id, _rollNote);
+        (_rollNoteFor, _rollNote) = (null, "");
+    });
+
+    private Task RollStatus(OutstandingAction o, ChangeEventArgs e) =>
+        Enum.TryParse<ActionStatus>(e.Value?.ToString(), out var status) && status != o.Row.Status
+            ? RollStep(o, () => ActionSvc.MoveAsync(o.Row.Id, o.Row.Status, status))
+            : Task.CompletedTask;
+
+    private Task RollDue(OutstandingAction o, ChangeEventArgs e) =>
+        DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out var due) && due != o.Row.DueDate
+            ? RollStep(o, () => ActionSvc.SetDueAsync(o.Row.Id, due))
+            : Task.CompletedTask;
+
     // The team's opening note has a slide of its own straight after the title, before the numbers: on the team edition,
     // when the note isn't blank (the edition carries it only then). Switching editions, or a colleague clearing the note,
     // takes it away; the slide shown stays on screen by its key.
@@ -1585,7 +1742,7 @@ else
     /// <summary>The actions that need review's slide, after the articles (when there's one: <see cref="OpenSlides"/>).</summary>
     private int OpenAt => _brief is null ? 0 : LeadSlides + Cut(_brief).Articles.Count + 1;
 
-    private int LastSlide => _brief is null ? 0 : Cut(_brief).Articles.Count + LeadSlides + OpenSlides + 1;
+    private int LastSlide => _brief is null ? 0 : Cut(_brief).Articles.Count + LeadSlides + OpenSlides + RollSlides + 1;
 
     private void Go(int n)
     {
@@ -1762,6 +1919,7 @@ else
         {
             _metrics = await MetricsSvc.GetDayAsync(_date);
             _open = await ActionSvc.MeetingActionsAsync(_date, _teamMax);
+            _roll = await ReadRoll(_date, _teamMax, _open);
             await LoadActions();
             _cves = await CvesOf(_brief);
             _stackOf = await StackOf(_brief);
@@ -1785,6 +1943,7 @@ else
     {
         var shown = SlideKey(_slide);
         _open = await ActionSvc.MeetingActionsAsync(_date, _teamMax);
+        _roll = await ReadRoll(_date, _teamMax, _open);
         await LoadActions();
         var at = SlideNamed(shown) ?? Math.Min(_slide, LastSlide);
         if (at == _slide && SlideKey(at) == shown && !Behind) return;
@@ -1822,7 +1981,7 @@ else
         _brief is null ? ""
         : n == 0 ? "title" : n <= NoteSlides ? NoteKey
         : n <= LeadSlides ? MetricPlan[n - 1 - NoteSlides].Key
-        : ArticleAt(Cut(_brief), n) is { } x ? ArticleKey(x.Article.Id) : OpenSlides == 1 && n == OpenAt ? "open" : "wrap";
+        : ArticleAt(Cut(_brief), n) is { } x ? ArticleKey(x.Article.Id) : OpenSlides == 1 && n == OpenAt ? "open" : RollPage(n) is { } page ? RollKey + (page + 1) : "wrap";
 
     // An article's slide key.
     private static string ArticleKey(Guid articleId) => "article:" + articleId;
@@ -1841,6 +2000,9 @@ else
         // A numbers or open actions slide this page doesn't have (the company-wide edition, or none left): the slide
         // in its place (the first article; the wrap-up), rather than whichever slide has its number.
         "open" => LastSlide,
+        // A page of the open actions review: the same page, or its last when there are fewer now; the wrap-up without it.
+        var k when k.StartsWith(RollKey, StringComparison.Ordinal) =>
+            RollSlides > 0 && int.TryParse(k[RollKey.Length..], out var page) ? RollAt + Math.Clamp(page, 1, RollSlides) - 1 : LastSlide,
         var k when k == Tide.Application.Metrics.MetricSlides.Key || k.StartsWith(Tide.Application.Metrics.MetricSlides.KeyPrefix, StringComparison.Ordinal)
             => Math.Min(NoteSlides + 1, LastSlide),
         "wrap" => LastSlide,
@@ -2300,6 +2462,7 @@ else
     private void ForgetMeeting()
     {
         (_brief, _metrics, _actions, _open, _record, _zoom, _attended) = (null, null, null, OpenActionsReview.None, MeetingRecord.None, null, false);
+        _roll = [];
         (_cves, _stackOf, _cut) = (new Dictionary<string, CveRecord>(), new Dictionary<Guid, IReadOnlyList<StackProduct>>(), null);
         _seat?.Dispose();
         (_seat, _seatTaken, _slide) = (null, false, 0);
@@ -3040,7 +3203,15 @@ else
 
     /// <summary>What comes after the articles, before the wrap-up, for the title slide: "2 actions that need review"; null
     /// when the wrap-up follows them.</summary>
-    private string? AfterArticles => OpenSlides > 0 ? Ui.Plural(_open.Overdue, "action that needs review", "actions that need review") : null;
+    private string? AfterArticles
+    {
+        get
+        {
+            var review = OpenSlides > 0 ? Ui.Plural(_open.Overdue, "action that needs review", "actions that need review") : null;
+            var rest = RollSlides > 0 ? Ui.Plural(_roll.Count, (review is null ? "" : "other ") + "open action") : null;
+            return review is null ? rest : rest is null ? review : $"{review} and {rest}";
+        }
+    }
 
 
     private Task HandsListDismissed() => InvokeAsync(() =>
@@ -3057,6 +3228,21 @@ else
     internal void Summon()
     {
         if (InCharge && _seat is not null && Meetings.Summon(_seat)) Refresh();
+    }
+
+    /// <summary>The rail's switch: skips the rest of the open actions at this meeting, or brings them back, for everyone
+    /// in it (the meeting's); in a rehearsal, for this page. The slide shown stays on screen, or what took its place.</summary>
+    internal void ToggleRollSkip()
+    {
+        if (!InCharge) return;
+        var shown = SlideKey(_slide);
+        if (_seat is not null && _view is not null)
+        {
+            if (!Meetings.SkipRoll(_seat, !RollSkipped)) return;
+            Refresh();
+        }
+        else _rollSkippedHere = !_rollSkippedHere;
+        Reslide(SlideNamed(shown) ?? Math.Min(_slide, LastSlide), shown);
     }
 
     internal void ToggleLock()

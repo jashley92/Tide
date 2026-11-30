@@ -111,6 +111,7 @@ public static class SettingsCatalog
         new("Organization", "A meeting's action opens beside the slide", OperationalSettings.ActionBesideSlide, EditedIn: OrganizationPage),
         new("Organization", "Needs an update: open actions, after business days", OperationalSettings.StaleOpenDays, EditedIn: OrganizationPage),
         new("Organization", "Needs an update: blocked actions, after business days", OperationalSettings.StaleBlockedDays, EditedIn: OrganizationPage),
+        new("Organization", "Open actions review: Off, Every meeting or weekdays", OperationalSettings.OpenActionsReview, EditedIn: OrganizationPage),
         new("Organization", "Show me around links: days shown", OperationalSettings.GuideLinkDays, EditedIn: OrganizationPage),
         new("Organization", "Brief sent by", OperationalSettings.SentBy, EditedIn: OrganizationPage),
         new("Organization", "SharePoint copy posted by", OperationalSettings.PostedBy, EditedIn: OrganizationPage),
