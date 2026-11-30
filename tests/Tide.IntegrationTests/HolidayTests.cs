@@ -59,6 +59,23 @@ public class HolidayTests : IDisposable
     }
 
     [Fact]
+    public async Task ACalendarFile_FoldedInsideAMultiByteLetter_KeepsTheNameWhole()
+    {
+        // RFC 5545 folds at 75 octets, which can fall inside a UTF-8 letter; unfolding comes before decoding.
+        const string name = "יום הכיפורים יום הכיפורים יום הכיפורים";
+        var summary = Encoding.UTF8.GetBytes("SUMMARY:" + name);
+        var cut = 75;
+        while ((summary[cut] & 0xC0) != 0x80) cut++;
+        var bytes = Encoding.UTF8.GetBytes("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270104\n")
+            .Concat(summary[..cut]).Concat(Encoding.UTF8.GetBytes("\n ")).Concat(summary[cut..])
+            .Concat(Encoding.UTF8.GetBytes("\nEND:VEVENT\nEND:VCALENDAR\n")).ToArray();
+
+        var result = await Holidays().ImportAsync(bytes);
+
+        result.Added.Select(h => (h.Date, h.Name)).Should().Equal((new DateOnly(2027, 1, 4), name));
+    }
+
+    [Fact]
     public async Task CopyingAYear_KeepsEachDateAndName_ForTheNextYear()
     {
         await Holidays().AddAsync(new DateOnly(2026, 12, 25), "Christmas Day");
