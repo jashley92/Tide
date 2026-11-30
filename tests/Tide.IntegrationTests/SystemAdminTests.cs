@@ -306,8 +306,13 @@ public class ConfigBundleServiceTests
              new BundleScorecardCategory("cat-b", "Cat B", null, 2, false, [new BundleScorecardTag("Phish", "Phish B", null, 1, false)])],
             []);
         var preview = await service.PreviewAsync(bundle);
-        await service.Invoking(s => s.ImportAsync(bundle, preview.Fingerprint(), acknowledged: true))
-            .Should().NotThrowAsync("nothing changed between the preview and the import");
+        preview.Changes.Single(c => c.Item == "Cat B › Phish B").Should().Match<BundleChange>(c =>
+            c.Kind == BundleChangeKind.Skipped && c.Detail == "the key is already used under Cat A");
+        var done = await service.ImportAsync(bundle, preview.Fingerprint(), acknowledged: true);
+        done.Fingerprint().Should().Be(preview.Fingerprint(), "nothing changed between the preview and the import");
+        await using var ctx = db.Context();
+        var tag = ctx.ScorecardTags.AsEnumerable().Single(t => string.Equals(t.Key, "phish", StringComparison.OrdinalIgnoreCase));
+        (tag.Key, tag.Name, tag.CategoryId).Should().Be(("phish", "Phish", ctx.ScorecardCategories.Single(c => c.Key == "cat-a").Id));
     }
 
     [Fact]
