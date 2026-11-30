@@ -295,6 +295,22 @@ public class ConfigBundleServiceTests
     }
 
     [Fact]
+    public async Task Import_ATagKeyUnderTwoCategories_PlansAsItsPreviewDid()
+    {
+        // A hand edit (or an install that kept "Phish" beside "phish") can carry one tag key under two categories.
+        // The import must plan what the preview showed, or every Import is refused as stale.
+        var (db, service, _) = Admin();
+        using var _db = db;
+        var bundle = new ConfigBundle(ConfigBundle.FormatName, 1, DateTimeOffset.UtcNow, "x", "dev", [], [], [],
+            [new BundleScorecardCategory("cat-a", "Cat A", null, 1, false, [new BundleScorecardTag("phish", "Phish", null, 1, false)]),
+             new BundleScorecardCategory("cat-b", "Cat B", null, 2, false, [new BundleScorecardTag("Phish", "Phish B", null, 1, false)])],
+            []);
+        var preview = await service.PreviewAsync(bundle);
+        await service.Invoking(s => s.ImportAsync(bundle, preview.Fingerprint(), acknowledged: true))
+            .Should().NotThrowAsync("nothing changed between the preview and the import");
+    }
+
+    [Fact]
     public async Task OnlyAnAdministrator_ExportsOrImports()
     {
         using var db = new TestDb();
