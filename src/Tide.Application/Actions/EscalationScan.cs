@@ -206,7 +206,7 @@ public sealed partial class ReminderService
         DateOnly today, CancellationToken ct)
     {
         var sent = 0;
-        var external = climbs.Where(c => c.Team.IsExternal && c.Team.RemindersOn && !string.IsNullOrWhiteSpace(c.Team.ContactEmail)).ToList();
+        var external = climbs.Where(c => c.Team.IsExternal && !c.Team.IsRetired && c.Team.RemindersOn && !string.IsNullOrWhiteSpace(c.Team.ContactEmail)).ToList();
         // The contacts' marks for today, read once: which the cadence already reminded about what.
         var remindedToday = await ContactMarksAsync(db, [.. external.Select(c => ContactKey(c.Action.Id, today, Hash(c.Team.ContactEmail!)))], ct);
         foreach (var team in climbs.Where(c => c.Team.IsExternal).GroupBy(c => c.Action.TeamId))
@@ -216,12 +216,13 @@ public sealed partial class ReminderService
     }
 
     // The contact has one reminder about an action a day: one its cadence already sent today is skipped, saying so, and
-    // the step is done all the same.
+    // the step is done all the same. A retired team is left out, as its cadence leaves it out (ExternalAsync).
     private async Task<int> RemindExternalAsync(IAppDbContext db, List<Climb> climbs, IReadOnlySet<string> remindedToday,
         IReadOnlyDictionary<Guid, string?> replies, TlpLevel ceiling, DateOnly today, CancellationToken ct)
     {
         var team = climbs[0].Team;
-        var why = !team.RemindersOn ? $"not reminded: {team.Name}'s reminders are off"
+        var why = team.IsRetired ? $"not reminded: {team.Name} is retired"
+            : !team.RemindersOn ? $"not reminded: {team.Name}'s reminders are off"
             : string.IsNullOrWhiteSpace(team.ContactEmail) ? $"not reminded: {team.Name} has no contact email" : null;
         foreach (var c in climbs.Where(c => why is not null || c.Action.NoReminders)) c.Say(why ?? "not reminded: its reminders are off");
         if (why is not null) return 0;
@@ -274,7 +275,8 @@ public sealed partial class ReminderService
     // One email per team to its escalation contact, listing its actions that reached such a step. Someone outside TIDE
     // may read it, so an external team's names no TIDE page; an internal team's links each request to its page. An
     // external team's contact, or any contact outside the organization, gets it held to the team edition's ceiling: a
-    // request marked above it is counted, not named (RequestsEmail), and its step is done all the same.
+    // request marked above it is counted, not named (RequestsEmail), and its step is done all the same. A retired
+    // external team's contact isn't copied, as its own reminders leave it out.
     private async Task<int> CopyContactsAsync(IAppDbContext db, List<Climb> climbs, IReadOnlyDictionary<Guid, string?> replies, TlpLevel ceiling,
         DateOnly today, CancellationToken ct)
     {
@@ -283,6 +285,11 @@ public sealed partial class ReminderService
         foreach (var batch in climbs.GroupBy(c => c.Action.TeamId))
         {
             var team = batch.First().Team;
+            if (team.IsExternal && team.IsRetired)
+            {
+                foreach (var c in batch) c.Say($"no escalation contact copied: {team.Name} is retired");
+                continue;
+            }
             if (string.IsNullOrWhiteSpace(team.EscalationEmail))
             {
                 foreach (var c in batch) c.Say($"no escalation contact to copy for {team.Name}");

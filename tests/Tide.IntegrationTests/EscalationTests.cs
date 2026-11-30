@@ -277,6 +277,23 @@ public class EscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task ARetiredExternalTeam_IsNotEmailedByTheLadder_AsItsOwnCadenceLeavesItOut()
+    {
+        var team = await External("Hosting");
+        var a = await Due(team, "Rotate the keys", Tuesday);
+        await _db.Teams().SetRetiredAsync(team, true);
+        await using (var ctx = _db.Context())
+            (await ctx.Teams.SingleAsync(t => t.Id == team)).IsRetired.Should().BeTrue("it owns an action, so it's kept and retired");
+
+        (await Climb(20, options: new ReminderOptions { ExternalReminders = { Enabled = true } })).Should().Be(0, "the cadence leaves a retired team out");
+        (await Climb(20, options: Ladder("before 2: remind, contact")))
+            .Should().Be(0, "the ladder leaves a retired team out too, not emailing its contact or its escalation contact");
+        _db.Email.Sent.Should().BeEmpty();
+        (await Escalations(a)).Should().Equal(
+            "Escalated, 2 business days before its due date: not reminded: Hosting is retired; no escalation contact copied: Hosting is retired.");
+    }
+
+    [Fact]
     public async Task AClimbStoppedPartway_KeepsTheStepsWhoseEmailWent_AndDoesntEmailThemAgain()
     {
         var one = await _db.Teams().AddExternalAsync(new ExternalTeamForm { ConfirmOutside = true, Name = "Network Engineering", ContactEmail = "network@network.example" });
