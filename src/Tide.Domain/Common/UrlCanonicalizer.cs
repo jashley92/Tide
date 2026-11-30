@@ -5,8 +5,8 @@ using System.Text;
 namespace Tide.Domain.Common;
 
 /// <summary>
-/// One address per story: the scheme and host lower-cased, default ports, fragments and tracking parameters (utm_*,
-/// fbclid, gclid and the like) removed, the remaining query sorted, and a trailing slash dropped. Two feeds linking the
+/// One address per story: the scheme and host lower-cased (a Unicode host in its punycode form), default ports,
+/// fragments and tracking parameters (utm_*, fbclid, gclid and the like) removed, the remaining query sorted, and a trailing slash dropped. Two feeds linking the
 /// same article with different tracking tags give the same address.
 /// </summary>
 public static class UrlCanonicalizer
@@ -33,8 +33,10 @@ public static class UrlCanonicalizer
             .Order(StringComparer.Ordinal)
             .ToList();
         var path = u.AbsolutePath.Length > 1 ? u.AbsolutePath.TrimEnd('/') : u.AbsolutePath;
+        // Uri.Host keeps a Unicode host as typed, so bücher.example and xn--bcher-kva.example would be two addresses.
+        var host = u.HostNameType == UriHostNameType.Dns ? u.IdnHost : u.Host;
         var port = u.IsDefaultPort ? "" : ":" + u.Port.ToString(CultureInfo.InvariantCulture);
-        var text = $"{u.Scheme}://{u.Host.ToLowerInvariant()}{port}{(path == "/" ? "" : path)}{(query.Count > 0 ? "?" + string.Join('&', query) : "")}";
+        var text = $"{u.Scheme}://{host.ToLowerInvariant()}{port}{(path == "/" ? "" : path)}{(query.Count > 0 ? "?" + string.Join('&', query) : "")}";
         return text.Length > 2000 ? null : text;
     }
 

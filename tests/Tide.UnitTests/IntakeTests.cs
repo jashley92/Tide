@@ -40,7 +40,12 @@ public class UrlCanonicalizerTests
 
     [Fact]
     public void HashOf_AUnicodeHostAndItsPunycodeForm_AreOneAddress() =>
-        UrlCanonicalizer.HashOf("https://bücher.example/x").Should().Be(UrlCanonicalizer.HashOf("https://xn--bcher-kva.example/x"));
+        UrlCanonicalizer.HashOf("https://BÜCHER.example/x").Should().Be(UrlCanonicalizer.HashOf("https://xn--bcher-kva.example/x"))
+            .And.Be(UrlCanonicalizer.HashOf("https://bücher.example/x"));
+
+    [Fact]
+    public void Canonicalize_KeepsAnIpv6HostInBrackets() =>
+        UrlCanonicalizer.Canonicalize("http://[::1]:8080/x").Should().Be("http://[::1]:8080/x");
 }
 
 public class TitleMatchTests
