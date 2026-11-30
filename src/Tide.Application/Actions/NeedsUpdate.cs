@@ -63,6 +63,7 @@ public static class NeedsUpdate
         if (line.Contains("due: ", StringComparison.Ordinal)) return "due date change";
         if (line.StartsWith("Handed from ", StringComparison.Ordinal)) return "hand-off";
         if (line.StartsWith("Update from ", StringComparison.Ordinal)) return "team update";
+        if (line == ActionService.ReviewedInMeeting) return "reviewed in the meeting";
         return "edit";
     }
 

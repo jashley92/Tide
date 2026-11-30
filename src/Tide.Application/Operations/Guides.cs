@@ -81,7 +81,7 @@ public static partial class Guides
                 "An action's number opens its card over the slide, or beside it if your organization has turned that on. Everyone following sees the card you open."),
             new("open", "open", Permission.PresentBriefs, ".tide-slide-body[data-slide-key=\"open\"] h2 || .tide-agenda-first",
                 "Actions that need review",
-                "After the articles, just before the wrap-up, open actions from any brief that are overdue, escalated or quiet too long get a slide, with the one thing the room can do for each. An external team's action is on it only once it's overdue."),
+                "After the articles, open actions that are overdue, escalated or quiet too long get a slide, with what the room can do for each. An external team's shows only once overdue. Other open actions can follow, ten per slide."),
             new("wrap", "wrap", Permission.PresentBriefs, ".tide-wrap-list h3 || .tide-wrap",
                 "The wrap-up",
                 "The last slide has three lists: recommended lines with no action yet, who is doing what, and the articles not marked discussed."),

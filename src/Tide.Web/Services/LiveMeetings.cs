@@ -18,11 +18,12 @@ public sealed record RaisedHand(string UserId, string Name, Guid? ArticleId, Dat
 /// open over an article's slide (team edition only): an Our stack product's, or the article's indicators. One of the two
 /// at most is open.
 /// <see cref="Scroll"/>: how far down their slide the presenter has scrolled, as a fraction of the way (0 the top, 1 the
-/// bottom), so a page that joins late lands where they are.
+/// bottom), so a page that joins late lands where they are. <see cref="RollSkipped"/>: the presenter skipped the open
+/// actions review for this meeting, so no one's slides have it.
 /// </summary>
 public sealed record LiveMeetingView(DateOnly Day, Guid BriefId, string PresenterId, string PresenterName, int Slide, int Summons,
     bool PresenterHere, bool CanTakeOver, IReadOnlyList<MeetingPerson> People, IReadOnlyList<RaisedHand> Hands, DateTimeOffset StartedAtUtc,
-    bool Locked = false, string? SlideKey = null, int? Action = null, MeetingCard? Card = null, double Scroll = 0)
+    bool Locked = false, string? SlideKey = null, int? Action = null, MeetingCard? Card = null, double Scroll = 0, bool RollSkipped = false)
 {
     public bool IsPresenter(string userId) => PresenterId == userId;
 
@@ -247,6 +248,14 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         if (m.Locked == locked) return false;
         m.Locked = locked;
         if (locked) BringBack(m);
+        return true;
+    });
+
+    /// <summary>The presenter skips the open actions review for this meeting, or brings it back, for everyone.</summary>
+    public bool SkipRoll(IMeetingSeat seat, bool skip) => Change(seat, presenter: true, (m, _) =>
+    {
+        if (m.RollSkipped == skip) return false;
+        m.RollSkipped = skip;
         return true;
     });
 
@@ -543,7 +552,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
             .ToList();
         return new LiveMeetingView(m.Day, m.BriefId, m.PresenterId, m.PresenterName, m.Slide, m.Summons,
             people.Any(p => p.UserId == m.PresenterId), CanTakeOver(m), people, m.Hands.Values.OrderBy(h => h.AtUtc).ToList(), m.StartedAtUtc,
-            m.Locked, m.SlideKey, m.Action, m.Card, m.Scroll);
+            m.Locked, m.SlideKey, m.Action, m.Card, m.Scroll, m.RollSkipped);
     }
 
     private void Notify(DateOnly day, Guid origin) => Together.Notify(Changed, new MeetingChange(day, origin));
@@ -570,6 +579,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         public string? SlideKey { get; set; }
         public int Summons { get; set; }
         public bool Locked { get; set; }
+        public bool RollSkipped { get; set; }
         public int? Action { get; set; }
         public MeetingCard? Card { get; set; }
 
