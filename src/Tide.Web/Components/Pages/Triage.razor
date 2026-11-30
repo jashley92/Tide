@@ -1404,6 +1404,7 @@ else
         Arrive();
         await Follow();
         if (!_failed) PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
+        if (!_disposed) Nav.LocationChanged += LinkFollowed;
     }
 
     // The tab and filters an address asks for, as they're shown: what the list is of.
@@ -1438,13 +1439,32 @@ else
     // The page stays open when a link changes only the query. A pager link, or Back to another page, shows that page; a
     // link to another tab or filters (the sidebar's Triage from Dismissed, Back to before a tab was chosen) shows those,
     // from the page and row it names. The page's own moves write the address as they go, so they match what's shown.
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync() => ShowAddress(Asked(), TableView.PageFrom(PageParam), RowParam);
+
+    // A link to the address the router last heard of (the sidebar's Triage after a tab was chosen on the page, a pager
+    // link after J or K turned the page) leaves the query's values as they were, so OnParametersSetAsync isn't called:
+    // the address the link names is shown from here. Whichever of the two comes first, the other then finds it shown.
+    private void LinkFollowed(object? sender, LocationChangedEventArgs e)
     {
-        var page = TableView.PageFrom(PageParam);
-        if (Asked() is var asked && asked != Shown)
+        var address = new Uri(e.Location);
+        if (!string.Equals(Nav.ToBaseRelativePath(address.GetLeftPart(UriPartial.Path)), "triage", StringComparison.OrdinalIgnoreCase)) return;
+        var values = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(address.Query);
+        string? Get(string name) => values.TryGetValue(name, out var v) ? v.ToString() : null;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            await ShowAddress(ViewOf(Get("tab"), Get("source"), Get("q"), Get("since"), Get("cve"), Get("named"), Get("older")),
+                TableView.PageFrom(Get("page")), Get(RowSelection.Param));
+            StateHasChanged();
+        });
+    }
+
+    private async Task ShowAddress(View asked, int page, string? row)
+    {
+        if (asked != Shown)
         {
             Use(asked);
-            (_page, _addressPage, _selected) = (page, page, RowSelection.From(RowParam));
+            (_page, _addressPage, _selected) = (page, page, RowSelection.From(row));
             (_promoting, _promotingGroup, _attaching) = (null, null, false);
             _marks.Clear();
             await Load();
@@ -2442,6 +2462,7 @@ else
     {
         _disposed = true;
         Polls.Changed -= PollsChanged;
+        Nav.LocationChanged -= LinkFollowed;
         _live?.Dispose();
         _marks?.Dispose();
         _tabMarks?.Dispose();
