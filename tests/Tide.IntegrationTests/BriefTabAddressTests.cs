@@ -30,13 +30,16 @@ public class BriefTabAddressTests(ScriptedTideApp app) : IClassFixture<ScriptedT
 
     // The address after a tab is picked: where the page navigated (outside a circuit that throws, saying where), or the
     // last one its scripts wrote, or the one it was opened at if it wrote none.
-    private static async Task<string> AfterPicking(ComponentHarness.Rendered<BriefPage> r, string key, string opened)
+    private static async Task<string> AfterPicking(ComponentHarness.Rendered<BriefPage> r, string key, string opened) =>
+        await After(r, p => (Task)typeof(BriefPage).GetMethod("SelectTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, [key])!, opened);
+
+    private static async Task<string> After(ComponentHarness.Rendered<BriefPage> r, Func<BriefPage, Task> pick, string opened)
     {
         var scripts = (ScriptedTideApp.Scripts)r.Scope.ServiceProvider.GetRequiredService<IJSRuntime>();
         var before = scripts.Sent("tideRows.remember").Count;
         try
         {
-            await r.Click(p => (Task)typeof(BriefPage).GetMethod("SelectTab", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, [key])!);
+            await r.Click(pick);
         }
         catch (NavigationException e) { return Uri.UnescapeDataString(e.Location); }
         var written = scripts.Sent("tideRows.remember");
@@ -60,6 +63,8 @@ public class BriefTabAddressTests(ScriptedTideApp app) : IClassFixture<ScriptedT
         await using (var r = await ComponentHarness.RenderAsync<BriefPage>(app, preview, new() { ["Day"] = $"{day:yyyy-MM-dd}" }))
         {
             (await r.HtmlOnce("aria-labelledby=\"brief-panel-tab-1\"")).Should().Contain("aria-labelledby=\"brief-panel-tab-1\"");
+            var shown = await After(r, p => (Task)typeof(BriefPage).GetMethod("Show", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, [Edition.Public])!, preview);
+            shown.Should().Contain("tab=company", "a narrow screen's reload should show the edition the person switched to");
             var address = await AfterPicking(r, "0", preview);
             address.Should().NotContain("tab=preview", "a reload or a copied link should open the running order the person picked");
         }
