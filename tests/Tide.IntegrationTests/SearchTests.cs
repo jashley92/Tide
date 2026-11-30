@@ -385,6 +385,113 @@ public class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Lookup_Indicator_OnMoreArticlesThanItLists_CountsThemAll_AndListsTheNewest()
+    {
+        const string domain = "shared-c2.example.com";
+        var many = SearchService.MaxSightings + 50;
+        var start = DateTimeOffset.UtcNow.AddDays(-400);
+        List<Article> articles;
+        await using (var db = _db.PlainContext())   // plain: the audit stamp would give every article the same time
+        {
+            articles = Enumerable.Range(0, many).Select(i => new Article
+            {
+                Title = $"Campaign {i}", AuthorId = "x", AuthorName = "X", CreatedAtUtc = start.AddHours(i),
+            }).ToList();
+            db.Articles.AddRange(articles);
+            db.ArticleIndicators.AddRange(articles.Select(a => new ArticleIndicator { ArticleId = a.Id, Type = IndicatorType.Domain, Value = domain }));
+            // The oldest, beyond the newest the list shows, is the one that was briefed and swept for it.
+            db.Briefs.Add(new Brief { BriefDate = new DateOnly(2025, 3, 3), Status = BriefStatus.Presented, Items = { new BriefItem { ArticleId = articles[0].Id } } });
+            await db.SaveChangesAsync();
+        }
+        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep", Kind = ActionKind.IocSweep, TeamId = team, ArticleId = articles[0].Id });
+
+        var lookup = (await Search().SearchAsync(domain, Once)).Indicator!;
+
+        lookup.Summary.Articles.Should().Be(many, "every article carrying it, not only the rows read for the list");
+        lookup.Summary.LastBriefed.Should().Be(new DateOnly(2025, 3, 3));
+        lookup.Summary.Actions.Should().Be(1);
+        lookup.Sweeping.Should().ContainSingle();
+        lookup.Sightings.Items.Should().NotContain(s => s.Related, "its own rows on articles not listed aren't another on its host");
+        lookup.Sightings.Total.Should().Be(many);
+        lookup.Sightings.Items.Select(s => s.Article.Id).Should().BeEquivalentTo(
+            articles.OrderByDescending(a => a.CreatedAtUtc).Take(SearchService.MaxSightings).Select(a => a.Id), "the newest are listed");
+    }
+
+    [Fact]
+    public async Task NothingMatching_CountsTheNewTriageItems_TriagesOwnSearchWouldFind_ForSomeoneWhoTriages()
+    {
+        await Article("Quarterly roundup");
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            var retired = new Source { Name = "Old feed", Url = "https://old.example.net/rss", IsRetired = true };
+            var now = DateTimeOffset.UtcNow;
+            FeedItem Item(Source s, string title, FeedItemStatus status) => new()
+            {
+                Source = s, Title = title, Url = $"https://{Guid.NewGuid():N}.example.net/", UrlHash = Guid.NewGuid().ToString("N"),
+                Status = status, PublishedAtUtc = now, FetchedAtUtc = now,
+            };
+            db.FeedItems.AddRange(Item(feed, "Loader hides in signed drivers", FeedItemStatus.New),
+                Item(feed, "Signed drivers abused again", FeedItemStatus.New),
+                Item(feed, "Loader hides in signed drivers, dismissed", FeedItemStatus.Dismissed),
+                Item(retired, "Loader hides in signed drivers, old feed", FeedItemStatus.New));
+            await db.SaveChangesAsync();
+        }
+
+        (await Search().SearchAsync("hides in signed")).InTriage.Should().Be(1, "the whole words, as Triage's box matches them, in new items of a source still read");
+        (await Search().SearchAsync("nothing like this")).InTriage.Should().Be(0);
+        (await Search().SearchAsync("roundup")).InTriage.Should().BeNull("something matched, so Triage isn't counted");
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Viewer };
+        (await Search().SearchAsync("hides in signed")).InTriage.Should().BeNull("a Viewer doesn't triage, and is told nothing of it");
+    }
+
+    [Fact]
+    public async Task NothingMatching_TheTriageCount_IsWhatItsLinkToTriagesNewTabShows_WhenTheItemAgedIntoOlder()
+    {
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            var aged = DateTimeOffset.UtcNow.AddDays(-10);   // untouched past Intake:AgeDays, so it's in Older
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = "Loader hides in signed drivers", Url = "https://aged.example.net/", UrlHash = Guid.NewGuid().ToString("N"),
+                Status = FeedItemStatus.New, PublishedAtUtc = aged, FetchedAtUtc = aged,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var r = await Search().SearchAsync("hides in signed");
+        // Search's "Look in Triage" opens triage?q=<words>, with older=true when InTriageOlder says the items are there.
+        var shown = (await _db.Intake().InboxPageAsync(new InboxFilter(Search: "hides in signed", Older: r.InTriageOlder))).Total;
+
+        r.InTriageOlder.Should().BeTrue("the one item for the words aged into Older");
+        r.InTriage.Should().Be(1).And.Be(shown, "the new items Search says Triage has for the words are the ones its link shows");
+    }
+
+    [Fact]
+    public async Task NothingMatching_TheTriageCount_IsOfTheNewTab_WhenSomeItemsAreStillInIt()
+    {
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Words feed", Url = "https://words.example.net/rss" };
+            FeedItem Item(string url, int daysAgo) => new()
+            {
+                Source = feed, Title = "Loader hides in signed drivers", Url = url, UrlHash = Guid.NewGuid().ToString("N"),
+                Status = FeedItemStatus.New, PublishedAtUtc = DateTimeOffset.UtcNow.AddDays(-daysAgo), FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-daysAgo),
+            };
+            db.FeedItems.AddRange(Item("https://aged.example.net/", 10), Item("https://fresh.example.net/", 0));
+            await db.SaveChangesAsync();
+        }
+
+        var r = await Search().SearchAsync("hides in signed");
+
+        r.InTriageOlder.Should().BeFalse("one item for the words is still in New, where the link goes");
+        r.InTriage.Should().Be(1).And.Be((await _db.Intake().InboxPageAsync(new InboxFilter(Search: "hides in signed"))).Total);
+    }
+
+    [Fact]
     public async Task Lookup_Cve_ListsItsArticles_AndSaysWhoIsOnIt()
     {
         var a = await Article("Firewall bug", cves: ["CVE-2026-12345"]);
@@ -816,6 +923,62 @@ public partial class SearchLookupPageTests(TideApp app) : IClassFixture<TideApp>
 
         // A viewer doesn't see Triage: nothing of it is named, and nothing is called unseen that someone might have.
         Summary(await Page(cve, Person("Viewer"))).Should().Be("Not on any article yet · no action raised");
+    }
+
+    [Fact]
+    public async Task NothingMatching_SaysWhatToTryNext_AndLinksTriage_WhenItHasTheWords()
+    {
+        var words = Unique("zebrafish");
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            var feed = new Source { Name = Unique("Words feed"), Url = $"https://{Unique("feed")}.example.net/rss" };
+            var now = DateTimeOffset.UtcNow;
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = $"Campaign {words} returns", Url = $"https://{Unique("item")}.example.net/", UrlHash = Unique("hash"),
+                Status = FeedItemStatus.New, PublishedAtUtc = now, FetchedAtUtc = now,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var analyst = Nothing(await Page(words));
+        analyst.Should().Contain("1 new item in Triage has it in the title or CVEs")
+            .And.Contain($"href=\"triage?q={Uri.EscapeDataString(words)}\"").And.NotContain("Every word must match", "one word");
+        var two = Nothing(await Page(words + " qqqq"));
+        two.Should().Contain("Every word must match").And.Contain("Nothing new in Triage has it either").And.NotContain("search-in-triage");
+
+        var viewer = Nothing(await Page(words, Person("Viewer")));
+        viewer.Should().NotContain("Triage", "a Viewer doesn't triage");
+    }
+
+    [Fact]
+    public async Task NothingMatching_LinksTriagesOlder_WhenTheItemsWithTheWordsAgedIntoIt()
+    {
+        var words = Unique("lungfish");
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            var feed = new Source { Name = Unique("Words feed"), Url = $"https://{Unique("feed")}.example.net/rss" };
+            var aged = DateTimeOffset.UtcNow.AddDays(-10);   // untouched past Intake:AgeDays
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = $"Campaign {words} returns", Url = $"https://{Unique("item")}.example.net/", UrlHash = Unique("hash"),
+                Status = FeedItemStatus.New, PublishedAtUtc = aged, FetchedAtUtc = aged,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Nothing(await Page(words)).Should().Contain("1 new item in Triage has it in the title or CVEs, untouched long enough to be in Older")
+            .And.Contain($"href=\"triage?q={Uri.EscapeDataString(words)}&older=true\"");
+    }
+
+    // The "Nothing matches" card and what follows it, as it reads.
+    private static string Nothing(string html)
+    {
+        var at = html.IndexOf("id=\"search-nothing\"", StringComparison.Ordinal);
+        at.Should().BeGreaterThan(-1, "the page says nothing matches");
+        return WebUtility.HtmlDecode(html[at..]);
     }
 
     [Fact]

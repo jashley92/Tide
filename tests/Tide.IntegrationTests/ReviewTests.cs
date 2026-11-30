@@ -117,6 +117,35 @@ public class ReviewTests : IDisposable
     [InlineData("", false)]
     public void Reviewers_AreThoseWhoseRolesWriteArticles(string roles, bool can) => ReviewService.CanWrite(roles).Should().Be(can);
 
+    // A review asked, commented on, resolved, decided or taken back is heard on the change feed, so the writer's editor,
+    // the reviewer's Today list and a presenter's brief page held for review update without a reload.
+    [Fact]
+    public async Task EachReviewStep_IsHeardOnTheChangeFeed()
+    {
+        await People();
+        var article = await Article();
+        var heard = new List<string>();
+        _db.Feed.Changed += c => { lock (heard) heard.Add(c.Topic); };
+
+        async Task Heard(string step, Func<Task> act)
+        {
+            lock (heard) heard.Clear();
+            await act();
+            lock (heard) heard.Should().NotBeEmpty($"{step} changes what the other person's open page shows");
+        }
+
+        var review = Guid.Empty;
+        await Heard("asking for a review", async () => review = await Reviews().AskAsync(article, Sam, null));
+        As(Sam, "Sam");
+        var comment = Guid.Empty;
+        await Heard("a comment", async () => comment = await Reviews().CommentAsync(review, "general", null, "Check the TLP."));
+        await Heard("resolving a comment", () => Reviews().ResolveAsync(comment));
+        await Heard("the decision", async () => await Reviews().DecideAsync(review, approve: true, [], await Read(article)));
+        As(Author, "Test Analyst");
+        var again = await Reviews().AskAsync(article, Sam, null);
+        await Heard("taking a request back", () => Reviews().WithdrawAsync(again));
+    }
+
     [Fact]
     public async Task AReview_IsAsked_Commented_Resolved_AndApproved_UntilTheArticleChanges()
     {
@@ -382,8 +411,9 @@ public class ReviewTests : IDisposable
         As(Sam, "Sam");
         await Reviews().DecideAsync(review, true, [], await Read(amber));
         As(Author, "Test Analyst");
-        await _db.Articles().SetStatusAsync(amber, ArticleStatus.Ready);
-        (await Reviews().GapsAsync(Day)).Select(g => g.Title).Should().Equal(["Open story"], "marking it Ready changes nothing the reviewer read");
+        // Presented at the meeting, it can't go back to Ready; setting the status it has still changes nothing the reviewer read.
+        await _db.Articles().SetStatusAsync(amber, ArticleStatus.Presented);
+        (await Reviews().GapsAsync(Day)).Select(g => g.Title).Should().Equal(["Open story"], "a status change changes nothing the reviewer read");
         team = await _db.Distribution().PlanAsync(Day, Edition.Team);
         (await _db.Distribution().SendAsync(team)).Status.Should().Be(SendStatus.Sent);
 

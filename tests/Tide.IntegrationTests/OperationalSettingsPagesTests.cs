@@ -349,6 +349,20 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         (await Saved(OperationalSettings.AdSelectors)).Should().EndWith(".promo-inline", "a selector the parser refuses isn't saved");
     }
 
+    // Each section has its own Save: saving one keeps what is typed, unsaved, in the others.
+    [Fact]
+    public async Task Sources_SavingOneSection_KeepsUnsavedEditsInTheOthers()
+    {
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
+        r.Component.Markers += "\nUnsaved marker phrase";
+        r.Component.IgnoredWords = "unsavedgroupword";
+
+        await r.Click(c => c.SaveAds());
+
+        r.Component.Markers.Should().EndWith("Unsaved marker phrase", "the sponsored list wasn't saved, and wasn't asked to be put back");
+        r.Component.IgnoredWords.Should().Be("unsavedgroupword", "the grouping words weren't saved, and weren't asked to be put back");
+    }
+
     [Fact]
     public async Task MetricImports_TurnsTheDropFolderOnAndOff()
     {

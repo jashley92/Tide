@@ -60,6 +60,41 @@ public sealed class ActionForm
         TeamId = a.TeamId, FromTeamId = a.TeamId, AssigneeId = a.AssigneeId, AssigneeName = a.AssigneeName, DueDate = a.DueDate, TicketRef = a.TicketRef,
         TicketUrl = a.TicketUrl, ArticleId = a.ArticleId, ParentId = a.ParentId,
     };
+
+    /// <summary>Carries an open edit onto the action as it is now, after the editor's own step on it (a status move, Take
+    /// it) moved its version: each field they haven't changed since <paramref name="opened"/> takes its value now, the ones
+    /// they changed stay theirs, and the version is the current one. False, with nothing changed, when a field they changed
+    /// was also changed to something else: that's a clash a save has to refuse.</summary>
+    public bool CarryOnto(ActionForm opened, ActionItem now)
+    {
+        if (Clashes(Title, opened.Title, now.Title) || Clashes(Description, opened.Description, now.Description)
+            || Clashes(Kind, opened.Kind, now.Kind) || Clashes(Priority, opened.Priority, now.Priority) || Clashes(TeamId, opened.TeamId, now.TeamId)
+            || Clashes(AssigneeId, opened.AssigneeId, now.AssigneeId) || Clashes(DueDate, opened.DueDate, now.DueDate)
+            || Clashes(TicketRef, opened.TicketRef, now.TicketRef) || Clashes(TicketUrl, opened.TicketUrl, now.TicketUrl)
+            || Clashes(ArticleId, opened.ArticleId, now.ArticleId) || Clashes(ParentId, opened.ParentId, now.ParentId))
+            return false;
+        Title = Carried(Title, opened.Title, now.Title);
+        Description = Carried(Description, opened.Description, now.Description);
+        Kind = Carried(Kind, opened.Kind, now.Kind);
+        Priority = Carried(Priority, opened.Priority, now.Priority);
+        TeamId = Carried(TeamId, opened.TeamId, now.TeamId);
+        if (AssigneeId == opened.AssigneeId) (AssigneeId, AssigneeName) = (now.AssigneeId, now.AssigneeName);
+        DueDate = Carried(DueDate, opened.DueDate, now.DueDate);
+        TicketRef = Carried(TicketRef, opened.TicketRef, now.TicketRef);
+        TicketUrl = Carried(TicketUrl, opened.TicketUrl, now.TicketUrl);
+        ArticleId = Carried(ArticleId, opened.ArticleId, now.ArticleId);
+        ParentId = Carried(ParentId, opened.ParentId, now.ParentId);
+        (FromTeamId, EditVersion) = (now.TeamId, now.EditVersion);
+        return true;
+    }
+
+    private static bool Same<T>(T a, T b) => EqualityComparer<T>.Default.Equals(a, b);
+
+    // Changed by the editor, and to something else meanwhile too.
+    private static bool Clashes<T>(T mine, T was, T theirs) => !Same(mine, was) && !Same(theirs, was) && !Same(theirs, mine);
+
+    // Left alone by the editor: its value now; changed by them: theirs.
+    private static T Carried<T>(T mine, T was, T theirs) => Same(mine, was) ? theirs : mine;
 }
 
 /// <summary>A row on an action list.</summary>
@@ -1777,7 +1812,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>
     /// Moves an action to a status. Closing it Done needs an outcome; a hunt or sweep closed Done needs one that says
-    /// what was found. Reopening clears the closure.
+    /// what was found. Reopening clears the closure. The status it already has, with no note (and, closed, the outcome it
+    /// has), changes nothing.
     /// </summary>
     public async Task SetStatusAsync(Guid id, ActionStatus status, ActionOutcome outcome, string? note, string? overLimitReason = null,
         CancellationToken ct = default)
@@ -1785,6 +1821,10 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (!Enum.IsDefined(status) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
+        // The status it has, with nothing new to say (no note, and when closed the outcome it has), changes nothing: no
+        // history line and the same edit version, so an edit opened before still saves (as a move to its own column).
+        if (a.Status == status && (!ActionItem.IsClosedStatus(status) || a.Outcome == outcome)
+            && ArticleService.CleanOrNull(note, 2000, multiline: true) is null) return;
         await RequireNoHitsOnRecordAsync(db, a, outcome, ct);
         var over = await OverLimit(db, a, status, overLimitReason, ct);
         var was = a.Status;
@@ -2132,7 +2172,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         a.EditVersion = Guid.NewGuid();
         var text = (lead is null ? "" : lead + " ") + $"Status: {StatusName(was)} → {StatusName(status)}";
         if (a.Outcome != ActionOutcome.None) text += $" ({OutcomeName(a.Outcome)})";
-        text += a.OutcomeNote is null ? "." : $": {a.OutcomeNote}";
+        // A note on a move that leaves it open isn't an outcome, but the line still says it (the API's status, with a note).
+        var said = ActionItem.IsClosedStatus(status) ? a.OutcomeNote : cleanNote;
+        text += said is null ? "." : $": {said}";
         var line = Event(user, a.Id, text);
         db.ActionEvents.Add(line);
         return line;
@@ -2206,7 +2248,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         comment.EditedAtUtc = DateTimeOffset.UtcNow;
         comment.EditedByName = user.DisplayName;
         comment.EditVersion = Guid.NewGuid();
-        db.ActionEvents.Add(Event(user, a.Id, $"{user.DisplayName} edited a comment from {comment.AtUtc.ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}."));
+        db.ActionEvents.Add(Event(user, a.Id, $"{user.DisplayName} edited a comment from {clock.DayOf(comment.AtUtc).ToString("MMM d", System.Globalization.CultureInfo.InvariantCulture)}."));
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
         {

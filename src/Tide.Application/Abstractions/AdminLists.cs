@@ -58,6 +58,20 @@ internal static class AdminLists
     }
 
     /// <summary>
+    /// Swaps <paramref name="item"/> with the next one <paramref name="shown"/> that way, <paramref name="by"/> places
+    /// away among those shown, and numbers the whole list from 0: a hidden one between them doesn't take a click to pass,
+    /// and stays where it was. Nothing changes when the item isn't shown or the move is past either end.
+    /// </summary>
+    public static void SwapAmong<T>(List<T> all, T? item, int by, Func<T, bool> shown, Action<T, int> setOrder) where T : class
+    {
+        var offered = all.Where(shown).ToList();
+        var at = item is null ? -1 : offered.IndexOf(item);
+        if (at < 0 || at + by < 0 || at + by >= offered.Count) return;
+        var from = all.IndexOf(item!);
+        Swap(all, from, all.IndexOf(offered[at + by]) - from, setOrder);
+    }
+
+    /// <summary>
     /// Swaps the item at <paramref name="at"/> with the one <paramref name="by"/> places away and numbers the list from 0.
     /// Nothing changes when either is off the list (a move past the end does nothing).
     /// </summary>

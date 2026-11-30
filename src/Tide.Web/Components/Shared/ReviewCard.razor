@@ -4,6 +4,9 @@
 @inject OrgClock Clock
 @inject ICurrentUser Me
 @inject PrerenderHandoff Handoff
+@inject ChangeFeed Feed
+@inject ChangeOrigin Origin
+@implements IDisposable
 
 @* EP-80: the article's review, in the editor's head as one line: "Review: <where it stands>" and the one thing to do
    next. The author asks a colleague (this week's presenter is suggested), sees where it stands, and resolves each
@@ -109,6 +112,19 @@
     private Guid _loadedFor;
     private Guid _loadedVersion, _loadedContent;
     private ElementReference _stateNote;
+
+    // The reviewer's decision or comment, or a request asked or taken back by someone else, redraws the line.
+    private LiveChanges? _live;
+
+    protected override void OnInitialized() =>
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Reviews, InvokeAsync, async _ =>
+        {
+            if (_loadedFor == default) return;
+            await Load();
+            StateHasChanged();
+        });
+
+    public void Dispose() => _live?.Dispose();
 
     protected override async Task OnParametersSetAsync()
     {

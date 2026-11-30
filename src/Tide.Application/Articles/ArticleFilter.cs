@@ -128,8 +128,6 @@ public sealed record ArticleFilter
     public static ArticleFilter FromQuery(Func<string, string?> get)
     {
         static string? Text(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
-        static DateOnly? Date(string? s) =>
-            DateOnly.TryParseExact(s?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
         var technique = ParseTechnique(get("technique"));
         return new ArticleFilter
         {
@@ -139,8 +137,8 @@ public sealed record ArticleFilter
                 ? author.Equals(Me, StringComparison.OrdinalIgnoreCase) ? Me : author
                 : null,
             Status = Enum.TryParse<ArticleStatus>(get("status"), ignoreCase: true, out var s) && Enum.IsDefined(s) ? s : null,
-            From = Date(get("from")),
-            To = Date(get("to")),
+            From = Org.AddressDay.Parse(get("from")),
+            To = Org.AddressDay.Parse(get("to")),
             Assessment = Text(get("assess"))?.ToLowerInvariant() switch
             {
                 "threat" => ArticleAssessment.Threat,

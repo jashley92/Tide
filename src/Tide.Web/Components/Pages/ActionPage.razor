@@ -513,9 +513,14 @@ else
             // Another action: its feed starts folded, and an edit form, comment draft or outcome prompt left open on the
             // last one goes, so it can't be saved, posted or confirmed on this one. The status control and the tool drawer
             // (its checklist, hunt and outreach panels) are keyed by the action, so they start afresh too (a half-written
-            // step, query or email included).
+            // step, query or email included). A dialog still open from the last one (Delete, Hand off, Split, or a
+            // confirm such as Take) is cancelled: its confirm acts on the action shown, which is now this one.
             if (_shownNumber != Number)
             {
+                _deleteDialog?.Cancel();
+                _handoffDialog?.Cancel();
+                _confirm?.Cancel();
+                _split?.Cancel();
                 _feedAll = false;
                 (_editing, _editingComment, _commentEdit, _comment, _prompting, _shot) = (null, null, null, null, false, null);
                 (_commentTheirs, _commentTheirsBy, _focusEditOf) = (null, null, null);
@@ -593,7 +598,7 @@ else
     private OverLimitDialog _overLimit = default!;
     private ConfirmDialog _handoffDialog = default!;
     private SplitDialog? _split;
-    private Guid _handTo;
+    private Guid _handTo, _handFrom;
     private string? _handWhy, _handError;
     private bool _turnRemindersOn;
 
@@ -607,7 +612,8 @@ else
 
     internal async Task StartHandoff()
     {
-        (_handTo, _handWhy, _handError, _turnRemindersOn) = (Guid.Empty, null, null, false);
+        // The team it's shown with as the dialog opens: a colleague's hand-off since then refuses this one, so theirs stands.
+        (_handTo, _handFrom, _handWhy, _handError, _turnRemindersOn) = (Guid.Empty, _detail!.Action.TeamId, null, null, false);
         await _handoffDialog.Ask($"Hand {Ui.ActionLabel(_detail!.Action.Number)} off", null, "Hand off", danger: false);
     }
 
@@ -619,7 +625,7 @@ else
         {
             var told = 0;
             var to = _teams.First(t => t.Id == _handTo);
-            if (!await _overLimit.RunAsync(async reason => told = await HandoffSvc.HandOffAsync(_detail!.Action.Id, _handTo, _handWhy ?? "", reason, _turnRemindersOn))) return false;
+            if (!await _overLimit.RunAsync(async reason => told = await HandoffSvc.HandOffAsync(_detail!.Action.Id, _handTo, _handWhy ?? "", reason, _turnRemindersOn, _handFrom))) return false;
             await Reload();
             Toasts.Show($"Handed to {to.Name}." + (to.IsExternal ? "" : told > 0 ? " They've been emailed." : ""));
             return true;
@@ -763,9 +769,10 @@ else
         return Task.CompletedTask;
     }
 
+    // Edit chosen again (More, the Next line, ?do=edit) while the edit card is open keeps what's typed in it.
     private Task Edit()
     {
-        StartEdit();
+        if (_editing is null) StartEdit();
         return Task.CompletedTask;
     }
 
@@ -868,7 +875,7 @@ else
         var who = LiveChanges.Who(changes);
         var status = _detail.Action.Status;
         var editing = _editingComment;
-        await Reload();
+        await Read(own: false);
         var edited = _detail?.Action.Comments.FirstOrDefault(c => c.Id == _editingComment);
         if (_detail is not null && ((_editing is not null && _detail.Action.EditVersion != _editing.EditVersion) || (_prompting && _detail.Action.Status != status)))
             _changedBy = who;
@@ -899,13 +906,25 @@ else
         _verbs?.Dispose();
     }
 
-    private async Task Reload()
+    // Re-reads the action after this page's own step on it.
+    private Task Reload() => Read(own: true);
+
+    private async Task Read(bool own)
     {
+        var shown = _detail?.Action.EditVersion;
         _changedBy = null;
         _detail = await ActionSvc.GetAsync(Number!.Value);
         _topic = _detail is null ? "" : ChangeFeed.Action(_detail.Action.Id);
         Derive();
         CloseEditOfGoneComment();
+        // The person's own step (a status move, Take it, a hunt result) moved the version under their open edit, which was
+        // up to date with what they saw: it isn't someone else's change, so the edit carries onto it and still saves.
+        // A field they changed that moved to something else too is a clash, said as a colleague's change is.
+        if (own && _editing is not null && _editBase is not null && _detail is { Action: var now } && _editing.EditVersion == shown && now.EditVersion != shown)
+        {
+            if (_editing.CarryOnto(_editBase, now)) _editBase = ActionForm.From(now);
+            else _changedBy = "Someone else";
+        }
     }
 
     private void OnPrompting(bool open) => _prompting = open;
@@ -913,7 +932,10 @@ else
     // The outcome prompt's move was refused: the action moved since it opened. The prompt stays, as an edit form does.
     private void OnStatusStale() => _changedBy ??= "Someone else";
 
-    internal void StartEdit() => _editing = ActionForm.From(_detail!.Action);
+    internal void StartEdit() => (_editing, _editBase) = (ActionForm.From(_detail!.Action), ActionForm.From(_detail.Action));
+
+    // The action as the open edit started from (moved on by the person's own steps), so a carry knows what they changed.
+    private ActionForm? _editBase;
 
     // Set once the action exists: a second click (a double-click) can still arrive before the page moves on.
     private bool _created;
@@ -1015,7 +1037,7 @@ else
         catch (StaleEditException ex)
         {
             // Someone changed it since: theirs is shown, and what was typed stays in the box to redo on top of it.
-            await Reload();
+            await Read(own: false);
             if (_editingComment == c.Id && _detail?.Action.Comments.FirstOrDefault(x => x.Id == c.Id) is { } now) ShowTheirs(now);
             Toasts.Error(ex.Message);
             return;

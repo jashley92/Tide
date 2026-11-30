@@ -23,7 +23,7 @@
 
 <div class="tide-card">
     <form class="d-flex gap-2 flex-wrap" role="search" @onsubmit="Go" @onsubmit:preventDefault="true">
-        <input id="search-q" class="tide-maxw-2xl form-control" type="search" maxlength="500" aria-label="Search"
+        <input id="search-q" class="tide-maxw-2xl form-control" type="search" data-find maxlength="500" aria-label="Search"
                placeholder='Words, "a phrase", A-12, an indicator or a CVE' @bind="_text" />
         <button class="btn btn-primary" type="submit"><span class="bi bi-search" aria-hidden="true"></span> Search</button>
     </form>
@@ -152,7 +152,24 @@ else if (_results is { Terms.Count: > 0 } r)
 
     @if (r.Empty)
     {
-        <div class="tide-card"><EmptyState Icon="bi-search" Title="@($"Nothing matches {r.Query}")" /></div>
+        @* What to try next: fewer words (every one must match), and Triage's inbox, which isn't searched here until an item
+           is promoted; counted for someone who triages (SearchResults.InTriage), and linked when it has some. *@
+        <div class="tide-card" id="search-nothing">
+            <EmptyState Icon="bi-search" Title="@($"Nothing matches {r.Query}")" Actions="@(r.InTriage > 0 ? InTriageLink(r.Query, r.InTriageOlder) : null)">
+                @if (r.Terms.Count > 1)
+                {
+                    <p class="mb-1">Every word must match: try fewer, or other words.</p>
+                }
+                @if (r.InTriage is > 0 and var inTriage)
+                {
+                    <p class="mb-0">@(inTriage == 1 ? "1 new item in Triage has" : $"{N(inTriage)}{(inTriage >= SearchService.MaxSightings ? "+" : "")} new items in Triage have") it in the title or CVEs@(r.InTriageOlder ? ", untouched long enough to be in Older" : ""). Feed items are searched here once they're promoted.</p>
+                }
+                else if (r.InTriage == 0)
+                {
+                    <p class="mb-0">Nothing new in Triage has it either. Feed items are searched here once they're promoted.</p>
+                }
+            </EmptyState>
+        </div>
     }
 
     @if (r.Articles.Items.Count > 0)
@@ -229,6 +246,17 @@ else if (_results is { Terms.Count: > 0 } r)
 @code {
     [SupplyParameterFromQuery(Name = "q")] public string? Q { get; set; }
 
+    // The page of each kind of hit, in the address (left out on page 1), so Back from a hit, a reload or a copied link
+    // opens the search on the pages the person left.
+    [SupplyParameterFromQuery(Name = "articles")] public int? ArticlesPage { get; set; }
+    [SupplyParameterFromQuery(Name = "actions")] public int? ActionsPage { get; set; }
+    [SupplyParameterFromQuery(Name = "stories")] public int? StoriesPage { get; set; }
+
+    private SearchPages AddressPages => FirstPages with
+    {
+        Articles = Math.Max(1, ArticlesPage ?? 1), Actions = Math.Max(1, ActionsPage ?? 1), Stories = Math.Max(1, StoriesPage ?? 1)
+    };
+
     /// <summary>The search shown, as a saved view keeps it: none before one is run.</summary>
     internal string? ShownQuery => SavedViewService.QueryOf(SavedViewPage.Search, [new("q", string.IsNullOrWhiteSpace(Q) ? null : Q.Trim())]);
 
@@ -254,8 +282,12 @@ else if (_results is { Terms.Count: > 0 } r)
     {
         _canOpenActions = CurrentUser.Has(Permission.ReadActions);
         // A render with the same words (the rail, a live change) keeps the results, or the failure; Search pressed again
-        // re-runs them (Go).
-        if (Q == _searched && (_results is not null || _failed)) return;
+        // re-runs them (Go). Back or Forward between pages of the same search reads that page in place.
+        if (Q == _searched && (_results is not null || _failed))
+        {
+            if (_results is not null && AddressPages != _pages) await Read(AddressPages);
+            return;
+        }
         await Run();
     }
 
@@ -267,7 +299,7 @@ else if (_results is { Terms.Count: > 0 } r)
         _query = null;
         (_withRelated, _withTravels) = (false, false);
         _takeable = new HashSet<Guid>();
-        _pages = FirstPages;
+        _pages = AddressPages;
         if (string.IsNullOrWhiteSpace(Q))
         {
             // A search still running for words asked before is dropped when it lands (q != Q), so it can't end the
@@ -279,11 +311,11 @@ else if (_results is { Terms.Count: > 0 } r)
         var q = Q;
         try
         {
-            var results = await SearchSvc.SearchAsync(q, _pages);
+            var (results, pages) = await SearchAt(q, _pages);
             // A newer search started while this one ran (another search from the box, Back): its results stand, not
             // these, which would show under its words.
             if (q != Q) return;
-            (_results, _forms) = (results, SearchText.AllForms(results.Terms));
+            (_results, _pages, _forms) = (results, pages, SearchText.AllForms(results.Terms));
             // The hunt query comes with the results, in the language the person chose last.
             if (results.Indicator is { } ind) await BuildQuery(ind);
             await ReadTakeable(q);
@@ -297,20 +329,43 @@ else if (_results is { Terms.Count: > 0 } r)
         finally { if (q == Q) _loading = false; }
     }
 
-    // Another page of one kind of hit: the search again at that page, in place (no "Searching…"). The other kinds stay
-    // on their pages.
+    // Another page of one kind of hit (a pager): read in place, then put in the address, a step Back can return from.
     internal async Task More(SearchPages pages)
+    {
+        if (await Read(pages)) Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?>
+        {
+            ["articles"] = PageInAddress(_pages.Articles), ["actions"] = PageInAddress(_pages.Actions), ["stories"] = PageInAddress(_pages.Stories),
+        }));
+    }
+
+    private static int? PageInAddress(int page) => page > 1 ? page : null;
+
+    // The search again at these pages, in place (no "Searching…"): whether it was read and still stands.
+    private async Task<bool> Read(SearchPages pages)
     {
         _more = true;
         var q = Q;
         try
         {
-            var results = await SearchSvc.SearchAsync(q, pages);
-            if (q != Q) return;   // a new search started meanwhile: its own results stand
-            (_results, _pages) = (results, pages);
+            var (results, read) = await SearchAt(q, pages);
+            if (q != Q) return false;   // a new search started meanwhile: its own results stand
+            (_results, _pages) = (results, read);
+            return true;
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _more = false; }
+    }
+
+    // The search at these pages; a page past the end (an old link, hits gone since) is read again at the last page.
+    private async Task<(SearchResults, SearchPages)> SearchAt(string? q, SearchPages pages)
+    {
+        var results = await SearchSvc.SearchAsync(q, pages);
+        var fit = pages with
+        {
+            Articles = Math.Min(pages.Articles, Pages(results.Articles)), Actions = Math.Min(pages.Actions, Pages(results.Actions)),
+            Stories = Math.Min(pages.Stories, Pages(results.Stories)),
+        };
+        return fit == pages ? (results, pages) : (await SearchSvc.SearchAsync(q, fit), fit);
     }
 
     // The same words again leave the address as it is, so no new parameters arrive: the search runs again here, for
@@ -395,7 +450,7 @@ else if (_results is { Terms.Count: > 0 } r)
         catch (StaleEditException ex) { Toasts.Error(ex.Message); }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _taking = false; }
-        await More(_pages);
+        await Read(_pages);
         await ReadTakeable(Q);
         StateHasChanged();
         if (_sweeps is not null) await _sweeps.FocusAsync();
@@ -433,10 +488,17 @@ else if (_results is { Terms.Count: > 0 } r)
             }
             @if (s.NewInTriage is > 0 and var inTriage)
             {
-                <span> &middot; <a href="@("triage?q=" + Uri.EscapeDataString(value))">@N(inTriage) new in triage</a></span>
+                <span> &middot; <a href="@TriageUrl(value, s.NewInTriageOlder)">@N(inTriage) new in triage@(s.NewInTriageOlder ? ", in Older" : "")</a></span>
             }
         }
     </p>;
+
+    // Nothing matched, and Triage's search box finds new items for the words: there, with them in its box.
+    private static RenderFragment InTriageLink(string words, bool older) =>
+        @<a id="search-in-triage" class="btn btn-outline-secondary btn-sm" href="@TriageUrl(words, older)"><span class="bi bi-inbox" aria-hidden="true"></span> Look in Triage</a>;
+
+    // Triage's New tab with the words in its box, or its Older view when the items found there have all aged into it.
+    private static string TriageUrl(string words, bool older) => "triage?q=" + Uri.EscapeDataString(words) + (older ? "&older=true" : "");
 
     // "2 actions open"; of more actions than are listed, the open ones among those listed are a least count.
     private static string ActionsSaid(LookupSummary s, bool more) =>

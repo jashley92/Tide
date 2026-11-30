@@ -30,6 +30,12 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     /// <summary>The most days one import or copy adds; more is surely the wrong file.</summary>
     public const int MaxPerImport = 100;
 
+    /// <summary>The years holidays are kept for; the page, a calendar import, a copy and a bundle all hold to them.</summary>
+    public const int FirstYear = 2000, LastYear = 2100;
+
+    /// <summary>Whether <paramref name="date"/> falls in a year holidays are kept for.</summary>
+    public static bool InKeptYears(DateOnly date) => date.Year is >= FirstYear and <= LastYear;
+
     /// <summary>The holidays, earliest first.</summary>
     public async Task<IReadOnlyList<Holiday>> ListAsync(CancellationToken ct = default)
     {
@@ -42,6 +48,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireAdmin();
         var clean = Name(name);
+        if (!InKeptYears(date)) throw new ArgumentException($"{date.Year} isn't a year TIDE keeps holidays for: give a date from {FirstYear} to {LastYear}.");
         if (WorkingDays.IsWeekend(date)) throw new ArgumentException($"{Day(date)} is a weekend, so it's a day off already.");
         await using var db = await dbs.CreateAsync(ct);
         if (await db.Holidays.AsNoTracking().FirstOrDefaultAsync(h => h.Date == date, ct) is { } there)
@@ -75,7 +82,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireAdmin();
         if (calendar.Length > MaxCalendarBytes) throw new ArgumentException(TooBig);
-        var text = Encoding.UTF8.GetString(calendar);
+        var text = Encoding.UTF8.GetString(Unfold(calendar));
         if (!text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("That isn't a calendar (.ics) file.");
         var (days, skipped) = ReadCalendar(text, clock.Zone);
         return await AddAllAsync(days, skipped, ct);
@@ -133,6 +140,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         var added = new List<Holiday>();
         foreach (var (date, name) in days.OrderBy(d => d.Date))
         {
+            if (!InKeptYears(date)) { skipped.Add($"{Day(date)} ({name}): {date.Year} isn't a year TIDE keeps holidays for."); continue; }
             if (have.TryGetValue(date, out var there)) { skipped.Add($"{Day(date)}: already a holiday ({there})."); continue; }
             if (WorkingDays.IsWeekend(date)) { skipped.Add($"{Day(date)} ({name}): a weekend."); continue; }
             if (briefed.Contains(date)) { skipped.Add($"{Day(date)} ({name}): it has a brief already."); continue; }
@@ -146,6 +154,21 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         await LoadAsync(db, clock, ct);
         if (skipped.Count > MaxSkippedShown) skipped = [.. skipped.Take(MaxSkippedShown), $"…and {skipped.Count - MaxSkippedShown} more."];
         return new HolidayImport(added, skipped);
+    }
+
+    // RFC 5545 folds long lines at 75 octets, which can fall inside a multi-byte UTF-8 letter, so a line break (CRLF,
+    // LF or CR) and the space or tab after it are dropped from the bytes before they are decoded.
+    internal static byte[] Unfold(byte[] calendar)
+    {
+        var bytes = new List<byte>(calendar.Length);
+        for (var i = 0; i < calendar.Length; i++)
+        {
+            var end = calendar[i] == '\r' && i + 1 < calendar.Length && calendar[i + 1] == '\n' ? i + 1
+                : calendar[i] is (byte)'\r' or (byte)'\n' ? i : -1;
+            if (end >= 0 && end + 1 < calendar.Length && calendar[end + 1] is (byte)' ' or (byte)'\t') i = end + 1;
+            else bytes.Add(calendar[i]);
+        }
+        return [.. bytes];
     }
 
     // The all-day events of an iCalendar text (RFC 5545): lines are unfolded, each VEVENT's properties gathered, and then
@@ -198,7 +221,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
             skipped.Add($"{name}: it repeats, and a repeating event's dates aren't listed. Add them by hand.");
             return;
         }
-        if (start.Year is < 2000 or > 2100)
+        if (!InKeptYears(start))
         {
             skipped.Add($"{name}: {start.Year} isn't a year TIDE keeps holidays for.");
             return;
@@ -232,7 +255,13 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         return clean;
     }
 
-    private static string Trimmed(string name) => name.Length > Holiday.MaxName ? name[..Holiday.MaxName].TrimEnd() : name;
+    // Not cutting a surrogate pair in two, which would save a replacement character.
+    private static string Trimmed(string name)
+    {
+        if (name.Length <= Holiday.MaxName) return name;
+        var cut = char.IsHighSurrogate(name[Holiday.MaxName - 1]) ? Holiday.MaxName - 1 : Holiday.MaxName;
+        return name[..cut].TrimEnd();
+    }
 
     private static string Day(DateOnly d) => d.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture);
 

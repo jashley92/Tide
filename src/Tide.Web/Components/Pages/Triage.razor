@@ -65,7 +65,7 @@ else
 <FilterBar Pills="Pills" Filters="Defs" Active="Narrowed" OnChanged="Refilter" OnClear="ClearFilters"
            Count="@(_loaded && _rows.Count > 0 ? CountText : null)">
     <Search>
-        <input class="tide-maxw-sm form-control form-control-sm" maxlength="200" placeholder="Search titles and CVEs" aria-label="Search" @bind="_search" @bind:event="oninput" @bind:after="SearchChanged" />
+        <input data-find class="tide-maxw-sm form-control form-control-sm" maxlength="200" placeholder="Search titles and CVEs" aria-label="Search" @bind="_search" @bind:event="oninput" @bind:after="SearchChanged" />
     </Search>
     <ChildContent>
     @if (_status is FeedItemStatus.New or FeedItemStatus.Shortlisted)
@@ -134,7 +134,20 @@ else
     {
         @if (_loaded)
         {
-            <EmptyState Icon="@(_status == FeedItemStatus.New ? "bi-check2-circle" : "bi-inbox")" Title="@EmptyText" />
+            @* Filtered to nothing isn't an empty tab: say so, how many the filters hide, and offer Clear. *@
+            @if (Narrowed && ViewCount is > 0 and var hidden)
+            {
+                <div id="triage-filtered-empty">
+                    <EmptyState Icon="bi-funnel" Title="Nothing matches these filters">
+                        <ChildContent>@Words.Plural(hidden, "item") in @(InOlder ? "Older" : TabName(_status)) @(hidden == 1 ? "is" : "are") hidden by them.</ChildContent>
+                        <Actions><button type="button" class="btn btn-outline-secondary btn-sm" @onclick="ClearFilters">Clear the filters</button></Actions>
+                    </EmptyState>
+                </div>
+            }
+            else
+            {
+                <EmptyState Icon="@(_status == FeedItemStatus.New ? "bi-check2-circle" : "bi-inbox")" Title="@EmptyText" />
+            }
         }
         else
         {
@@ -219,10 +232,10 @@ else
                            The source opens from its own icon (or O), in a new tab. *@
                         <div class="tide-triage-head">
                             @PickBox(line, i, picked, $"Choose “{item.Title}”")
-                            @if (Promotable(item.Status))
+                            @if (Promotable(item))
                             {
                                 <button type="button" class="tide-triage-title tide-triage-title-btn" title="Promote to an article" disabled="@_busy"
-                                        @onclick:stopPropagation="true" @onclick="() => PromoteFromTitle(i)">@item.Title</button>
+                                        @onclick:stopPropagation="true" @onclick="async () => { PromoteFromTitle(i); await LeaveArrival(); }">@item.Title</button>
                             }
                             else if (item.Status == FeedItemStatus.Promoted && item.ArticleId is { } articleId)
                             {
@@ -364,6 +377,8 @@ else
 
     // Whether the item the pane shows is the one being fetched.
     private bool ReadingBusy => _readRow is { } r && _fetching.Contains(r.Item.Id);
+    // Whether any item's fetch is still out, the pane's or one the analyst moved on from.
+    internal bool AnyFetching => _fetching.Count > 0;
 
     private InboxRow? ReadableRow => Current is { } line ? line.Row ?? line.Members.FirstOrDefault() : null;
 
@@ -373,6 +388,7 @@ else
         var was = _selected;
         Select(i);
         if (i != was) await Follow();
+        await LeaveArrival();
     }
 
     // The pane shows the newly selected item's kept text, or offers to read it. Hidden (opened by itself on a window too
@@ -602,12 +618,13 @@ else
             return;
         }
         var item = row.Item;
-        if (item.Status == FeedItemStatus.Promoted)
+        if (Settled(item))
         {
             <p class="tide-triage-why">Promoted already: its article opens from the row.</p>
             return;
         }
-        <p class="tide-triage-why">@Suggestion(attachTo, row.Coverage.FirstOrDefault(), 1, Clock.Today)</p>
+        @* A promote that stopped part way made no article: it can be promoted again, or decided as any other report. *@
+        <p class="tide-triage-why">@(item.Status == FeedItemStatus.Promoted ?"Its promote never finished, so no article was made. Promote it again, or put it back." : Suggestion(attachTo, row.Coverage.FirstOrDefault(), 1, Clock.Today))</p>
         if (_promoting == item.Id && _promotingGroup is null && Many is null)
         {
             @PromoteFields(row.Source.DefaultTlp, $"From the source: {Tlp.Label(row.Source.DefaultTlp)}", "Promote and write", "Promote and keep triaging")
@@ -758,6 +775,9 @@ else
 
     private FeedItemStatus _status = FeedItemStatus.New;
 
+    // A tab's name as its tab says it ("Duplicates").
+    private static string TabName(FeedItemStatus s) => Tabs.First(t => t.Item1 == s).Item2;
+
     // The Sources tab (?tab=sources): the polled sources in place of an inbox, last of the tabs and set apart from them.
     internal const string SourcesKey = "Sources";
     private bool _sourcesTab;
@@ -794,6 +814,7 @@ else
     {
         var address = _sourcesTab ? "triage?tab=sources" : PageHref(_page);
         _addressPage = _sourcesTab ? 1 : _page;
+        _arrived = null;
         await JS.StopAsync("tideRows.remember", address);
     }
 
@@ -1008,6 +1029,7 @@ else
     {
         if (_sort == sort) return;
         _sort = sort;
+        _reordered = true;
         await JS.StopAsync("tideTriage.pref", "sort", sort == InboxSort.Likely ? nameof(InboxSort.Likely) : null);
         await Refilter();
     }
@@ -1041,7 +1063,7 @@ else
 
     private async Task UndoKeepDismissed(IReadOnlyCollection<Guid> ids, DateTimeOffset at)
     {
-        if (_busy) return;
+        if (!await UndoTurn("Those weren't put back: another change was still being saved. Find them in the Dismissed tab.")) return;
         _busy = true;
         try
         {
@@ -1099,8 +1121,16 @@ else
     private PrioritySuggestion? _suggested;
     private string? _focus;   // a tideTriage call that moves focus once the next render is on screen
 
+    // The item the address names (at=), and whether it opens that item's promote form (promote=true): what Arrive
+    // selected and opened. Null once the address names no item.
+    private (Guid Id, bool Promote)? _arrived;
+
     /// <summary>The focus call waiting for the next render (for the tests).</summary>
     internal string? PendingFocus => _focus;
+
+    /// <summary>How many items the list holds before the filters: Older's own count in the Older view, which New's leaves out.</summary>
+    private int ViewCount => InOlder ? _olderCount : _counts.GetValueOrDefault(_status);
+    private bool InOlder => _older && _status == FeedItemStatus.New;
 
     private string EmptyText => _status switch
     {
@@ -1167,7 +1197,7 @@ else
                 <button type="submit" class="btn btn-primary btn-sm" disabled="@_busy" aria-keyshortcuts="Enter"><span class="bi bi-pencil-square" aria-hidden="true"></span> @submit</button>
                 <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-stay" data-promote-stay disabled="@_busy" aria-keyshortcuts="Shift+Enter"
                         @onclick="() => SubmitPromote(stay: true)"><span class="bi bi-inbox" aria-hidden="true"></span> @stay</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-cancel" @onclick="CancelPromote">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary btn-sm tide-promote-cancel" @onclick="CancelPromoteClicked">Cancel</button>
                 <span class="form-text m-0">Enter writes it, Shift+Enter keeps triaging, Esc cancels</span>
             </div>
         </form>;
@@ -1299,7 +1329,7 @@ else
     // Undo of a split, from its toast or its note: the reports may group again, for everyone.
     internal async Task UndoSplit(Guid batch)
     {
-        if (_busy) return;
+        if (!await UndoTurn("The split wasn't undone: another change was still being saved. Try its Undo again.")) return;
         _busy = true;
         try
         {
@@ -1367,20 +1397,28 @@ else
         {
             _sources = await Intake.SourcesAsync(includeRetired: true);
             _sourceOptions = [.. _sources.Select(s => new FilterOption(s.Id.ToString(), s.Name))];
-            _lastBriefAt = await Intake.LastBriefAtAsync();
+            _lastBriefAt = await Intake.LastBriefAtAsync();   // for the address's "since" below; Load reads it again
             _presenting = await Promoter.PresentsAsync();
             var prefs = await Prefs.GetAsync([UserPreferences.TriageReading, BriefTickPreference]);
             _readingPref = prefs[UserPreferences.TriageReading];
             _toBrief = prefs[BriefTickPreference] == UserPreferences.On;
         }
+        var shown = (_page, _older);   // adopted: the page, or Older, the prerender read (an at= item's, a past-the-end page's last)
         Use(Asked());
         _ticking = Time.CreateTimer(_ => { if (_sourcesTab && !_disposed) _ = InvokeAsync(StateHasChanged); }, null, TimeSpan.FromSeconds(30), TimeSpan.FromSeconds(30));
         _page = _addressPage = TableView.PageFrom(PageParam);
         if (!adopted) _selected = RowSelection.From(RowParam);   // adopted, the row Arrive selected stays while it's read again
-        if (read) await Load();
+        if (read) await LoadArriving();
+        else if (shown != (_page, _older))
+        {
+            // The prerender couldn't write the address: the rows kept are of that page, and the address says so now.
+            (_page, _older) = shown;
+            await RememberTab();
+        }
         Arrive();
         await Follow();
         if (!_failed) PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
+        if (!_disposed) Nav.LocationChanged += LinkFollowed;
     }
 
     // The tab and filters an address asks for, as they're shown: what the list is of.
@@ -1415,16 +1453,45 @@ else
     // The page stays open when a link changes only the query. A pager link, or Back to another page, shows that page; a
     // link to another tab or filters (the sidebar's Triage from Dismissed, Back to before a tab was chosen) shows those,
     // from the page and row it names. The page's own moves write the address as they go, so they match what's shown.
-    protected override async Task OnParametersSetAsync()
+    protected override Task OnParametersSetAsync()
     {
-        var page = TableView.PageFrom(PageParam);
-        if (Asked() is var asked && asked != Shown)
+        // The first call is for the address OnInitializedAsync just showed, at the page it turned to (an at= item's, or
+        // the last for one past the end) though the router still holds the page the address named.
+        if (!_paramsShown)
+        {
+            _paramsShown = true;
+            return Task.CompletedTask;
+        }
+        return ShowAddress(Asked(), TableView.PageFrom(PageParam), RowParam);
+    }
+
+    // A link to the address the router last heard of (the sidebar's Triage after a tab was chosen on the page, a pager
+    // link after J or K turned the page) leaves the query's values as they were, so OnParametersSetAsync isn't called:
+    // the address the link names is shown from here. Whichever of the two comes first, the other then finds it shown.
+    private void LinkFollowed(object? sender, LocationChangedEventArgs e)
+    {
+        var address = new Uri(e.Location);
+        if (!string.Equals(Nav.ToBaseRelativePath(address.GetLeftPart(UriPartial.Path)), "triage", StringComparison.OrdinalIgnoreCase)) return;
+        var values = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(address.Query);
+        string? Get(string name) => values.TryGetValue(name, out var v) ? v.ToString() : null;
+        _ = InvokeAsync(async () =>
+        {
+            if (_disposed) return;
+            await ShowAddress(ViewOf(Get("tab"), Get("source"), Get("q"), Get("since"), Get("cve"), Get("named"), Get("older")),
+                TableView.PageFrom(Get("page")), Get(RowSelection.Param));
+            StateHasChanged();
+        });
+    }
+
+    private async Task ShowAddress(View asked, int page, string? row)
+    {
+        if (asked != Shown)
         {
             Use(asked);
-            (_page, _addressPage, _selected) = (page, page, RowSelection.From(RowParam));
+            (_page, _addressPage, _selected) = (page, page, RowSelection.From(row));
             (_promoting, _promotingGroup, _attaching) = (null, null, false);
             _marks.Clear();
-            await Load();
+            await LoadArriving();
             Arrive();
             await Follow();
             return;
@@ -1469,8 +1536,22 @@ else
             BuildLines();
         }
         SelectItem(at);
-        if (FilterValues.Flag(PromoteParam) && Current?.Row is { } row && row.Item.Id == at && Promotable(row.Item.Status)) OpenPromote(row);
+        var promote = FilterValues.Flag(PromoteParam) && Current?.Row is { } row && row.Item.Id == at && Promotable(row.Item);
+        if (promote) OpenPromote(Current!.Row!);
         else _focus = "tideRows.focusSelected";
+        _arrived = (at, promote);
+    }
+
+    // Once the promote form the address opened closes, or another row is selected, the address names the row selected
+    // now, without the form, so a reload or a copied link shows the list as it was left rather than the form again.
+    private async Task LeaveArrival()
+    {
+        if (_arrived is not { } arrived || _sourcesTab) return;
+        var id = Current?.Row?.Item.Id;
+        if (id == arrived.Id && (!arrived.Promote || _promoting == arrived.Id)) return;
+        _arrived = id is { } now ? (now, false) : null;
+        _addressPage = _page;
+        await JS.StopAsync("tideRows.remember", Address(_status, _sourceId, _search, _sinceLast, id, id is null ? _selected : 0, _page, _cveFilter, _named, _older));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1485,6 +1566,8 @@ else
                 if (await JS.InvokeAsync<string?>("tideTriage.pref", "sort") == nameof(InboxSort.Likely))
                 {
                     _sort = InboxSort.Likely;
+                    // The row the address names is a place in this order; an at= link's item stays selected.
+                    _reordered = FilterValues.Id(AtParam) is null;
                     await Load();
                 }
                 StateHasChanged();
@@ -1524,10 +1607,16 @@ else
     /// <summary>Whether an item's title opens its promote form: in the inboxes still to decide (New, Shortlisted).</summary>
     internal static bool Promotable(FeedItemStatus status) => status is FeedItemStatus.New or FeedItemStatus.Shortlisted;
 
+    // An item's own: also one a promote left unfinished, which a new promote takes over.
+    private bool Promotable(FeedItem item) => Promotable(item.Status) || IntakeService.Unfinished(item, Time.GetUtcNow());
+
+    // Promoted for good: its article made, or a promote still making it. Not one whose promote stopped part way.
+    private bool Settled(FeedItem item) => item.Status == FeedItemStatus.Promoted && !IntakeService.Unfinished(item, Time.GetUtcNow());
+
     // A click on a title: selects its row and opens the row's promote form, or puts focus back in a form already open.
     internal void PromoteFromTitle(int i)
     {
-        if (i >= _lines.Count || _busy || _lines[i].Row is not { } row || !Promotable(row.Item.Status)) return;
+        if (i >= _lines.Count || _busy || _lines[i].Row is not { } row || !Promotable(row.Item)) return;
         Select(i);
         if (_promoting == row.Item.Id && _promotingGroup is null && Many is null) _focus = "tideTriage.focusPromote";
         else OpenPromote(row);
@@ -1609,8 +1698,25 @@ else
 
     private Task Load() => Load(null);
 
+    // While the list is read for an arrival from the address: the at= item, looked for past the page the address names,
+    // on the page (or in New's Older view) that holds it. A link with only at= (Our stack's rail, the API's Location, the
+    // brief's Promote) names no page.
+    private Guid? _seek;
+    private bool _paramsShown;
+
+    private async Task LoadArriving()
+    {
+        _seek = FilterValues.Id(AtParam);
+        try { await Load(); }
+        finally { _seek = null; }
+    }
+
     // Counts the reads started, so only the latest one's rows are shown.
     private int _loads;
+
+    // The order changed (a choice, or this browser's choice on arrival): the next read selects the row asked for (the top
+    // one, or the address's), not the item the old order had selected at its new place.
+    private bool _reordered;
 
     // Reads the list. Live (with what was heard), it's compared with what was shown, and the differences are marked.
     private async Task Load(IReadOnlyList<Change>? heard)
@@ -1623,9 +1729,18 @@ else
         {
             var status = _status;
             var sourcesTab = _sourcesTab;
+            var inOlder = _older && status == FeedItemStatus.New;
+            var seek = _seek;
+            // Read each time: a colleague may have held a meeting since the page opened, which moves "Since last brief",
+            // its title and the KEV round-up's cutoff.
+            _lastBriefAt = await Intake.LastBriefAtAsync();
             // The Sources tab shows no items: only the tab counts and the polled sources are read for it.
-            var page = sourcesTab ? new InboxPage([], 0, 1) : await Intake.InboxPageAsync(new InboxFilter(status, _sourceId, _search, Since: _sinceLast ? _lastBriefAt : null,
-                Older: _older && status == FeedItemStatus.New, Sort: _sort, Page: _page, Cves: _cveFilter, Named: _named));
+            var filter = new InboxFilter(status, _sourceId, _search, Since: _sinceLast ? _lastBriefAt : null,
+                Older: inOlder, Sort: _sort, Page: _page, Cves: _cveFilter, Named: _named, At: seek);
+            var page = sourcesTab ? new InboxPage([], 0, 1) : await Intake.InboxPageAsync(filter);
+            // Arriving at an item that aged into Older: Older's page that holds it.
+            var toOlder = page.AtOlder && !inOlder;
+            if (toOlder) page = await Intake.InboxPageAsync(filter with { Older = true });
             var rows = page.Rows;
             var missed = !sourcesTab && status == FeedItemStatus.New ? await Intake.MissedAsync() : [];
             var (counts, older) = await Intake.TallyAsync();
@@ -1638,16 +1753,19 @@ else
             if (load != _loads) return;
             _failed = false;
             // What was shown, compared from here: a read that was dropped changed nothing on screen.
-            var keep = Current is { } current ? KeyOf(current) : ((Guid Id, bool Head)?)null;
+            var keep = !_reordered && Current is { } current ? KeyOf(current) : ((Guid Id, bool Head)?)null;
+            _reordered = false;
             var (rowsWere, linesWere, selectedWas, countsWere, readWas) = (_rows, _lines, _selected, _counts, _readAt);
             (_rows, _missed, _counts, _cves, _polled, _roundup) = (rows, missed, counts, cves, polled, roundup);
             // Only this page's items stay chosen, and only while they can still be decided: another page, tab or filter,
             // or a colleague's decision, lets them go (the selection bar says so).
             _picked.IntersectWith(_rows.Where(r => Promotable(r.Item.Status)).Select(r => r.Item.Id));
-            // A page past the end (an old link, or the list shrank under it) is the last one, and the address says so.
+            // A page past the end (an old link, or the list shrank under it) is the last one, and the address says so; so
+            // is the page, or Older, that holds the item an at= link names.
             var askedPage = _page;
             (_total, _page) = (page.Total, page.Page);
-            if (!sourcesTab && _page != askedPage) await RememberTab();
+            if (toOlder) _older = true;
+            if (!sourcesTab && (_page != askedPage || toOlder)) await RememberTab();
             _olderCount = !sourcesTab && status == FeedItemStatus.New ? older : 0;
             _readAt = reading;
             BuildLines();
@@ -1765,7 +1883,7 @@ else
             _promoting = now.Newest;
             return true;
         }
-        return Current?.Row is { } row && row.Item.Id == id && row.Item.Status != FeedItemStatus.Promoted;
+        return Current?.Row is { } row && row.Item.Id == id && !Settled(row.Item);
     }
 
     [JSInvokable]
@@ -1780,6 +1898,7 @@ else
         {
             // The form has the keys (triage.js sends only Esc while it's open).
             if (action == "cancel") CancelPromote();
+            await LeaveArrival();
             StateHasChanged();
             return;
         }
@@ -1814,6 +1933,7 @@ else
             case "promote": await Act(TriageStep.Promote); break;
             case "restore": await Act(TriageStep.Restore); break;
         }
+        await LeaveArrival();
         StateHasChanged();
     }
 
@@ -2029,7 +2149,7 @@ else
     internal IEnumerable<PaletteCommand> Verbs()
     {
         if (_sourcesTab || _busy || _promoting is not null || Current is not { } line) yield break;
-        if (line.Row is { } row ? Promotable(row.Item.Status) : line.Group is not null && Promotable(_status))
+        if (line.Row is { } row ? Promotable(row.Item) : line.Group is not null && Promotable(_status))
             yield return new("Promote the selected item", "article write triage", Permission.WriteArticles, "Triage",
                 () => Act(TriageStep.Promote), "bi-file-earmark-plus");
     }
@@ -2045,7 +2165,7 @@ else
             else if (what is TriageStep.Shortlist or TriageStep.Dismiss && _status == FeedItemStatus.New) await ActOnGroup(line, what);
             return;
         }
-        if (row.Item.Status == FeedItemStatus.Promoted) return;
+        if (Settled(row.Item)) return;
         if (what == TriageStep.Duplicate && row.Similar is null) return;
         if (what == TriageStep.Promote)
         {
@@ -2112,7 +2232,7 @@ else
     // only text already kept).
     internal async Task UndoDecision(FeedItem item, FeedItemStatus decided, DateTimeOffset at)
     {
-        if (_busy) return;
+        if (!await UndoTurn($"It wasn't put back in New: another change was still being saved. Find it in the {decided} tab: {Short(item.Title)}")) return;
         _busy = true;
         try
         {
@@ -2173,6 +2293,12 @@ else
         _promoting = null;
         _promotingGroup = null;
         _focus = "tideTriage.focusRow";
+    }
+
+    private async Task CancelPromoteClicked()
+    {
+        CancelPromote();
+        await LeaveArrival();
     }
 
     /// <summary>
@@ -2259,6 +2385,16 @@ else
         Toasts.Show(said, link, undo, warning: done.NotOnBrief is not null);
     }
 
+    // An undo from a toast (or Alt+Z) is never dropped without a word, as the toast went when its Undo was pressed: it
+    // waits for a step still being saved (another dismissal, a promote) to finish, then runs; if that takes too long,
+    // it says what wasn't done and returns false.
+    private async Task<bool> UndoTurn(string notDone)
+    {
+        if (!_busy || await Idle()) return true;
+        Toasts.Error(notDone);
+        return false;
+    }
+
     // Waits, on the page's own thread, for the step being saved to finish: true once nothing is, false after UndoWait.
     private async Task<bool> Idle()
     {
@@ -2277,13 +2413,7 @@ else
     // again where it's shown; an open reading pane follows with text already kept, never fetching.
     internal async Task UndoPromote(PromoteUndo undo)
     {
-        // The toast has gone as its Undo was pressed, so it's never dropped without a word: it waits for a step still
-        // being saved (another promote, a dismissal) to finish, then runs; if that takes too long, it says so.
-        if (_busy && !await Idle())
-        {
-            Toasts.Error("The promote wasn't undone: another change was still being saved. Delete the draft from the editor (Write it, then Delete draft) if it isn't wanted.");
-            return;
-        }
+        if (!await UndoTurn("The promote wasn't undone: another change was still being saved. Delete the draft from the editor (Write it, then Delete draft) if it isn't wanted.")) return;
         _busy = true;
         try
         {
@@ -2406,6 +2536,7 @@ else
     {
         _disposed = true;
         Polls.Changed -= PollsChanged;
+        Nav.LocationChanged -= LinkFollowed;
         _live?.Dispose();
         _marks?.Dispose();
         _tabMarks?.Dispose();

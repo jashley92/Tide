@@ -59,6 +59,37 @@ public class HolidayTests : IDisposable
     }
 
     [Fact]
+    public async Task ACalendarFile_FoldedInsideAMultiByteLetter_KeepsTheNameWhole()
+    {
+        // RFC 5545 folds at 75 octets, which can fall inside a UTF-8 letter; unfolding comes before decoding.
+        const string name = "יום הכיפורים יום הכיפורים יום הכיפורים";
+        var summary = Encoding.UTF8.GetBytes("SUMMARY:" + name);
+        var cut = 75;
+        while ((summary[cut] & 0xC0) != 0x80) cut++;
+        var bytes = Encoding.UTF8.GetBytes("BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270104\n")
+            .Concat(summary[..cut]).Concat(Encoding.UTF8.GetBytes("\n ")).Concat(summary[cut..])
+            .Concat(Encoding.UTF8.GetBytes("\nEND:VEVENT\nEND:VCALENDAR\n")).ToArray();
+
+        var result = await Holidays().ImportAsync(bytes);
+
+        result.Added.Select(h => (h.Date, h.Name)).Should().Equal((new DateOnly(2027, 1, 4), name));
+    }
+
+    [Fact]
+    public async Task ACalendarFile_WithALongNameEndingInAnEmoji_IsCutOnACharacterBoundary()
+    {
+        // The 100th UTF-16 unit is the first half of the emoji's surrogate pair.
+        var ics = "BEGIN:VCALENDAR\nBEGIN:VEVENT\nDTSTART;VALUE=DATE:20270104\nSUMMARY:" + new string('a', 99) + "\U0001F389 festival\nEND:VEVENT\nEND:VCALENDAR\n";
+
+        await Holidays().ImportAsync(Encoding.UTF8.GetBytes(ics));
+
+        var stored = (await Holidays().ListAsync()).Single().Name;
+        stored.Should().NotContain("�");
+        char.IsHighSurrogate(stored[^1]).Should().BeFalse();
+        stored.Should().Be(new string('a', 99));
+    }
+
+    [Fact]
     public async Task CopyingAYear_KeepsEachDateAndName_ForTheNextYear()
     {
         await Holidays().AddAsync(new DateOnly(2026, 12, 25), "Christmas Day");
@@ -118,6 +149,18 @@ public class HolidayTests : IDisposable
 
         other.Clock.Days.HolidayOn(Thu).Should().Be("Founders' Day");
         (await import.PreviewAndImportAsync(parsed)).Changes.Single(c => c.Area == "Holidays").Kind.Should().Be(BundleChangeKind.Unchanged);
+    }
+
+    [Fact]
+    public async Task AHolidayAddedByHand_IsHeldToTheYearsAnImportOrBundleTakes()
+    {
+        // A typo in the date field's year (2207 for 2027). The calendar import and the bundle refuse a year past 2100,
+        // so the page must too: kept, it moves "Copy 2026 to 2027" to "Copy 2207 to 2208" and a bundle can't carry it.
+        var typo = new DateOnly(2207, 11, 25); // a Wednesday
+        await FluentActions.Invoking(() => Holidays().AddAsync(typo, "Thanksgiving Eve")).Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*2207*");
+        await FluentActions.Invoking(() => Holidays().AddAsync(new DateOnly(1999, 11, 24), "Thanksgiving Eve")).Should().ThrowAsync<ArgumentException>();
+        (await Holidays().ListAsync()).Should().BeEmpty();
     }
 
     [Fact]

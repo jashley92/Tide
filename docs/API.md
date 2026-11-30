@@ -430,6 +430,8 @@ under the name it was added with (`<name>.zip` zipped). Headers: `Cache-Control:
 
 Changes an action's status, with an outcome when closing it and a note. Nothing else about the action changes: not
 its title, team, assignee or due date (`ApiService.UpdateActionAsync`, then `ActionService.SetStatusAsync`).
+The status the action already has, with no note (and, when it's closed, the outcome it has), changes nothing: no
+history line, and an edit a colleague has open still saves.
 
 **Request body:**
 
@@ -498,7 +500,7 @@ Our stack: the products the organization runs, through `StackService.ListAsync`.
 
 The opening metrics and their values between two days (`MetricsService.HistoryAsync`).
 
-**Query parameters:** `from` and `to`, each `yyyy-MM-dd` or `today`. The defaults are 30 days ago and today. Given
+**Query parameters:** `from` and `to`, each `yyyy-MM-dd` or `today` (the current brief day). The defaults are 30 days before today and today. Given
 the wrong way round they're swapped. At most three years apart.
 
 **Response 200:**
@@ -527,7 +529,7 @@ metric per business day that has a value, oldest first.
 ### POST /metrics
 
 Enters one metric's value for one day, as typing it on the Metrics page would (`ApiService.SetMetricAsync`, then
-`MetricsService.SaveValueAsync`).
+`MetricsService.SaveValueAsync`, or `SaveNumberAsync` when no note is sent).
 
 **Request body:**
 
@@ -540,7 +542,7 @@ Enters one metric's value for one day, as typing it on the Metrics page would (`
 | `key` | Yes | The metric's key, matched ignoring case. The keys are on the Metrics administration page and in `GET /metrics`. |
 | `day` | Yes | `yyyy-MM-dd`. A business day: a weekend is refused. (`today` isn't accepted in a body.) |
 | `value` | Yes | A number, rounded to four decimal places. |
-| `note` | No | At most 300 characters, on one line. |
+| `note` | No | At most 300 characters, on one line. Left out or blank, the day's saved note stays as it is. |
 
 The value is marked as entered by hand, so a later CSV import leaves it alone. Once that day's brief has been sent its
 numbers are fixed: a token gets 400, and only an administrator can correct them.

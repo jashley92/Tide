@@ -277,6 +277,43 @@ public class EscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task ARetiredExternalTeam_IsNotEmailedByTheLadder_AsItsOwnCadenceLeavesItOut()
+    {
+        var team = await External("Hosting");
+        var a = await Due(team, "Rotate the keys", Tuesday);
+        await _db.Teams().SetRetiredAsync(team, true);
+        await using (var ctx = _db.Context())
+            (await ctx.Teams.SingleAsync(t => t.Id == team)).IsRetired.Should().BeTrue("it owns an action, so it's kept and retired");
+
+        (await Climb(20, options: new ReminderOptions { ExternalReminders = { Enabled = true } })).Should().Be(0, "the cadence leaves a retired team out");
+        (await Climb(20, options: Ladder("before 2: remind, contact")))
+            .Should().Be(0, "the ladder leaves a retired team out too, not emailing its contact or its escalation contact");
+        _db.Email.Sent.Should().BeEmpty();
+        (await Escalations(a)).Should().Equal(
+            "Escalated, 2 business days before its due date: not reminded: Hosting is retired; no escalation contact copied: Hosting is retired.");
+    }
+
+    [Fact]
+    public async Task WithOnlyTheLadderReminding_AnExternalTeamIsntSaidToBeNotEmailed_WhileItsRemindStepEmailsIt()
+    {
+        // External team reminders off for everyone, the ladder on with its default remind step two business days before.
+        var options = Ladder();
+        options.ExternalReminders.Enabled.Should().BeFalse("the cadence is off for everyone");
+        var team = await External("Hosting Provider");
+        await Due(team, "Rotate the keys", Tuesday);
+
+        (await Climb(20, options: options)).Should().Be(1, "the ladder's remind step emails the team's contact");
+        _db.Email.Sent[0].To.Should().Equal("network@network.example");
+
+        var row = (await _db.Teams(options).ListAsync()).Single(t => t.Id == team);
+        _db.Teams(options).NotEmailed(row).Should().BeNull(
+            "External teams' 'Not emailed' badge must not say the team won't be emailed while the ladder emails its contact");
+
+        options.Escalation.Enabled = false;
+        _db.Teams(options).NotEmailed(row)!.Cause.Should().Be(NotEmailedCause.OffForEveryone, "with the ladder off too, nothing emails it");
+    }
+
+    [Fact]
     public async Task AClimbStoppedPartway_KeepsTheStepsWhoseEmailWent_AndDoesntEmailThemAgain()
     {
         var one = await _db.Teams().AddExternalAsync(new ExternalTeamForm { ConfirmOutside = true, Name = "Network Engineering", ContactEmail = "network@network.example" });

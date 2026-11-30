@@ -121,10 +121,13 @@
     protected override Task OnParametersSetAsync()
     {
         // The same product as it was (the page drawn again, or the list read again with it unchanged): nothing to read
-        // again. The same product changed (checked, edited) is read again at once; another one after the selection rests.
+        // again. The same product changed (checked, edited, retired or brought back) is read again at once; another one
+        // after the selection rests. Retiring and bringing back leave the edit version as it was, and what's in triage is
+        // read only for a product in use.
         var was = _for;
         _for = Row;
-        if (was?.Product.Id == Row.Product.Id && was.Product.EditVersion == Row.Product.EditVersion) return Task.CompletedTask;
+        if (was?.Product.Id == Row.Product.Id && was.Product.EditVersion == Row.Product.EditVersion
+            && was.Product.IsRetired == Row.Product.IsRetired) return Task.CompletedTask;
         var another = was?.Product.Id != Row.Product.Id;
         if (another) (_detail, _triage) = (null, null);
         return Load(rest: another && RendererInfo.IsInteractive);

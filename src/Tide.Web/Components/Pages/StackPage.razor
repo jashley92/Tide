@@ -73,7 +73,7 @@
         <FilterBar Pills="Pills" Filters="Filters" Active="Narrowed" OnClear="ClearFilters" OnChanged="Refiltered"
                    Count="@($"{TableView.Count(1, shown.Count, shown.Count, _list.Count, Narrowed, "product", "products")} · most pressing first")">
             <Search>
-                <input id="stack-q" type="search" class="tide-maxw-md form-control form-control-sm" maxlength="200" placeholder="Product, other name or version" aria-label="Filter products"
+                <input id="stack-q" type="search" data-find class="tide-maxw-md form-control form-control-sm" maxlength="200" placeholder="Product, other name or version" aria-label="Filter products"
                        @bind:get="_words" @bind:set="SetWords" @bind:event="oninput" />
             </Search>
             <ChildContent>
@@ -502,6 +502,16 @@ else
     {
         await Stack.SetRetiredAsync(_detail!.Product.Id, retired);
         Toasts.Show(retired ? "Retired. Its history stays; triage no longer lifts it." : "Back on Our stack.");
-        await Load();
+        await ReadKeepingTyped();
     });
+
+    // After the page's own Retire: the product read again, and the form keeps what's typed in it (and who saved meanwhile).
+    private async Task ReadKeepingTyped()
+    {
+        var (typed, before, changedBy) = (_form, _detail?.Product, _changedBy);
+        await Load();
+        if (typed is null || before is null || Untouched(typed, before) || _detail?.Product is not { } now) return;
+        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
+        (_form, _changedBy) = (typed, changedBy);
+    }
 }

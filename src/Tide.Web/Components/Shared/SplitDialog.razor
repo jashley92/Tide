@@ -74,6 +74,9 @@
     }
 
     private ConfirmDialog _dialog = default!;
+
+    /// <summary>Closes it unsplit (the page has moved on to another action).</summary>
+    internal void Cancel() => _dialog?.Cancel();
     private OverLimitDialog _overLimit = default!;
     private IReadOnlyList<Team> _teams = [];
     private readonly List<Part> _parts = [];

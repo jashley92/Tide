@@ -15,6 +15,9 @@
 @inject OrgClock Clock
 @inject Tide.Application.Briefs.BriefService Briefs
 @inject Tide.Application.Reviews.ReviewService Reviews
+@inject ChangeFeed Feed
+@inject ChangeOrigin Origin
+@implements IDisposable
 
 @if (_canSend && _correcting is { } correcting)
 {
@@ -611,6 +614,20 @@ else if (_canSend)
         $"{Ui.Plural(plan.Articles, "article")}, {Ui.Plural(plan.Images, "image")}"
         + (plan.WithheldArticles > 0 ? $"; {plan.WithheldArticles} restricted left out" : "")
         + (plan.Edition == Edition.Team ? "; the day's numbers at the top" : "");
+
+    // A review decided, asked or taken back elsewhere moves the EP-80 hold: only the gaps are read again, so the ticks stay.
+    private LiveChanges? _live;
+
+    protected override void OnInitialized() =>
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Reviews, InvokeAsync, async _ =>
+        {
+            if (!_canSend) return;
+            try { _reviewGaps = await Reviews.GapsAsync(Date); }
+            catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+            StateHasChanged();
+        });
+
+    public void Dispose() => _live?.Dispose();
 
     protected override async Task OnParametersSetAsync()
     {

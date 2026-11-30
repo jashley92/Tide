@@ -710,6 +710,8 @@ it until it's done. Some of those teams work outside TIDE ([external teams](#ext
 shows "handed from {team} by {name}: {reason}" on the line under the action's badges. Its assignee stays only if they're on the
 receiving team. The receiving team is emailed (the *Action handed to a team* template): its mailbox, or its members who
 haven't turned *Hand-offs to your team* off in My notifications. An external team isn't emailed; its reminders tell it.
+If someone else hands it on while the dialog is open, the hand-off is refused as stale (it names the team it went to),
+so their hand-off and reason stand.
 When the action's reminders are off (*Don't remind*), the dialog asks *Keep reminders off*, ticked: that was chosen for
 the team it's leaving, so it isn't carried over unseen. Unticked, the hand-off turns them back on and its history line
 ends "Its reminders are back on." The service keeps them as they are unless told to turn them on (`turnRemindersOn`,
@@ -806,7 +808,8 @@ is an administrator's to change there too. Teams already added keep theirs. They
 **Saying when one won't be emailed** (`ExternalCadence.NotEmailed`, `NotEmailedNote`). Wherever work is given to an
 external team, TIDE says when that team won't hear about it, and why: the team's own reminders are off, or it has no
 contact email. While external team reminders are off for everyone, the note says nothing: that's an administrator's
-choice, not the team's gap, and *Not emailed* on External teams still says so. It shows under the hand-off dialog's
+choice, not the team's gap, and *Not emailed* on External teams still says so, unless the escalation ladder is on with
+a step that reminds (`EscalationOptions.RemindsExternalTeams`), as its contact is then emailed. It shows under the hand-off dialog's
 team, the action editor's team (a new action, or a team change), each external part ticked in the split dialog, on an
 external action's team card and under Coverage's *Raise action*, never on the meeting's slides. Each comes with its fix,
 for whoever may make it: *Turn their reminders on* (`TeamService.TurnRemindersOnAsync`: audited, its schedule kept) or *Add a contact email*

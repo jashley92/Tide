@@ -104,6 +104,16 @@ public class WorkingDaysTests
     }
 
     [Fact]
+    public void ACalendarFile_IsUnfoldedAsBytes_AfterAnyLineEnding_KeepingUnfoldedBreaks()
+    {
+        static string Unfolded(string s) => System.Text.Encoding.UTF8.GetString(HolidayService.Unfold(System.Text.Encoding.UTF8.GetBytes(s)));
+        Unfolded("SUMMARY:Thanks\r\n giving\r\nEND").Should().Be("SUMMARY:Thanksgiving\r\nEND");
+        Unfolded("SUMMARY:Thanks\n\tgiving\nEND").Should().Be("SUMMARY:Thanksgiving\nEND");
+        Unfolded("SUMMARY:Thanks\r giving\rEND").Should().Be("SUMMARY:Thanksgiving\rEND");
+        Unfolded("A\r\n\r\n B").Should().Be("A\r\nB");
+    }
+
+    [Fact]
     public void ACalendarFile_ReadsAnyLineEnding_QuotedParameters_UtcTimes_AndOnlyYearsItKeeps()
     {
         var crOnly = "BEGIN:VCALENDAR\rBEGIN:VEVENT\rDTSTART;VALUE=DATE:20261126\rSUMMARY:Thanksgiving\rEND:VEVENT\rEND:VCALENDAR\r";

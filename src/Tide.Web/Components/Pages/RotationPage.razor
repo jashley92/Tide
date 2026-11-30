@@ -238,7 +238,8 @@
         {
             var month = _month;
             var from = RotationService.WeekStart(month);
-            var to = month.AddMonths(1).AddDays(-1);
+            // Whole weeks at both ends, as the calendar draws them: through the last row's Friday.
+            var to = RotationService.WeekStart(month.AddMonths(1).AddDays(-1)).AddDays(4);
             var days = await Rotation.CalendarAsync(from, to);
             if (month != _month) return;   // paged on again meanwhile: the later month's read draws it
             _days = days;

@@ -168,12 +168,8 @@ public sealed class PlaybookService(IAppDbContextFactory dbs, ICurrentUser user)
         _library.RequireWrite();
         await using var db = await dbs.CreateAsync(ct);
         var all = Ordered(await db.Playbooks.ToListAsync(ct)).ToList();
-        var offered = all.Where(p => !p.IsRetired).ToList();
-        var at = offered.FindIndex(p => p.Id == id);
-        if (at < 0 || at + by < 0 || at + by >= offered.Count) return;
-        var from = all.IndexOf(offered[at]);
         // Each one whose place changes is changed as any edit is: its version moves, and it names who moved it.
-        AdminLists.Swap(all, from, all.IndexOf(offered[at + by]) - from, (p, i) =>
+        AdminLists.SwapAmong(all, all.Find(p => p.Id == id), by, p => !p.IsRetired, (p, i) =>
         {
             if (p.SortOrder == i) return;
             p.SortOrder = i;

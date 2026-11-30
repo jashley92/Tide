@@ -77,6 +77,27 @@ public class NotificationPreferenceTests : IDisposable
     // --- each opt-out --------------------------------------------------------------------------------------------
 
     [Fact]
+    public async Task WithOnlyTheLadderReminding_DueSoonAndOverdue_CanStillBeTurnedOff()
+    {
+        // Friday Nov 20 2026, 09:00 local: two business days before Tuesday the 24th.
+        var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        var options = new ReminderOptions { Escalation = { Enabled = true, Steps = "before 2: remind; after 1: remind" } };
+        await Person(Robin, "robin@example.org");
+        var team = await TeamWith(null, Robin);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Patch it", TeamId = team, DueDate = new DateOnly(2026, 11, 24), AssigneeId = Robin, AssigneeName = "robin" });
+
+        As(Robin);
+        var mine = await _db.NotificationPrefs(options).GetMineAsync();
+        await _db.Reminders(options, clock).RunDueAsync();
+
+        _db.Email.Sent.SelectMany(m => m.To).Should().Contain("robin@example.org", "the ladder's Remind step sends the due-soon email");
+        mine.Switches.Where(s => s.Name is NotifyDueSoon or NotifyOverdue).Should()
+            .OnlyContain(s => !s.OffForEveryone, "the ladder sends these kinds, so people can opt out of them");
+        var change = () => _db.NotificationPrefs(options).SetMineAsync(NotifyDueSoon, Off);
+        await change.Should().NotThrowAsync();
+    }
+
+    [Fact]
     public async Task DueSoonOptOut_LeavesThatMemberOut_AndTheOthersStillGetIt()
     {
         await Person(Robin, "robin@example.org");

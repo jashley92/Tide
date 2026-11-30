@@ -158,6 +158,30 @@ public class ExportTests
             .Should().Equal(SharedIds(OneArticle(TlpLevel.Green, "story-2", Guid.NewGuid())));
     }
 
+    [Fact]
+    public void Stix_SharedObject_KeepsOneCreatedTime_AcrossExportsThatGiveItTheSameId()
+    {
+        // STIX 2.1: created never changes between versions of one object. The IP is on an older article and a newer one,
+        // both GREEN; the newer article's own export and the story export (both articles) give it the same id.
+        Article On(DateTimeOffset created) => new()
+        {
+            Id = Guid.NewGuid(), Title = "One", Tlp = TlpLevel.Green, Classification = Classification.Threat, CreatedAtUtc = created,
+            Indicators = [new() { Type = IndicatorType.IpAddress, Value = "198.51.100.7" }],
+        };
+        var older = On(Day1);
+        var newer = On(Day1.AddDays(3));
+        static JsonElement Ip(ExportSet set)
+        {
+            using var doc = JsonDocument.Parse(Stix.Write(set, "CTI"));
+            return doc.RootElement.GetProperty("objects").EnumerateArray().Single(o => o.GetProperty("type").GetString() == "indicator").Clone();
+        }
+        var alone = Ip(new ExportSet("article", [newer], new Dictionary<Guid, IReadOnlyList<DateOnly>>()));
+        var story = Ip(new ExportSet("story", [older, newer], new Dictionary<Guid, IReadOnlyList<DateOnly>>()));
+
+        alone.GetProperty("id").GetString().Should().Be(story.GetProperty("id").GetString());
+        alone.GetProperty("created").GetString().Should().Be(story.GetProperty("created").GetString(), "one object id has one created time");
+    }
+
     [Theory]
     [InlineData(IndicatorType.IpAddress, "203.0.113.45", "[ipv4-addr:value = '203.0.113.45']")]
     [InlineData(IndicatorType.IpAddress, "2001:db8::7", "[ipv6-addr:value = '2001:db8::7']")]

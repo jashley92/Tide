@@ -95,21 +95,19 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
             .OrderByDescending(r => r.Current).ThenBy(r => r.Name, StringComparer.Ordinal).Take(TopCount).Select(Top).ToList();
         var byTeam = report.Actions.Where(r => r.Group == "Raised by team" && (r.Current > 0 || r.Previous > 0)).Select(Top).ToList();
 
+        // Every value dated in the period counts, including one entered ahead of today for the next brief day (on a
+        // weekend, "today's numbers" are Monday's). Only the days that can be missing stop at today.
+        var history = await metrics.HistoryAsync(period.Start, period.End, ct);
         var end = period.End < clock.Today ? period.End : clock.Today;
-        // A period that hasn't started yet has no values. HistoryAsync reads a range given backwards the right way round,
-        // so asking it for this one would read the days from today to the period's start, which aren't in it.
-        var started = end >= period.Start;
-        var history = await metrics.HistoryAsync(started ? period.Start : clock.Today, end, ct);
-        IReadOnlyList<MetricValue> inPeriod = started ? history.Values : [];
         var businessDays = Enumerable.Range(0, Math.Max(0, end.DayNumber - period.Start.DayNumber + 1))
             .Select(i => period.Start.AddDays(i)).Count(clock.Days.IsWorkingDay);
         var reportMetrics = history.Metrics.Where(m => !m.IsRetired).Select(m =>
         {
-            var values = inPeriod.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
+            var values = history.Values.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
             var numbers = values.Select(v => v.Value).ToList();
             return new ReportMetric(m, m.Group?.Name ?? "", numbers.Count > 0 ? numbers[^1] : null,
                 numbers.Count > 0 ? Math.Round(numbers.Average(), 1) : null, numbers.Count > 0 ? numbers.Min() : null, numbers.Count > 0 ? numbers.Max() : null,
-                Math.Max(0, businessDays - values.Select(v => v.BriefDate).Distinct().Count(clock.Days.IsWorkingDay)),
+                Math.Max(0, businessDays - values.Select(v => v.BriefDate).Where(d => d <= end).Distinct().Count(clock.Days.IsWorkingDay)),
                 numbers.Count(n => MetricMath.LevelOf(m, n) != MetricLevel.Normal));
         }).ToList();
 
@@ -199,9 +197,15 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
     /// The report as one CSV: a row per number, with its section, this period and the one before; after each section's
     /// numbers, its assessment, if one was written (its text in <c>text</c>, who last edited it in <c>name</c>). Every row
     /// carries its TLP: the numbers <see cref="NumbersTlp"/>, an assessment its own. The file as a whole is marked at the
-    /// highest (<see cref="Marking"/>), in its name.
+    /// highest (<see cref="Marking"/>), in its name. An assessment's day is the organization's (<paramref name="clock"/>),
+    /// the day the page shows.
     /// </summary>
-    public static string ToCsv(PeriodReport r, IReadOnlyList<ReportAssessment>? assessments = null)
+    public static string ToCsv(PeriodReport r, IReadOnlyList<ReportAssessment> assessments, OrgClock clock) => ToCsv(r, assessments, clock.DayOf);
+
+    /// <summary>The report's numbers as CSV, with no assessments.</summary>
+    public static string ToCsv(PeriodReport r) => ToCsv(r, [], _ => default);
+
+    private static string ToCsv(PeriodReport r, IReadOnlyList<ReportAssessment> assessments, Func<DateTimeOffset, DateOnly> dayOf)
     {
         var numbers = Tlp.Label(NumbersTlp);
         var sb = new StringBuilder("section,name,current,previous,tlp,text").Append('\n');
@@ -210,8 +214,8 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
                 .Append(Csv.NumberOrCell(Num(previous))).Append(',').Append(numbers).Append(",\n");
         void Assessment(string key)
         {
-            if (assessments?.FirstOrDefault(a => a.Section == key) is not { } a) return;
-            var by = $"Assessment (edited by {a.UpdatedByName}, {Words.MonthDayYear(DateOnly.FromDateTime(a.UpdatedAtUtc.UtcDateTime))})";
+            if (assessments.FirstOrDefault(a => a.Section == key) is not { } a) return;
+            var by = $"Assessment (edited by {a.UpdatedByName}, {Words.MonthDayYear(dayOf(a.UpdatedAtUtc))})";
             sb.Append(Csv.Cell(Sections[SectionIndex(key)].Name)).Append(',').Append(Csv.Cell(by)).Append(",,,").Append(Tlp.Label(a.Tlp)).Append(',')
                 .Append(Csv.Cell(a.Text)).Append('\n');
         }

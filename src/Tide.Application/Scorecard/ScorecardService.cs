@@ -1,6 +1,7 @@
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
+using Tide.Application.Articles;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 
@@ -80,7 +81,9 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         var clean = AdminLists.Name(name);
         await using var db = await dbs.CreateAsync(ct);
         if (!await db.ScorecardCategories.AnyAsync(c => c.Id == categoryId, ct)) throw new KeyNotFoundException("That category no longer exists.");
-        var key = await AdminLists.UniqueKeyAsync(KeyFor(clean), k => db.ScorecardTags.AnyAsync(t => t.Key == k, ct));
+        // "none" is the filter's and trend chart's No-scorecard-tag value, so a tag named None takes "none-2".
+        var key = await AdminLists.UniqueKeyAsync(KeyFor(clean),
+            k => k == ArticleFilter.None ? Task.FromResult(true) : db.ScorecardTags.AnyAsync(t => t.Key == k, ct));
         var order = await db.ScorecardTags.Where(t => t.CategoryId == categoryId).Select(t => (int?)t.SortOrder).MaxAsync(ct) ?? -1;
         var tag = new ScorecardTag { CategoryId = categoryId, Key = key, Name = clean, Description = AdminLists.Description(description), SortOrder = order + 1 };
         db.ScorecardTags.Add(tag);
@@ -130,23 +133,27 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Moves a category up (negative) or down (positive).</summary>
-    public async Task MoveCategoryAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>
+    /// Moves a category up (negative) or down (positive) one place among those the page shows: past a retired one it
+    /// hides (<paramref name="includeRetired"/> false) in one click.
+    /// </summary>
+    public async Task MoveCategoryAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var all = (await db.ScorecardCategories.ToListAsync(ct)).InOrder(c => c.SortOrder, c => c.Name).ToList();
-        AdminLists.Move(all, all.FindIndex(c => c.Id == id), by, (c, i) => c.SortOrder = i);
+        AdminLists.SwapAmong(all, all.Find(c => c.Id == id), by, c => includeRetired || !c.IsRetired, (c, i) => c.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveTagAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>Moves a tag one place among those the page shows, as <see cref="MoveCategoryAsync"/> does.</summary>
+    public async Task MoveTagAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var tag = await db.ScorecardTags.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new KeyNotFoundException("That tag no longer exists.");
         var siblings = (await db.ScorecardTags.Where(t => t.CategoryId == tag.CategoryId).ToListAsync(ct)).InOrder(t => t.SortOrder, t => t.Name).ToList();
-        AdminLists.Move(siblings, siblings.FindIndex(t => t.Id == id), by, (t, i) => t.SortOrder = i);
+        AdminLists.SwapAmong(siblings, tag, by, t => includeRetired || !t.IsRetired, (t, i) => t.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 

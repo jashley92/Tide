@@ -79,8 +79,6 @@ public sealed record AuditFilter
     public static AuditFilter FromQuery(Func<string, string?> get)
     {
         static string? Text(string? s, int max) => string.IsNullOrWhiteSpace(s) ? null : s.Trim() is var t && t.Length <= max ? t : t[..max];
-        static DateOnly? Date(string? s) =>
-            DateOnly.TryParseExact(s?.Trim(), "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
         var kind = Text(get("kind"), 64);
         return new AuditFilter
         {
@@ -88,8 +86,8 @@ public sealed record AuditFilter
             Person = Text(get("who"), 256),
             Kind = kind,
             Key = kind is null ? null : Text(get("key"), 100),
-            From = Date(get("from")),
-            To = Date(get("to")),
+            From = AddressDay.Parse(get("from")),
+            To = AddressDay.Parse(get("to")),
             Action = Domain.Common.EnumNames.TryParse<AuditAction>(get("action"), out var a, ignoreCase: true) ? a : null,
         };
     }

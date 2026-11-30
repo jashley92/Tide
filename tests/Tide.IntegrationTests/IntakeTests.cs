@@ -207,6 +207,38 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task PollDue_ANewAddressStartsTheScheduleFresh_NotBackedOffForTheOldOnesFailures()
+    {
+        var source = await _db.Intake().SaveSourceAsync(new SourceForm { Name = "Moved", Url = "https://old.example.com/feed", PollMinutes = 60 });
+        var intake = _db.Intake();
+        for (var i = 0; i < 4; i++) (await intake.PollNowAsync(source)).Error.Should().NotBeNull("the old address answers nothing");
+
+        var form = SourceForm.From((await intake.SourcesAsync()).Single());
+        form.Url = "https://new.example.com/feed";
+        await intake.SaveSourceAsync(form);
+        _db.Http.Set("https://new.example.com/feed", Rss(("One", "https://example.com/1", null)));
+
+        await using var ctx = _db.Context();
+        var s = await ctx.Sources.SingleAsync();
+        intake.Interval(s).Should().Be(TimeSpan.FromMinutes(60), "the failures were the old address's, not the corrected one's");
+        var clock = new TestClock(s.LastPolledAtUtc!.Value + TimeSpan.FromHours(2));
+        (await _db.Intake(time: clock).PollDueAsync()).Should().Be(1, "the corrected feed is due at its normal interval");
+    }
+
+    [Fact]
+    public async Task PollDue_ASourceTurnedBackOn_PollsAtItsOwnInterval_NotTheBackoff()
+    {
+        var source = await _db.Intake().SaveSourceAsync(new SourceForm { Name = "Flaky", Url = "https://flaky.example.com/feed", PollMinutes = 60 });
+        var intake = _db.Intake();
+        for (var i = 0; i < 4; i++) await intake.PollNowAsync(source);
+        await intake.SetSourceEnabledAsync(source, false);
+        await intake.SetSourceEnabledAsync(source, true);
+
+        await using var ctx = _db.Context();
+        intake.Interval(await ctx.Sources.SingleAsync()).Should().Be(TimeSpan.FromMinutes(60), "turning it back on starts its schedule fresh");
+    }
+
+    [Fact]
     public async Task PollDue_ASourceThatBreaksThePoll_IsRecorded_AndTheOthersStillRun()
     {
         // A fault nothing on the way turned into a result.
@@ -341,6 +373,34 @@ public class IntakeServiceTests : IDisposable
 
         await _db.Articles().RemoveLinkAsync(links[0].Id);
         (await _db.Articles().LinksAsync(articleId)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task RemovingAnAttachedReport_FromTheEditor_LetsItBeAttachedAgain()
+    {
+        var source = await Source();
+        _db.Http.Set(FeedUrl, Rss(
+            ("Vendor fixes exploited bug", "https://a.example/fix", null),
+            ("Vendor publishes an update", "https://b.example/update", null)));
+        var intake = _db.Intake();
+        await intake.PollNowAsync(source);
+        var inbox = await intake.InboxAsync(new InboxFilter());
+        var fix = inbox.Single(r => r.Item.Url == "https://a.example/fix").Item;
+        var update = inbox.Single(r => r.Item.Url == "https://b.example/update").Item;
+
+        var articleId = await intake.PromoteAsync(fix.Id);
+        await intake.AttachAsync(update.Id, articleId);
+        var link = (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle().Subject;
+
+        await _db.Articles().RemoveLinkAsync(link.Id);
+        (await intake.InboxAsync(new InboxFilter())).Select(r => r.Item.Id).Should().Contain(update.Id,
+            "a report taken off the article goes back to the inbox, as a deleted draft's do");
+
+        await intake.AttachAsync(update.Id, articleId);
+
+        (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle(
+            "the report taken off the article in the editor can be attached to it again from Triage")
+            .Which.Url.Should().Be("https://b.example/update");
     }
 
     [Fact]
@@ -826,13 +886,72 @@ public class IntakeServiceTests : IDisposable
         await using (var ctx = _db.Context())
         {
             var old = DateTimeOffset.UtcNow.AddDays(-200);
-            FeedItem Item(string t, FeedItemStatus s) => new() { SourceId = source, Title = t, Url = "https://x.example/" + t, UrlHash = t, FetchedAtUtc = old, Status = s };
+            FeedItem Item(string t, FeedItemStatus s) => new() { SourceId = source, Title = t, Url = "https://x.example/" + t, UrlHash = t, PublishedAtUtc = old.AddHours(-1), FetchedAtUtc = old, Status = s };
             ctx.FeedItems.AddRange(Item("new", FeedItemStatus.New), Item("dismissed", FeedItemStatus.Dismissed), Item("kept", FeedItemStatus.Shortlisted));
             await ctx.SaveChangesAsync();
         }
         (await _db.Intake().PruneAsync()).Should().Be(2);
         await using var check = _db.Context();
         (await check.FeedItems.SingleAsync()).Title.Should().Be("kept");
+    }
+
+    [Theory]
+    [InlineData(SourceKind.Feed)]
+    [InlineData(SourceKind.Api)]
+    public async Task Retire_ASourceWhoseItemsWerePruned_IsRetiredNotDeleted(SourceKind kind)
+    {
+        Guid source;
+        await using (var ctx = _db.Context())
+        {
+            // A feed's items come from a successful poll; an API caller's source is made by its first proposal.
+            var s = new Source
+            {
+                Name = "News " + kind, Kind = kind, Url = FeedUrl, Enabled = false,
+                LastSuccessAtUtc = kind == SourceKind.Feed ? DateTimeOffset.UtcNow.AddDays(-200) : null,
+            };
+            ctx.Sources.Add(s);
+            source = s.Id;
+            ctx.FeedItems.Add(new FeedItem
+            {
+                SourceId = source, Title = "seen", Url = "https://x.example/seen", UrlHash = "seen",
+                PublishedAtUtc = DateTimeOffset.UtcNow.AddDays(-201), FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-200),
+                Status = FeedItemStatus.Dismissed,
+            });
+            await ctx.SaveChangesAsync();
+        }
+        (await _db.Intake().PruneAsync()).Should().Be(1);
+
+        await _db.Intake().SetSourceRetiredAsync(source, true);
+
+        var kept = (await _db.Intake().SourcesAsync(includeRetired: true)).SingleOrDefault(s => s.Id == source);
+        kept.Should().NotBeNull("it produced items, so it's been used: retiring keeps it for history, as the confirm says");
+        kept!.IsRetired.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Retire_ASourceNeverPolled_IsDeleted()
+    {
+        var source = await Source();
+
+        await _db.Intake().SetSourceRetiredAsync(source, true);
+
+        (await _db.Intake().SourcesAsync(includeRetired: true)).Should().NotContain(s => s.Id == source, "nothing has used it yet");
+    }
+
+    [Fact]
+    public async Task Prune_ABacklogPastTheDatabaseParameterLimit_IsStillPruned()
+    {
+        var source = await Source();
+        await using (var ctx = _db.Context())
+        {
+            var old = DateTimeOffset.UtcNow.AddDays(-200);
+            for (var i = 0; i < 40000; i++)
+                ctx.FeedItems.Add(new FeedItem { SourceId = source, Title = "t" + i, Url = "https://x.example/" + i, UrlHash = "h" + i, PublishedAtUtc = old.AddHours(-1), FetchedAtUtc = old, Status = FeedItemStatus.New });
+            await ctx.SaveChangesAsync();
+        }
+        (await _db.Intake().PruneAsync()).Should().Be(40000, "a large backlog (retention lowered, or the job off for a while) is pruned in batches");
+        await using var check = _db.Context();
+        (await check.FeedItems.CountAsync()).Should().Be(0);
     }
 
     [Fact]
@@ -852,6 +971,28 @@ public class IntakeServiceTests : IDisposable
         _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""", etag: "\"changed\"");
         (await _db.Intake(time: new TestClock(later)).PollNowAsync(source)).New.Should().Be(0, "it's older than the retention period");
         (await _db.Intake().InboxAsync(new InboxFilter())).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("<pubDate>Thu, 01 Jan 1970 00:00:00 GMT</pubDate>")]
+    [InlineData("<pubDate>Sat, 07 Nov 2099 10:00:00 GMT</pubDate>")]
+    public async Task Prune_ADismissedUndatedItemTheFeedStillLists_DoesntComeBackAsNew(string date)
+    {
+        var source = await Source();
+        var feed = $"<rss version=\"2.0\"><channel><item><title>Evergreen advisory page</title><link>https://news.example.com/advisory</link>{date}</item></channel></rss>";
+        _db.Http.Set(FeedUrl, feed, etag: "\"v1\"");
+        var added = new DateTimeOffset(2026, 3, 3, 12, 0, 0, TimeSpan.Zero);
+        var later = added.AddDays(100);   // past the 90-day retention
+
+        (await _db.Intake(time: new TestClock(added)).PollNowAsync(source)).New.Should().Be(1);
+        var item = (await _db.Intake(time: new TestClock(added)).InboxAsync(new InboxFilter())).Single().Item;
+        await _db.Intake().DismissAsync(item.Id, null);
+        (await _db.Intake(time: new TestClock(later)).PruneAsync()).Should().Be(0, "without a past date nothing else keeps it from being stored again");
+
+        _db.Http.Set(FeedUrl, feed, etag: "\"v2\"");
+        (await _db.Intake(time: new TestClock(later)).PollNowAsync(source)).New.Should().Be(0, "the analyst already dismissed it");
+        (await _db.Intake().InboxAsync(new InboxFilter { Status = FeedItemStatus.Dismissed })).Single().Item.Id.Should().Be(item.Id);
     }
 
     [Fact]

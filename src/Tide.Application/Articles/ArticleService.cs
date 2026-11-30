@@ -169,9 +169,13 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             ArticleAssessment.P1P2 => q.Where(a => a.Priority == Priority.P1 || a.Priority == Priority.P2),
             _ => q,
         };
+        // The filter's keys are lower-case; a key an older bundle import stored with capitals still matches (SQLite compares
+        // exactly). ToLower is what EF translates to SQL here.
+#pragma warning disable CA1304, CA1311, CA1862
         if (f.Tag == ArticleFilter.None) q = q.Where(a => !a.Tags.Any());
-        else if (f.Tag is { } tag) q = q.Where(a => a.Tags.Any(t => t.Tag!.Key == tag));
-        if (f.Category is { } category) q = q.Where(a => a.Tags.Any(t => t.Tag!.Category!.Key == category));
+        else if (f.Tag is { } tag) q = q.Where(a => a.Tags.Any(t => t.Tag!.Key.ToLower() == tag));
+        if (f.Category is { } category) q = q.Where(a => a.Tags.Any(t => t.Tag!.Category!.Key.ToLower() == category));
+#pragma warning restore CA1304, CA1311, CA1862
 
         if (f.Technique == ArticleFilter.None)
         {
@@ -310,6 +314,17 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using var db = await dbs.CreateAsync(ct);
         if (await db.ArticleLinks.FirstOrDefaultAsync(l => l.Id == linkId, ct) is not { } link) return;
         db.ArticleLinks.Remove(link);
+        // A report attached from Triage goes back to the inbox with its link, as a deleted draft's do, rather than staying
+        // claimed by an article that no longer lists it (and so never attachable again).
+        if ((link.UrlHash ?? UrlCanonicalizer.HashOf(link.Url)) is { } hash)
+            foreach (var item in await db.FeedItems.Where(i => i.ArticleId == link.ArticleId && i.UrlHash == hash
+                         && i.Status == FeedItemStatus.Promoted).ToListAsync(ct))
+            {
+                item.Status = FeedItemStatus.New;
+                item.ArticleId = null;
+                item.StatusByName = null;
+                item.StatusAtUtc = null;
+            }
         await db.SaveChangesAsync(ct);
     }
 
@@ -562,6 +577,9 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using var db = await dbs.CreateAsync(ct);
         var a = await WithEverything(db.Articles).FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new KeyNotFoundException("That article no longer exists.");
+        // A meeting end or a send marked it Presented, perhaps while an editor still showed it open: that stands.
+        if (a.Status == ArticleStatus.Presented && status != ArticleStatus.Presented)
+            throw new InvalidOperationException("This article has been presented, so it can't go back to draft or ready.");
         if (status == ArticleStatus.Ready && ArticleChecks.NotReady(ArticleChecks.For(a)) is { } notReady)
             throw new InvalidOperationException(notReady);
         var was = a.EditVersion;

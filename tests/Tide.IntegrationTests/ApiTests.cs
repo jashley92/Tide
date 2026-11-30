@@ -89,6 +89,43 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AStatusChangeThatDoesntCloseTheAction_KeepsItsNoteOnTheHistoryLine()
+    {
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team });
+
+        (await _db.Api().UpdateActionAsync(number, new ApiActionUpdate("Blocked", null, "Waiting on vendor ticket CHG-4411"), null))!
+            .Status.Should().Be("Blocked");
+
+        await using var ctx = _db.Context();
+        var id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        (await ctx.ActionEvents.Where(e => e.ActionId == id).Select(e => e.Text).ToListAsync())
+            .Should().Contain(t => t.Contains("CHG-4411"), "the API takes a status and a note, and the note isn't thrown away");
+    }
+
+    [Fact]
+    public async Task AStatusTheActionAlreadyHas_WithNoNote_ChangesNothing_AndAnOpenEditStillSaves()
+    {
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team });
+        var form = ActionForm.From((await _db.Actions().GetAsync(number))!.Action);
+        int eventsBefore;
+        await using (var ctx = _db.Context()) eventsBefore = await ctx.ActionEvents.CountAsync();
+
+        (await _db.Api().UpdateActionAsync(number, new ApiActionUpdate("Open", null, null), null))!.Status.Should().Be("Open");
+
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.ActionEvents.Select(e => e.Text).ToListAsync()).Should().HaveCount(eventsBefore,
+                "re-asserting the status an action already has moves nothing, as the board's move to its own column does");
+            (await ctx.Actions.Where(a => a.Number == number).Select(a => a.EditVersion).SingleAsync())
+                .Should().Be(form.EditVersion, "nothing about the action changed");
+        }
+        form.Title = "Patch the VPN gateways";
+        await _db.Actions().Invoking(s => s.SaveAsync(form, default)).Should().NotThrowAsync("a colleague's edit opened before still saves");
+    }
+
+    [Fact]
     public async Task AProposedItem_LandsInNew_UnderASourceNamedForTheCaller()
     {
         var id = await _db.Api().ProposeAsync(new ApiProposal("Suspicious sign-ins from 203.0.113.9, CVE-2026-4242", "https://siem.example.org/alerts/77", "Rule 12 fired."));
@@ -101,6 +138,20 @@ public class ApiServiceTests : IDisposable
         item.Source.Enabled.Should().BeFalse("it's never polled");
         (await _db.Api().ProposeAsync(new ApiProposal("Again", "https://siem.example.org/alerts/77", null))).Should().BeNull("the same address is one item");
         await FluentActions.Invoking(() => _db.Api().ProposeAsync(new ApiProposal("", "ftp://x", null))).Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task AProposedAddress_TooLongOnceEncoded_IsRefusedInWords_BeforeTheCallersSourceIsMade()
+    {
+        // About 420 characters as sent, which the length check passes; each "é" is six once percent-encoded.
+        var address = "https://siem.example.org/" + new string('é', 400);
+
+        var refused = await FluentActions.Invoking(() => _db.Api().ProposeAsync(new ApiProposal("Alert", address, null))).Should().ThrowAsync<ArgumentException>();
+
+        refused.Which.Should().NotBeOfType<ArgumentNullException>("the caller is told what's wrong, not that a value was null");
+        refused.Which.Message.Should().Contain("too long");
+        await using var ctx = _db.Context();
+        (await ctx.Sources.CountAsync(s => s.Kind == SourceKind.Api)).Should().Be(0, "no source is made for an item that can't be stored");
     }
 
     [Fact]
@@ -382,6 +433,26 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
         (await client.PostAsJsonAsync("/api/v1/metrics", new { key = "no-such-metric", day, value = 1 })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync("/api/v1/metrics", new { key })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("/api/v1/metrics?from=yesterday")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Fact]
+    public async Task Metrics_AValueSentWithoutANote_KeepsTheDaysNote()
+    {
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            var group = await metrics.AddGroupAsync("api-note group");
+            await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = "api-note open alerts" });
+        }
+        var client = await Client(ApiScopes.MetricsRead, ApiScopes.MetricsWrite);
+        var key = (await client.GetFromJsonAsync<ApiMetrics>("/api/v1/metrics"))!.Metrics.Single(m => m.Name == "api-note open alerts").Key;
+        var day = Tide.Application.Org.WorkingDays.Weekdays.Previous(DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-2)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key, day, value = 12, note = "Spike from the phishing wave" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key, day, value = 13 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var after = await client.GetFromJsonAsync<ApiMetrics>($"/api/v1/metrics?from={day}&to={day}");
+        after!.Values.Should().ContainSingle(v => v.Key == key).Which.Should().Be(new ApiMetricValue(key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), 13, "Spike from the phishing wave"));
     }
 
     [Fact]

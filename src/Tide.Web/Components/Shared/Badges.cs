@@ -415,15 +415,14 @@ public static class Ui
     /// <summary>The time of day only, for something on the day shown (a meeting note).</summary>
     public static string Time(Application.Org.OrgClock clock, DateTimeOffset utc) => clock.ToLocal(utc).ToString("h:mm tt", System.Globalization.CultureInfo.InvariantCulture);
 
-    public static bool TryParseDay(string? text, out DateOnly day) =>
-        DateOnly.TryParseExact(text, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
-            System.Globalization.DateTimeStyles.None, out day);
+    /// <summary>A day from a date box or the address (<see cref="Application.Org.AddressDay"/>).</summary>
+    public static bool TryParseDay(string? text, out DateOnly day) => Application.Org.AddressDay.TryParse(text, out day);
 
     /// <summary>A day as a date box and the address hold it ("2026-10-01"); null for none.</summary>
     public static string? IsoDay(DateOnly? d) => d is { } day ? IsoDay(day) : null;
 
     /// <summary>A day from a date box or the address; null for none or anything else.</summary>
-    public static DateOnly? ParseDay(string? text) => TryParseDay(text, out var d) ? d : null;
+    public static DateOnly? ParseDay(string? text) => Application.Org.AddressDay.Parse(text);
 
     public static string IndicatorLabel(IndicatorType t) => Application.Indicators.IndicatorLabels.For(t);
 

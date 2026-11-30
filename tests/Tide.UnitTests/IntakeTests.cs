@@ -37,6 +37,15 @@ public class UrlCanonicalizerTests
         UrlCanonicalizer.HashOf("ftp://news.example/vpn").Should().BeNull();
         UrlCanonicalizer.HashOf(null).Should().BeNull();
     }
+
+    [Fact]
+    public void HashOf_AUnicodeHostAndItsPunycodeForm_AreOneAddress() =>
+        UrlCanonicalizer.HashOf("https://BÜCHER.example/x").Should().Be(UrlCanonicalizer.HashOf("https://xn--bcher-kva.example/x"))
+            .And.Be(UrlCanonicalizer.HashOf("https://bücher.example/x"));
+
+    [Fact]
+    public void Canonicalize_KeepsAnIpv6HostInBrackets() =>
+        UrlCanonicalizer.Canonicalize("http://[::1]:8080/x").Should().Be("http://[::1]:8080/x");
 }
 
 public class TitleMatchTests
@@ -110,6 +119,44 @@ public class FeedParserTests
         var i = FeedParser.ParseFeed(Text(atom)).Single();
         i.Url.Should().Be("https://example.com/post");
         i.PublishedAtUtc.Should().Be(new DateTimeOffset(2026, 10, 25, 12, 0, 0, TimeSpan.Zero));
+    }
+
+    [Theory]
+    [InlineData("", "/posts/1", "https://example.com/posts/1")]
+    [InlineData("", "posts/1", "https://example.com/blog/posts/1")]
+    [InlineData("", "//cdn.example.net/posts/1", "https://cdn.example.net/posts/1")]
+    [InlineData(" xml:base=\"https://other.example.org/news/\"", "posts/1", "https://other.example.org/news/posts/1")]
+    [InlineData(" xml:base=\"/en/\"", "posts/1", "https://example.com/en/posts/1")]
+    [InlineData("", "https://elsewhere.example.org/x", "https://elsewhere.example.org/x")]
+    public void ARelativeLink_IsResolvedAgainstTheFeedsBase_ElseItsAddress(string xmlBase, string href, string expected)
+    {
+        var atom = $"""
+            <feed xmlns="http://www.w3.org/2005/Atom"{xmlBase}><title>t</title>
+              <entry><title>Advisory</title><link href="{href}"/><updated>2026-10-25T12:00:00Z</updated></entry>
+            </feed>
+            """;
+
+        FeedParser.ParseFeed(Text(atom), "https://example.com/blog/feed.xml").Single().Url.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ARelativeLink_InRss_IsResolvedToo_AndStaysAsItIsWithNoAddressToResolveAgainst()
+    {
+        const string rss = """<rss version="2.0"><channel><item><title>T</title><link>/a</link></item></channel></rss>""";
+
+        FeedParser.ParseFeed(Text(rss), "https://example.com/feed").Single().Url.Should().Be("https://example.com/a");
+        FeedParser.ParseFeed(Text(rss)).Single().Url.Should().Be("/a", "with nothing to resolve it against it's left, and dropped where items are stored");
+    }
+
+    [Theory]
+    [InlineData("<link/>")]
+    [InlineData("<link>  </link>")]
+    [InlineData("")]
+    public void Rss2_WithNoLinkOrAnEmptyOne_TakesTheGuid_WhenItIsAnAddress(string link)
+    {
+        var rss = $"""<rss version="2.0"><channel><item><title>T</title>{link}<guid>https://example.com/a</guid></item></channel></rss>""";
+
+        FeedParser.ParseFeed(Text(rss)).Single().Url.Should().Be("https://example.com/a");
     }
 
     [Fact]
@@ -205,6 +252,18 @@ public class FeedParserTests
         item.Title.Should().Be("CVE-2026-0001: Example Edge VPN: Auth bypass");
         item.Url.Should().Be("https://nvd.nist.gov/vuln/detail/CVE-2026-0001");
         item.Summary.Should().Contain("federal due date 2026-11-14").And.Contain("Known ransomware use");
+    }
+
+    [Fact]
+    public void Kev_TakesOnlyAnIdThatIsWhollyACveId_NotTextThatContainsOne()
+    {
+        // The CVE record's key holds 24 characters: a cveID with more than the id around it must not become the key.
+        const string kev = """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0003 (see also CVE-2026-0004)","vendorProject":"Example","product":"Edge VPN"},
+              {"cveID":"cve-2026-0005"}]}
+            """;
+        FeedParser.ParseKev(Text(kev)).Select(e => e.CveId).Should().Equal("CVE-2026-0005");
     }
 
     [Fact]

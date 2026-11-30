@@ -197,8 +197,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     };
 
     /// <summary>Why an incoming setting widens what leaves the organization, or null when it doesn't: it raises an
-    /// edition's ceiling, adds recipients to a list TIDE mails, turns on email to people outside TIDE, or rewords an email
-    /// that goes to them. <paramref name="current"/> is the value in force (saved, or the server's); <paramref name="value"/>
+    /// edition's ceiling, adds recipients to a list TIDE mails, turns on email to people outside TIDE, rewords an email
+    /// that goes to them, or requires review before a send for less (or nothing). <paramref name="current"/> is the value in force (saved, or the server's); <paramref name="value"/>
     /// the incoming one, as it would be stored.</summary>
     internal static string? Widens(string key, string? current, string value)
     {
@@ -239,11 +239,32 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             return added.Count == 0 ? null
                 : $"Adds escalation steps that email people outside TIDE (escalation contacts, external teams): {string.Join("; ", added)}.";
         }
+        if (key == Reviews.ReviewService.RuleKey)
+        {
+            // AMBER and above, and threats, are each a part of the rule (AmberOrThreats is both): a rule without a part
+            // the one in force has lets those articles go out unreviewed. The rule in force is read as ReviewService reads
+            // it; none saved is Off, which nothing loosens.
+            if (!EnumNames.TryParseExact<Reviews.ReviewRule>(value, out var to)) return null;
+            var from = Enum.TryParse<Reviews.ReviewRule>(current, out var f) ? f & Reviews.ReviewRule.AmberOrThreats : Reviews.ReviewRule.Off;
+            var dropped = from & ~to;
+            if (dropped == 0) return null;
+            return to == Reviews.ReviewRule.Off
+                ? $"Turns review off: {ReviewNeeded(from)} will go out without it."
+                : $"Loosens review: {ReviewNeeded(dropped)} will no longer wait for it before a send.";
+        }
         if (Distribution.EmailTemplateCatalog.Parse(key) is { } t && Distribution.EmailCopyRules.GoesOutside(t.Template)
             && Distribution.EmailTemplateCatalog.Normalize(t.Part, current) != value)
             return $"Changes the {t.Part.ToString().ToLowerInvariant()} of the {t.Template.Title} email, which goes to people outside TIDE: {Content.Words.Ellipsis(value, 80)}";
         return null;
     }
+
+    // What a review rule (or the part of one) holds for review, as the access page words it.
+    private static string ReviewNeeded(Reviews.ReviewRule rule) => rule switch
+    {
+        Reviews.ReviewRule.AmberAndAbove => "anything marked AMBER or above",
+        Reviews.ReviewRule.Threats => "threats",
+        _ => "threats and anything marked AMBER or above",
+    };
 
     // A setting's key as the catalogue (or the email templates) names it; any other as it came.
     private static string CanonicalKey(string? key)
@@ -271,6 +292,9 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             return int.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var days) && days <= ActionSla.MaxDays
                 ? null : $"not a number of business days (0 to {ActionSla.MaxDays})";
         if (s.Key == SettingsCatalog.UpdateCheckKey) return bool.TryParse(value, out _) ? null : "not true or false";
+        // By name, as the access page saves it: a number would parse as one, but isn't what the page writes.
+        if (s.Key == Reviews.ReviewService.RuleKey)
+            return EnumNames.TryParseExact<Reviews.ReviewRule>(value, out _) ? null : $"not a review rule ({string.Join(", ", Enum.GetNames<Reviews.ReviewRule>())})";
         if (OperationalSettings.IsOperational(s.Key)) return OperationalSettings.Problem(s.Key, value);
         // The rest are address lists, held to what the settings page accepts.
         var addresses = value.Split([';', ',', ' ', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries);
@@ -431,6 +455,11 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             .ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
         var tags = (await db.ScorecardTags.ToListAsync(ct)).DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+        // A new key is stored lower-case, as the app's own keys are: the Articles address lowercases tag and category, and
+        // SQLite compares them exactly, so "Phishing" would count on Trends while its Open in Articles list stayed empty.
+        // A tag key is one tag whichever category carries it: a repeat under a later category is skipped, so the preview
+        // (which adds nothing to tags) plans what the import does, and the import isn't refused as stale every time.
+        var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in bundle.Scorecard.DistinctBy(c => c.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (!ValidKeyName(c.Key, c.Name, c.Description))
@@ -443,19 +472,19 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             changes.Add(new(ScorecardArea, c.Name, same ? BundleChangeKind.Unchanged : cat is null ? BundleChangeKind.Add : BundleChangeKind.Update));
             if (apply && !same)
             {
-                if (cat is null) db.ScorecardCategories.Add(categories[c.Key] = cat = new ScorecardCategory { Key = c.Key });
+                if (cat is null) db.ScorecardCategories.Add(categories[c.Key] = cat = new ScorecardCategory { Key = c.Key.ToLowerInvariant() });
                 cat.Name = c.Name;
                 cat.Description = c.Description;
                 cat.SortOrder = c.SortOrder;
                 cat.IsRetired = c.IsRetired;
             }
             foreach (var t in (c.Tags ?? []).DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
-                PlanTag(db, apply, changes, c, cat, tags, t);
+                PlanTag(db, apply, changes, c, cat, tags, taken, t);
         }
     }
 
     private static void PlanTag(IAppDbContext db, bool apply, List<BundleChange> changes, BundleScorecardCategory c, ScorecardCategory? cat,
-        Dictionary<string, ScorecardTag> tags, BundleScorecardTag t)
+        Dictionary<string, ScorecardTag> tags, Dictionary<string, string> taken, BundleScorecardTag t)
     {
         var item = $"{c.Name} › {t.Name}";
         if (!ValidKeyName(t.Key, t.Name, t.Description))
@@ -463,12 +492,22 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, "a key of up to 64 characters and a name of up to 100 are needed"));
             return;
         }
+        if (!taken.TryAdd(t.Key, c.Name))
+        {
+            changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, $"the key is already used under {taken[t.Key]}"));
+            return;
+        }
         tags.TryGetValue(t.Key, out var tag);
+        if (tag is null && string.Equals(t.Key, ArticleFilter.None, StringComparison.OrdinalIgnoreCase))
+        {
+            changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, "the key \"none\" is kept for articles with no scorecard tag"));
+            return;
+        }
         var same = tag is not null && cat is not null && tag.CategoryId == cat.Id && tag.Name == t.Name && tag.Description == t.Description
             && tag.SortOrder == t.SortOrder && tag.IsRetired == t.IsRetired;
         changes.Add(new(ScorecardArea, item, same ? BundleChangeKind.Unchanged : tag is null ? BundleChangeKind.Add : BundleChangeKind.Update));
         if (!apply || same || cat is null) return;
-        if (tag is null) db.ScorecardTags.Add(tags[t.Key] = tag = new ScorecardTag { Key = t.Key });
+        if (tag is null) db.ScorecardTags.Add(tags[t.Key] = tag = new ScorecardTag { Key = t.Key.ToLowerInvariant() });
         tag.Category = cat;
         tag.CategoryId = cat.Id;
         tag.Name = t.Name;
@@ -489,9 +528,16 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
         {
             var item = $"{q.Dialect} · {q.Kind}";
             if (QueryDialects.Find(q.Dialect) is not { } d || !Enum.TryParse<HuntValueKind>(q.Kind, true, out var kind)
-                || !Enum.IsDefined(kind) || string.IsNullOrWhiteSpace(q.Template) || q.Template.Length > 4000)
+                || !Enum.IsDefined(kind) || q.Template is null)
             {
-                changes.Add(new(QueriesArea, item, BundleChangeKind.Skipped, "not a dialect, a kind of value and a template of up to 4,000 characters"));
+                changes.Add(new(QueriesArea, item, BundleChangeKind.Skipped, "not a dialect, a kind of value and a template"));
+                continue;
+            }
+            // Held to what Query templates saves; an empty template is a kind the source turned off and arrives as that.
+            var template = QueryDialects.NormalizeTemplate(q.Template);
+            if (QueryDialects.TemplateProblem(template) is { } problem)
+            {
+                changes.Add(new(QueriesArea, item, BundleChangeKind.Skipped, problem));
                 continue;
             }
             // The dialect as the app keys it ("kql"): a hand-edited "KQL" was found ignoring case but stored as typed, a
@@ -499,7 +545,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             if (!seen.Add((d.Key, kind))) continue;
             item = $"{d.Key} · {kind}";
             var row = rows.FirstOrDefault(r => r.Dialect == d.Key && r.Kind == kind);
-            if (row?.Template == q.Template)
+            if (row?.Template == template)
             {
                 changes.Add(new(QueriesArea, item, BundleChangeKind.Unchanged));
                 continue;
@@ -511,7 +557,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 db.QueryTemplates.Add(row = new QueryTemplate { Dialect = d.Key, Kind = kind });
                 rows.Add(row);
             }
-            row.Template = q.Template;
+            row.Template = template;
             row.UpdatedAtUtc = time.GetUtcNow();
             row.UpdatedBy = user.UserId;
         }
@@ -529,7 +575,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
         {
             var name = (h.Name ?? "").Trim();
             var item = $"{h.Date:yyyy-MM-dd} {name}";
-            if (name.Length is 0 or > Holiday.MaxName || Org.WorkingDays.IsWeekend(h.Date) || h.Date.Year is < 2000 or > 2100)
+            if (name.Length is 0 or > Holiday.MaxName || Org.WorkingDays.IsWeekend(h.Date) || !Org.HolidayService.InKeptYears(h.Date))
             {
                 changes.Add(new(HolidaysArea, item, BundleChangeKind.Skipped, $"not a weekday from 2000 to 2100 with a name of up to {Holiday.MaxName} characters"));
                 continue;

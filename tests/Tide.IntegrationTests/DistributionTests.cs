@@ -183,6 +183,96 @@ public class DistributionTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_AnArticleAddedWhileTheSendIsWithTheRelay_IsNotFinishedWithTheBrief()
+    {
+        await Brief();
+        var relay = new HeldEmailSender();
+        var svc = _db.Distribution(relay);
+        var sending = svc.SendAsync(await svc.PlanAsync(Day, Edition.Team));
+        await relay.Reached.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var late = await LateArticleAsync();
+        var briefs = _db.Briefs();
+        var brief = (await briefs.GetAsync(Day))!;
+        var first = brief.Items.OrderBy(i => i.SortOrder).First();
+        await FluentActions.Invoking(() => briefs.AddArticleAsync(brief.Id, late)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*being sent*");
+        await FluentActions.Invoking(() => briefs.RemoveItemAsync(brief.Id, first.Id)).Should().ThrowAsync<InvalidOperationException>();
+        await FluentActions.Invoking(() => briefs.MoveItemAsync(brief.Id, first.Id, 1)).Should().ThrowAsync<InvalidOperationException>();
+        relay.Release.SetResult();
+        (await sending).Status.Should().Be(SendStatus.Sent);
+
+        await using var ctx = _db.Context();
+        (await ctx.BriefSends.SingleAsync()).EmailHtml.Should().NotContain("Late article", "it was frozen before the article was added");
+        (await ctx.Articles.SingleAsync(a => a.Id == late)).Status.Should().NotBe(ArticleStatus.Presented,
+            "the email never carried it, so it isn't finished with the sent brief");
+        (await ctx.BriefItems.CountAsync()).Should().Be(2, "the brief went as the email froze it");
+    }
+
+    [Fact]
+    public async Task Send_WhoseOutcomeIsUnknown_HoldsTheArticles_UntilItIsSettled()
+    {
+        await Brief();
+        var send = await _db.Distribution(new ThrowingEmailSender()).SendAsync(await _db.Distribution().PlanAsync(Day, Edition.Team));
+        send.Status.Should().Be(SendStatus.Unknown);
+        var late = await LateArticleAsync();
+        var brief = (await _db.Briefs().GetAsync(Day))!;
+
+        await FluentActions.Invoking(() => _db.Briefs().AddArticleAsync(brief.Id, late)).Should().ThrowAsync<InvalidOperationException>();
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.BriefSends.SingleAsync()).SentAtUtc = DateTimeOffset.UtcNow.AddHours(-1);
+            await ctx.SaveChangesAsync();
+        }
+        await _db.Distribution().SettleAsync(send.Id, went: false);
+        await _db.Briefs().AddArticleAsync(brief.Id, late);   // it didn't go: the brief is open again
+        (await _db.Briefs().GetAsync(Day))!.Items.Should().Contain(i => i.ArticleId == late);
+    }
+
+    [Fact]
+    public async Task Send_WhoseOutcomeIsUnknown_HoldsTheDaysNumbers_SoTheLockedOnesAreTheEmailedOnes()
+    {
+        var metrics = _db.Metrics();
+        var group = await metrics.AddGroupAsync("Alert queue");
+        var metric = await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = "Older than 24 hours" });
+        await metrics.SaveValueAsync(metric, Day, 11, null);
+        await Brief();
+        var send = await _db.Distribution(new ThrowingEmailSender()).SendAsync(await _db.Distribution().PlanAsync(Day, Edition.Team));
+        send.Status.Should().Be(SendStatus.Unknown);
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await FluentActions.Invoking(() => _db.Metrics().SaveValueAsync(metric, Day, 99, null)).Should()
+            .ThrowAsync<InvalidOperationException>("the team edition froze the day's numbers when its send started");
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        string key;
+        await using (var ctx = _db.Context()) key = (await ctx.MetricDefinitions.SingleAsync()).Key;
+        var import = await _db.MetricImports().UploadAsync("numbers.csv", System.Text.Encoding.UTF8.GetBytes($"date,metric_key,value\n{Day:yyyy-MM-dd},{key},77\n"));
+        import.Problems.Should().Contain("has been sent, so its numbers are fixed", "an import holds off the day too");
+
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.BriefSends.SingleAsync()).SentAtUtc = DateTimeOffset.UtcNow.AddHours(-1);
+            await ctx.SaveChangesAsync();
+        }
+        await _db.Distribution().SettleAsync(send.Id, went: true);
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.BriefSends.SingleAsync()).EmailHtml.Should().Contain("11");
+            (await ctx.MetricValues.SingleAsync()).Value.Should().Be(11, "the locked number is the one the email carried");
+        }
+    }
+
+    private async Task<Guid> LateArticleAsync()
+    {
+        var articles = _db.Articles();
+        var late = await articles.CreateAsync("Late article", "Vendor", null, TlpLevel.Clear);
+        var form = ArticleForm.From((await articles.GetAsync(late))!);
+        form.Bluf = "Added while the email was out.";
+        await articles.SaveAsync(form);
+        return late;
+    }
+
+    [Fact]
     public async Task Send_WhenTheOtherEditionFreezesAtTheSameMoment_StillGoes()
     {
         await Brief();

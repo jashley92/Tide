@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Settings;
 using Tide.Application.Abstractions;
 using Tide.Application.Admin;
+using Tide.Application.Articles;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Security;
@@ -189,7 +190,7 @@ public class ConfigBundleServiceTests
         ctx.Settings.Add(new AppSetting { Key = "Cve:LastRun", Value = "2026-10-01T00:00:00Z", UpdatedBy = "system" });
         ctx.Sources.Add(new Source { Name = "Vendor blog", Url = "https://vendor.example.org/feed" });
         ctx.Sources.Add(new Source { Name = "Paid feed", Url = "https://intel.example.org/rss?apikey=SECRET123&topic=all", PollMinutes = 30 });
-        ctx.QueryTemplates.Add(new QueryTemplate { Dialect = "kql", Kind = HuntValueKind.Domain, Template = "DnsEvents | where Name == '{value}'", UpdatedBy = "x" });
+        ctx.QueryTemplates.Add(new QueryTemplate { Dialect = "kql", Kind = HuntValueKind.Domain, Template = "DnsEvents | where Name in ({{values}})", UpdatedBy = "x" });
         await ctx.SaveChangesAsync();
     }
 
@@ -285,13 +286,83 @@ public class ConfigBundleServiceTests
              new("Odd kind", "Carrier pigeon", "https://x.example.org", "Clear", "A", null, 60, true, false, null, null, null, null),
              new("Too often", "Feed", "https://x.example.org", "Clear", "A", null, 1, true, false, null, null, null, null)],
             [new BundleScorecardCategory("", "No key", null, 0, false, []),
-             new BundleScorecardCategory("new-cat", "New category", null, 9, false, [new BundleScorecardTag("new-tag", "New tag", null, 0, false), new BundleScorecardTag("", "", null, 0, false)])],
-            [new("nosuchdialect", "Domain", "x"), new("kql", "Domain", "")]);
+             new BundleScorecardCategory("new-cat", "New category", null, 9, false, [new BundleScorecardTag("new-tag", "New tag", null, 0, false), new BundleScorecardTag("", "", null, 0, false), new BundleScorecardTag("None", "None", null, 1, false)])],
+            [new("nosuchdialect", "Domain", "x"), new("kql", "Domain", "DnsEvents | where Name == 'x'")]);
         var done = await service.PreviewAndImportAsync(bundle);
-        done.Changes.Where(c => c.Kind == BundleChangeKind.Skipped).Should().HaveCount(11);
+        done.Changes.Where(c => c.Kind == BundleChangeKind.Skipped).Should().HaveCount(12, "a new tag can't take \"none\", the No-scorecard-tag filter value");
         done.Changes.Where(c => c.Kind == BundleChangeKind.Add).Select(c => c.Item).Should().BeEquivalentTo("Actions:Sla:Priority:P1", "New category", "New category › New tag");
         await using var ctx = db.Context();
         ctx.ScorecardTags.Single(t => t.Key == "new-tag").CategoryId.Should().Be(ctx.ScorecardCategories.Single(c => c.Key == "new-cat").Id);
+    }
+
+    [Fact]
+    public async Task Import_ATagKeyUnderTwoCategories_PlansAsItsPreviewDid()
+    {
+        // A hand edit (or an install that kept "Phish" beside "phish") can carry one tag key under two categories.
+        // The import must plan what the preview showed, or every Import is refused as stale.
+        var (db, service, _) = Admin();
+        using var _db = db;
+        var bundle = new ConfigBundle(ConfigBundle.FormatName, 1, DateTimeOffset.UtcNow, "x", "dev", [], [], [],
+            [new BundleScorecardCategory("cat-a", "Cat A", null, 1, false, [new BundleScorecardTag("phish", "Phish", null, 1, false)]),
+             new BundleScorecardCategory("cat-b", "Cat B", null, 2, false, [new BundleScorecardTag("Phish", "Phish B", null, 1, false)])],
+            []);
+        var preview = await service.PreviewAsync(bundle);
+        preview.Changes.Single(c => c.Item == "Cat B › Phish B").Should().Match<BundleChange>(c =>
+            c.Kind == BundleChangeKind.Skipped && c.Detail == "the key is already used under Cat A");
+        var done = await service.ImportAsync(bundle, preview.Fingerprint(), acknowledged: true);
+        done.Fingerprint().Should().Be(preview.Fingerprint(), "nothing changed between the preview and the import");
+        await using var ctx = db.Context();
+        var tag = ctx.ScorecardTags.AsEnumerable().Single(t => string.Equals(t.Key, "phish", StringComparison.OrdinalIgnoreCase));
+        (tag.Key, tag.Name, tag.CategoryId).Should().Be(("phish", "Phish", ctx.ScorecardCategories.Single(c => c.Key == "cat-a").Id));
+    }
+
+    [Fact]
+    public async Task Import_ATagKeyWithCapitals_StillListsItsArticlesThroughTheTagFilter()
+    {
+        // A hand-edited bundle can spell a new key with capitals. Trends counts by the tag, and its Open in Articles
+        // link goes through ArticleFilter's query string, which lowercases tag and category; the list must show what
+        // the line counted.
+        var (db, service, _) = Admin();
+        using var _db = db;
+        var bundle = new ConfigBundle(ConfigBundle.FormatName, 1, DateTimeOffset.UtcNow, "x", "dev", [], [], [],
+            [new BundleScorecardCategory("Fraud", "Fraud", null, 0, false, [new BundleScorecardTag("Phishing", "Phishing", null, 0, false)])],
+            []);
+        await service.PreviewAndImportAsync(bundle);
+        Guid tagId;
+        string tagKey, categoryKey;
+        await using (var ctx = db.Context())
+        {
+            var tag = ctx.ScorecardTags.Single(t => t.Name == "Phishing");
+            (tagId, tagKey) = (tag.Id, tag.Key);
+            categoryKey = ctx.ScorecardCategories.Single(c => c.Id == tag.CategoryId).Key;
+        }
+
+        db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
+        var article = await db.Articles().CreateAsync("Tagged from the bundle");
+        var form = ArticleForm.From((await db.Articles().GetAsync(article))!);
+        form.TagIds = [tagId];
+        await db.Articles().SaveAsync(form);
+
+        var byTag = ArticleFilter.FromQuery(k => k == "tag" ? tagKey : null);
+        (await db.Articles().PageAsync(byTag, ArticleSort.Written, true, 50)).Rows.Select(r => r.Id)
+            .Should().Equal([article], "the tag's Open in Articles link lists the article the trend line counted");
+        var byCategory = ArticleFilter.FromQuery(k => k == "category" ? categoryKey : null);
+        (await db.Articles().PageAsync(byCategory, ArticleSort.Written, true, 50)).Rows.Select(r => r.Id)
+            .Should().Equal([article], "the category's Open in Articles link lists it too");
+        tagKey.Should().Be("phishing", "a new key is stored lower-case, as the app's own keys are");
+
+        // A key an earlier import stored with capitals still lists its articles.
+        await using (var ctx = db.Context())
+        {
+            var tag = ctx.ScorecardTags.Single(t => t.Id == tagId);
+            tag.Key = "Phishing";
+            ctx.ScorecardCategories.Single(c => c.Id == tag.CategoryId).Key = "Fraud";
+            await ctx.SaveChangesAsync();
+        }
+        (await db.Articles().PageAsync(ArticleFilter.FromQuery(k => k == "tag" ? "Phishing" : null), ArticleSort.Written, true, 50)).Rows
+            .Select(r => r.Id).Should().Equal([article], "a stored key with capitals matches the lower-cased filter");
+        (await db.Articles().PageAsync(ArticleFilter.FromQuery(k => k == "category" ? "Fraud" : null), ArticleSort.Written, true, 50)).Rows
+            .Select(r => r.Id).Should().Equal([article], "a stored category key with capitals matches too");
     }
 
     [Fact]

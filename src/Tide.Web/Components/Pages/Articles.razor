@@ -50,7 +50,7 @@
             <div class="form-text">Private sources (an ISAC, a vendor portal) usually require TLP:AMBER or a license. Set it now: bullets start at the article's marking, screenshots at TLP:AMBER or the article's if higher.</div>
             <div class="mt-3 d-flex gap-2">
                 <button type="submit" class="btn btn-primary" disabled="@_busy">Create and edit</button>
-                <button type="button" class="btn btn-outline-secondary" @onclick="() => _showNew = false">Cancel</button>
+                <button type="button" class="btn btn-outline-secondary" @onclick="CancelNew">Cancel</button>
             </div>
         </form>
     </div>
@@ -182,11 +182,28 @@
 
     public void Dispose() => _live?.Dispose();
 
-    // ?new=1 opens the form, also when this page is already open (the command palette's New article). A new filter or
-    // page in the address (a chip removed, the pager, Back) lists afresh.
+    private void CancelNew()
+    {
+        _showNew = false;
+        ForgetNew();
+    }
+
+    // Takes ?new=1 out of the address, in place.
+    private void ForgetNew()
+    {
+        if (New is not null) Nav.NavigateTo(Nav.GetUriWithQueryParameter("new", (string?)null), replace: true);
+    }
+
+    // ?new=1 opens the form, also when this page is already open (the command palette's New article), and the address
+    // then forgets it: kept, the pager's links, a reload or Back would carry it and open the form again after Cancel.
+    // A new filter or page in the address (a chip removed, the pager, Back) lists afresh.
     protected override async Task OnParametersSetAsync()
     {
-        if (FilterValues.Number(New) == 1 && CurrentUser.Has(Permission.WriteArticles)) _showNew = true;
+        if (FilterValues.Number(New) == 1 && CurrentUser.Has(Permission.WriteArticles))
+        {
+            _showNew = true;
+            if (RendererInfo.IsInteractive) ForgetNew();
+        }
         var query = new Dictionary<string, string?>
         {
             ["q"] = Q, ["author"] = AuthorParam, ["status"] = StatusParam, ["from"] = FromParam, ["to"] = ToParam, ["assess"] = AssessParam, ["tag"] = TagParam,
@@ -198,9 +215,9 @@
         if (_filter != _loaded || _page != _loadedPage) await Load();
     }
 
-    private string? TagName(string key) => _categories.SelectMany(c => c.Tags).FirstOrDefault(t => t.Key == key)?.Name;
+    private string? TagName(string key) => _categories.SelectMany(c => c.Tags).FirstOrDefault(t => t.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Name;
 
-    private string? CategoryName(string key) => _categories.FirstOrDefault(c => c.Key == key)?.Name;
+    private string? CategoryName(string key) => _categories.FirstOrDefault(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Name;
 
     // A person by id, as By … names them: you, or by their name on their articles.
     private string? AuthorName(string id) => id == CurrentUser.UserId ? "You" : _authors.FirstOrDefault(a => a.Id == id)?.Name;
@@ -295,8 +312,8 @@
     private static IReadOnlyList<FilterOption> TagOptions(IEnumerable<ScorecardCategory> categories) =>
     [
         new("tag:" + ArticleFilter.None, "No scorecard tag"),
-        .. categories.SelectMany(c => new[] { new FilterOption("category:" + c.Key, "Any in " + c.Name, c.Name) }
-            .Concat(c.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name).Select(t => new FilterOption("tag:" + t.Key, t.Name, c.Name)))),
+        .. categories.SelectMany(c => new[] { new FilterOption("category:" + c.Key.ToLowerInvariant(), "Any in " + c.Name, c.Name) }
+            .Concat(c.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name).Select(t => new FilterOption("tag:" + t.Key.ToLowerInvariant(), t.Name, c.Name)))),
     ];
 
     private string? TagValue => _filter.Tag is { } t ? "tag:" + t : _filter.Category is { } c ? "category:" + c : null;

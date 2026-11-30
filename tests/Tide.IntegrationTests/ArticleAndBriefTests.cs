@@ -438,6 +438,25 @@ public class BriefServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task APresentedArticle_IsNotPutBackToDraftOrReady_ByAnEditorThatStillShowedItOpen()
+    {
+        var id = await ReadyArticle("presented at the meeting");
+        var briefs = _db.Briefs();
+        var brief = await briefs.GetOrStartAsync(Monday);
+        await briefs.AddArticleAsync(brief.Id, id);
+        await briefs.MarkPresentedAsync(brief.Id);
+        (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented);
+
+        // An editor opened before the meeting ended still offers Back to draft and Save and mark ready.
+        foreach (var to in new[] { ArticleStatus.Draft, ArticleStatus.Ready })
+            await _db.Articles().Invoking(s => s.SetStatusAsync(id, to)).Should()
+                .ThrowAsync<InvalidOperationException>().WithMessage("*presented*");
+
+        (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented,
+            "it went out at the meeting; an editor's stale status button doesn't take that back");
+    }
+
+    [Fact]
     public async Task ThePicker_CountsWhatsStillToBrief_CarriedOnesIncluded_HowEverOld()
     {
         var talked = await ReadyArticle("presented already");
@@ -625,6 +644,29 @@ public class ScorecardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MovingATagUp_PassesAHiddenRetiredOneInOneClick()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var svc = _db.Scorecard();
+        var cat = await svc.AddCategoryAsync("Cat", null);
+        var alpha = await svc.AddTagAsync(cat, "Alpha", null);
+        var beta = await svc.AddTagAsync(cat, "Beta", null);
+        var gamma = await svc.AddTagAsync(cat, "Gamma", null);
+        var form = ArticleForm.From((await _db.Articles().GetAsync(await _db.Articles().CreateAsync("x")))!);
+        form.TagIds = [beta];
+        await _db.Articles().SaveAsync(form);
+        await svc.SetTagRetiredAsync(beta, true);
+        async Task<IEnumerable<Guid>> Shown(bool includeRetired = false) => (await svc.ListAsync(includeRetired)).Single(c => c.Id == cat).Tags.Select(t => t.Id);
+
+        await svc.MoveTagAsync(gamma, -1);
+        (await Shown()).Should().Equal([gamma, alpha], "one click passes the retired one the page doesn't show");
+
+        // With Show retired on, the retired one is shown, so a move steps onto it.
+        await svc.MoveTagAsync(beta, -1, includeRetired: true);
+        (await Shown(includeRetired: true)).Should().Equal([beta, gamma, alpha]);
+    }
+
+    [Fact]
     public async Task Keys_StayUnique()
     {
         _db.User.Roles = new HashSet<AppRole> { AppRole.Admin };
@@ -632,6 +674,25 @@ public class ScorecardServiceTests : IDisposable
         await svc.AddCategoryAsync("Fraud", null);
         await svc.AddCategoryAsync("fraud!", null);
         (await svc.ListAsync()).Select(c => c.Key).Should().Equal("fraud", "fraud-2");
+    }
+
+    [Fact]
+    public async Task ATagNamedNone_ListsItsOwnArticles_NotTheUntaggedOnes()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
+        var svc = _db.Scorecard();
+        var cat = await svc.AddCategoryAsync("Impact", null);
+        var none = await svc.AddTagAsync(cat, "None", null);
+        var tagged = await _db.Articles().CreateAsync("Tagged with None");
+        var form = ArticleForm.From((await _db.Articles().GetAsync(tagged))!);
+        form.TagIds = [none];
+        await _db.Articles().SaveAsync(form);
+        var untagged = await _db.Articles().CreateAsync("No tag at all");
+
+        var key = (await svc.ListAsync()).Single(c => c.Id == cat).Tags.Single().Key;
+        key.Should().Be("none-2", "\"none\" is the No-scorecard-tag filter value");
+        var page = await _db.Articles().PageAsync(new ArticleFilter { Tag = key }, ArticleSort.Written, true, 50);
+        page.Rows.Select(r => r.Id).Should().Equal([tagged], "the tag's own filter lists the article carrying it, not the ones with no tag");
     }
 
     [Fact]
