@@ -82,7 +82,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireAdmin();
         if (calendar.Length > MaxCalendarBytes) throw new ArgumentException(TooBig);
-        var text = Encoding.UTF8.GetString(calendar);
+        var text = Encoding.UTF8.GetString(Unfold(calendar));
         if (!text.Contains("BEGIN:VCALENDAR", StringComparison.OrdinalIgnoreCase)) throw new ArgumentException("That isn't a calendar (.ics) file.");
         var (days, skipped) = ReadCalendar(text, clock.Zone);
         return await AddAllAsync(days, skipped, ct);
@@ -154,6 +154,21 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         await LoadAsync(db, clock, ct);
         if (skipped.Count > MaxSkippedShown) skipped = [.. skipped.Take(MaxSkippedShown), $"…and {skipped.Count - MaxSkippedShown} more."];
         return new HolidayImport(added, skipped);
+    }
+
+    // RFC 5545 folds long lines at 75 octets, which can fall inside a multi-byte UTF-8 letter, so a line break (CRLF,
+    // LF or CR) and the space or tab after it are dropped from the bytes before they are decoded.
+    internal static byte[] Unfold(byte[] calendar)
+    {
+        var bytes = new List<byte>(calendar.Length);
+        for (var i = 0; i < calendar.Length; i++)
+        {
+            var end = calendar[i] == '\r' && i + 1 < calendar.Length && calendar[i + 1] == '\n' ? i + 1
+                : calendar[i] is (byte)'\r' or (byte)'\n' ? i : -1;
+            if (end >= 0 && end + 1 < calendar.Length && calendar[end + 1] is (byte)' ' or (byte)'\t') i = end + 1;
+            else bytes.Add(calendar[i]);
+        }
+        return [.. bytes];
     }
 
     // The all-day events of an iCalendar text (RFC 5545): lines are unfolded, each VEVENT's properties gathered, and then
