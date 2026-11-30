@@ -186,6 +186,28 @@ public class ForYouNoticeTests : IDisposable
     }
 
     [Fact]
+    public async Task AnApprovedRotationRequest_StillReadsApproved_AfterAnAdministratorUndoesIt()
+    {
+        await People();
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var rotation = _db.Rotation();
+        await rotation.AddMemberAsync(Me, "Test Analyst");
+        await rotation.AddMemberAsync(Robin, "Robin");
+        var week = RotationService.WeekStart(_db.Clock.Today).AddDays(7);
+        await rotation.SetWeekAsync(week, Me);
+        var change = await rotation.RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = week, GiveTo = week });
+
+        As(Robin, "Robin");
+        await _db.Rotation().ApproveAsync(change.Id);
+        As(Me, "Test Analyst");
+        (await _db.ForYou().ListAsync()).Single().Line.Should().Be("Robin approved your cover request");
+
+        await _db.Rotation().CancelAsync(change.Id);   // an administrator undoes the approved change
+
+        (await _db.ForYou().ListAsync()).Single().Line.Should().Be("Robin approved your cover request", "Robin said yes; undoing it later doesn't turn that into a no");
+    }
+
+    [Fact]
     public async Task SeenIsEachPersonsOwn_OneByOneOrAll_AndTheCountFollows()
     {
         await People();
@@ -255,6 +277,27 @@ public class ForYouNoticeTests : IDisposable
 
         await using (var ctx = _db.Context()) (await NoticeService.PruneAsync(ctx, now)).Should().Be(2);
         (await NoticesFor(Sam)).Select(n => n.ActorName).Should().BeEquivalentTo(["seen-recently", "waiting"]);
+    }
+
+    [Fact]
+    public async Task ANewNotice_IsListed_EvenBehindAPanelFullOfNewerSeenOnes()
+    {
+        var now = DateTimeOffset.UtcNow;
+        await using (var ctx = _db.Context())
+        {
+            Notice N(string label, DateTimeOffset made, DateTimeOffset? seen) =>
+                new() { UserId = Sam, Kind = NoticeKind.ReviewAsked, SubjectId = Guid.NewGuid(), ActorId = Me, ActorName = label, CreatedAtUtc = made, SeenAtUtc = seen };
+            ctx.Notices.Add(N("waiting", now.AddDays(-3), null));
+            for (var i = 0; i < NoticeService.MaxListed; i++)
+                ctx.Notices.Add(N($"seen-{i}", now.AddDays(-2).AddMinutes(i), now.AddDays(-1)));
+            await ctx.SaveChangesAsync();
+        }
+
+        As(Sam, "Sam");
+        var forYou = _db.ForYou();
+        (await forYou.UnseenCountAsync()).Should().Be(1);
+        (await forYou.ListAsync()).Should().Contain(n => !n.Seen,
+            "the bell says one is new, so the panel lists it ahead of ones already seen");
     }
 
     [Fact]

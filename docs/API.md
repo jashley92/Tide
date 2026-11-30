@@ -498,7 +498,7 @@ Our stack: the products the organization runs, through `StackService.ListAsync`.
 
 The opening metrics and their values between two days (`MetricsService.HistoryAsync`).
 
-**Query parameters:** `from` and `to`, each `yyyy-MM-dd` or `today`. The defaults are 30 days ago and today. Given
+**Query parameters:** `from` and `to`, each `yyyy-MM-dd` or `today` (the current brief day). The defaults are 30 days before today and today. Given
 the wrong way round they're swapped. At most three years apart.
 
 **Response 200:**

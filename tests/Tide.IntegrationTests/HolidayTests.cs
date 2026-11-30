@@ -121,6 +121,18 @@ public class HolidayTests : IDisposable
     }
 
     [Fact]
+    public async Task AHolidayAddedByHand_IsHeldToTheYearsAnImportOrBundleTakes()
+    {
+        // A typo in the date field's year (2207 for 2027). The calendar import and the bundle refuse a year past 2100,
+        // so the page must too: kept, it moves "Copy 2026 to 2027" to "Copy 2207 to 2208" and a bundle can't carry it.
+        var typo = new DateOnly(2207, 11, 25); // a Wednesday
+        await FluentActions.Invoking(() => Holidays().AddAsync(typo, "Thanksgiving Eve")).Should().ThrowAsync<ArgumentException>()
+            .WithMessage("*2207*");
+        await FluentActions.Invoking(() => Holidays().AddAsync(new DateOnly(1999, 11, 24), "Thanksgiving Eve")).Should().ThrowAsync<ArgumentException>();
+        (await Holidays().ListAsync()).Should().BeEmpty();
+    }
+
+    [Fact]
     public void ABundleFromBeforeHolidays_ReadsWithNone()
     {
         const string old = """{"format":"tide-config-bundle","version":1,"exportedAtUtc":"2026-10-01T00:00:00Z","exportedBy":"x","appVersion":"0.1.0-alpha.9","settings":[],"roleMappings":[],"sources":[],"scorecard":[],"queryTemplates":[]}""";

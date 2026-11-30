@@ -310,6 +310,17 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using var db = await dbs.CreateAsync(ct);
         if (await db.ArticleLinks.FirstOrDefaultAsync(l => l.Id == linkId, ct) is not { } link) return;
         db.ArticleLinks.Remove(link);
+        // A report attached from Triage goes back to the inbox with its link, as a deleted draft's do, rather than staying
+        // claimed by an article that no longer lists it (and so never attachable again).
+        if ((link.UrlHash ?? UrlCanonicalizer.HashOf(link.Url)) is { } hash)
+            foreach (var item in await db.FeedItems.Where(i => i.ArticleId == link.ArticleId && i.UrlHash == hash
+                         && i.Status == FeedItemStatus.Promoted).ToListAsync(ct))
+            {
+                item.Status = FeedItemStatus.New;
+                item.ArticleId = null;
+                item.StatusByName = null;
+                item.StatusAtUtc = null;
+            }
         await db.SaveChangesAsync(ct);
     }
 
@@ -562,6 +573,9 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using var db = await dbs.CreateAsync(ct);
         var a = await WithEverything(db.Articles).FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new KeyNotFoundException("That article no longer exists.");
+        // A meeting end or a send marked it Presented, perhaps while an editor still showed it open: that stands.
+        if (a.Status == ArticleStatus.Presented && status != ArticleStatus.Presented)
+            throw new InvalidOperationException("This article has been presented, so it can't go back to draft or ready.");
         if (status == ArticleStatus.Ready && ArticleChecks.NotReady(ArticleChecks.For(a)) is { } notReady)
             throw new InvalidOperationException(notReady);
         var was = a.EditVersion;

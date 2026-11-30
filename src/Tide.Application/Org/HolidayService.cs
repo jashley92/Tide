@@ -30,6 +30,12 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     /// <summary>The most days one import or copy adds; more is surely the wrong file.</summary>
     public const int MaxPerImport = 100;
 
+    /// <summary>The years holidays are kept for; the page, a calendar import, a copy and a bundle all hold to them.</summary>
+    public const int FirstYear = 2000, LastYear = 2100;
+
+    /// <summary>Whether <paramref name="date"/> falls in a year holidays are kept for.</summary>
+    public static bool InKeptYears(DateOnly date) => date.Year is >= FirstYear and <= LastYear;
+
     /// <summary>The holidays, earliest first.</summary>
     public async Task<IReadOnlyList<Holiday>> ListAsync(CancellationToken ct = default)
     {
@@ -42,6 +48,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireAdmin();
         var clean = Name(name);
+        if (!InKeptYears(date)) throw new ArgumentException($"{date.Year} isn't a year TIDE keeps holidays for: give a date from {FirstYear} to {LastYear}.");
         if (WorkingDays.IsWeekend(date)) throw new ArgumentException($"{Day(date)} is a weekend, so it's a day off already.");
         await using var db = await dbs.CreateAsync(ct);
         if (await db.Holidays.AsNoTracking().FirstOrDefaultAsync(h => h.Date == date, ct) is { } there)
@@ -133,6 +140,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         var added = new List<Holiday>();
         foreach (var (date, name) in days.OrderBy(d => d.Date))
         {
+            if (!InKeptYears(date)) { skipped.Add($"{Day(date)} ({name}): {date.Year} isn't a year TIDE keeps holidays for."); continue; }
             if (have.TryGetValue(date, out var there)) { skipped.Add($"{Day(date)}: already a holiday ({there})."); continue; }
             if (WorkingDays.IsWeekend(date)) { skipped.Add($"{Day(date)} ({name}): a weekend."); continue; }
             if (briefed.Contains(date)) { skipped.Add($"{Day(date)} ({name}): it has a brief already."); continue; }
@@ -198,7 +206,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
             skipped.Add($"{name}: it repeats, and a repeating event's dates aren't listed. Add them by hand.");
             return;
         }
-        if (start.Year is < 2000 or > 2100)
+        if (!InKeptYears(start))
         {
             skipped.Add($"{name}: {start.Year} isn't a year TIDE keeps holidays for.");
             return;

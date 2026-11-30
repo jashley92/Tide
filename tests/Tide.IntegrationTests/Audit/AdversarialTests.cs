@@ -448,7 +448,9 @@ public class HeadersAndHostileUrlTests(TideApp app) : IClassFixture<TideApp>
     public async Task AHugeMetricsRange_IsRefused_AndAHugeTrendSpan_FallsBackToTheDefault()
     {
         var client = app.CreateClient();
-        (await client.GetAsync("/metrics/export.csv?from=0001-01-01&to=9999-12-31")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await client.GetAsync("/metrics/export.csv?from=1900-01-01&to=9998-12-31")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        // Days past the ends an address can hold are read as no day at all: the default range.
+        (await client.GetAsync("/metrics/export.csv?from=0001-01-01&to=9999-12-31")).StatusCode.Should().Be(HttpStatusCode.OK);
         var trends = await client.GetAsync("/trends/export.csv?n=2147483647");
         trends.StatusCode.Should().Be(HttpStatusCode.OK);
         (await client.GetAsync("/trends/export.csv?n=-2147483648")).StatusCode.Should().Be(HttpStatusCode.OK);
@@ -800,6 +802,7 @@ public sealed class ServiceWorld : IDisposable
             ("Briefs.GetOrStart", () => db.Briefs().GetOrStartAsync(db.SendDay.AddDays(1))),
             ("Briefs.AddArticle", () => db.Briefs().AddArticleAsync(BriefId, Article)),
             ("Briefs.RemoveItem", () => db.Briefs().RemoveItemAsync(BriefId, Guid.NewGuid())),
+            ("Briefs.PutBack", () => db.Briefs().PutBackAsync(BriefId, new BriefItem { ArticleId = Article }, 0)),
             ("Briefs.MoveItem", () => db.Briefs().MoveItemAsync(BriefId, Guid.NewGuid(), 1)),
             ("Briefs.Reorder", () => db.Briefs().ReorderAsync(BriefId, [])),
             ("Briefs.SetDetails", () => db.Briefs().SetDetailsAsync(BriefId, Me, "Me", "intro")),

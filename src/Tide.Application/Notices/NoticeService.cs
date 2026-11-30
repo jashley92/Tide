@@ -55,15 +55,16 @@ public sealed class NoticeService(IAppDbContextFactory dbs, ICurrentUser user, T
     }
 
     /// <summary>The person's notices, newest first: every new one and those seen in the last <see cref="KeepSeenDays"/>
-    /// days, at most <see cref="MaxListed"/>.</summary>
+    /// days, at most <see cref="MaxListed"/>. New ones fill the list first, so a notice the bell counts is never pushed
+    /// out by newer ones already seen.</summary>
     public async Task<IReadOnlyList<ForYouNotice>> ListAsync(CancellationToken ct = default)
     {
         if (!CanReceive) return [];
         await using var db = await dbs.CreateAsync(ct);
         var since = time.GetUtcNow().AddDays(-KeepSeenDays);
         var rows = await Mine(db, Allowed()).Where(n => n.SeenAtUtc == null || n.SeenAtUtc >= since)
-            .OrderByDescending(n => n.CreatedAtUtc).Take(MaxListed).ToListAsync(ct);
-        return await ShownAsync(db, rows, ct);
+            .OrderBy(n => n.SeenAtUtc != null).ThenByDescending(n => n.CreatedAtUtc).Take(MaxListed).ToListAsync(ct);
+        return await ShownAsync(db, [.. rows.OrderByDescending(n => n.CreatedAtUtc)], ct);
     }
 
     /// <summary>The person's new notices made after <paramref name="afterUtc"/>, oldest first: what a toast announces
@@ -139,7 +140,9 @@ public sealed class NoticeService(IAppDbContextFactory dbs, ICurrentUser user, T
                 NoticeKind.ActionHandedToTeam => ($"{by} handed {number} to {action?.Team ?? "your team"}", action is null ? null : $"{number} {action.Title}", $"actions/{action?.Number}"),
                 NoticeKind.ActionAssigned => ($"{by} assigned {number} to you", action is null ? null : $"{number} {action.Title}", $"actions/{action?.Number}"),
                 NoticeKind.RotationAsked => ($"{by} asked you to {what} brief days", change is null ? null : Days(change.GiveFrom, change.GiveTo), "rotation"),
-                _ => ($"{by} {(change?.Status == RotationChangeStatus.Approved ? "approved" : "declined")} your {what} request",
+                // A decided change that's Cancelled now was approved and then undone by an administrator: the answer it
+                // tells of was still a yes.
+                _ => ($"{by} {(change?.Status is RotationChangeStatus.Approved or RotationChangeStatus.Cancelled ? "approved" : "declined")} your {what} request",
                     change is null ? null : Days(change.GiveFrom, change.GiveTo), "rotation"),
             };
             return new ForYouNotice(n.Id, n.Kind, line, title, title is null ? null : link, n.Detail, n.CreatedAtUtc, n.SeenAtUtc is not null);

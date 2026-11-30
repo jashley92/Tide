@@ -84,6 +84,15 @@ public sealed class EscalationOptions
 
     /// <summary>The steps as text (<see cref="EscalationLadder.Parse"/>), in order.</summary>
     public string Steps { get; set; } = EscalationLadder.DefaultText;
+
+    /// <summary>
+    /// Whether the ladder emails people their actions' due-soon (<paramref name="late"/> false) or overdue reminders: it's
+    /// on, can climb an internal team's actions, and has a step that reminds. Any such step may send the overdue one (a
+    /// step passed over runs late), only one on or before the due date the due-soon one.
+    /// </summary>
+    public bool RemindsPeople(bool late) =>
+        Enabled && Scope != EscalationScope.ExternalOnly
+        && EscalationLadder.ParseOrNone(Steps).Any(s => s.Does.HasFlag(EscalationDoes.Remind) && (late || s.Offset <= 0));
 }
 
 /// <summary>

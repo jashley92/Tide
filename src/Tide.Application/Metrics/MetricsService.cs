@@ -260,20 +260,24 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
             if (metric.IsRetired) throw new InvalidOperationException("That metric is retired; bring it back to enter values.");
             if (row is null) db.MetricValues.Add(row = new MetricValue { DefinitionId = metricId, BriefDate = day });
             var rounded = Math.Round(value.Value, 4);
-            // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
-            if (row.Source == MetricSource.Imported && row.Value != rounded) row.IsOverride = true;
-            row.Source = MetricSource.Manual;
-            row.ImportId = null;
-            row.Value = rounded;
             if (!keepNote) row.Note = cleanNote;
-            row.EnteredById = user.UserId;
-            row.EnteredByName = user.DisplayName;
+            // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
+            // Saving it unchanged, as the note box does, only annotates it: it stays the import's, so a later file still corrects it.
+            if (row.Source != MetricSource.Imported || row.Value != rounded)
+            {
+                if (row.Source == MetricSource.Imported) row.IsOverride = true;
+                row.Source = MetricSource.Manual;
+                row.ImportId = null;
+                row.Value = rounded;
+                row.EnteredById = user.UserId;
+                row.EnteredByName = user.DisplayName;
+            }
         }
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Whether the current user can no longer change <paramref name="day"/>'s numbers: its brief has been sent
-    /// (what went out is the record), unless they're an administrator.</summary>
+    /// <summary>Whether the current user can no longer change <paramref name="day"/>'s numbers: its brief has been sent, or
+    /// a send of it is out or unconfirmed (what went out is the record), unless they're an administrator.</summary>
     public async Task<bool> IsLockedAsync(DateOnly day, CancellationToken ct = default)
     {
         if (user.Has(Permission.Administer)) return false;
@@ -290,8 +294,15 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
             && !db.BriefSends.Any(s => s.BriefId == b.Id && !s.IsTest && s.Status == SendStatus.Sent), ct);
     }
 
+    // A send that is out or unconfirmed already carries the day's numbers in its frozen email, so they hold from then on.
     private static Task<bool> IsLockedAsync(IAppDbContext db, DateOnly day, CancellationToken ct) =>
-        db.Briefs.AnyAsync(b => b.BriefDate == day && b.Status == BriefStatus.Sent, ct);
+        LockedDays(db).AnyAsync(d => d == day, ct);
+
+    /// <summary>The days whose numbers are fixed: their brief was sent, or a real send of it is out or unconfirmed.</summary>
+    internal static IQueryable<DateOnly> LockedDays(IAppDbContext db) =>
+        db.Briefs.Where(b => b.Status == BriefStatus.Sent
+                             || db.BriefSends.Any(s => s.BriefId == b.Id && !s.IsTest && (s.Status == SendStatus.Sending || s.Status == SendStatus.Unknown)))
+            .Select(b => b.BriefDate);
 
     // --- administering -------------------------------------------------------------------------------------------
 
@@ -345,12 +356,16 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveGroupAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>
+    /// Moves a group up (negative) or down (positive) one place among those the page shows: past a retired one it hides
+    /// (<paramref name="includeRetired"/> false) in one click.
+    /// </summary>
+    public async Task MoveGroupAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var all = (await db.MetricGroups.ToListAsync(ct)).InOrder(g => g.SortOrder, g => g.Name).ToList();
-        AdminLists.Move(all, all.FindIndex(g => g.Id == id), by, (g, i) => g.SortOrder = i);
+        AdminLists.SwapAmong(all, all.Find(g => g.Id == id), by, g => includeRetired || !g.IsRetired, (g, i) => g.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
@@ -402,13 +417,14 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveMetricAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>Moves a metric one place among those the page shows, as <see cref="MoveGroupAsync"/> does.</summary>
+    public async Task MoveMetricAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
         var siblings = (await db.MetricDefinitions.Where(m => m.GroupId == metric.GroupId).ToListAsync(ct)).InOrder(m => m.SortOrder, m => m.Name).ToList();
-        AdminLists.Move(siblings, siblings.FindIndex(m => m.Id == id), by, (m, i) => m.SortOrder = i);
+        AdminLists.SwapAmong(siblings, metric, by, m => includeRetired || !m.IsRetired, (m, i) => m.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 

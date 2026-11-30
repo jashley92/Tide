@@ -1546,6 +1546,8 @@ else
         catch (Exception ex)
         {
             Toasts.Error(UserFacingError.For(ex));
+            // Presented meanwhile: show it as it now is, so the draft and ready buttons go.
+            if (ex is InvalidOperationException && await ArticleSvc.GetAsync(Id) is { Status: ArticleStatus.Presented } now) _article = now;
             return false;
         }
         finally { _busy = false; }

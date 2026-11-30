@@ -947,4 +947,29 @@ Briefed Apr 1 2026-04-01; Briefed Mar 31, again Apr 1 2026-03-31; Written 00:10 
         var m = r.Metrics.Single();
         (m.Latest, m.Average, m.Highest, m.Missing, m.Breaches).Should().Be(((decimal?)null, (decimal?)null, (decimal?)null, 0, 0));
     }
+
+    [Fact]
+    public async Task TheReport_OfTheMonthUnderWay_CountsTheNumbersEnteredForItsNextBriefDay()
+    {
+        // Saturday 28 November 2026: "today's numbers" are Monday the 30th's, still in November.
+        using var db = new TestDb(time: new TestClock(new DateTimeOffset(2026, 11, 28, 17, 0, 0, TimeSpan.Zero)));
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        db.Clock.CurrentBriefDate.Should().Be(new DateOnly(2026, 11, 30));
+        var group = new MetricGroup { Name = "Alert queue" };
+        var metric = new MetricDefinition { Group = group, Key = "older-24h", Name = "Older than 24 hours", Direction = MetricDirection.LowerIsBetter, WarnThreshold = 10 };
+        await using (var ctx = db.Context())
+        {
+            ctx.AddRange(group, metric,
+                new MetricValue { DefinitionId = metric.Id, BriefDate = new(2026, 11, 2), Value = 4, EnteredById = "x", EnteredByName = "X" },
+                new MetricValue { DefinitionId = metric.Id, BriefDate = new(2026, 11, 30), Value = 12, EnteredById = "x", EnteredByName = "X" });
+            await ctx.SaveChangesAsync();
+        }
+
+        var nov = new Period(PeriodKind.Month, 2026, 11);
+        var r = await new ReportService(new TrendsService(db, db.User, db.Clock), db.Metrics(), db.Clock, db, db.User).BuildAsync(nov);
+
+        var m = r.Metrics.Single();
+        (m.Latest, m.Average, m.Highest, m.Breaches).Should().Be(((decimal?)12m, (decimal?)8m, (decimal?)12m, 1),
+            "Monday the 30th's numbers are November's and the latest entered");
+    }
 }

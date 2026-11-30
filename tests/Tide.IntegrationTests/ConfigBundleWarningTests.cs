@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Actions;
 using Tide.Application.Distribution;
 using Tide.Application.Operations;
+using Tide.Application.Reviews;
 using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -45,6 +46,58 @@ public sealed class ConfigBundleWarningTests : IDisposable
         await using var ctx = _db.Context();
         ctx.Settings.Add(new AppSetting { Key = key, Value = value, UpdatedBy = "x" });
         await ctx.SaveChangesAsync();
+    }
+
+    [Fact]
+    public async Task TheReviewRule_SavedOnAccessAndDistribution_TravelsInTheBundle()
+    {
+        // Access & distribution saves it like the edition ceilings beside it; another TIDE set up from this bundle
+        // must require the same review before send.
+        var reviews = new ReviewService(_db, _db.User, _db.Rotation(), _db.Clock, TimeProvider.System);
+        await reviews.SaveRuleAsync(ReviewRule.Threats);
+        SettingsCatalog.IsInApp(ReviewService.RuleKey).Should().BeTrue();
+        await using (var ctx = _db.Context())
+            ctx.Settings.Single(s => s.Key == ReviewService.RuleKey).UpdatedBy.Should().Be(_db.User.UserId, "Setting sources says who changed it");
+
+        var bundle = await Service().ExportAsync();
+        bundle.Settings.Should().ContainSingle(s => s.Key == ReviewService.RuleKey).Which.Value.Should().Be(nameof(ReviewRule.Threats));
+
+        // Imported where review is off, it's required there too.
+        await reviews.SaveRuleAsync(ReviewRule.Off);
+        await Service().PreviewAndImportAsync(bundle);
+        (await reviews.RuleAsync()).Should().Be(ReviewRule.Threats);
+    }
+
+    [Theory]
+    [InlineData("2")]
+    [InlineData("threats")]
+    [InlineData("Sometimes")]
+    public async Task AReviewRuleThatIsNotOneByName_IsSkipped(string value)
+    {
+        var change = await Preview(new(ReviewService.RuleKey, value));
+        change.Kind.Should().Be(BundleChangeKind.Skipped);
+        change.Detail.Should().StartWith("not a review rule");
+    }
+
+    [Theory]
+    [InlineData(nameof(ReviewRule.Off))]
+    [InlineData(nameof(ReviewRule.Threats))]
+    [InlineData(nameof(ReviewRule.AmberAndAbove))]
+    public async Task TurningReviewOffOrLooseningIt_IsWarned_ButNotTighteningIt(string incoming)
+    {
+        // Review held for threats and anything AMBER or above: a bundle that requires it for less (or never) lets
+        // something go out unreviewed that couldn't before, as a raised ceiling lets more go out.
+        var reviews = new ReviewService(_db, _db.User, _db.Rotation(), _db.Clock, TimeProvider.System);
+        await reviews.SaveRuleAsync(ReviewRule.AmberOrThreats);
+        var c = await Preview(new(ReviewService.RuleKey, incoming));
+        c.Kind.Should().Be(BundleChangeKind.Update);
+        c.Warning.Should().BeTrue($"{incoming} needs review for less than AmberOrThreats does");
+        c.Detail.Should().StartWith(incoming == nameof(ReviewRule.Off) ? "Turns review off" : "Loosens review")
+            .And.Contain(incoming == nameof(ReviewRule.Threats) ? "AMBER" : "threats");
+
+        await reviews.SaveRuleAsync(ReviewRule.Off);
+        (await Preview(new(ReviewService.RuleKey, nameof(ReviewRule.AmberOrThreats)))).Warning
+            .Should().BeFalse("requiring review for more holds more back");
     }
 
     [Fact]

@@ -139,7 +139,7 @@
     <div class="row g-2 align-items-end">
         <div class="col-sm-4 col-md-3">
             <label class="tide-field-label" for="holiday-date">Date</label>
-            <input id="holiday-date" type="date" class="form-control form-control-sm" @bind="_newDate" />
+            <input id="holiday-date" type="date" min="2000-01-01" max="2100-12-31" class="form-control form-control-sm" @bind="_newDate" />
         </div>
         <div class="col-sm-8 col-md-5">
             <label class="tide-field-label" for="holiday-name">Name</label>

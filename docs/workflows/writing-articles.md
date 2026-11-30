@@ -255,8 +255,8 @@ stateDiagram-v2
 | → Presented | `DistributionService.FinishAsync` | A brief that went out without a meeting finishes its Draft and Ready articles, so they aren't offered on every later brief. |
 | Presented → before | `BriefService.ReopenAsync` | Back to `StatusBeforeMeeting`, unless it has since been presented on a later brief. |
 
-The editor offers only Draft ↔ Ready. `SetStatusAsync` itself accepts any defined status for an analyst; the pages are
-what keep Presented to the meeting. A Presented article stays editable: that's how a mistake is fixed before a
+The editor offers only Draft ↔ Ready. `SetStatusAsync` refuses to move a Presented article back to Draft or Ready,
+so an editor opened before the meeting ended (or the send finished) can't undo it; only `ReopenAsync` does. A Presented article stays editable: that's how a mistake is fixed before a
 [correction](distribution.md#corrections-after-a-send).
 
 ## Readiness checks
@@ -395,7 +395,8 @@ ever carried that text.
 
 - **Other reports.** `ArticleLink` rows come from triage (attach, Promote as one) or by hand (`ArticleService.AddLinkAsync`,
   http or https only, refused when the canonical address is already the article's). They count as the article's links
-  for triage's past coverage.
+  for triage's past coverage. Removing one (`RemoveLinkAsync`) puts the triage item it came from back in the inbox, so
+  it can be attached again.
 - **Story.** `StoryService.LinkAsync` sets `Article.StoryId`. A story's page (`/stories/{id}`) is the timeline of its
   articles. Analysts change stories.
 - **Similar articles** (folded under the story picker): `RelatedService.ForArticleAsync` lists up to five other articles

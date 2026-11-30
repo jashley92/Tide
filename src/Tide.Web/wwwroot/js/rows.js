@@ -23,7 +23,8 @@
 //           the key itself, send() for what it wants done
 //   key     function (e, action, onRow): the action for this key, given the one found (or none); for keys that depend
 //           on what has focus or what is open
-//   open    function (row): opens the selected row here in the browser, in place of sending "open" to .NET
+//   open    function (row): opens the selected row here in the browser, in place of sending "open" to .NET (in its
+//           turn among the keys on their way: see send)
 //   after   function (actions): once the keys on their way are all answered and focus has followed, the actions
 //           answered, for what the page shows besides the row (the reading pane over a narrow list)
 window.tideRows = (function () {
@@ -92,13 +93,16 @@ window.tideRows = (function () {
     // and none is lost. Focus moves only once the last is answered: a row taking focus selects itself (its focus handler
     // in .NET), so focusing the row an earlier answer drew, with later keys still waiting, would pull the selection back
     // to that older row. Meanwhile the selected row is only scrolled into view. Then focus follows the selection if any
-    // of the keys was a move.
+    // of the keys was a move. An "open" the page does itself (opt.open) waits its turn the same way, so O pressed
+    // straight after J opens the row J moved to, as an X pressed there would act on it; with nothing on its way it
+    // opens at once.
     let waiting = [], answered = [], answering = false, moved = false;
 
     function busy() { return answering || waiting.length > 0; }
 
     function send(action) {
         if (!ref) return;
+        if (action === 'open' && opt.open && !busy()) { opt.open(selected()); return; }
         waiting.push(action);
         moved = moved || opt.follow.indexOf(action) >= 0;
         if (!answering) next();
@@ -108,6 +112,7 @@ window.tideRows = (function () {
         answering = true;
         const action = waiting.shift();
         answered.push(action);
+        if (action === 'open' && opt.open) { opt.open(selected()); done(); return; }
         ref.invokeMethodAsync(opt.method, action).then(done, done);
     }
 
@@ -136,8 +141,7 @@ window.tideRows = (function () {
         if (!action) return;
         if (opt.onRow.indexOf(action) >= 0 && !(e.target.closest && e.target.closest('.' + opt.row))) return;
         e.preventDefault();
-        if (action === 'open' && opt.open) opt.open(selected());
-        else send(action);
+        send(action);
     }
 
     return {

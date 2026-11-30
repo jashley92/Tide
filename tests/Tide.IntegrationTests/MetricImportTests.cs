@@ -94,6 +94,26 @@ public class MetricImportTests : IDisposable
     }
 
     [Fact]
+    public async Task ANoteAddedToAnImportedValue_KeepsItsImport_AndALaterFileStillCorrectsIt()
+    {
+        var (open, _) = await Metrics();
+        var first = await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-22,open,42,"));
+
+        // What the note box beside the tile does: save the value as it is, with the note.
+        await _db.Metrics().SaveValueAsync(open, Thu, 42, "relay outage");
+
+        var v = (await Value(open, Thu))!;
+        v.Note.Should().Be("relay outage");
+        v.Source.Should().Be(MetricSource.Imported, "only typing over the number makes it the analyst's");
+        v.ImportId.Should().Be(first.Id);
+        (await _db.Metrics().GetDayAsync(Thu)).Groups.Single().Tiles.First(t => t.Metric.Id == open).ImportedFrom.Should().Be("Import: queue.csv");
+
+        var corrected = await _db.MetricImports().UploadAsync("queue-2.csv", Csv("2026-10-22,open,40,"));
+        corrected.Applied.Should().Be(1, "a later file replaces an imported value an analyst only annotated");
+        (await Value(open, Thu))!.Value.Should().Be(40);
+    }
+
+    [Fact]
     public async Task BadRowsAreSkippedAndExplained_TheRestApply()
     {
         var (open, _) = await Metrics();

@@ -347,6 +347,24 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ABriefStartedOnAWeekNobodyHad_PassesToWhoeverTheWeekIsGivenOrFilledWith()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        var tuesday = _week1.AddDays(1);
+        (await _db.Briefs().GetOrStartAsync(tuesday)).AnalystName.Should().Be("Test Analyst", "nobody has the week, so whoever started it");
+        await r.SetWeekAsync(_week1, Robin);
+        (await r.PresenterAsync(tuesday))!.Value.Name.Should().Be("Robin");
+        (await _db.Briefs().GetAsync(tuesday))!.AnalystName.Should().Be("Robin", "the week was given to Robin");
+
+        var nextTuesday = _week2.AddDays(1);
+        (await _db.Briefs().GetOrStartAsync(nextTuesday)).AnalystName.Should().Be("Test Analyst");
+        (await r.GenerateAsync(_week2, 1)).Should().Be(1, "Sam comes after Robin");
+        (await r.PresenterAsync(nextTuesday))!.Value.Name.Should().Be("Sam");
+        (await _db.Briefs().GetAsync(nextTuesday))!.AnalystName.Should().Be("Sam", "filling the week gives it to Sam");
+    }
+
+    [Fact]
     public async Task ABriefStartedEarly_FollowsACoverApprovedLater_UnlessItsPresenterWasSetByHand()
     {
         await Roster();

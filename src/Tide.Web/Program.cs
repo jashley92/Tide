@@ -144,6 +144,9 @@ builder.Services.AddAuthorization(options =>
     options.FallbackPolicy = new AuthorizationPolicyBuilder().RequireAuthenticatedUser().Build();
 });
 builder.Services.AddCascadingAuthenticationState();
+// The antiforgery cookie is HttpOnly and SameSite=Strict by default, but never Secure. Over HTTPS (production) it's now
+// marked Secure too, so a browser never sends it in the clear; over http://localhost (development) it stays as it was.
+builder.Services.AddAntiforgery(o => o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 // Re-derive an open session's roles and permissions from the current mappings every couple of minutes, so removing an
 // AD mapping reaches signed-in users without them reconnecting.
 builder.Services.AddSingleton(sp => new SessionPermissionRefresher(() => sp.GetRequiredService<IRoleDirectory>(), useWindows));
@@ -432,8 +435,8 @@ app.MapGet("/rotation/my.ics", async (Tide.Application.Rotation.RotationService 
 // The opening metrics over a range, as CSV.
 app.MapGet("/metrics/export.csv", async (string? from, string? to, MetricsService metrics, OrgClock clock, CancellationToken ct) =>
 {
-    var end = DateOnly.TryParseExact(to, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : clock.CurrentBriefDate;
-    var start = DateOnly.TryParseExact(from, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var f) ? f : MetricHistoryRange.Last(MetricHistoryRange.DefaultDays, end).From;
+    var end = AddressDay.Parse(to) ?? clock.CurrentBriefDate;
+    var start = AddressDay.Parse(from) ?? MetricHistoryRange.Last(MetricHistoryRange.DefaultDays, end).From;
     try
     {
         var history = await metrics.HistoryAsync(start, end, ct);
@@ -452,11 +455,11 @@ app.MapGet("/trends/export.csv", async (string? p, bool? subs, int? n, TrendsSer
 
 // The report for period ?p= (Reports), one row per number and one per saved assessment, as CSV. Each row carries its TLP,
 // and the file's name the highest of them (ADR 0012): an assessment marked above the numbers raises the whole file.
-app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, CancellationToken ct) =>
+app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, OrgClock clock, CancellationToken ct) =>
 {
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var assessments = await reports.AssessmentsAsync(period, ct);
-    return CsvFile(ReportService.ToCsv(await reports.BuildAsync(period, ct), assessments),
+    return CsvFile(ReportService.ToCsv(await reports.BuildAsync(period, ct), assessments, clock),
         $"tide-report-{period.Key}-{Tlp.Key(ReportService.Marking(assessments))}.csv");
 }).AsExport();
 

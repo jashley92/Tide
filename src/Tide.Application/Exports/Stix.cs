@@ -26,8 +26,11 @@ public static class Stix
     // The namespace STIX 2.1 gives for deterministic (UUIDv5) ids.
     private static readonly Guid Namespace = new("00abedb4-aa42-466c-9c01-fed23315a9b7");
 
-    // A fixed creation time for the team's identity, so its id and timestamps never change between exports.
-    private const string IdentityCreated = "2026-01-01T00:00:00.000Z";
+    // A fixed creation time for the team's identity, and for every indicator, vulnerability and attack pattern. Their ids
+    // are the same in every export, and STIX never lets created change between versions of one object, so it can't be
+    // the earliest of whichever articles one export happens to cover.
+    private static readonly DateTimeOffset FixedCreated = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
+    private static readonly string FixedCreatedText = Time(FixedCreated);
 
     /// <summary>The TLP 2.0 marking-definition ids from the OASIS TLP 2.0 extension.</summary>
     public static string Marking(TlpLevel tlp) => tlp switch
@@ -134,7 +137,7 @@ public static class Stix
             w.WriteStartArray("objects");
 
             w.WriteStartObject();
-            Common(w, "identity", identity, IdentityCreated, IdentityCreated);
+            Common(w, "identity", identity, FixedCreatedText, FixedCreatedText);
             w.WriteString("name", producer);
             w.WriteString("identity_class", "organization");
             w.WriteEndObject();
@@ -235,7 +238,8 @@ public static class Stix
     private static void SharedObject(Utf8JsonWriter w, string type, Shared s, string identity, string name, Action body)
     {
         w.WriteStartObject();
-        Common(w, type, s.Id, Time(s.First), Time(s.Last));
+        // Modified is the latest change among this export's articles, never before the fixed created time.
+        Common(w, type, s.Id, FixedCreatedText, Time(s.Last > FixedCreated ? s.Last : FixedCreated));
         w.WriteString("created_by_ref", identity);
         w.WriteString("name", name);
         body();

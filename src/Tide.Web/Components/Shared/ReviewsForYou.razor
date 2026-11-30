@@ -1,6 +1,9 @@
 @using Tide.Application.Reviews
 @inject ReviewService Reviews
 @inject OrgClock Clock
+@inject ChangeFeed Feed
+@inject ChangeOrigin Origin
+@implements IDisposable
 
 @* EP-80: on Today, the reviews colleagues have asked of you, oldest first; "None waiting" when there are none. *@
 
@@ -25,5 +28,18 @@
 @code {
     private IReadOnlyList<ReviewAsked> _asked = [];
 
-    protected override async Task OnInitializedAsync() => _asked = await Reviews.AskedOfMeAsync();
+    // A review asked of you, or one taken back, shows without a reload.
+    private LiveChanges? _live;
+
+    protected override async Task OnInitializedAsync()
+    {
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Reviews, InvokeAsync, async _ =>
+        {
+            _asked = await Reviews.AskedOfMeAsync();
+            StateHasChanged();
+        });
+        _asked = await Reviews.AskedOfMeAsync();
+    }
+
+    public void Dispose() => _live?.Dispose();
 }
