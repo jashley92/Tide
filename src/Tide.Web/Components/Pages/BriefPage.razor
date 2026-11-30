@@ -21,6 +21,7 @@
 @inject PrerenderHandoff Handoff
 @inject PaletteCommands PaletteVerbs
 @inject Tide.Application.Reviews.ReviewService Reviews
+@inject IJSRuntime JS
 @using Tide.Web.Components.Today
 @implements IDisposable
 
@@ -453,14 +454,27 @@ else
         await Load();
     }
 
-    // Today's address with a tab, once the running order is picked, goes back to the start page.
+    // Today's address with a tab, once the running order is picked, goes back to the start page. Any other day's
+    // address is made to name the tab picked, in place, so a reload, Back or a copied link opens it again.
     private async Task SelectTab(string? key)
     {
         var tab = int.Parse(key!, System.Globalization.CultureInfo.InvariantCulture);
-        if (tab == 0 && IsToday) Nav.NavigateTo("");
-        else _tab = tab;
+        if (tab == 0 && IsToday) { Nav.NavigateTo(""); return; }
+        _tab = tab;
+        await RememberTab();
         if (_tab == 1) await LoadNumbers();   // typed on the running order a moment ago, perhaps
     }
+
+    // The edition a narrow screen's preview shows, kept in the address as the tab is (?tab=company names the public one).
+    private async Task Show(Edition edition)
+    {
+        _shown = edition;
+        await RememberTab();
+    }
+
+    // The address names what's open: ?tab=preview or ?tab=company for the preview of both editions, none for the running order.
+    private async Task RememberTab() => await JS.StopAsync("tideRows.remember",
+        Nav.GetUriWithQueryParameter("tab", _tab == 1 ? _shown == Edition.Public ? "company" : "preview" : null));
 
     // The day's numbers as the team email will carry them, for the preview of both editions.
     private async Task LoadNumbers()
@@ -1146,7 +1160,7 @@ else
                     @foreach (var (edition, name) in Shows)
                     {
                         <button type="button" class="tide-seg-opt @(_shown == edition ? "on" : "")" aria-pressed="@Ui.Aria(_shown == edition)"
-                                @onclick="() => _shown = edition">@name</button>
+                                @onclick="() => Show(edition)">@name</button>
                     }
                 </div>
                 <div class="tide-both">
