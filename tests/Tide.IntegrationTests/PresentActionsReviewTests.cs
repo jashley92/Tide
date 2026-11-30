@@ -64,14 +64,15 @@ public class PresentActionsReviewTests(WeekdayApp app) : IClassFixture<WeekdayAp
     /// <paramref name="system"/>, a line by TIDE (the ladder's) on that day after it; <paramref name="escalated"/> flags it
     /// escalated for its due date.</summary>
     private async Task<int> Action(Guid team, string title, ActionStatus status, DateOnly lastUpdated, Guid? article = null, DateOnly? due = null,
-        Priority priority = Priority.P3, bool comment = false, string? lastLine = null, DateOnly? system = null, bool escalated = false)
+        Priority priority = Priority.P3, bool comment = false, string? lastLine = null, DateOnly? system = null, bool escalated = false,
+        bool held = true)
     {
         await using var scope = SignedIn(app, SignIn.Analyst);
         var actions = scope.ServiceProvider.GetRequiredService<ActionService>();
         var number = await actions.CreateAsync(new ActionForm
         {
-            Title = title, Kind = ActionKind.Other, Priority = priority, TeamId = team, ArticleId = article, AssigneeId = "dev:tester",
-            AssigneeName = "Tester", DueDate = due,
+            Title = title, Kind = ActionKind.Other, Priority = priority, TeamId = team, ArticleId = article,
+            AssigneeId = held ? "dev:tester" : null, AssigneeName = held ? "Tester" : null, DueDate = due,
         });
         _made.Add(number);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -404,6 +405,32 @@ public class PresentActionsReviewTests(WeekdayApp app) : IClassFixture<WeekdayAp
         await page.Click(p => { p.StaleOpen = "2.5"; p.StaleBlocked = "6"; return p.Save(); });
         Clock.StaleLimits.Should().Be(StaleLimits.Default, "2.5 isn't saved as 2, and nothing else in the save is either");
         OperationalSettings.Problem(OperationalSettings.StaleOpenDays, "2.5").Should().Contain("whole number from 1 to 30");
+    }
+
+    [Fact]
+    public async Task AnExternalTeamsAction_IsListedOnlyOnceItsPastItsDueDate()
+    {
+        // An external team works and reports in its own time: quiet or escalated isn't the room's to chase, overdue is.
+        var (day, _, _) = await Brief(80, "Review external");
+        Guid outside;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            outside = await scope.ServiceProvider.GetRequiredService<TeamService>().AddExternalAsync("Review hosting provider", "noc@provider.example", confirmOutside: true);
+        try
+        {
+            await Action(outside, "External quiet", ActionStatus.Open, Back(day, 10), held: false);
+            await Action(outside, "External blocked", ActionStatus.Blocked, Back(day, 10), held: false);
+            await Action(outside, "External escalated", ActionStatus.Open, day, due: day.AddDays(3), escalated: true, held: false);
+            await Action(outside, "External due today", ActionStatus.Open, Back(day, 10), due: day, held: false);
+            await Action(outside, "External overdue", ActionStatus.Open, day, due: Back(day, 1), held: false);
+
+            var review = await Review(day);
+            review.Rows.Select(a => a.Row.Title).Should().Equal(["External overdue"], "only the one past its due date");
+            review.Overdue.Should().Be(1, "and only it is counted");
+        }
+        finally
+        {
+            await Retire();
+        }
     }
 
     [Fact]
