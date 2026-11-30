@@ -308,6 +308,9 @@ public class EscalationTests : IDisposable
         var row = (await _db.Teams(options).ListAsync()).Single(t => t.Id == team);
         _db.Teams(options).NotEmailed(row).Should().BeNull(
             "External teams' 'Not emailed' badge must not say the team won't be emailed while the ladder emails its contact");
+
+        options.Escalation.Enabled = false;
+        _db.Teams(options).NotEmailed(row)!.Cause.Should().Be(NotEmailedCause.OffForEveryone, "with the ladder off too, nothing emails it");
     }
 
     [Fact]

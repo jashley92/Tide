@@ -808,7 +808,8 @@ is an administrator's to change there too. Teams already added keep theirs. They
 **Saying when one won't be emailed** (`ExternalCadence.NotEmailed`, `NotEmailedNote`). Wherever work is given to an
 external team, TIDE says when that team won't hear about it, and why: the team's own reminders are off, or it has no
 contact email. While external team reminders are off for everyone, the note says nothing: that's an administrator's
-choice, not the team's gap, and *Not emailed* on External teams still says so. It shows under the hand-off dialog's
+choice, not the team's gap, and *Not emailed* on External teams still says so, unless the escalation ladder is on with
+a step that reminds (`EscalationOptions.RemindsExternalTeams`), as its contact is then emailed. It shows under the hand-off dialog's
 team, the action editor's team (a new action, or a team change), each external part ticked in the split dialog, on an
 external action's team card and under Coverage's *Raise action*, never on the meeting's slides. Each comes with its fix,
 for whoever may make it: *Turn their reminders on* (`TeamService.TurnRemindersOnAsync`: audited, its schedule kept) or *Add a contact email*
