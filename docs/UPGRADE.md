@@ -224,6 +224,26 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.17.3
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
+
+**New**
+- **The meeting can go through the other open actions.** After *Actions that need review*, every other open action, ten
+  to a slide, soonest due first. The presenter marks each *Reviewed* (it counts as an update), adds an update, or changes
+  its status or due date. Off until set in Organization settings: *Go through the other open actions*, at every meeting or
+  on chosen days (`Org:OpenActionsReview`). The presenter can skip it for one meeting from the rail.
+
+**Changes**
+- **An external team's action comes to the meeting once it's overdue.** *Actions that need review* no longer lists one
+  that is only quiet or escalated.
+- **The context rail slides in and out at every width.** Docked beside the page on wide screens, it now moves as it does
+  over the page.
+
+**Fixes**
+- **Present mode's page turns no longer snap.** On a slide long enough to scroll, the page turning keeps its size, so
+  what's on it doesn't jump as the turn starts or ends.
+
 ### v1.17.2
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.
