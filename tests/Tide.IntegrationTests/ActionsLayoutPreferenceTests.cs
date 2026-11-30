@@ -76,6 +76,23 @@ public class ActionsLayoutPreferenceTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ALayoutSwitch_InATabOpenedBefore_AnotherTabSetTheDefault_KeepsThatDefaultsLayout()
+    {
+        // Tab A opens on Mine (their default then). Tab B makes All open, as the list, the default.
+        var who = Person();
+        await using var a = await RenderAsync<ActionsBoard>(app, "/actions", @as: who);
+        View(a).Should().Be(ActionView.Mine);
+        await using (var b = await RenderAsync<ActionsBoard>(app, "/actions?view=open&layout=list", @as: who))
+            await b.Click(c => c.SetDefaultView(UserPreferences.AllOpen));
+        (await SavedView(who)).Should().Be(UserPreferences.AllOpen);
+        (await Saved(who)).Should().Be(UserPreferences.List);
+
+        // Back in tab A, Mine (no longer the default) switched to the board: that's for this visit only.
+        await Choose(a, "board");
+        (await Saved(who)).Should().Be(UserPreferences.List, "Mine isn't the default any more, so the default's list stays");
+    }
+
+    [Fact]
     public async Task ADefaultThatWouldAlwaysBeEmpty_OpensAllOpen()
     {
         // On no team: My teams has nothing to show them.
