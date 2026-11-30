@@ -63,6 +63,25 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Generate_CarriesOnAfterTheLastAssignedsPlace_WhenTheyHaveBeenTakenOut()
+    {
+        var r = _db.Rotation();
+        await r.AddMemberAsync("a", "Alice");
+        await r.AddMemberAsync("b", "Bob");
+        await r.AddMemberAsync("c", "Carol");
+        await r.AddMemberAsync("d", "Dan");
+        await r.SetWeekAsync(_week1, "a");
+        await r.SetWeekAsync(_week1.AddDays(7), "b");
+        await r.SetWeekAsync(_week1.AddDays(14), "c");
+        await r.SetMemberActiveAsync("c", false);
+
+        (await r.GenerateAsync(_week1.AddDays(21), 2)).Should().Be(2);
+
+        var weeks = (await r.CalendarAsync(_week1, _week1.AddDays(34))).GroupBy(d => RotationService.WeekStart(d.Date)).Select(g => g.First().RegularName).ToList();
+        weeks.Should().Equal(new[] { "Alice", "Bob", "Carol", "Dan", "Alice" }, "Dan comes after Carol's place in the roster");
+    }
+
+    [Fact]
     public async Task Cover_IsApprovedByThePartnerOnly_ThenTheDaysMove_AndTheManagerIsTold()
     {
         await Roster();

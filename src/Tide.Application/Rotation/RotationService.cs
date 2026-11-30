@@ -205,19 +205,28 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         if (weeks is < 1 or > 52) throw new ArgumentException("Fill 1 to 52 weeks at a time.");
         var start = WeekStart(from);
         await using var db = await dbs.CreateAsync(ct);
-        var roster = InOrder(await db.RotationMembers.Where(m => m.IsActive).ToListAsync(ct));
+        var all = InOrder(await db.RotationMembers.ToListAsync(ct));
+        var roster = all.Where(m => m.IsActive).ToList();
         if (roster.Count == 0) throw new InvalidOperationException("Add analysts to the rotation first.");
+        // The first active member after someone's place in the full roster, so a week held by someone since taken out
+        // still hands on to whoever follows them; null when they aren't in the rotation at all.
+        int? After(string analystId)
+        {
+            var i = all.FindIndex(m => m.UserId == analystId);
+            if (i < 0) return null;
+            var after = Enumerable.Range(1, all.Count).Select(k => all[(i + k) % all.Count]).First(m => m.IsActive);
+            return roster.IndexOf(after);
+        }
         var existing = await db.RotationWeeks.Where(w => w.WeekStart >= start.AddDays(-7 * 52)).ToDictionaryAsync(w => w.WeekStart, ct);
         var last = existing.Values.Where(w => w.WeekStart < start).OrderByDescending(w => w.WeekStart).FirstOrDefault();
-        var next = last is null ? 0 : (roster.FindIndex(m => m.UserId == last.AnalystId) + 1) % roster.Count;
+        var next = last is null ? 0 : After(last.AnalystId) ?? 0;
         var filled = new Dictionary<DateOnly, string>();
         for (var i = 0; i < weeks; i++)
         {
             var week = start.AddDays(7 * i);
             if (existing.TryGetValue(week, out var taken))
             {
-                var idx = roster.FindIndex(m => m.UserId == taken.AnalystId);
-                if (idx >= 0) next = (idx + 1) % roster.Count;
+                next = After(taken.AnalystId) ?? next;
                 continue;
             }
             var m = roster[next];
