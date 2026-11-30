@@ -767,18 +767,22 @@ else
 
     // The tab is the one place the preference changes, and only on the tab Actions opens on (the person's default): the
     // layout chosen on another tab is for this visit, so a default set with "Open here by default" keeps its layout. A
-    // link's layout only applies to its visit.
+    // link's layout only applies to its visit. The default is read again first: another tab may have set a new one since.
     private async Task SetLayout(string? layout)
     {
         _asBoard = layout == "board";
         if (_asBoard && !OnBoard(_view)) FitBoard(say: true);
         (_page, _addressedCard) = (1, null);
-        if (_view == OpeningView())
+        try
         {
-            SavedLayout = _asBoard ? UserPreferences.Board : UserPreferences.List;
-            try { await Prefs.SetAsync(UserPreferences.ActionsLayout, SavedLayout); }
-            catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+            SavedView = await Prefs.GetAsync(UserPreferences.ActionsView);
+            if (_view == OpeningView())
+            {
+                SavedLayout = _asBoard ? UserPreferences.Board : UserPreferences.List;
+                await Prefs.SetAsync(UserPreferences.ActionsLayout, SavedLayout);
+            }
         }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         Remember();
         await Load();
     }
