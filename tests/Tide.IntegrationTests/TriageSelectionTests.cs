@@ -167,7 +167,7 @@ public partial class TriageSelectionTests(TideApp app) : IClassFixture<TideApp>
         await db.SaveChangesAsync();
         try
         {
-            await using var r = await ComponentHarness.RenderAsync<Triage>(app, "/" + string.Format(query, target.Id));
+            await using var r = await ComponentHarness.RenderAsync<Triage>(app, "/" + string.Format(System.Globalization.CultureInfo.InvariantCulture, query, target.Id));
             var html = await r.HtmlOnce("tide-triage-row");
             RowTags(html).Should().ContainSingle(t => t.Contains(" selected")).Which
                 .Should().Contain($"aria-label=\"{target.Title}\"", "the link names this item, so the page that holds it opens with it selected");
