@@ -133,23 +133,27 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Moves a category up (negative) or down (positive).</summary>
-    public async Task MoveCategoryAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>
+    /// Moves a category up (negative) or down (positive) one place among those the page shows: past a retired one it
+    /// hides (<paramref name="includeRetired"/> false) in one click.
+    /// </summary>
+    public async Task MoveCategoryAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var all = (await db.ScorecardCategories.ToListAsync(ct)).InOrder(c => c.SortOrder, c => c.Name).ToList();
-        AdminLists.Move(all, all.FindIndex(c => c.Id == id), by, (c, i) => c.SortOrder = i);
+        AdminLists.SwapAmong(all, all.Find(c => c.Id == id), by, c => includeRetired || !c.IsRetired, (c, i) => c.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveTagAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>Moves a tag one place among those the page shows, as <see cref="MoveCategoryAsync"/> does.</summary>
+    public async Task MoveTagAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var tag = await db.ScorecardTags.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new KeyNotFoundException("That tag no longer exists.");
         var siblings = (await db.ScorecardTags.Where(t => t.CategoryId == tag.CategoryId).ToListAsync(ct)).InOrder(t => t.SortOrder, t => t.Name).ToList();
-        AdminLists.Move(siblings, siblings.FindIndex(t => t.Id == id), by, (t, i) => t.SortOrder = i);
+        AdminLists.SwapAmong(siblings, tag, by, t => includeRetired || !t.IsRetired, (t, i) => t.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 

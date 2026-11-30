@@ -63,8 +63,8 @@
                         @foreach (var c in Enum.GetValues<MetricChart>()) { <option value="@c" title="@ChartHelp(c)">@ChartName(c)</option> }
                     </select>
                 }
-                <button class="tide-icon-btn" title="Move up" aria-label="Move @g.Name up" disabled="@(gi == 0)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                <button class="tide-icon-btn" title="Move down" aria-label="Move @g.Name down" disabled="@(gi == _groups.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                <button class="tide-icon-btn" title="Move up" aria-label="Move @g.Name up" disabled="@(gi == 0)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+                <button class="tide-icon-btn" title="Move down" aria-label="Move @g.Name down" disabled="@(gi == _groups.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => { _renaming = g.Id; _groupName = g.Name; }">Rename</button>
                 <button class="btn btn-outline-secondary btn-sm" title="A group with no values yet is deleted; otherwise it's retired"
                         aria-label="@(g.IsRetired ? "Bring back" : "Retire") @g.Name" @onclick="() => Retire(g.Name, g.IsRetired, () => MetricsSvc.SetGroupRetiredAsync(g.Id, !g.IsRetired))">@(g.IsRetired ? "Bring back" : "Retire")</button>
@@ -86,8 +86,8 @@
                         <td class="small tide-table-num">@Threshold(m, m.WarnThreshold) / @Threshold(m, m.CriticalThreshold)</td>
                         <td class="small">@(m.FlagMissing ? "Yes" : "No")</td>
                         <td class="text-end text-nowrap">
-                            <button class="tide-icon-btn" title="Move up" aria-label="Move @m.Name up" disabled="@(mi == 0)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                            <button class="tide-icon-btn" title="Move down" aria-label="Move @m.Name down" disabled="@(mi == g.Metrics.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                            <button class="tide-icon-btn" title="Move up" aria-label="Move @m.Name up" disabled="@(mi == 0)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+                            <button class="tide-icon-btn" title="Move down" aria-label="Move @m.Name down" disabled="@(mi == g.Metrics.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
                             <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(MetricForm.From(m))">Edit</button>
                             <button class="btn btn-outline-secondary btn-sm" title="A metric with no values yet is deleted; otherwise it's retired"
                                     aria-label="@(m.IsRetired ? "Bring back" : "Retire") @m.Name" @onclick="() => Retire(m.Name, m.IsRetired, () => MetricsSvc.SetMetricRetiredAsync(m.Id, !m.IsRetired))">@(m.IsRetired ? "Bring back" : "Retire")</button>

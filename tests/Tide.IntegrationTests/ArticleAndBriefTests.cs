@@ -625,6 +625,29 @@ public class ScorecardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MovingATagUp_PassesAHiddenRetiredOneInOneClick()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var svc = _db.Scorecard();
+        var cat = await svc.AddCategoryAsync("Cat", null);
+        var alpha = await svc.AddTagAsync(cat, "Alpha", null);
+        var beta = await svc.AddTagAsync(cat, "Beta", null);
+        var gamma = await svc.AddTagAsync(cat, "Gamma", null);
+        var form = ArticleForm.From((await _db.Articles().GetAsync(await _db.Articles().CreateAsync("x")))!);
+        form.TagIds = [beta];
+        await _db.Articles().SaveAsync(form);
+        await svc.SetTagRetiredAsync(beta, true);
+        async Task<IEnumerable<Guid>> Shown(bool includeRetired = false) => (await svc.ListAsync(includeRetired)).Single(c => c.Id == cat).Tags.Select(t => t.Id);
+
+        await svc.MoveTagAsync(gamma, -1);
+        (await Shown()).Should().Equal([gamma, alpha], "one click passes the retired one the page doesn't show");
+
+        // With Show retired on, the retired one is shown, so a move steps onto it.
+        await svc.MoveTagAsync(beta, -1, includeRetired: true);
+        (await Shown(includeRetired: true)).Should().Equal([beta, gamma, alpha]);
+    }
+
+    [Fact]
     public async Task Keys_StayUnique()
     {
         _db.User.Roles = new HashSet<AppRole> { AppRole.Admin };
