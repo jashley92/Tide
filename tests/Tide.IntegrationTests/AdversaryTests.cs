@@ -93,6 +93,23 @@ public class AdversaryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AMergedProfile_DoesntOfferToTag_ArticlesAlreadyTaggedWithTheOneItWasMergedInto()
+    {
+        var spider = await Spider();
+        var libra = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "Muddled Libra" });
+        var article = await Article("Muddled Libra runs SIM swaps");
+        await _db.Adversaries().TagArticleAsync(article, libra);
+
+        await _db.Adversaries().MergeAsync(libra, spider);
+
+        // Its tag moved to Scattered Spider; Tag the N would tag 0 and the offer would stay.
+        (await _db.Adversaries().LinkAsync(libra, [article])).Should().Be(0);
+        var detail = (await _db.Adversaries().GetAsync(libra))!;
+        detail.Untagged.Should().BeEmpty("the article is already tagged with the profile it was merged into");
+        detail.Articles.Should().ContainSingle(a => a.Id == article && a.Tagged, "it stays on the old name's timeline");
+    }
+
+    [Fact]
     public async Task MitresGroups_AddProfiles_AndGiveExistingOnesTheirNames()
     {
         await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "UNC3944", Notes = "Ours." });
