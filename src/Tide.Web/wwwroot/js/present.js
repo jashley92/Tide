@@ -302,9 +302,11 @@ window.tidePresent = (function () {
             const s = shade.animate(frames.map(function (f) { return Object.assign({}, f, { opacity: f === lifting ? .45 : f === turnedOver ? .6 : 0 }); }), opts);
             if (from) s.currentTime = from;
         };
+        // Both ways take the same easing, so turning back is the turn on played in reverse. An ease-out here (front-loaded)
+        // had the page in from edge on to nearly flat in its first five frames, so it blinked in rather than turned.
         if (inward) {
             now.classList.add('tide-page-over');
-            play(now, [away, turnedOver, lifting, flat], '--tide-ease-out');
+            play(now, [away, turnedOver, lifting, flat], '--tide-ease-grab');
             return;
         }
         play(page, [flat, lifting, turnedOver, away], '--tide-ease-grab');
