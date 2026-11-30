@@ -376,6 +376,19 @@ flowchart TD
 Runs on pull requests and on pushes to `main`, and is called by the release workflow. Changes that touch only `**/*.md`,
 `docs/**`, `LICENSE` or `.gitignore` don't trigger it. A newer run for the same ref cancels an older one.
 
+#### Lean CI
+
+A pull request into any branch other than `main` (an integration branch such as `ux/<name>`, `overnight/<date>` or
+`bughunt/<date>`) runs a lean CI. It skips the SonarQube analysis and coverage, and it runs layout at the default letter
+spacing only: four `layout-shard` jobs instead of eight. Everything else runs as usual, including the build, every test,
+the SQL Server job, the axe gate and the `tools/ci` checks. The integration branch's own pull request into `main` runs
+the full CI, so the skipped checks still cover every change before it reaches `main`. The reason is the runner queue.
+When many fix pull requests open at once, the full set of jobs waits on GitHub's limit on concurrent jobs: layout slices
+waited 7 to 19 minutes before starting. `LEAN_CI` at the top of `ci.yml` decides, and `layout-shard`'s matrix repeats the
+same test.
+
+Expect a lean pull request to show fewer checks. The `layout` check passes when every slice that ran held.
+
 **`build-test`** (Ubuntu, .NET `10.0.x`):
 
 | Step | Fails when |

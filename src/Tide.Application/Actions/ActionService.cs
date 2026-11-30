@@ -2167,7 +2167,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         a.EditVersion = Guid.NewGuid();
         var text = (lead is null ? "" : lead + " ") + $"Status: {StatusName(was)} → {StatusName(status)}";
         if (a.Outcome != ActionOutcome.None) text += $" ({OutcomeName(a.Outcome)})";
-        text += a.OutcomeNote is null ? "." : $": {a.OutcomeNote}";
+        // A note on a move that leaves it open isn't an outcome, but the line still says it (the API's status, with a note).
+        var said = ActionItem.IsClosedStatus(status) ? a.OutcomeNote : cleanNote;
+        text += said is null ? "." : $": {said}";
         var line = Event(user, a.Id, text);
         db.ActionEvents.Add(line);
         return line;
