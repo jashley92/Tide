@@ -156,8 +156,16 @@ public abstract class LibraryPage<TRow> : ComponentBase, IDisposable where TRow 
     }
 
     // The page shown, said to the address in place when it says another: a filter that starts again from the first page,
-    // a page that's gone, the page of an entry just saved or linked to.
-    private void SayPage() => TableView.SayPage(Nav, RendererInfo, _page);
+    // a page that's gone, the page of an entry just saved or linked to. Not while the circuit's first draw is under way
+    // (a page past the end, a linked entry's page): the router doesn't yet keep address changes in the page then, and the
+    // browser would fetch the whole document again, losing the theme and sidebar state set on it. It's said once drawn.
+    private void SayPage()
+    {
+        if (_drawn) TableView.SayPage(Nav, RendererInfo, _page);
+        else _sayPage = true;
+    }
+
+    private bool _drawn, _sayPage;
 
     // Worked out when the rows or the filters change, not on each redraw.
     private void Filter()
@@ -240,6 +248,12 @@ public abstract class LibraryPage<TRow> : ComponentBase, IDisposable where TRow 
     // remembers its row), when it names another or one that's gone.
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
+        _drawn = true;
+        if (_sayPage)
+        {
+            _sayPage = false;
+            SayPage();
+        }
         if (_focus is { } to && !_busy)
         {
             _focus = null;
