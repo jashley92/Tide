@@ -209,4 +209,29 @@ public class ArticleHandoffTests : IDisposable
         (a.CurrentWriterId, a.HandoffNote).Should().Be((Ada, (string?)null), "the colleague's hand-off stands");
         _db.Email.Sent.Should().BeEmpty("Sam was never handed it, so isn't told");
     }
+
+    [Fact]
+    public async Task AHandOffRefusedBecauseAColleagueSaved_LeavesTheWriterWhereItWas()
+    {
+        await People();
+        var id = await _db.Articles().CreateAsync("Saved while handed on");
+
+        // The writer's autosave lands after this hand-off read the article and before it writes.
+        _db.Commands.Before(sql => sql.StartsWith("UPDATE", StringComparison.Ordinal) && sql.Contains("\"WriterId\"", StringComparison.Ordinal), () =>
+        {
+            using var ctx = _db.PlainContext();
+            ctx.Articles.Where(a => a.Id == id).ExecuteUpdate(u => u.SetProperty(a => a.EditVersion, Guid.NewGuid()).SetProperty(a => a.Bluf, "Autosaved."));
+        });
+
+        await FluentActions.Invoking(() => Handoffs().HandToAsync(id, Sam, "Finish it", Me))
+            .Should().ThrowAsync<StaleEditException>("a colleague saved the article meanwhile");
+        var a = await Saved(id);
+        (a.CurrentWriterId, a.HandoffNote).Should().Be((Me, (string?)null), "a hand-off the person was told failed changes nothing");
+        _db.Email.Sent.Should().BeEmpty();
+
+        // Trying again, as the refusal says, goes through.
+        await Handoffs().HandToAsync(id, Sam, "Finish it", Me);
+        (await Saved(id)).CurrentWriterId.Should().Be(Sam);
+        _db.Email.Sent.Should().ContainSingle();
+    }
 }

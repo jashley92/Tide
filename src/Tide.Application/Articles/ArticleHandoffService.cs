@@ -80,10 +80,16 @@ public sealed class ArticleHandoffService(IAppDbContextFactory dbs, ICurrentUser
                 .SetProperty(x => x.WriterSinceUtc, since).SetProperty(x => x.HandoffNote, cleanNote), ct);
         if (claimed == 0) throw new StaleEditException("Someone else handed this article on just now. Reload it to see who has it.");
         // The same values again through the tracked article, so the audit trail, the history and open pages hear it.
+        var (wasId, wasName, wasSince, wasNote) = (a.WriterId, a.WriterName, a.WriterSinceUtc, a.HandoffNote);
         (a.WriterId, a.WriterName, a.WriterSinceUtc, a.HandoffNote) = (to.Id, to.Name, since, cleanNote);
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException)
         {
+            // The claim has committed on its own: undo it (unless someone moved the writer since), so a hand-off the
+            // person is told failed changes nothing and can be tried again.
+            await db.Articles.Where(x => x.Id == articleId && x.WriterId == to.Id && x.WriterSinceUtc == since)
+                .ExecuteUpdateAsync(u => u.SetProperty(x => x.WriterId, wasId).SetProperty(x => x.WriterName, wasName)
+                    .SetProperty(x => x.WriterSinceUtc, wasSince).SetProperty(x => x.HandoffNote, wasNote), CancellationToken.None);
             throw new StaleEditException("Someone else saved this article just now. Reload it and try again.");
         }
         return to.Me ? false : await NotifyAsync(db, a, from, to, ct);
