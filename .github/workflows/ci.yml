@@ -27,6 +27,14 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# A pull request into anything but the default branch (an integration branch such as ux/<name>, overnight/<date> or
+# bughunt/<date>) runs a lean CI: no SonarQube analysis or coverage, and layout at the default letter spacing only. The
+# integration branch's own pull request into the default branch runs everything, so nothing reaches main unchecked. Many
+# such pull requests open at once, and this halves the jobs each one queues for. docs/development/testing.md, "Lean CI".
+# (strategy.matrix can't read env, so layout-shard repeats this test.)
+env:
+  LEAN_CI: ${{ github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch }}
+
 jobs:
   build-test:
     runs-on: ubuntu-latest
@@ -67,7 +75,7 @@ jobs:
       # A push names its branch (sonar.branch.name); a pull request's parameters are left to SonarQube Cloud, which reads
       # them from GitHub Actions itself.
       - name: SonarQube Cloud analysis (begin)
-        if: env.SONAR_TOKEN != '' && !startsWith(github.ref, 'refs/tags/')
+        if: env.SONAR_TOKEN != '' && !startsWith(github.ref, 'refs/tags/') && env.LEAN_CI != 'true'
         env:
           SONAR_BRANCH: ${{ github.event_name == 'push' && github.ref_name || '' }}
         run: >-
@@ -90,13 +98,14 @@ jobs:
         id: build
         run: dotnet build --no-restore -c Release -warnaserror
 
+      # Coverage is only for SonarQube, so a lean run leaves it out.
       - name: Test
         run: >-
           dotnet test --no-build -c Release --verbosity minimal
-          --collect "XPlat Code Coverage;Format=opencover"
+          ${{ env.LEAN_CI != 'true' && '--collect "XPlat Code Coverage;Format=opencover"' || '' }}
 
       - name: SonarQube Cloud analysis (end)
-        if: env.SONAR_TOKEN != '' && !startsWith(github.ref, 'refs/tags/')
+        if: env.SONAR_TOKEN != '' && !startsWith(github.ref, 'refs/tags/') && env.LEAN_CI != 'true'
         run: dotnet sonarscanner end /d:sonar.token="$SONAR_TOKEN"
 
       # Upgrade safety. A migration that shipped in a release must never be edited, removed or regenerated (databases
@@ -193,7 +202,8 @@ jobs:
       fail-fast: false
       matrix:
         shard: [1, 2, 3, 4]
-        spacing: ['.07em', '.12em']
+        # Both spacings, except on a lean run (LEAN_CI above), which keeps the default.
+        spacing: ${{ fromJSON((github.event_name == 'pull_request' && github.base_ref != github.event.repository.default_branch) && '[".07em"]' || '[".07em", ".12em"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
