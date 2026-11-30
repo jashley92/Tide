@@ -69,4 +69,21 @@ public class PeriodTests
         Period.Parse("2027-W53").Should().BeNull("2027 has 52 ISO weeks");
         Period.Parse("2026-W00").Should().BeNull();
     }
+
+    // A key from the address (?p=) that Parse accepts is used as is: Trends, Reports and their CSVs read its last day
+    // and the period after it. The last periods of year 9999 have no day after them, so they must be refused.
+    [Theory]
+    [InlineData("9999-12")]
+    [InlineData("9999-Q4")]
+    [InlineData("9999-W52")]
+    public void Parse_AcceptsOnlyPeriodsWhoseEndAndNextExist(string key)
+    {
+        var act = () =>
+        {
+            if (Period.Parse(key) is not { } p) return;
+            _ = p.End;
+            _ = p.Next.End;
+        };
+        act.Should().NotThrow();
+    }
 }

@@ -26,8 +26,8 @@ public static class MetricHistoryRange
     /// </summary>
     public static (DateOnly From, DateOnly To) Parse(string? from, string? to, DateOnly today)
     {
-        var end = Day(to) ?? today;
-        var start = Day(from) ?? Last(DefaultDays, end < today ? end : today).From;
+        var end = Org.AddressDay.Parse(to) ?? today;
+        var start = Org.AddressDay.Parse(from) ?? Last(DefaultDays, end < today ? end : today).From;
         if (start > end) (start, end) = (end, start);
         if (end > today) end = today;
         if (start > end) start = end;
@@ -37,7 +37,4 @@ public static class MetricHistoryRange
 
     /// <summary>A day as the address holds it ("2026-10-01").</summary>
     public static string Query(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
-
-    private static DateOnly? Day(string? text) =>
-        DateOnly.TryParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
 }
