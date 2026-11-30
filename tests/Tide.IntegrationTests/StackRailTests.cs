@@ -312,4 +312,40 @@ public class StackRailTests(TideApp app) : IClassFixture<TideApp>
         items.Should().ContainSingle().Which.Should().Match<StackTriageItem>(i => i.Title == $"Gang exploits {name} in the wild" && i.Kev);
         await FluentActions.Invoking(() => As(sp => sp.GetRequiredService<StackService>().InTriageAsync(id), Viewer)).Should().ThrowAsync<ForbiddenException>();
     }
+
+    /// <summary>
+    /// A retired product selected with Show retired products on has nothing in triage in the rail. Brought back by a
+    /// colleague, the list reads it again and its row counts what's in triage naming it; the rail reads it again too, so
+    /// its In triage now says the same.
+    /// </summary>
+    [Fact]
+    public async Task ARetiredProduct_BroughtBackByAColleague_ShowsWhatsInTriage_InTheRail_AsItsRowCounts()
+    {
+        var name = Name("revived");
+        var id = await Product(name);
+        await As(async sp => { await sp.GetRequiredService<StackService>().SetRetiredAsync(id, true); return true; });
+
+        await using var r = await RenderAsync<StackPage>(app, "/stack");
+        await r.Click(p => (Task)typeof(StackPage).GetMethod("ToggleRetired", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(p, [new ChangeEventArgs { Value = true }])!);
+        await r.Click(p =>
+        {
+            var at = p.Shown.ToList().FindIndex(x => x.Product.Id == id);
+            at.Should().BeGreaterThanOrEqualTo(0, "a retired product is listed with Show retired products on");
+            p.SelectAt(at);
+            Redraw(p);
+            return Task.CompletedTask;
+        });
+        (await RailOnce(r, "rail-open-actions-h")).Should().NotContain("rail-triage-h", "a retired product isn't lifted in triage");
+
+        var colleague = new SignIn("dev:sr-revive", "Rob Colleague", "Analyst");
+        await As(async sp => { await sp.GetRequiredService<StackService>().SetRetiredAsync(id, false); return true; }, colleague);
+        await r.Click(p => p.OnChangedElsewhere([new Change(ChangeFeed.Stack, colleague.UserId, colleague.Name, Guid.NewGuid())]));
+
+        (await r.Until(p => p.SelectedRow?.Product is { IsRetired: false } back && back.Id == id)).Should().BeTrue("the list reads it again");
+        r.Component.SelectedRow!.Now.TriageItems.Should().Be(1, "its row counts the item in triage naming it");
+        var rail = await RailOnce(r, $"Gang exploits {name} in the wild");
+        rail.Should().Contain("In triage now <span class=\"tide-count\">(1)</span>", "the rail's count matches the row's")
+            .And.Contain($"Gang exploits {name} in the wild");
+    }
 }
