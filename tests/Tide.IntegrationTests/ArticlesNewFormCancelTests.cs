@@ -55,12 +55,13 @@ public class ArticlesNewFormCancelTests(FollowLinkApp app) : IClassFixture<Follo
         (await r.HtmlOnce(Form)).Should().Contain(Form, "?new=1 opens the form");
         var page = r.Component.Page!;
 
-        // Cancel: the button's handler sets the form shut, and the click draws the page again.
+        // Cancel: the button's handler, and the click draws the page again.
         await r.Renderer.Dispatcher.InvokeAsync(() =>
         {
-            typeof(Articles).GetField("_showNew", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(page, false);
+            typeof(Articles).GetMethod("CancelNew", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
             typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(page, null);
         });
+        await Task.Delay(200);
         (await r.Html()).Should().NotContain(Form, "Cancel closed the form");
 
         // The pager's link to page 2, built as DataTable's PageHref builds it, from the current address.
