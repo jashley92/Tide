@@ -369,6 +369,30 @@ public partial class FrontendAuditTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AnotherAction_ADeleteDialogLeftOpenOnTheLastOne_DoesntDeleteThisOne()
+    {
+        ActionItem a = await NewAction("Audit delete one"), b = await NewAction("Audit delete two");
+        await using var r = await RenderAsync<ActionPage>(app, "/actions/" + a.Number, new() { ["Number"] = (int?)a.Number });
+        await r.Press(p => p.StartDelete());
+        r.Component.DeleteWhy = "A duplicate";
+        (await r.Html()).Should().Contain($"Delete A-{a.Number}?");
+
+        // Back to the other action (the browser's Back, or a link): the page stays open with new parameters.
+        await Open(r, "Number", (int?)b.Number);
+        var html = await r.Html();
+        html.Should().Contain("Audit delete two");
+        if (html.Contains($"Delete A-{a.Number}?"))
+        {
+            // Still open with action one's title: its Delete must act on action one, never on the one now shown.
+            var dialog = (ConfirmDialog)GetField(r.Component, "_deleteDialog")!;
+            try { await r.Click(_ => dialog.Confirm()); } catch (NavigationException) { /* deleted: off to the list */ }
+        }
+        using var check = app.Services.CreateScope();
+        check.ServiceProvider.GetRequiredService<AppDbContext>().Actions.Count(x => x.Id == b.Id)
+            .Should().Be(1, $"the dialog asked to delete A-{a.Number}, not A-{b.Number}");
+    }
+
+    [Fact]
     public async Task TheBundlePreview_MarksAChangeThatGivesAdmin_AndSaysSoAboveTheTable()
     {
         await using var r = await RenderAsync<Tide.Web.Components.Pages.Admin.ConfigBundleAdmin>(app, "/admin/system/bundle");
