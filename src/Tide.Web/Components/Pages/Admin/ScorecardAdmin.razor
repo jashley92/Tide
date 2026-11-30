@@ -37,8 +37,8 @@
                     <h2 class="tide-card-title mb-0">@cat.Name @if (cat.IsRetired) { <Badge>Retired</Badge> }</h2>
                     <div class="tide-muted small">@cat.Description <span class="tide-data ms-1">@cat.Key</span></div>
                 </div>
-                <button class="tide-icon-btn" title="Move up" aria-label="Move @cat.Name up" disabled="@(ci == 0)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                <button class="tide-icon-btn" title="Move down" aria-label="Move @cat.Name down" disabled="@(ci == _cats.Count - 1)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                <button class="tide-icon-btn" title="Move up" aria-label="Move @cat.Name up" disabled="@(ci == 0)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+                <button class="tide-icon-btn" title="Move down" aria-label="Move @cat.Name down" disabled="@(ci == _cats.Count - 1)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(cat.Id, cat.Name, cat.Description)">Rename</button>
                 <button class="btn btn-outline-secondary btn-sm" aria-label="@(cat.IsRetired ? "Bring back" : "Retire") @cat.Name" @onclick="() => Retire(cat.Name, cat.IsRetired, () => Scorecard.SetCategoryRetiredAsync(cat.Id, !cat.IsRetired))">@(cat.IsRetired ? "Bring back" : "Retire")</button>
             }
@@ -62,8 +62,8 @@
                             <td class="tide-col-third"><span class="fw-semibold">@tag.Name</span> @if (tag.IsRetired) { <Badge>Retired</Badge> }</td>
                             <td class="tide-muted small">@tag.Description</td>
                             <td class="text-end text-nowrap">
-                                <button class="tide-icon-btn" title="Move up" aria-label="Move @tag.Name up" disabled="@(ti == 0)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                                <button class="tide-icon-btn" title="Move down" aria-label="Move @tag.Name down" disabled="@(ti == cat.Tags.Count - 1)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                                <button class="tide-icon-btn" title="Move up" aria-label="Move @tag.Name up" disabled="@(ti == 0)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+                                <button class="tide-icon-btn" title="Move down" aria-label="Move @tag.Name down" disabled="@(ti == cat.Tags.Count - 1)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
                                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(tag.Id, tag.Name, tag.Description)">Rename</button>
                                 <button class="btn btn-outline-secondary btn-sm" title="Unused tags are deleted; used ones are retired"
                                         aria-label="@(tag.IsRetired ? "Bring back" : "Retire") @tag.Name" @onclick="() => Retire(tag.Name, tag.IsRetired, () => Scorecard.SetTagRetiredAsync(tag.Id, !tag.IsRetired))">@(tag.IsRetired ? "Bring back" : "Retire")</button>

@@ -184,6 +184,22 @@ public class MetricsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MovingAMetricUp_PassesAHiddenRetiredOneInOneClick()
+    {
+        var svc = _db.Metrics();
+        var group = await svc.AddGroupAsync("Alert queue");
+        var x = await svc.SaveMetricAsync(new MetricForm { GroupId = group, Name = "X" });
+        var y = await svc.SaveMetricAsync(new MetricForm { GroupId = group, Name = "Y" });
+        var z = await svc.SaveMetricAsync(new MetricForm { GroupId = group, Name = "Z" });
+        await svc.SaveValueAsync(y, Fri, 5, null);
+        await svc.SetMetricRetiredAsync(y, true);
+
+        await svc.MoveMetricAsync(z, -1);
+
+        (await svc.ListAsync()).Single().Metrics.Select(m => m.Id).Should().Equal([z, x], "one click passes the retired one the page doesn't show");
+    }
+
+    [Fact]
     public async Task SaveValue_NullClears_AndOnlyBusinessDays()
     {
         var id = await Metric();

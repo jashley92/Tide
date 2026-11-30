@@ -356,12 +356,16 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveGroupAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>
+    /// Moves a group up (negative) or down (positive) one place among those the page shows: past a retired one it hides
+    /// (<paramref name="includeRetired"/> false) in one click.
+    /// </summary>
+    public async Task MoveGroupAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var all = (await db.MetricGroups.ToListAsync(ct)).InOrder(g => g.SortOrder, g => g.Name).ToList();
-        AdminLists.Move(all, all.FindIndex(g => g.Id == id), by, (g, i) => g.SortOrder = i);
+        AdminLists.SwapAmong(all, all.Find(g => g.Id == id), by, g => includeRetired || !g.IsRetired, (g, i) => g.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
@@ -413,13 +417,14 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task MoveMetricAsync(Guid id, int by, CancellationToken ct = default)
+    /// <summary>Moves a metric one place among those the page shows, as <see cref="MoveGroupAsync"/> does.</summary>
+    public async Task MoveMetricAsync(Guid id, int by, bool includeRetired = false, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
         var siblings = (await db.MetricDefinitions.Where(m => m.GroupId == metric.GroupId).ToListAsync(ct)).InOrder(m => m.SortOrder, m => m.Name).ToList();
-        AdminLists.Move(siblings, siblings.FindIndex(m => m.Id == id), by, (m, i) => m.SortOrder = i);
+        AdminLists.SwapAmong(siblings, metric, by, m => includeRetired || !m.IsRetired, (m, i) => m.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
