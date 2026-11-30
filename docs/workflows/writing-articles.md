@@ -395,7 +395,8 @@ ever carried that text.
 
 - **Other reports.** `ArticleLink` rows come from triage (attach, Promote as one) or by hand (`ArticleService.AddLinkAsync`,
   http or https only, refused when the canonical address is already the article's). They count as the article's links
-  for triage's past coverage.
+  for triage's past coverage. Removing one (`RemoveLinkAsync`) puts the triage item it came from back in the inbox, so
+  it can be attached again.
 - **Story.** `StoryService.LinkAsync` sets `Article.StoryId`. A story's page (`/stories/{id}`) is the timeline of its
   articles. Analysts change stories.
 - **Similar articles** (folded under the story picker): `RelatedService.ForArticleAsync` lists up to five other articles
