@@ -448,8 +448,9 @@ public class BriefServiceTests : IDisposable
         (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented);
 
         // An editor opened before the meeting ended still offers Back to draft and Save and mark ready.
-        try { await _db.Articles().SetStatusAsync(id, ArticleStatus.Draft); } catch (Exception) { }
-        try { await _db.Articles().SetStatusAsync(id, ArticleStatus.Ready); } catch (Exception) { }
+        foreach (var to in new[] { ArticleStatus.Draft, ArticleStatus.Ready })
+            await _db.Articles().Invoking(s => s.SetStatusAsync(id, to)).Should()
+                .ThrowAsync<InvalidOperationException>().WithMessage("*presented*");
 
         (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented,
             "it went out at the meeting; an editor's stale status button doesn't take that back");
