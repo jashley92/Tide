@@ -423,6 +423,9 @@ else
         var keepLine = line == "" ? _line : line;
         var keepAt = line == "" ? _at : at;
         if (end != _end) keepAt = keepAt is { } a && a.Kind == end.Kind ? a : null;
+        // A range is a count of this kind's periods: another kind starts at its own default, so 12 months doesn't
+        // become 12 quarters.
+        var keepSpan = span ?? (end.Kind == _end.Kind ? _span : null);
         var query = new Dictionary<string, object?>
         {
             ["p"] = end.Key,
@@ -430,7 +433,7 @@ else
             ["subs"] = (subs ?? Subs) ? "true" : null,
             ["line"] = keepAt is null ? null : keepLine,
             ["at"] = keepLine is null ? null : keepAt?.Key,
-            ["n"] = TrendsService.SpanOrDefault(end.Kind, span ?? _span) is var n && n != TrendsService.Span(end.Kind) ? n : null,
+            ["n"] = TrendsService.SpanOrDefault(end.Kind, keepSpan) is var n && n != TrendsService.Span(end.Kind) ? n : null,
             ["tactic"] = keepTactic,
             ["chart"] = keepChart,
         };
