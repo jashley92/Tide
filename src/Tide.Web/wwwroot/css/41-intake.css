@@ -477,6 +477,8 @@
 .tide-query-auto { min-height: 0; }
 .tide-evidence-thumb { max-width: 17.5rem; max-height: 10rem; }
 
+/* How far further out the brackets are as they close in: a length, so the keyframes below can move it. */
+@property --tide-bracket-grow { syntax: '<length>'; inherits: false; initial-value: 0px; }
 /* What you point at, press or move into with the keyboard is bracketed, like a reticle locking on: four thin corners
    close in on it from just outside its edges. On a board card (5px out, in the gap between cards) and a triage row (on
    its edges, as rows touch); and on the Promoted tab as a promoted row lands in it. */
@@ -484,22 +486,24 @@
 :where(.tide-kcard, .tide-triage-row, .tide-tabbar-item[data-tide-landed]) { position: relative; }
 :is(.tide-kcard, .tide-triage-row)::before, .tide-tabbar-item[data-tide-landed]::before, .tide-invalid-lock, [data-copied]::after {
     /* An outline cut down to its four corners: an outline is drawn outside the box without making it any wider (so
-       nothing scrolls or overflows for it), and the mask (no-clip, so it reaches past the box) keeps only the corners. */
-    --tide-bracket-arm: 11px; --o: calc(-1 * var(--tide-bracket-out, 0px));
+       nothing scrolls or overflows for it), and the mask (no-clip, so it reaches past the box) keeps only the corners.
+       They close in by --tide-bracket-grow, never a transform: a scaled row is wider than the page for a moment, and
+       the browser's scroll bar flashes up for it. */
+    --tide-bracket-arm: 11px; --o: calc(-1 * (var(--tide-bracket-out, 0px) + var(--tide-bracket-grow)));
     content: ""; position: absolute; inset: 0; pointer-events: none;
-    outline: 2px solid var(--tide-accent); outline-offset: calc(var(--tide-bracket-out, 0px) - 2px);
+    outline: 2px solid var(--tide-accent); outline-offset: calc(var(--tide-bracket-out, 0px) + var(--tide-bracket-grow) - 2px);
     mask-image: linear-gradient(#000 0 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0), linear-gradient(#000 0 0);
     mask-size: var(--tide-bracket-arm) var(--tide-bracket-arm); mask-repeat: no-repeat; mask-clip: no-clip;
     mask-position: left var(--o) top var(--o), right var(--o) top var(--o), left var(--o) bottom var(--o), right var(--o) bottom var(--o);
     opacity: 0; transition: opacity var(--tide-dur-fast) var(--tide-ease-out); }
 :is(.tide-kcard, .tide-tabbar-item)::before { --tide-bracket-out: 5px; }
-/* Showing, they close in on it (a keyframe, so nothing is scaled at rest). */
+/* Showing, they close in on it (a keyframe, so they rest on its edges). */
 @media (hover: hover) { :is(.tide-kcard, .tide-triage-row):hover::before { opacity: 1; animation: tide-lock-on var(--tide-dur-base) var(--tide-ease-out); } }
 :is(.tide-kcard, .tide-triage-row):is(:active, :focus-within)::before, .tide-tabbar-item[data-tide-landed]::before { opacity: 1; animation: tide-lock-on var(--tide-dur-base) var(--tide-ease-out); }
-@keyframes tide-lock-on { from { transform: scale(calc(1 + .06 * var(--tide-motion))); } }
+@keyframes tide-lock-on { from { --tide-bracket-grow: calc(8px * var(--tide-motion)); } }
 /* Landing (a card dropped or moved, a promoted row reaching its tab): they snap in from further out, its own keyframe so
    it plays even when they're already showing (the card has focus). */
-@keyframes tide-lock-land { from { opacity: 0; transform: scale(calc(1 + .14 * var(--tide-motion))); } 60% { opacity: 1; } }
+@keyframes tide-lock-land { from { opacity: 0; --tide-bracket-grow: calc(18px * var(--tide-motion)); } 60% { opacity: 1; } }
 /* After the hover and focus rule above, so it wins on a card that has focus as it lands. */
 .tide-tabbar-item[data-tide-landed]::before, .tide-kcard:is([data-tide-locked], .tide-kcard-ghost)::before { animation-name: tide-lock-land; }
 /* A field a save was refused for (tideInvalid, theme.js): the brackets in the threat color, laid over it (fixed, placed
@@ -551,7 +555,7 @@
 [data-copied] .bi::before { content: "\f272"; }   /* bi-check2's glyph, as Bootstrap Icons draws it */
 :where([data-copied]) { position: relative; }
 [data-copied]::after { --tide-bracket-arm: 6px; --tide-bracket-out: 4px; animation: tide-copied var(--tide-dur-signature) var(--tide-ease-out); }   /* the brackets above */
-@keyframes tide-copied { from { opacity: 0; transform: scale(calc(1 + .18 * var(--tide-motion))); } 35% { opacity: 1; transform: none; } 70% { opacity: 1; } to { opacity: 0; } }
+@keyframes tide-copied { from { opacity: 0; --tide-bracket-grow: calc(6px * var(--tide-motion)); } 35% { opacity: 1; --tide-bracket-grow: 0px; } 70% { opacity: 1; } to { opacity: 0; } }
 @media (prefers-reduced-motion: reduce) {
     [data-copied]::after { display: none; }
     [data-busy]::after { width: 100%; animation: tide-busy-shown 0s var(--tide-dur-patience) forwards, tide-breathe var(--tide-dur-loop) var(--tide-ease-in-out) var(--tide-dur-patience) infinite alternate; }
