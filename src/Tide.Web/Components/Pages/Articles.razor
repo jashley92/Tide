@@ -215,9 +215,9 @@
         if (_filter != _loaded || _page != _loadedPage) await Load();
     }
 
-    private string? TagName(string key) => _categories.SelectMany(c => c.Tags).FirstOrDefault(t => t.Key == key)?.Name;
+    private string? TagName(string key) => _categories.SelectMany(c => c.Tags).FirstOrDefault(t => t.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Name;
 
-    private string? CategoryName(string key) => _categories.FirstOrDefault(c => c.Key == key)?.Name;
+    private string? CategoryName(string key) => _categories.FirstOrDefault(c => c.Key.Equals(key, StringComparison.OrdinalIgnoreCase))?.Name;
 
     // A person by id, as By … names them: you, or by their name on their articles.
     private string? AuthorName(string id) => id == CurrentUser.UserId ? "You" : _authors.FirstOrDefault(a => a.Id == id)?.Name;
@@ -312,8 +312,8 @@
     private static IReadOnlyList<FilterOption> TagOptions(IEnumerable<ScorecardCategory> categories) =>
     [
         new("tag:" + ArticleFilter.None, "No scorecard tag"),
-        .. categories.SelectMany(c => new[] { new FilterOption("category:" + c.Key, "Any in " + c.Name, c.Name) }
-            .Concat(c.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name).Select(t => new FilterOption("tag:" + t.Key, t.Name, c.Name)))),
+        .. categories.SelectMany(c => new[] { new FilterOption("category:" + c.Key.ToLowerInvariant(), "Any in " + c.Name, c.Name) }
+            .Concat(c.Tags.OrderBy(t => t.SortOrder).ThenBy(t => t.Name).Select(t => new FilterOption("tag:" + t.Key.ToLowerInvariant(), t.Name, c.Name)))),
     ];
 
     private string? TagValue => _filter.Tag is { } t ? "tag:" + t : _filter.Category is { } c ? "category:" + c : null;

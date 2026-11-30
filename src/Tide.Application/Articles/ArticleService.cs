@@ -169,9 +169,13 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             ArticleAssessment.P1P2 => q.Where(a => a.Priority == Priority.P1 || a.Priority == Priority.P2),
             _ => q,
         };
+        // The filter's keys are lower-case; a key an older bundle import stored with capitals still matches (SQLite compares
+        // exactly). ToLower is what EF translates to SQL here.
+#pragma warning disable CA1304, CA1311, CA1862
         if (f.Tag == ArticleFilter.None) q = q.Where(a => !a.Tags.Any());
-        else if (f.Tag is { } tag) q = q.Where(a => a.Tags.Any(t => t.Tag!.Key == tag));
-        if (f.Category is { } category) q = q.Where(a => a.Tags.Any(t => t.Tag!.Category!.Key == category));
+        else if (f.Tag is { } tag) q = q.Where(a => a.Tags.Any(t => t.Tag!.Key.ToLower() == tag));
+        if (f.Category is { } category) q = q.Where(a => a.Tags.Any(t => t.Tag!.Category!.Key.ToLower() == category));
+#pragma warning restore CA1304, CA1311, CA1862
 
         if (f.Technique == ArticleFilter.None)
         {

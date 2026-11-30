@@ -349,6 +349,20 @@ public class ConfigBundleServiceTests
         var byCategory = ArticleFilter.FromQuery(k => k == "category" ? categoryKey : null);
         (await db.Articles().PageAsync(byCategory, ArticleSort.Written, true, 50)).Rows.Select(r => r.Id)
             .Should().Equal([article], "the category's Open in Articles link lists it too");
+        tagKey.Should().Be("phishing", "a new key is stored lower-case, as the app's own keys are");
+
+        // A key an earlier import stored with capitals still lists its articles.
+        await using (var ctx = db.Context())
+        {
+            var tag = ctx.ScorecardTags.Single(t => t.Id == tagId);
+            tag.Key = "Phishing";
+            ctx.ScorecardCategories.Single(c => c.Id == tag.CategoryId).Key = "Fraud";
+            await ctx.SaveChangesAsync();
+        }
+        (await db.Articles().PageAsync(ArticleFilter.FromQuery(k => k == "tag" ? "Phishing" : null), ArticleSort.Written, true, 50)).Rows
+            .Select(r => r.Id).Should().Equal([article], "a stored key with capitals matches the lower-cased filter");
+        (await db.Articles().PageAsync(ArticleFilter.FromQuery(k => k == "category" ? "Fraud" : null), ArticleSort.Written, true, 50)).Rows
+            .Select(r => r.Id).Should().Equal([article], "a stored category key with capitals matches too");
     }
 
     [Fact]
