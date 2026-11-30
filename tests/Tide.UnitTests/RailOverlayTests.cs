@@ -111,6 +111,24 @@ public class RailOverlayTests
         observers.slice().forEach(f => f([{ addedNodes: [text], removedNodes: [] }, { addedNodes: [element], removedNodes: [] }])); out.elementAdded = state();
 
         console.log(JSON.stringify(out));
+
+        // Docked, opened and closed with the Context button: the rail slides in, and a copy of it (docked: no backdrop)
+        // slides off, as the overlay's sheet does; with reduced motion, each fades. What's played is written down.
+        const moved = {}, played = [];
+        const frames = fs => fs.map(f => f.translate !== undefined ? f.translate : 'opacity ' + f.opacity).join(' > ');
+        rail.animate = fs => { played.push('rail ' + frames(fs)); return { finished: Promise.resolve(), cancel() {} }; };
+        rail.querySelector = () => null;
+        document.body.animate = () => {};
+        document.body.appendChild = () => {};
+        tideShortcuts.copy = () => Object.assign(el('copy'), { classList: { add: n => played.push('copy .' + n), toggle: (n, on) => { if (on) played.push('copy .' + n); } } });
+        tideShortcuts.drift = (c, fs) => { played.push('copy ' + frames(fs)); return { finished: new Promise(() => {}), cancel() {}, effect: { target: c } }; };
+        for (const still of [false, true]) {
+            tideShortcuts.still = () => still;
+            reset({ docks: true }); root.setAttribute('data-rail', 'closed'); tideRail.start();
+            tideRail.toggle(); moved[still ? 'stillOpening' : 'opening'] = played.splice(0);
+            tideRail.toggle(); moved[still ? 'stillClosing' : 'closing'] = played.splice(0);
+        }
+        console.log(JSON.stringify(moved));
         """;
 
     // Role and Modal: the rail's role and aria-modal, set only while it's an open overlay (a dialog); a docked or closed
@@ -118,7 +136,14 @@ public class RailOverlayTests
     private sealed record State(string Inert, bool RailInert, bool Over, string? Expanded, string? Focus, int Watching,
         string? Role = null, string? Modal = null);
 
-    private static async Task<Dictionary<string, State>> Run()
+    // The script prints two lines: the states, then what a docked rail played opening and closing.
+    private static async Task<Dictionary<string, State>> Run() =>
+        JsonSerializer.Deserialize<Dictionary<string, State>>((await Output())[0], JsonSerializerOptions.Web)!;
+
+    private static async Task<Dictionary<string, string[]>> Played() =>
+        JsonSerializer.Deserialize<Dictionary<string, string[]>>((await Output())[1], JsonSerializerOptions.Web)!;
+
+    private static async Task<string[]> Output()
     {
         var script = Path.Combine(Path.GetTempPath(), "tide-rail-test-" + Guid.NewGuid().ToString("N") + ".js");
         File.WriteAllText(script, Page);
@@ -137,7 +162,7 @@ public class RailOverlayTests
                 var stdout = await p.StandardOutput.ReadToEndAsync();
                 p.WaitForExit(60_000).Should().BeTrue("node finishes");
                 p.ExitCode.Should().Be(0, "the script ran: {0}", await stderr);
-                return JsonSerializer.Deserialize<Dictionary<string, State>>(stdout, JsonSerializerOptions.Web)!;
+                return stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
             }
         }
         finally { File.Delete(script); }
@@ -163,6 +188,18 @@ public class RailOverlayTests
 
         said["docked"].Should().Be(new State("", false, false, "true", "tide-rail-toggle", 0));
         said["dockedClosed"].Should().Be(new State("", false, false, "false", "tide-rail-toggle", 0));
+    }
+
+    [Fact]
+    public async Task ADockedRail_SlidesInAndOff_AsTheOverlayDoes_AndFadesWithReducedMotion()
+    {
+        var played = await Played();
+
+        played["opening"].Should().Equal(["rail 100% 0 > 0 0"], "opened, the docked rail slides in from the window's right edge");
+        played["closing"].Should().Equal(["copy .tide-leaving", "copy .tide-docked", "copy 0 0 > 100% 0"],
+            "closed, a copy of it slides back off, marked docked so it has no backdrop");
+        played["stillOpening"].Should().Equal(["rail opacity 0 > opacity 1"], "with reduced motion it fades in where it is");
+        played["stillClosing"].Should().Equal(["copy .tide-leaving", "copy .tide-docked", "copy opacity 1 > opacity 0"], "and fades out");
     }
 
     [Fact]

@@ -412,36 +412,66 @@ window.tideRail = (function () {
     // Opened again while the last one is still sliding off, the sheet turns back from where it had got to (the copy goes,
     // the rail itself takes over from there), rather than vanishing and coming in again from the edge.
     function setOver(open) {
-        var back = null;
-        if (leaving) {
-            if (open && !window.tideShortcuts.still()) back = getComputedStyle(leaving.effect.target).translate;
-            leaving.cancel();
-        }
-        if (!open && over()) leave();
+        var back = turnBack(open);
+        if (!open && over()) leave(false);
         if (open) root.setAttribute('data-rail-over', '');
         else root.removeAttribute('data-rail-over');
         sync();
         var r = rail();
-        if (back && r) r.animate([{ translate: back }, { translate: '0 0' }], { duration: window.tideShortcuts.ms('--tide-dur-panel'), easing: window.tideShortcuts.token('--tide-ease-out') });
+        if (back && r) arrive(r, back);
         var to = open ? r : toggleBtn();
         if (to) to.focus();
     }
+    // Docked, the same sheet: opening, the rail slides in from the window's right edge (or, with reduced motion, fades
+    // in), and closing, a copy of it slides back off, as the overlay does but with no backdrop: the page beside it takes
+    // the room it leaves at once. Only when it's opened or closed: a page arriving with the rail already open, or the
+    // window widening to where it docks, draws it where it is.
+    function setDocked(open, remember) {
+        var r = rail(), btn = toggleBtn(), back = turnBack(open);
+        // Focus inside a rail that's about to go would be lost: it goes to the button.
+        if (!open && btn && r.contains(document.activeElement)) btn.focus();
+        if (!open) leave(true);
+        if (open) root.removeAttribute('data-rail');
+        else root.setAttribute('data-rail', 'closed');
+        if (remember) window.tidePrefs.set('rail', open ? 'open' : 'closed');
+        sync();
+        if (open) arrive(r, back || '100% 0');
+    }
+    // A sheet still sliding off is stopped; if the rail is opening again, where it had got to, for the rail itself to turn
+    // back from (none with reduced motion, where the rail fades in).
+    function turnBack(open) {
+        if (!leaving) return null;
+        var back = open && !window.tideShortcuts.still() ? getComputedStyle(leaving.effect.target).translate : null;
+        leaving.cancel();
+        return back;
+    }
+    // The rail slides in from a translate (the overlay's own slide in is the stylesheet's, @starting-style); with reduced
+    // motion, a docked rail fades in instead, as the overlay does.
+    function arrive(r, from) {
+        var ts = window.tideShortcuts;
+        if (!r.animate || document.hidden) return;
+        var opts = { duration: ts.ms('--tide-dur-panel'), easing: ts.token('--tide-ease-out') };
+        if (ts.still()) r.animate([{ opacity: 0 }, { opacity: 1 }], opts);
+        else r.animate([{ translate: from }, { translate: '0 0' }], opts);
+    }
     // Closing, the sheet slides back off the window's right edge as the backdrop fades: a copy of it does (scrolled where
     // the rail was), as the rail itself is hidden at once (60-rail-and-pages.css). The sheet stays opaque; only the
-    // backdrop fades. With reduced motion the whole copy fades where it is.
+    // backdrop fades. With reduced motion the whole copy fades where it is. A docked rail's copy (tide-docked) has no
+    // backdrop, and keeps the docked rail's look.
     var leaving = null;
-    function leave() {
+    function leave(docked) {
         var r = rail(), ts = window.tideShortcuts;
         if (!r || !document.body.animate || document.hidden) return;
         var c = ts.copy(r), body = r.querySelector('.tide-rail-body');
         c.classList.add('tide-leaving');
+        c.classList.toggle('tide-docked', docked);
         c.removeAttribute('role');
         c.removeAttribute('aria-modal');
         document.body.appendChild(c);
         if (body && body.scrollTop) c.querySelector('.tide-rail-body').scrollTop = body.scrollTop;
         var opts = { duration: ts.ms('--tide-dur-panel-exit'), easing: ts.token('--tide-ease-in') };
         var a = leaving = ts.still() ? ts.drift(c, [{ opacity: 1 }, { opacity: 0 }], opts) : ts.drift(c, [{ translate: '0 0' }, { translate: '100% 0' }], opts);
-        if (!ts.still()) ['::before', '::after'].forEach(function (p) { c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ pseudoElement: p, fill: 'forwards' }, opts)); });
+        if (!ts.still() && !docked) ['::before', '::after'].forEach(function (p) { c.animate([{ opacity: 1 }, { opacity: 0 }], Object.assign({ pseudoElement: p, fill: 'forwards' }, opts)); });
         var done = function () { if (leaving === a) leaving = null; };
         a.finished.then(done, done);
     }
@@ -451,27 +481,20 @@ window.tideRail = (function () {
         // nothing to show or hide, and an overlay would cover the switch that put it there.
         if (!r || (!over() && getComputedStyle(r).position === 'static')) return;
         if (!docks()) { setOver(!over()); return; }
-        var close = root.getAttribute('data-rail') !== 'closed', btn = toggleBtn();
-        // Focus inside a rail that's about to go would be lost: it goes to the button.
-        if (close && btn && r.contains(document.activeElement)) btn.focus();
-        if (close) root.setAttribute('data-rail', 'closed');
-        else root.removeAttribute('data-rail');
-        window.tidePrefs.set('rail', close ? 'closed' : 'open');
-        sync();
+        setDocked(root.getAttribute('data-rail') === 'closed', true);
     }
     // Opens the rail if it's closed, to show something that came to it (files dropped on the page). Docked, that isn't
     // remembered: the person didn't choose it.
     function show() {
         if (!rail() || isOpen()) return;
         if (!docks()) { setOver(true); return; }
-        root.removeAttribute('data-rail');
-        sync();
+        setDocked(true, false);
     }
     // Shuts a rail show() opened, again without remembering it: the overlay closes; a docked rail goes back to closed.
     function hide() {
         if (!rail()) return;
         if (over()) { setOver(false); return; }
-        if (docks() && root.getAttribute('data-rail') !== 'closed') { root.setAttribute('data-rail', 'closed'); sync(); }
+        if (docks() && root.getAttribute('data-rail') !== 'closed') setDocked(false, false);
     }
     // A page with a rail has started: an overlay left open on the page before doesn't open over this one.
     function start() {
