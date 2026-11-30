@@ -255,8 +255,8 @@ stateDiagram-v2
 | → Presented | `DistributionService.FinishAsync` | A brief that went out without a meeting finishes its Draft and Ready articles, so they aren't offered on every later brief. |
 | Presented → before | `BriefService.ReopenAsync` | Back to `StatusBeforeMeeting`, unless it has since been presented on a later brief. |
 
-The editor offers only Draft ↔ Ready. `SetStatusAsync` itself accepts any defined status for an analyst; the pages are
-what keep Presented to the meeting. A Presented article stays editable: that's how a mistake is fixed before a
+The editor offers only Draft ↔ Ready. `SetStatusAsync` refuses to move a Presented article back to Draft or Ready,
+so an editor opened before the meeting ended (or the send finished) can't undo it; only `ReopenAsync` does. A Presented article stays editable: that's how a mistake is fixed before a
 [correction](distribution.md#corrections-after-a-send).
 
 ## Readiness checks

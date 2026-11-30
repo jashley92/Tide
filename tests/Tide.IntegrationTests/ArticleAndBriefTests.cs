@@ -438,6 +438,25 @@ public class BriefServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task APresentedArticle_IsNotPutBackToDraftOrReady_ByAnEditorThatStillShowedItOpen()
+    {
+        var id = await ReadyArticle("presented at the meeting");
+        var briefs = _db.Briefs();
+        var brief = await briefs.GetOrStartAsync(Monday);
+        await briefs.AddArticleAsync(brief.Id, id);
+        await briefs.MarkPresentedAsync(brief.Id);
+        (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented);
+
+        // An editor opened before the meeting ended still offers Back to draft and Save and mark ready.
+        foreach (var to in new[] { ArticleStatus.Draft, ArticleStatus.Ready })
+            await _db.Articles().Invoking(s => s.SetStatusAsync(id, to)).Should()
+                .ThrowAsync<InvalidOperationException>().WithMessage("*presented*");
+
+        (await _db.Articles().GetAsync(id))!.Status.Should().Be(ArticleStatus.Presented,
+            "it went out at the meeting; an editor's stale status button doesn't take that back");
+    }
+
+    [Fact]
     public async Task ThePicker_CountsWhatsStillToBrief_CarriedOnesIncluded_HowEverOld()
     {
         var talked = await ReadyArticle("presented already");

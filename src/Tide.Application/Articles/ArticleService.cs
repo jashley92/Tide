@@ -573,6 +573,9 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using var db = await dbs.CreateAsync(ct);
         var a = await WithEverything(db.Articles).FirstOrDefaultAsync(x => x.Id == id, ct)
                 ?? throw new KeyNotFoundException("That article no longer exists.");
+        // A meeting end or a send marked it Presented, perhaps while an editor still showed it open: that stands.
+        if (a.Status == ArticleStatus.Presented && status != ArticleStatus.Presented)
+            throw new InvalidOperationException("This article has been presented, so it can't go back to draft or ready.");
         if (status == ArticleStatus.Ready && ArticleChecks.NotReady(ArticleChecks.For(a)) is { } notReady)
             throw new InvalidOperationException(notReady);
         var was = a.EditVersion;

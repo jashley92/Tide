@@ -411,8 +411,9 @@ public class ReviewTests : IDisposable
         As(Sam, "Sam");
         await Reviews().DecideAsync(review, true, [], await Read(amber));
         As(Author, "Test Analyst");
-        await _db.Articles().SetStatusAsync(amber, ArticleStatus.Ready);
-        (await Reviews().GapsAsync(Day)).Select(g => g.Title).Should().Equal(["Open story"], "marking it Ready changes nothing the reviewer read");
+        // Presented at the meeting, it can't go back to Ready; setting the status it has still changes nothing the reviewer read.
+        await _db.Articles().SetStatusAsync(amber, ArticleStatus.Presented);
+        (await Reviews().GapsAsync(Day)).Select(g => g.Title).Should().Equal(["Open story"], "a status change changes nothing the reviewer read");
         team = await _db.Distribution().PlanAsync(Day, Edition.Team);
         (await _db.Distribution().SendAsync(team)).Status.Should().Be(SendStatus.Sent);
 
