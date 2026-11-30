@@ -48,5 +48,9 @@ public class SearchPageInAddressTests(FollowLinkApp app) : IClassFixture<FollowL
         await using var back = await RenderAsync<Search>(app, path);
         WebUtility.HtmlDecode(await back.Html()).Should().Contain("(51–55 of 55)",
             $"the person was on the articles' second page when they left {address}");
+
+        // An old link to a page past the end (hits gone since) opens the last page rather than an empty one.
+        await using var past = await RenderAsync<Search>(app, $"/search?q={word}&articles=9");
+        WebUtility.HtmlDecode(await past.Html()).Should().Contain("(51–55 of 55)");
     }
 }
