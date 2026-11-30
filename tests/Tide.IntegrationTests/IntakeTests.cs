@@ -393,6 +393,9 @@ public class IntakeServiceTests : IDisposable
         var link = (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle().Subject;
 
         await _db.Articles().RemoveLinkAsync(link.Id);
+        (await intake.InboxAsync(new InboxFilter())).Select(r => r.Item.Id).Should().Contain(update.Id,
+            "a report taken off the article goes back to the inbox, as a deleted draft's do");
+
         await intake.AttachAsync(update.Id, articleId);
 
         (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle(
