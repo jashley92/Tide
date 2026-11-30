@@ -575,6 +575,12 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         {
             if (change.RequesterId != user.UserId && change.CreatedById != user.UserId && !user.Has(Permission.Administer))
                 throw new ForbiddenException("Only whoever asked can withdraw this.");
+            // Nothing is left for the partner to answer, so their bell stops counting the ask as new (same save, so
+            // their open pages hear it).
+            var now = clock.Now.ToUniversalTime();
+            await foreach (var n in db.Notices.Where(n => n.SubjectId == change.Id && n.Kind == NoticeKind.RotationAsked && n.SeenAtUtc == null)
+                               .AsAsyncEnumerable().WithCancellation(ct))
+                n.SeenAtUtc = now;
         }
         else if (change.Status == RotationChangeStatus.Approved)
         {
