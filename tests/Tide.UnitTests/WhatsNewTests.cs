@@ -272,7 +272,6 @@ public class WhatsNewTests
     public void TheBuiltInCatalog_HasV117sHighlights_ForEveryGroup_AndItsFullNotes()
     {
         var c = ReleaseNotesCatalog.Embedded;
-        c.Newest.Should().Be(V("1.17.0"));
         var v = c.Releases.Single(r => r.Version == V("1.17.0"));
         v.Notes.Should().Contain("HotScanIndexes").And.Contain("ActionLaneRank").And.Contain("ForYouNotices").And.Contain("reduced motion");
         v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
@@ -282,6 +281,20 @@ public class WhatsNewTests
         v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Drag cards");
         var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
         c.Due(V("1.17.0"), V("1.16.1"), everyone).Single().Version.Should().Be(V("1.17.0"), "someone who saw 1.16's sees 1.17.0's");
+    }
+
+    // A patch with notes and no highlights: newest, and nobody's What's new opens for it.
+    [Fact]
+    public void TheBuiltInCatalog_HasV1171sNotes_AndNoHighlights_SoWhatsNewStaysOnV117()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        c.Newest.Should().Be(V("1.17.1"));
+        var v = c.Releases.Single(r => r.Version == V("1.17.1"));
+        v.Notes.Should().Contain("Shortlisted").And.Contain("No migrations.");
+        v.Highlights.Should().BeNull();
+        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
+        c.Due(V("1.17.1"), V("1.17.0"), everyone).Should().BeEmpty("someone who saw 1.17.0's has nothing new to see");
+        c.Due(V("1.17.1"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
     }
 
     [Fact]
