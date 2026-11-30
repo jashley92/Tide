@@ -260,14 +260,18 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
             if (metric.IsRetired) throw new InvalidOperationException("That metric is retired; bring it back to enter values.");
             if (row is null) db.MetricValues.Add(row = new MetricValue { DefinitionId = metricId, BriefDate = day });
             var rounded = Math.Round(value.Value, 4);
-            // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
-            if (row.Source == MetricSource.Imported && row.Value != rounded) row.IsOverride = true;
-            row.Source = MetricSource.Manual;
-            row.ImportId = null;
-            row.Value = rounded;
             if (!keepNote) row.Note = cleanNote;
-            row.EnteredById = user.UserId;
-            row.EnteredByName = user.DisplayName;
+            // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
+            // Saving it unchanged, as the note box does, only annotates it: it stays the import's, so a later file still corrects it.
+            if (row.Source != MetricSource.Imported || row.Value != rounded)
+            {
+                if (row.Source == MetricSource.Imported) row.IsOverride = true;
+                row.Source = MetricSource.Manual;
+                row.ImportId = null;
+                row.Value = rounded;
+                row.EnteredById = user.UserId;
+                row.EnteredByName = user.DisplayName;
+            }
         }
         await db.SaveChangesAsync(ct);
     }
