@@ -10,8 +10,9 @@ namespace Tide.Application.Preferences;
 /// <param name="About">What it covers.</param>
 /// <param name="Values">The values its preference may hold, the default first (stored too).</param>
 /// <param name="Needs">The permission a person needs to be sent it, so to choose about it.</param>
-/// <param name="Scans">The reminder scans that send it. An administrator has it on for everyone when any of them is on;
-/// one with none (the rotation's requests and notices) is always on.</param>
+/// <param name="Scans">The reminder scans that send it. An administrator has it on for everyone when any of them is on
+/// (or, for the due-soon and overdue reminders, the escalation ladder reminds); one with none (the rotation's requests and
+/// notices) is always on.</param>
 /// <param name="Note">The note under its switch, if any.</param>
 /// <param name="InDigest">Whether the personal digest lists the same actions.</param>
 public sealed record NotificationKind(string Name, string Title, string About, IReadOnlyList<string> Values, Permission Needs,
@@ -20,8 +21,12 @@ public sealed record NotificationKind(string Name, string Title, string About, I
     /// <summary>An on/off switch (on by default), rather than the personal digest's cadence.</summary>
     public bool IsSwitch => Values[0] == On;
 
-    /// <summary>Whether an administrator has it on for everyone.</summary>
-    public bool IsOnForEveryone(ReminderOptions options) => Scans.Count == 0 || Scans.Any(options.IsEnabled);
+    /// <summary>Whether an administrator has it on for everyone: one of its scans is, or the escalation ladder's Remind step
+    /// sends it (the due-soon and overdue reminders), honoring the same choice.</summary>
+    public bool IsOnForEveryone(ReminderOptions options) =>
+        Scans.Count == 0 || Scans.Any(options.IsEnabled)
+        || (Scans.Contains(ReminderKind.DueSoon) && options.Escalation.RemindsPeople(late: false))
+        || (Scans.Contains(ReminderKind.Overdue) && options.Escalation.RemindsPeople(late: true));
 }
 
 /// <summary>
