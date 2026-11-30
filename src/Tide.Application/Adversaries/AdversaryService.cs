@@ -412,7 +412,7 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         var aliasText = aliases.Count == 0 ? null : string.Join("; ", aliases);
         if (aliasText?.Length > Adversary.MaxAliases) throw new ArgumentException("The other names are too long.");
         var mitre = ArticleService.CleanOrNull(form.MitreId, 16)?.ToUpperInvariant();
-        if (mitre is not null && !System.Text.RegularExpressions.Regex.IsMatch(mitre, @"^[GC]\d{4}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
+        if (mitre is not null && !System.Text.RegularExpressions.Regex.IsMatch(mitre, @"^[GC][0-9]{4}$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromSeconds(1)))
             throw new ArgumentException("A MITRE id is G and four digits for a group (G1015), or C and four for a campaign.");
 
         await using var db = await dbs.CreateAsync(ct);
