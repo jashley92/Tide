@@ -158,6 +158,40 @@ public class TriagePromoteUndoTests(StayApp app) : IClassFixture<StayApp>
         }
     }
 
+    [Theory]
+    [InlineData(SendStatus.Sending)]
+    [InlineData(SendStatus.Unknown)]
+    public async Task Undo_IsRefused_WhileASendOfTheBriefIsOutOrUnconfirmed(SendStatus status)
+    {
+        var ids = await Seed("pending-" + status, 1);
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var sp = scope.ServiceProvider;
+        var promoter = sp.GetRequiredService<TriagePromoter>();
+        var done = await promoter.PromoteAsync([ids[0]], new PromoteForm { AddToBrief = true });
+        var briefId = done.Undo!.BriefId!.Value;
+        var db = sp.GetRequiredService<AppDbContext>();
+        var brief = await db.Briefs.AsNoTracking().SingleAsync(b => b.Id == briefId);
+        // A colleague's send froze the edition with the draft in it, moving the brief's edit version as the freeze does.
+        var send = new BriefSend
+        {
+            BriefId = briefId, BriefDate = brief.BriefDate, Edition = Edition.Team, IsTest = false, Status = status,
+            SentAtUtc = DateTimeOffset.UtcNow, SentById = "dev:sam", SentByName = "Sam", Subject = "Brief",
+        };
+        db.BriefSends.Add(send);
+        await db.SaveChangesAsync();
+        await db.Briefs.Where(b => b.Id == briefId).ExecuteUpdateAsync(u => u.SetProperty(b => b.EditVersion, Guid.NewGuid()));
+        try
+        {
+            (await promoter.UndoAsync(done.Undo)).Should().BeFalse("the brief stays as the email froze it while its send is out or unconfirmed");
+            (await ArticleExists(done.Outcome.ArticleId)).Should().BeTrue();
+            (await Read(d => d.BriefItems.AnyAsync(i => i.ArticleId == done.Outcome.ArticleId && i.BriefId == briefId))).Should().BeTrue();
+        }
+        finally
+        {
+            await db.BriefSends.Where(s => s.Id == send.Id).ExecuteDeleteAsync();
+        }
+    }
+
     [Fact]
     public async Task Undo_RemovesABriefThePromoteStarted_AndKeepsOneThatWasThere()
     {

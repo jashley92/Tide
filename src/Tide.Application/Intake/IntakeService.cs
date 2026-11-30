@@ -5,6 +5,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Actions;
 using Tide.Application.Articles;
+using Tide.Application.Briefs;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Security;
@@ -1511,8 +1512,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// article itself unchanged (its edit version, when it was last changed, its status, screenshots and story), and
     /// every table that points at it holding exactly the rows the promote left (<see cref="Referrers"/>, read from the
     /// model, so a tag, a link, an AI draft, a review, an action or any table added later all count), its reports still
-    /// the ones this promote claimed, and on no brief but the one this step put it on, unsent. Anything else is
-    /// someone's work, and stands. A brief this step started is removed too while it's still just that. In one save,
+    /// the ones this promote claimed, and on no brief but the one this step put it on, unsent and with no send of it
+    /// out or unconfirmed. Anything else is someone's work, and stands. A brief this step started is removed too while it's still just that. In one save,
     /// so it's all or nothing, and audited as the article's deletion and the brief's change are. False when it no
     /// longer can be undone (or it was already).
     /// </summary>
@@ -1536,7 +1537,9 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (onBriefs.Count > 0)
         {
             var brief = await db.Briefs.Include(b => b.Items).FirstAsync(b => b.Id == undo.BriefId, ct);
-            if (brief.Status == BriefStatus.Sent) return false;
+            // Sent, or a real send of it out with the relay or unconfirmed: that email froze this article in it. A send
+            // freezing after this read moves the brief's edit version, so the save below fails and nothing is undone.
+            if (brief.Status == BriefStatus.Sent || await BriefService.SendPendingAsync(db, brief.Id, ct)) return false;
             // Started by this step, and still just that: nobody has changed it, and nothing but this article points at it.
             var untouched = undo.StartedBriefVersion is { } started && brief.EditVersion == started && brief.Status == BriefStatus.Draft
                 && (await Referrers.CountAsync<Brief>(db, brief.Id, ct)).All(c => c.Value == (c.Key == BriefItemsKey ? onBriefs.Count : 0));
