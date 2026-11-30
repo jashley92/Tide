@@ -105,10 +105,13 @@ public sealed class OperationalSettingsService(IAppDbContextFactory dbs, ICurren
         IReadOnlyDictionary<string, string?>? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change these settings.");
-        var checkedValues = values.ToDictionary(v => v.Key, v => OperationalSettings.Normalize(v.Key, v.Value), StringComparer.OrdinalIgnoreCase);
-        var changed = loaded is null ? checkedValues
-            : checkedValues.Where(v => !loaded.TryGetValue(v.Key, out var was) || AsStored(v.Key, was) != v.Value)
-                .ToDictionary(v => v.Key, v => v.Value, StringComparer.OrdinalIgnoreCase);
+        if (values.Keys.FirstOrDefault(k => !OperationalSettings.IsOperational(k)) is { } unknown)
+            throw new ArgumentException($"{unknown} isn't a setting changed in the app.");
+        // Only the values changed on the page are checked: one it showed and sends back as it was (a server's team name
+        // longer than the rule allows, say) isn't being saved, so it can't refuse a change to another setting.
+        var changed = values
+            .Where(v => loaded is null || !loaded.TryGetValue(v.Key, out var was) || AsStored(v.Key, was) != AsStored(v.Key, v.Value))
+            .ToDictionary(v => v.Key, v => OperationalSettings.Normalize(v.Key, v.Value), StringComparer.OrdinalIgnoreCase);
         if (changed.Count == 0) return;
         // The check and the save it guards in one serializable transaction: two administrators saving the same setting at
         // the same moment can't both pass it, the second reads what the first saved.

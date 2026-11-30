@@ -232,6 +232,23 @@ public class OperationalSettingsTests
     }
 
     [Fact]
+    public async Task AServerTeamNameOverTheLimit_LeftAsItWas_DoesntRefuseAChangeToAnotherSetting()
+    {
+        using var rig = new SettingsRig(Server);
+        var longName = new string('N', OperationalSettings.MaxTeamName + 10);   // the installer's name, longer than the page allows
+        var loaded = OrgPage();
+        loaded[OperationalSettings.TeamName] = longName;
+        var sent = OrgPage(reminder: "06:00");
+        sent[OperationalSettings.TeamName] = longName;
+
+        await rig.Get<OperationalSettingsService>().SaveAsync(sent, loaded: loaded);
+
+        rig.Now<ReminderOptions>().ReminderTime.Should().Be("06:00");
+        await using var ctx = rig.Db.Context();
+        ctx.Settings.Select(s => s.Key).Should().Equal([OperationalSettings.ReminderTime], "the untouched team name isn't saved or checked");
+    }
+
+    [Fact]
     public async Task AnotherSaveAddingTheSameSettingsRowFirst_RefusesTheSave_AsStale()
     {
         using var rig = new SettingsRig(Server);
