@@ -37,6 +37,10 @@ public class UrlCanonicalizerTests
         UrlCanonicalizer.HashOf("ftp://news.example/vpn").Should().BeNull();
         UrlCanonicalizer.HashOf(null).Should().BeNull();
     }
+
+    [Fact]
+    public void HashOf_AUnicodeHostAndItsPunycodeForm_AreOneAddress() =>
+        UrlCanonicalizer.HashOf("https://bücher.example/x").Should().Be(UrlCanonicalizer.HashOf("https://xn--bcher-kva.example/x"));
 }
 
 public class TitleMatchTests
