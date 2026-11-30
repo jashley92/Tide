@@ -376,6 +376,31 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RemovingAnAttachedReport_FromTheEditor_LetsItBeAttachedAgain()
+    {
+        var source = await Source();
+        _db.Http.Set(FeedUrl, Rss(
+            ("Vendor fixes exploited bug", "https://a.example/fix", null),
+            ("Vendor publishes an update", "https://b.example/update", null)));
+        var intake = _db.Intake();
+        await intake.PollNowAsync(source);
+        var inbox = await intake.InboxAsync(new InboxFilter());
+        var fix = inbox.Single(r => r.Item.Url == "https://a.example/fix").Item;
+        var update = inbox.Single(r => r.Item.Url == "https://b.example/update").Item;
+
+        var articleId = await intake.PromoteAsync(fix.Id);
+        await intake.AttachAsync(update.Id, articleId);
+        var link = (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle().Subject;
+
+        await _db.Articles().RemoveLinkAsync(link.Id);
+        await intake.AttachAsync(update.Id, articleId);
+
+        (await _db.Articles().LinksAsync(articleId)).Should().ContainSingle(
+            "the report taken off the article in the editor can be attached to it again from Triage")
+            .Which.Url.Should().Be("https://b.example/update");
+    }
+
+    [Fact]
     public async Task Promote_ByTwoAnalystsAtOnce_MakesOneArticle()
     {
         var source = await Source();
