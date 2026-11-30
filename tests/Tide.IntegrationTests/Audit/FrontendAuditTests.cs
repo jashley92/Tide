@@ -381,12 +381,8 @@ public partial class FrontendAuditTests(TideApp app) : IClassFixture<TideApp>
         await Open(r, "Number", (int?)b.Number);
         var html = await r.Html();
         html.Should().Contain("Audit delete two");
-        if (html.Contains($"Delete A-{a.Number}?"))
-        {
-            // Still open with action one's title: its Delete must act on action one, never on the one now shown.
-            var dialog = (ConfirmDialog)GetField(r.Component, "_deleteDialog")!;
-            try { await r.Click(_ => dialog.Confirm()); } catch (NavigationException) { /* deleted: off to the list */ }
-        }
+        // The dialog asked about action one: it's gone, so its Delete can't be pressed against the one now shown.
+        html.Should().NotContain($"Delete A-{a.Number}?");
         using var check = app.Services.CreateScope();
         check.ServiceProvider.GetRequiredService<AppDbContext>().Actions.Count(x => x.Id == b.Id)
             .Should().Be(1, $"the dialog asked to delete A-{a.Number}, not A-{b.Number}");

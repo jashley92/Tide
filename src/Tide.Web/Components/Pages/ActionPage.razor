@@ -513,9 +513,14 @@ else
             // Another action: its feed starts folded, and an edit form, comment draft or outcome prompt left open on the
             // last one goes, so it can't be saved, posted or confirmed on this one. The status control and the tool drawer
             // (its checklist, hunt and outreach panels) are keyed by the action, so they start afresh too (a half-written
-            // step, query or email included).
+            // step, query or email included). A dialog still open from the last one (Delete, Hand off, Split, or a
+            // confirm such as Take) is cancelled: its confirm acts on the action shown, which is now this one.
             if (_shownNumber != Number)
             {
+                _deleteDialog?.Cancel();
+                _handoffDialog?.Cancel();
+                _confirm?.Cancel();
+                _split?.Cancel();
                 _feedAll = false;
                 (_editing, _editingComment, _commentEdit, _comment, _prompting, _shot) = (null, null, null, null, false, null);
                 (_commentTheirs, _commentTheirsBy, _focusEditOf) = (null, null, null);
