@@ -1019,7 +1019,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// The actions the meeting's "Actions that need review" slide lists, as of <paramref name="asOf"/> (the brief's day):
     /// every open action that is overdue, escalated, or has gone too long without an update (<see cref="NeedsUpdate"/>,
-    /// by the organization's limits and working days), each once. Most pressing first (<see cref="OutstandingAction.Pressing"/>),
+    /// by the organization's limits and working days), each once. One with an external team is the team's to work and
+    /// report on in its own time: it's listed only once it's past its due date. Most pressing first (<see cref="OutstandingAction.Pressing"/>),
     /// at most <see cref="OutstandingSize"/>, with the full count; each says what its last update was.
     /// One raised from an article above <paramref name="ceiling"/> is neither listed nor counted, as for
     /// <see cref="OutstandingAsync"/>.
@@ -1030,6 +1031,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (!Briefs.MeetingAccess.SeatedOn(user, meetings, asOf)) RequireRead(user);
         await using var db = await dbs.CreateAsync(ct);
         var (limits, days) = (clock.StaleLimits, clock.Days);
+        var external = (await db.Teams.AsNoTracking().Where(t => t.IsExternal).Select(t => t.Id).ToListAsync(ct)).ToHashSet();
         // Every open action, with only what deciding and ranking take (the full row's many counts are read for the few
         // shown). Its last update is the full row's (Rows): the later of its last comment and its last line by a person.
         var open = await db.Actions.AsNoTracking().WhereOpen().Select(a => new
@@ -1046,7 +1048,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 var quiet = NeedsUpdate.QuietDays(clock.DayOf(last), asOf, days);
                 return (Row: row, Quiet: quiet, Stale: NeedsUpdate.IsStale(a.Status, quiet, limits));
             })
-            .Where(x => x.Stale || x.Row.Escalated || x.Row.DueDate < asOf).ToList();
+            .Where(x => x.Row.DueDate < asOf || !external.Contains(x.Row.TeamId) && (x.Stale || x.Row.Escalated)).ToList();
         if (asked.Count == 0) return OpenActionsReview.None;
         var (tlpOf, nobodys) = await HoldingAsync(db, asked.Select(x => x.Row), ct);
         var shown = asked.Where(x => tlpOf(x.Row) is not { } t || t <= ceiling)
