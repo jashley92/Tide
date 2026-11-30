@@ -287,6 +287,7 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == briefId, ct) ?? throw new KeyNotFoundException("That brief no longer exists.");
         // The presenter and title slide line went out with the send, as the running order did; the page hides the form too.
         if (brief.Status == BriefStatus.Sent) throw new InvalidOperationException("This brief has been sent; its details are fixed.");
+        if (await SendPendingAsync(db, briefId, ct)) throw new InvalidOperationException(DetailsHeldForSend);
         brief.AnalystId = analystId.Trim();
         brief.AnalystName = ArticleService.Clean(analystName, 200);
         brief.Intro = ArticleService.CleanOrNull(intro, 2000, multiline: true);
@@ -308,6 +309,7 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         await using var db = await dbs.CreateAsync(ct);
         var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == briefId, ct) ?? throw new KeyNotFoundException("That brief no longer exists.");
         if (brief.Status == BriefStatus.Sent) throw new InvalidOperationException("This brief has been sent; its title slide line is fixed.");
+        if (await SendPendingAsync(db, briefId, ct)) throw new InvalidOperationException(DetailsHeldForSend);
         if (editVersion is { } v && v != brief.EditVersion) throw new StaleEditException(NoteSavedMeanwhile);
         var text = ArticleService.CleanOrNull(note, TeamNoteMax, multiline: true);
         if (text == brief.TeamNote && brief.TeamNoteReviewedAtUtc is not null) return;
@@ -317,6 +319,11 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateConcurrencyException) when (editVersion is not null) { throw new StaleEditException(NoteSavedMeanwhile); }
     }
+
+    // The send's outcome finishes the brief with these as they are then, so they stay as the email had them; a send
+    // freezing after the check moves the brief's edit version, so the save fails.
+    private const string DetailsHeldForSend =
+        "An edition of this brief is being sent, or whether it went isn't known yet, so its details can't change. Check the send log first.";
 
     private const string NoteSavedMeanwhile = "Someone else saved this brief since you opened the note. Reload to see theirs, then save yours again.";
 
