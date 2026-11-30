@@ -228,5 +228,10 @@ public class ArticleHandoffTests : IDisposable
         var a = await Saved(id);
         (a.CurrentWriterId, a.HandoffNote).Should().Be((Me, (string?)null), "a hand-off the person was told failed changes nothing");
         _db.Email.Sent.Should().BeEmpty();
+
+        // Trying again, as the refusal says, goes through.
+        await Handoffs().HandToAsync(id, Sam, "Finish it", Me);
+        (await Saved(id)).CurrentWriterId.Should().Be(Sam);
+        _db.Email.Sent.Should().ContainSingle();
     }
 }
