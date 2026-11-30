@@ -867,6 +867,49 @@ public class IntakeServiceTests : IDisposable
         (await check.FeedItems.SingleAsync()).Title.Should().Be("kept");
     }
 
+    [Theory]
+    [InlineData(SourceKind.Feed)]
+    [InlineData(SourceKind.Api)]
+    public async Task Retire_ASourceWhoseItemsWerePruned_IsRetiredNotDeleted(SourceKind kind)
+    {
+        Guid source;
+        await using (var ctx = _db.Context())
+        {
+            // A feed's items come from a successful poll; an API caller's source is made by its first proposal.
+            var s = new Source
+            {
+                Name = "News " + kind, Kind = kind, Url = FeedUrl, Enabled = false,
+                LastSuccessAtUtc = kind == SourceKind.Feed ? DateTimeOffset.UtcNow.AddDays(-200) : null,
+            };
+            ctx.Sources.Add(s);
+            source = s.Id;
+            ctx.FeedItems.Add(new FeedItem
+            {
+                SourceId = source, Title = "seen", Url = "https://x.example/seen", UrlHash = "seen",
+                PublishedAtUtc = DateTimeOffset.UtcNow.AddDays(-201), FetchedAtUtc = DateTimeOffset.UtcNow.AddDays(-200),
+                Status = FeedItemStatus.Dismissed,
+            });
+            await ctx.SaveChangesAsync();
+        }
+        (await _db.Intake().PruneAsync()).Should().Be(1);
+
+        await _db.Intake().SetSourceRetiredAsync(source, true);
+
+        var kept = (await _db.Intake().SourcesAsync(includeRetired: true)).SingleOrDefault(s => s.Id == source);
+        kept.Should().NotBeNull("it produced items, so it's been used: retiring keeps it for history, as the confirm says");
+        kept!.IsRetired.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Retire_ASourceNeverPolled_IsDeleted()
+    {
+        var source = await Source();
+
+        await _db.Intake().SetSourceRetiredAsync(source, true);
+
+        (await _db.Intake().SourcesAsync(includeRetired: true)).Should().NotContain(s => s.Id == source, "nothing has used it yet");
+    }
+
     [Fact]
     public async Task Prune_ABacklogPastTheDatabaseParameterLimit_IsStillPruned()
     {

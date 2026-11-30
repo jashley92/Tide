@@ -243,7 +243,7 @@
                         <td class="text-end text-nowrap">
                             @if (s.Kind != SourceKind.Api) { <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == s.Id.ToString())" @onclick="() => Poll(s)">Poll now</button> }
                             <button class="btn btn-outline-secondary btn-sm" @onclick="() => Form = SourceForm.From(s)">Edit</button>
-                            <button class="btn btn-outline-secondary btn-sm" title="A source with no items is deleted; otherwise it's retired" aria-label="@(s.IsRetired ? "Bring back" : "Retire") @s.Name" @onclick="() => Retire(s.Name, s.IsRetired, () => Intake.SetSourceRetiredAsync(s.Id, !s.IsRetired))">@(s.IsRetired ? "Bring back" : "Retire")</button>
+                            <button class="btn btn-outline-secondary btn-sm" title="A source that never had items is deleted; otherwise it's retired" aria-label="@(s.IsRetired ? "Bring back" : "Retire") @s.Name" @onclick="() => Retire(s.Name, s.IsRetired, () => Intake.SetSourceRetiredAsync(s.Id, !s.IsRetired))">@(s.IsRetired ? "Bring back" : "Retire")</button>
                         </td>
                     </tr>
                 }
