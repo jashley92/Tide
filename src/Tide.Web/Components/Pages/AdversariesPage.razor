@@ -531,14 +531,26 @@ else
     {
         await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
         Toasts.Show(on ? "Watched: triage marks new items that name it." : "No longer watched.");
-        await Load();
+        await ReadKeepingTyped();
     });
 
     private Task Retire(bool retired) => Run(async () =>
     {
         await Adversaries.SetRetiredAsync(_detail!.Adversary.Id, retired);
-        await Load();
+        await ReadKeepingTyped();
     });
+
+    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it (and who saved
+    // meanwhile). Watch changes the edit version and Watched, which the form carries: a form up to date before takes both.
+    private async Task ReadKeepingTyped()
+    {
+        var (typed, before, changedBy) = (_form, _detail?.Adversary, _changedBy);
+        await Load();
+        if (typed is null || before is null || Untouched(typed, before) || _detail?.Adversary is not { } now) return;
+        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
+        typed.Watched = now.Watched;
+        (_form, _changedBy) = (typed, changedBy);
+    }
 
     internal Task LinkAll() => Run(async () =>
     {

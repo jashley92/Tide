@@ -43,6 +43,13 @@ public class LibraryOwnStepTests(TideApp app) : IClassFixture<TideApp>
         page.Component.Detail!.Adversary.Watched.Should().BeTrue();
         page.Component.Form!.Notes.Should().Be("Typed, not saved", "the page's own Watch doesn't throw away what's typed");
         page.Component.Form.Sectors.Should().Be("Typed sectors");
+
+        // Saving it then isn't refused as stale, and doesn't turn the watch back off.
+        await page.Click(p => p.Save());
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var saved = (await scope.ServiceProvider.GetRequiredService<AdversaryService>().GetAsync(id))!.Adversary;
+        saved.Notes.Should().Be("Typed, not saved");
+        saved.Watched.Should().BeTrue();
     }
 
     [Fact]
