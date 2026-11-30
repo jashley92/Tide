@@ -189,7 +189,9 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         var groups = await metrics.ListAsync(ct: ct);
         var metric = groups.SelectMany(g => g.Metrics).FirstOrDefault(m => string.Equals(m.Key, entry.Key.Trim(), StringComparison.OrdinalIgnoreCase))
                      ?? throw new KeyNotFoundException($"There's no metric with the key “{entry.Key.Trim()}”.");
-        await metrics.SaveValueAsync(metric.Id, day, value, string.IsNullOrWhiteSpace(entry.Note) ? null : entry.Note.Trim(), ct);
+        // Without a note the day's saved note stays, as the page saves a number beside the note it holds.
+        if (string.IsNullOrWhiteSpace(entry.Note)) await metrics.SaveNumberAsync(metric.Id, day, value, ct);
+        else await metrics.SaveValueAsync(metric.Id, day, value, entry.Note.Trim(), ct);
     }
 
     public Task<Guid?> ProposeAsync(ApiProposal proposal, CancellationToken ct = default) =>
