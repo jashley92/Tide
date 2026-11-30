@@ -104,6 +104,28 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AStatusTheActionAlreadyHas_WithNoNote_ChangesNothing_AndAnOpenEditStillSaves()
+    {
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team });
+        var form = ActionForm.From((await _db.Actions().GetAsync(number))!.Action);
+        int eventsBefore;
+        await using (var ctx = _db.Context()) eventsBefore = await ctx.ActionEvents.CountAsync();
+
+        (await _db.Api().UpdateActionAsync(number, new ApiActionUpdate("Open", null, null), null))!.Status.Should().Be("Open");
+
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.ActionEvents.Select(e => e.Text).ToListAsync()).Should().HaveCount(eventsBefore,
+                "re-asserting the status an action already has moves nothing, as the board's move to its own column does");
+            (await ctx.Actions.Where(a => a.Number == number).Select(a => a.EditVersion).SingleAsync())
+                .Should().Be(form.EditVersion, "nothing about the action changed");
+        }
+        form.Title = "Patch the VPN gateways";
+        await _db.Actions().Invoking(s => s.SaveAsync(form, default)).Should().NotThrowAsync("a colleague's edit opened before still saves");
+    }
+
+    [Fact]
     public async Task AProposedItem_LandsInNew_UnderASourceNamedForTheCaller()
     {
         var id = await _db.Api().ProposeAsync(new ApiProposal("Suspicious sign-ins from 203.0.113.9, CVE-2026-4242", "https://siem.example.org/alerts/77", "Rule 12 fired."));
