@@ -107,6 +107,21 @@ public class DetectionParserTests
     }
 
     [Fact]
+    public void ATechniqueId_WithNonAsciiDigits_IsReportedAndLeftOut()
+    {
+        var problems = new List<string>();
+        const string fullwidth = "T１０５９";            // T１０５９
+        const string arabicIndic = "T١٠٥٩.٠٠١"; // T١٠٥٩.٠٠١
+
+        DetectionParsers.Technique(fullwidth).Should().BeNull();
+        DetectionParsers.Technique(arabicIndic).Should().BeNull();
+        var rule = DetectionParsers.Rule("f1", "Fullwidth", [fullwidth, arabicIndic, "T1059"], null, true, problems);
+
+        rule.Techniques.Should().Equal("T1059");
+        problems.Should().HaveCount(2).And.OnlyContain(p => p.Contains("isn't a technique id"));
+    }
+
+    [Fact]
     public void AZip_IsReadEntryByEntry_AndSizeLimitsHold()
     {
         using var ms = new MemoryStream();
