@@ -10,6 +10,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Settings;
 using Tide.Application.Abstractions;
 using Tide.Application.Admin;
+using Tide.Application.Articles;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Security;
@@ -313,6 +314,41 @@ public class ConfigBundleServiceTests
         await using var ctx = db.Context();
         var tag = ctx.ScorecardTags.AsEnumerable().Single(t => string.Equals(t.Key, "phish", StringComparison.OrdinalIgnoreCase));
         (tag.Key, tag.Name, tag.CategoryId).Should().Be(("phish", "Phish", ctx.ScorecardCategories.Single(c => c.Key == "cat-a").Id));
+    }
+
+    [Fact]
+    public async Task Import_ATagKeyWithCapitals_StillListsItsArticlesThroughTheTagFilter()
+    {
+        // A hand-edited bundle can spell a new key with capitals. Trends counts by the tag, and its Open in Articles
+        // link goes through ArticleFilter's query string, which lowercases tag and category; the list must show what
+        // the line counted.
+        var (db, service, _) = Admin();
+        using var _db = db;
+        var bundle = new ConfigBundle(ConfigBundle.FormatName, 1, DateTimeOffset.UtcNow, "x", "dev", [], [], [],
+            [new BundleScorecardCategory("Fraud", "Fraud", null, 0, false, [new BundleScorecardTag("Phishing", "Phishing", null, 0, false)])],
+            []);
+        await service.PreviewAndImportAsync(bundle);
+        Guid tagId;
+        string tagKey, categoryKey;
+        await using (var ctx = db.Context())
+        {
+            var tag = ctx.ScorecardTags.Single(t => t.Name == "Phishing");
+            (tagId, tagKey) = (tag.Id, tag.Key);
+            categoryKey = ctx.ScorecardCategories.Single(c => c.Id == tag.CategoryId).Key;
+        }
+
+        db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
+        var article = await db.Articles().CreateAsync("Tagged from the bundle");
+        var form = ArticleForm.From((await db.Articles().GetAsync(article))!);
+        form.TagIds = [tagId];
+        await db.Articles().SaveAsync(form);
+
+        var byTag = ArticleFilter.FromQuery(k => k == "tag" ? tagKey : null);
+        (await db.Articles().PageAsync(byTag, ArticleSort.Written, true, 50)).Rows.Select(r => r.Id)
+            .Should().Equal([article], "the tag's Open in Articles link lists the article the trend line counted");
+        var byCategory = ArticleFilter.FromQuery(k => k == "category" ? categoryKey : null);
+        (await db.Articles().PageAsync(byCategory, ArticleSort.Written, true, 50)).Rows.Select(r => r.Id)
+            .Should().Equal([article], "the category's Open in Articles link lists it too");
     }
 
     [Fact]
