@@ -16,7 +16,7 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     public static TheoryData<string, int> Marked => new()
     {
         { "Pages/ReviewPage.razor", 1 },
-        { "Pages/Present.razor", 2 },
+        { "Pages/Present.razor", 3 },
         { "Pages/OutreachTemplatesPage.razor", 1 },
         { "Pages/SavedQueriesPage.razor", 1 },
         { "Pages/Stories.razor", 2 },
