@@ -455,6 +455,9 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             .ToDictionary(c => c.Key, StringComparer.OrdinalIgnoreCase);
         var tags = (await db.ScorecardTags.ToListAsync(ct)).DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase)
             .ToDictionary(t => t.Key, StringComparer.OrdinalIgnoreCase);
+        // A tag key is one tag whichever category carries it: a repeat under a later category is skipped, so the preview
+        // (which adds nothing to tags) plans what the import does, and the import isn't refused as stale every time.
+        var taken = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         foreach (var c in bundle.Scorecard.DistinctBy(c => c.Key, StringComparer.OrdinalIgnoreCase))
         {
             if (!ValidKeyName(c.Key, c.Name, c.Description))
@@ -474,17 +477,22 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 cat.IsRetired = c.IsRetired;
             }
             foreach (var t in (c.Tags ?? []).DistinctBy(t => t.Key, StringComparer.OrdinalIgnoreCase))
-                PlanTag(db, apply, changes, c, cat, tags, t);
+                PlanTag(db, apply, changes, c, cat, tags, taken, t);
         }
     }
 
     private static void PlanTag(IAppDbContext db, bool apply, List<BundleChange> changes, BundleScorecardCategory c, ScorecardCategory? cat,
-        Dictionary<string, ScorecardTag> tags, BundleScorecardTag t)
+        Dictionary<string, ScorecardTag> tags, Dictionary<string, string> taken, BundleScorecardTag t)
     {
         var item = $"{c.Name} › {t.Name}";
         if (!ValidKeyName(t.Key, t.Name, t.Description))
         {
             changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, "a key of up to 64 characters and a name of up to 100 are needed"));
+            return;
+        }
+        if (!taken.TryAdd(t.Key, c.Name))
+        {
+            changes.Add(new(ScorecardArea, item, BundleChangeKind.Skipped, $"the key is already used under {taken[t.Key]}"));
             return;
         }
         tags.TryGetValue(t.Key, out var tag);
