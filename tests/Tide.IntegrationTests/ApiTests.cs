@@ -399,6 +399,26 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task Metrics_AValueSentWithoutANote_KeepsTheDaysNote()
+    {
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            var group = await metrics.AddGroupAsync("api-note group");
+            await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = "api-note open alerts" });
+        }
+        var client = await Client(ApiScopes.MetricsRead, ApiScopes.MetricsWrite);
+        var key = (await client.GetFromJsonAsync<ApiMetrics>("/api/v1/metrics"))!.Metrics.Single(m => m.Name == "api-note open alerts").Key;
+        var day = Tide.Application.Org.WorkingDays.Weekdays.Previous(DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-2)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key, day, value = 12, note = "Spike from the phishing wave" })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key, day, value = 13 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+
+        var after = await client.GetFromJsonAsync<ApiMetrics>($"/api/v1/metrics?from={day}&to={day}");
+        after!.Values.Should().ContainSingle(v => v.Key == key).Which.Should().Be(new ApiMetricValue(key, DateOnly.Parse(day, System.Globalization.CultureInfo.InvariantCulture), 13, "Spike from the phishing wave"));
+    }
+
+    [Fact]
     public async Task Stack_Triage_AndBriefs_AnswerAsDescribed()
     {
         await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
