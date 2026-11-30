@@ -246,6 +246,18 @@ public class FeedParserTests
     }
 
     [Fact]
+    public void Kev_TakesOnlyAnIdThatIsWhollyACveId_NotTextThatContainsOne()
+    {
+        // The CVE record's key holds 24 characters: a cveID with more than the id around it must not become the key.
+        const string kev = """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0003 (see also CVE-2026-0004)","vendorProject":"Example","product":"Edge VPN"},
+              {"cveID":"cve-2026-0005"}]}
+            """;
+        FeedParser.ParseKev(Text(kev)).Select(e => e.CveId).Should().Equal("CVE-2026-0005");
+    }
+
+    [Fact]
     public void Kev_AndEpss_SkipEntriesThatArentObjects_InsteadOfThrowing()
     {
         FeedParser.ParseKev(Text("""{"vulnerabilities":[1,"x",null,{"cveID":"CVE-2026-0002"}]}"""))
