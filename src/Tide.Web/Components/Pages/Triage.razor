@@ -1027,6 +1027,7 @@ else
     {
         if (_sort == sort) return;
         _sort = sort;
+        _reordered = true;
         await JS.StopAsync("tideTriage.pref", "sort", sort == InboxSort.Likely ? nameof(InboxSort.Likely) : null);
         await Refilter();
     }
@@ -1545,6 +1546,8 @@ else
                 if (await JS.InvokeAsync<string?>("tideTriage.pref", "sort") == nameof(InboxSort.Likely))
                 {
                     _sort = InboxSort.Likely;
+                    // The row the address names is a place in this order; an at= link's item stays selected.
+                    _reordered = FilterValues.Id(AtParam) is null;
                     await Load();
                 }
                 StateHasChanged();
@@ -1691,6 +1694,10 @@ else
     // Counts the reads started, so only the latest one's rows are shown.
     private int _loads;
 
+    // The order changed (a choice, or this browser's choice on arrival): the next read selects the row asked for (the top
+    // one, or the address's), not the item the old order had selected at its new place.
+    private bool _reordered;
+
     // Reads the list. Live (with what was heard), it's compared with what was shown, and the differences are marked.
     private async Task Load(IReadOnlyList<Change>? heard)
     {
@@ -1726,7 +1733,8 @@ else
             if (load != _loads) return;
             _failed = false;
             // What was shown, compared from here: a read that was dropped changed nothing on screen.
-            var keep = Current is { } current ? KeyOf(current) : ((Guid Id, bool Head)?)null;
+            var keep = !_reordered && Current is { } current ? KeyOf(current) : ((Guid Id, bool Head)?)null;
+            _reordered = false;
             var (rowsWere, linesWere, selectedWas, countsWere, readWas) = (_rows, _lines, _selected, _counts, _readAt);
             (_rows, _missed, _counts, _cves, _polled, _roundup) = (rows, missed, counts, cves, polled, roundup);
             // Only this page's items stay chosen, and only while they can still be decided: another page, tab or filter,
