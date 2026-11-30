@@ -294,6 +294,26 @@ public class EscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task WithOnlyTheLadderReminding_AnExternalTeamIsntSaidToBeNotEmailed_WhileItsRemindStepEmailsIt()
+    {
+        // External team reminders off for everyone, the ladder on with its default remind step two business days before.
+        var options = Ladder();
+        options.ExternalReminders.Enabled.Should().BeFalse("the cadence is off for everyone");
+        var team = await External("Hosting Provider");
+        await Due(team, "Rotate the keys", Tuesday);
+
+        (await Climb(20, options: options)).Should().Be(1, "the ladder's remind step emails the team's contact");
+        _db.Email.Sent[0].To.Should().Equal("network@network.example");
+
+        var row = (await _db.Teams(options).ListAsync()).Single(t => t.Id == team);
+        _db.Teams(options).NotEmailed(row).Should().BeNull(
+            "External teams' 'Not emailed' badge must not say the team won't be emailed while the ladder emails its contact");
+
+        options.Escalation.Enabled = false;
+        _db.Teams(options).NotEmailed(row)!.Cause.Should().Be(NotEmailedCause.OffForEveryone, "with the ladder off too, nothing emails it");
+    }
+
+    [Fact]
     public async Task AClimbStoppedPartway_KeepsTheStepsWhoseEmailWent_AndDoesntEmailThemAgain()
     {
         var one = await _db.Teams().AddExternalAsync(new ExternalTeamForm { ConfirmOutside = true, Name = "Network Engineering", ContactEmail = "network@network.example" });

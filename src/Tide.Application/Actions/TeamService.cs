@@ -99,8 +99,13 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         return team.Id;
     }
 
-    /// <summary>Why <paramref name="team"/> won't be emailed, with its cause, or null (<see cref="ExternalCadence.NotEmailed"/>).</summary>
-    public NotEmailedReason? NotEmailed(Team team) => ExternalCadence.NotEmailed(team, reminders.CurrentValue.ExternalReminders.Enabled);
+    /// <summary>Why <paramref name="team"/> won't be emailed, with its cause, or null (<see cref="ExternalCadence.NotEmailed"/>):
+    /// its contact is emailed while external team reminders or the escalation ladder's remind step is on.</summary>
+    public NotEmailedReason? NotEmailed(Team team)
+    {
+        var o = reminders.CurrentValue;
+        return ExternalCadence.NotEmailed(team, o.ExternalReminders.Enabled || o.Escalation.RemindsExternalTeams);
+    }
 
     /// <summary>
     /// Turns an external team's own reminders on, from the note that said they're off: its schedule stays as it was. For
