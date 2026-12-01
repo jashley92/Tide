@@ -480,7 +480,9 @@ if ($BundleZip) {
         $handoverName = if ($tag) { $tag } else { 'new' }
         Write-Step "Handing over to the upgrade script in the $handoverName bundle"
         & $bundleScript @pass
-        return
+        # A failure there throws. What it leaves in $LASTEXITCODE (robocopy's 3, "files copied") isn't one, and would be
+        # this process's exit code if it ended without saying.
+        exit 0
     }
 
     # ZipFile rather than Expand-Archive, which in Windows PowerShell 5.1 takes many times as long over the app's files.
@@ -701,7 +703,7 @@ if ($activity) { Write-Warn2 "$activity The upgrade stops the site for a few min
 # the run stops here.
 if ($dryRun) {
     Write-Host "What if: Performing the operation ""Upgrade TIDE"" on target ""$iisPath"". Nothing has been changed."
-    return
+    exit 0
 }
 if (-not $PSCmdlet.ShouldProcess($iisPath, "Upgrade TIDE")) { Write-Warn2 "Aborted."; return }
 if (-not $Force -and -not $PSBoundParameters.ContainsKey('Confirm')) {
@@ -1080,3 +1082,6 @@ Backups for rollback are under:
   $BackupRoot
   (the settings and site-rollback\; the database backup is in SQL Server's default backup folder)
 "@ -ForegroundColor Green
+# Succeeded: say so. Otherwise the process exits with the last robocopy's code (3 when it copied files), which a
+# scheduled task or pipeline reads as a failure.
+exit 0
