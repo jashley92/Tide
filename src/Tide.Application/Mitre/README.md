@@ -1,6 +1,6 @@
 # Embedded MITRE ATT&CK catalogue
 
-`attack-techniques.json` is the compact ATT&CK **Enterprise v19.1** technique catalogue that powers
+`attack-techniques.json` is the compact ATT&CK **Enterprise v20.1** technique catalogue that powers
 the ATT&CK matrix picker (`AttackMatrixPicker`) via `AttackCatalog`. It is generated reference data —
 edit the generator, not the JSON by hand. It's an embedded resource (see the `.csproj`), so the app
 carries it with no network or DB dependency (the deployment is on-prem / air-gapped).
@@ -32,3 +32,8 @@ techniques are dropped.
 
 > v19.1 note: ATT&CK renamed **TA0005 "Defense Evasion" → "Stealth"** (the enum keeps value `7`, so
 > existing tagged data and tamper hashes are unaffected) and added **TA0112 "Defense Impairment"**.
+
+> v20.1 note: no tactic changes. Nine techniques were added (T1608.007 AI Result Poisoning, T1685.007 Impair
+> Autonomous Defenses, T1696 Anti-Automation Evasion with .001/.002, T1697 Steal Application Specific Passwords, T1698
+> Indirect Prompt Injection, T1699 Direct Prompt Injection, T1700 AI-Enabled Exfiltration); none were revoked or
+> deprecated.

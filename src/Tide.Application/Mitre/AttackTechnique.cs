@@ -3,7 +3,7 @@ using Tide.Domain.Enums;
 namespace Tide.Application.Mitre;
 
 /// <summary>
-/// One MITRE ATT&amp;CK Enterprise technique (or sub-technique) from the embedded v19.1 catalog —
+/// One MITRE ATT&amp;CK Enterprise technique (or sub-technique) from the embedded v20.1 catalog —
 /// reference data that powers the technique picker so analysts tag canonical IDs, names, and tactics
 /// instead of free-typing them. <see cref="Tactics"/> is in ATT&amp;CK matrix order (a technique can
 /// belong to several tactics).

@@ -271,7 +271,7 @@ ATT&CK's groups and campaigns from MITRE's TAXII 2.1 server through intake's gua
 with the same MITRE id, name or alias gains the names it lacks; any other is added, not watched. Revoked and deprecated
 objects are skipped; notes, motivation and sectors are never touched.
 
-The technique catalogue itself (ATT&CK Enterprise v19.1) is embedded data in `src/Tide.Application/Mitre/`; refreshing
+The technique catalogue itself (ATT&CK Enterprise v20.1) is embedded data in `src/Tide.Application/Mitre/`; refreshing
 it is described in that folder's `README.md`.
 
 ## Detection coverage

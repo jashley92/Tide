@@ -5,7 +5,7 @@ namespace Tide.Domain.Enums;
 /// <see cref="Unspecified"/> is the default when a technique is tagged without a tactic.
 /// </summary>
 /// <remarks>
-/// Aligned to ATT&amp;CK v19.1. Enum <em>values</em> are persisted (stored as <c>int</c>), so members keep their numbers:
+/// Aligned to ATT&amp;CK v20.1. Enum <em>values</em> are persisted (stored as <c>int</c>), so members keep their numbers:
 /// new tactics are appended, never renumbered. v19 renamed <c>TA0005 "Defense Evasion" → "Stealth"</c> (same id, so the
 /// value <c>7</c> is relabelled) and split out the new <c>TA0112 "Defense Impairment"</c>. Display order follows the
 /// ATT&amp;CK matrix (<c>AttackMatrix.TacticRank</c>), not the declaration order.
