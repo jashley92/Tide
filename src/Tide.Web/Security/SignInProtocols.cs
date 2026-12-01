@@ -123,11 +123,20 @@ public sealed class SignInProtocolMiddleware(RequestDelegate next, SignInProtoco
     {
         var windows = context.User.Identities.OfType<WindowsIdentity>().FirstOrDefault(i => i.IsAuthenticated);
         if (windows is null || CurrentUser.IdOf(context.User) is not { } userId) return;
-        var fromHeader = SignInProtocols.FromAuthorizationHeader(context.Request.Headers.Authorization);
+        Observe(protocols, userId, context.Request.Headers.Authorization, context.Request.Host.Host, () => Package(windows));
+    }
+
+    /// <summary>
+    /// Records one Windows sign-in: the header's protocol when it carries a token that says, else, when the person is
+    /// <see cref="SignInProtocols.Due"/>, what <paramref name="package"/> reads from the logon (asked only then).
+    /// </summary>
+    internal static void Observe(SignInProtocols protocols, string userId, string? authorization, string? host, Func<SignInProtocol> package)
+    {
+        var fromHeader = SignInProtocols.FromAuthorizationHeader(authorization);
         if (fromHeader is { } known && known != SignInProtocol.Unknown)
-            protocols.Record(userId, known, context.Request.Host.Host);
+            protocols.Record(userId, known, host);
         else if (protocols.Due(userId))
-            protocols.Record(userId, Package(windows), context.Request.Host.Host);
+            protocols.Record(userId, package(), host);
     }
 
     [System.Runtime.Versioning.SupportedOSPlatform("windows")]

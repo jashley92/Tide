@@ -46,6 +46,39 @@ public sealed class SignInProtocolTests
         SignInProtocols.FromAuthorizationHeader(null).Should().BeNull();
         SignInProtocols.FromAuthorizationHeader("Bearer tide_abc123").Should().BeNull("an API token isn't a Windows sign-in");
         SignInProtocols.FromAuthorizationHeader("Negotiate !!not-base64!!").Should().Be(SignInProtocol.Unknown);
+        // A token that names neither: under the NTLM scheme it can only be NTLM; under Negotiate, nothing to go on.
+        var opaque = Convert.ToBase64String([0x01, 0x02, 0x03, 0x04]);
+        SignInProtocols.FromAuthorizationHeader("NTLM " + opaque).Should().Be(SignInProtocol.Ntlm);
+        SignInProtocols.FromAuthorizationHeader("Negotiate " + opaque).Should().Be(SignInProtocol.Unknown);
+        SignInProtocols.FromAuthorizationHeader("Negotiate").Should().BeNull("a scheme with no token says nothing");
+    }
+
+    [Fact]
+    public void A_request_with_a_token_says_at_once_and_without_one_the_logon_is_asked_only_when_due()
+    {
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 1, 9, 0, 0, TimeSpan.Zero));
+        var protocols = new SignInProtocols(clock);
+        var asked = 0;
+        SignInProtocol Package() { asked++; return SignInProtocol.Ntlm; }
+
+        // The first request on a connection carries the token: it decides, and the logon isn't asked.
+        SignInProtocolMiddleware.Observe(protocols, "S-1-5-21-1", "Negotiate " + Convert.ToBase64String(SpnegoKerberos), "tide.contoso.com", Package);
+        protocols.For("S-1-5-21-1")!.Protocol.Should().Be(SignInProtocol.Kerberos);
+        asked.Should().Be(0);
+
+        // The connection's later requests carry none: the person isn't due yet, so nothing is read.
+        SignInProtocolMiddleware.Observe(protocols, "S-1-5-21-1", null, "tide.contoso.com", Package);
+        asked.Should().Be(0);
+
+        // Someone new with no token: the logon's package is read once, then not again until they're due.
+        SignInProtocolMiddleware.Observe(protocols, "S-1-5-21-2", null, "10.0.0.5", Package);
+        SignInProtocolMiddleware.Observe(protocols, "S-1-5-21-2", null, "10.0.0.5", Package);
+        asked.Should().Be(1);
+        protocols.For("S-1-5-21-2").Should().Be(new SignInSeen(SignInProtocol.Ntlm, "10.0.0.5", clock.Now));
+
+        clock.Now += SignInProtocols.Refresh;
+        SignInProtocolMiddleware.Observe(protocols, "S-1-5-21-2", null, "10.0.0.5", Package);
+        asked.Should().Be(2);
     }
 
     [Fact]
