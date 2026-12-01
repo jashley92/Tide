@@ -63,6 +63,13 @@ an existing site, such as `https://intranet.contoso.com/tide` (see [Under anothe
   earlier visit.
 - **DNS and TLS.** A host name such as `tide.contoso.com` pointing at the server, and a TLS certificate for it in
   `LocalMachine\My`.
+- **A Kerberos SPN for that name**, set by a domain admin: `setspn -S HTTP/tide.contoso.com CONTOSO\WEB01$`, on the
+  server's computer account with IIS's defaults (kernel-mode authentication on, `useAppPoolCredentials` off). The
+  installer doesn't set it; `Verify-Install.ps1` and `Upgrade-Tide.ps1` warn, with the command, when it's missing or
+  on the wrong account. Without it, sign-in still works, over NTLM, which is slower, can't be delegated, and fails
+  where a domain turns NTLM off. **Administration > System > Diagnostics** shows which one people use. The computer
+  account is the default and right for one server; for a load-balanced farm, see
+  [Kerberos with the app pool's account](#kerberos-with-the-app-pools-account-optional).
 
 ### What each role can do
 
@@ -290,6 +297,74 @@ What sharing a host name means:
 - **Verify with the path and the parent site:**
   `.\deploy\Verify-Install.ps1 -Url https://intranet.contoso.com/tide/ -AppPoolName TIDE -SiteName Intranet`
 
+### Kerberos with the app pool's account (optional)
+
+By default the server's computer account decrypts TIDE's Kerberos tickets: IIS's kernel-mode authentication is on and
+`useAppPoolCredentials` is off, so the SPN goes on the computer account. That is IIS's default, it works whatever
+account the pool runs as, and a mistake costs Kerberos, not sign-in. Keep it on a single server.
+
+Use the app pool's account (the gMSA TIDE runs as) instead when:
+
+- **Several servers answer one host name** behind a load balancer. An SPN can be on one account only, so it can't be on
+  every node's computer account; every node runs the same gMSA, so the SPN on the gMSA covers them all.
+- **TIDE's tickets should have a key of their own**, not the computer account's, which every service on the server
+  shares, or you'll configure delegation for the gMSA later.
+
+The cost: a mismatch fails harder. With `useAppPoolCredentials` on and the SPN still on the computer account (or the
+other way round) the browser gets a ticket IIS can't decrypt, and people see sign-in prompts or 401s rather than NTLM.
+
+To switch, with `tide.contoso.com`, the site `TIDE`, its pool's gMSA `CONTOSO\svc-tide$` and the server `WEB01`:
+
+1. **Let every node retrieve the gMSA's password** (a domain admin, once; a single server already can):
+
+   ```powershell
+   Set-ADServiceAccount svc-tide -PrincipalsAllowedToRetrieveManagedPassword 'TIDE-Servers'   # a group of the nodes' computer accounts
+   Test-ADServiceAccount svc-tide                                                                 # on each node: True
+   ```
+
+2. **On each node, turn `useAppPoolCredentials` on for the site**, leaving kernel-mode authentication on. It's set in
+   `applicationHost.config` (`/commit:apphost`), where the installer and upgrade read it:
+
+   ```powershell
+   & "$env:windir\system32\inetsrv\appcmd.exe" set config "TIDE" `
+       -section:system.webServer/security/authentication/windowsAuthentication `
+       /useKernelMode:"True" /useAppPoolCredentials:"True" /commit:apphost
+   ```
+
+   Under another site (`-ParentSite`), the setting is the parent site's, shared with its own app: see
+   [Under another site](#under-another-site-optional).
+
+3. **Move the SPN to the gMSA** (a domain admin). Removing it first matters: on two accounts, the domain issues no ticket:
+
+   ```powershell
+   setspn -D HTTP/tide.contoso.com WEB01
+   setspn -S HTTP/tide.contoso.com CONTOSO\svc-tide$
+   setspn -Q HTTP/tide.contoso.com     # one account: CN=svc-tide,...
+   ```
+
+   With a short name too (`http://tide/`), move `HTTP/tide` the same way.
+
+4. **DNS: an A record**, not a CNAME, for `tide.contoso.com`, at the load balancer's address (or the server's). Browsers
+   ask for a ticket for the name a CNAME points to, which has no SPN.
+
+5. **Recycle the pool**, then **clear the clients' tickets**. A client keeps the ticket it already has, encrypted for the
+   computer account, for its lifetime (10 hours by default), and IIS can no longer read it: `klist purge` on the
+   client, or sign out of Windows and back in.
+
+   ```powershell
+   Restart-WebAppPool TIDE
+   ```
+
+6. **Check it.** `Verify-Install.ps1` reports `[ OK ] Kerberos: HTTP/tide.contoso.com is on CONTOSO\svc-tide$`
+   (it reads `useAppPoolCredentials` to know which account to expect), and **Administration > System > Diagnostics**
+   shows Kerberos for a sign-in from another domain machine. A browser on the server itself always uses NTLM.
+
+To go back, reverse it: `/useAppPoolCredentials:"False"`, then `setspn -D HTTP/tide.contoso.com CONTOSO\svc-tide$` and
+`setspn -S HTTP/tide.contoso.com WEB01`, recycle, and `klist purge` on the clients.
+
+This section covers sign-in only. Running TIDE on several servers raises other questions too (the Data Protection key
+ring, the data root, which node runs the background jobs) that it doesn't answer.
+
 ## 5. Check it
 
 ```powershell
@@ -305,6 +380,10 @@ as you, through any proxy on the way) gets its Upgrade. To check WebSockets anot
   started used each, so you can see whether other people are falling back.
 - **The browser's Network tab** (F12, then reload a TIDE page): one `websocket` row for `_blazor` with status
   **101** is good. Many `xhr` rows for `_blazor?id=...`, a new one on every keystroke, mean long polling.
+
+Diagnostics also shows **Windows sign-in**: whether your own sign-in used Kerberos or NTLM, and how many people since
+the app started used each. NTLM is flagged with the `setspn` command for the host name it was opened at. Check it from
+a domain-joined machine other than the server.
 
 Then sign in as a member of the Admin group:
 

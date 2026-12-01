@@ -50,6 +50,7 @@ function Get-Status([string] $u, [switch] $UseDefaultCredentials) {
 }
 
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideWebSockets.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideKerberos.ps1')
 $wsFix = Get-TideWebSocketFixText
 $warned = 0
 $elevated = Test-TideElevated
@@ -81,6 +82,15 @@ if (Get-Module -ListAvailable WebAdministration) {
     $featureState = if ($feature.Installed) { 'installed' } elseif ($null -eq $feature.Installed) { "unreadable: $($feature.Detail)" } else { 'not installed' }
     Report-Checked $ws.FeatureOk $ws.FeatureChecked $ws.FeatureWarning "The IIS WebSocket Protocol feature ($($feature.Name)) is installed (it's $featureState)" "$($feature.InstallCommand); $wsFix"
     Report-Checked $ws.ConfigOk $ws.ConfigChecked $ws.ConfigWarning "WebSockets are on for '$iisPath' (system.webServer/webSocket: $($ws.Config.Effective))" "$($ws.ConfigProblems -join ' ') $wsFix"
+
+    # Kerberos: an HTTP/<host> SPN on the account that decrypts the tickets, for each host name the site answers to. A
+    # warning, not a failure: without it sign-in still works, over NTLM, and the signed-in check below says if it doesn't.
+    try {
+        foreach ($k in @(Test-TideKerberosSpns -SiteName $SiteName -IisPath $iisPath -AppPoolName $AppPoolName)) {
+            if ($k.State -eq 'ok') { Report $true "Kerberos: $($k.Message)" }
+            else { Warn "Kerberos: $($k.Message) $($k.Fix)" }
+        }
+    } catch { Warn "Couldn't check the Kerberos SPN ($($_.Exception.Message)). Check it with setspn -Q HTTP/<host name>." }
 }
 
 Report ((Get-Status "$base/health/live") -eq 200) "The app answers (/health/live)" "500.30/500.37: read the Application event log and stdout logs"

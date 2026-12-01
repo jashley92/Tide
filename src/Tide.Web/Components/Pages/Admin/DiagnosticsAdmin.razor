@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.Administer)]
 @layout AdminLayout
 @using Tide.Application.Operations
+@using Tide.Web.Security
 @inject SystemDiagnostics Diagnostics
 @inject OrgClock Clock
 @inject ToastService Toasts
@@ -153,6 +154,40 @@ else
             <p class="small tide-muted mt-2 mb-0">Each open page keeps one connection to the server, and opens a new one when it
                 reconnects: each counts here. Anything but WebSockets
                 makes every click and keystroke a request of its own.@if (report.Connection.NeedsFix) { <text> @ConnectionTransport.Fix</text> }</p>
+        </section>
+
+        <section class="tide-card mb-0" aria-labelledby="diag-signin">
+            <h2 id="diag-signin"><span class="bi bi-key" aria-hidden="true"></span> Windows sign-in</h2>
+            <table class="tide-kv" aria-labelledby="diag-signin">
+                <tbody>
+                    <tr>
+                        <th scope="row">You</th>
+                        <td>
+                            <CheckBadge Level="report.SignIn.Level" />
+                            @if (report.SignIn.Yours is { } yours)
+                            {
+                                <span class="tide-data">@SignInProtocols.Name(yours.Protocol)</span>
+                                @if (yours.Host is { } host) { <span class="tide-muted small"> at @host</span> }
+                            }
+                            else { <span class="tide-muted">Not seen</span> }
+                        </td>
+                    </tr>
+                    @foreach (var p in report.SignIn.Counts.Where(c => c.Protocol != SignInProtocol.Unknown || c.People > 0))
+                    {
+                        <tr>
+                            <th scope="row">@p.Name</th>
+                            <td>@Ui.Plural(p.People, "person", "people") since the app started</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <p class="small tide-muted mt-2 mb-0">Each person's latest sign-in. Windows tries Kerberos and falls back to NTLM
+                without saying so: NTLM is slower, can't be passed on to other servers, and many domains are turning it off.
+                @if (report.SignIn.Ntlm > 0 || report.SignIn.Level == CheckLevel.Attention)
+                {
+                    <text> @report.SignIn.Fix(report.SignIn.NtlmHosts.Count > 0 ? report.SignIn.NtlmHosts[0] : report.SignIn.Yours?.Host)</text>
+                }
+            </p>
         </section>
     </div>
 
