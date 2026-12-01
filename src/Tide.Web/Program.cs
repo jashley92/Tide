@@ -57,6 +57,9 @@ builder.WebHost.ConfigureKestrel(options => options.AddServerHeader = false);
 // started, for Diagnostics: counted by TransportHubFilter, which also hands each circuit its own (PresenceCircuit.Transport).
 var transportCounts = new TransportCounts();
 builder.Services.AddSingleton(transportCounts);
+// Each person's Windows sign-in protocol (Kerberos, or NTLM where it falls back) since the app started, for Diagnostics:
+// recorded by SignInProtocolMiddleware.
+builder.Services.AddSingleton<Tide.Web.Security.SignInProtocols>();
 
 // A session whose connection drops (a laptop asleep, a network blip) is kept for 20 minutes rather than the default 3,
 // so coming back to an article being edited picks up where it was, unsaved changes and all.
@@ -328,6 +331,7 @@ app.Use(async (http, next) =>
         await next(http);
 });
 app.UseMiddleware<UserMirrorMiddleware>();
+app.UseMiddleware<Tide.Web.Security.SignInProtocolMiddleware>();
 app.UseAuthorization();
 app.UseAntiforgery();
 app.UseRateLimiter();

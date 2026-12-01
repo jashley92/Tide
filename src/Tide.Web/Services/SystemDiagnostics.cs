@@ -47,12 +47,47 @@ public sealed record ConnectionInfo(HttpTransportType? Current, IReadOnlyList<Tr
     public bool NeedsFix => Level == CheckLevel.Attention || FellBack > 0;
 }
 
+/// <summary>
+/// How people sign in with Windows: the asking admin's own latest sign-in (null when none was seen, as with the
+/// development sign-in or an API token) and everyone's since the app started, by protocol. <see cref="Machine"/> is the
+/// computer account (DOMAIN\NAME$) that decrypts Kerberos tickets with IIS's defaults, for the SPN in the fix.
+/// </summary>
+public sealed record SignInInfo(Tide.Web.Security.SignInSeen? Yours, IReadOnlyList<Tide.Web.Security.SignInProtocolCount> Counts,
+    IReadOnlyList<string> NtlmHosts, string Machine)
+{
+    public int People => Counts.Sum(c => c.People);
+    public int Ntlm => Counts.Where(c => c.Protocol == Tide.Web.Security.SignInProtocol.Ntlm).Sum(c => c.People);
+    public int Kerberos => Counts.Where(c => c.Protocol == Tide.Web.Security.SignInProtocol.Kerberos).Sum(c => c.People);
+
+    /// <summary>The admin's own sign-in: Ok on Kerberos, Attention on NTLM, Info when it isn't known.</summary>
+    public CheckLevel Level => Yours?.Protocol switch
+    {
+        Tide.Web.Security.SignInProtocol.Kerberos => CheckLevel.Ok,
+        Tide.Web.Security.SignInProtocol.Ntlm => CheckLevel.Attention,
+        _ => CheckLevel.Info,
+    };
+
+    /// <summary>
+    /// What makes Kerberos work: an HTTP/&lt;host&gt; SPN on the account that decrypts the tickets (this server's
+    /// computer account with IIS's defaults), and the site opened by that name from a domain machine.
+    /// </summary>
+    public string Fix(string? host)
+    {
+        var name = string.IsNullOrWhiteSpace(host) ? "<host>" : host;
+        return $"Kerberos needs the SPN HTTP/{name} on the account that decrypts the tickets: with IIS's defaults (kernel-mode "
+            + $"authentication on, useAppPoolCredentials off) this server's computer account, so a domain admin runs "
+            + $"setspn -S HTTP/{name} {Machine}. Then open TIDE by that name, not an IP address, from a domain-joined machine; "
+            + "a browser on the server itself uses NTLM even then. Sign out of Windows, or run klist purge, for a client to ask "
+            + "for a ticket again.";
+    }
+}
+
 /// <summary>The report. <see cref="Lease"/> is whether this process runs the background jobs; <see cref="JobHealth"/>
 /// is what <c>/health/jobs</c> answers from; <see cref="JobHistory"/> is the job history's last 30 days.</summary>
 public sealed record DiagnosticsReport(
     DateTimeOffset CheckedAtUtc, BuildInfo Build, DatabaseInfo Database, IReadOnlyList<JobState> Jobs, EmailInfo Email,
     IReadOnlyList<StorageInfo> Storage, SourceHealth Sources, CveRun? LastCveRun, IReadOnlyList<HealthItem> Checks, ConnectionInfo Connection,
-    LeaseStatus Lease, JobHealthReport JobHealth, JobRunHistory JobHistory);
+    LeaseStatus Lease, JobHealthReport JobHealth, JobRunHistory JobHistory, SignInInfo SignIn);
 
 /// <summary>
 /// Whether TIDE is healthy, for Administration › System › Diagnostics: the build and how long it's been
@@ -66,7 +101,8 @@ public sealed record DiagnosticsReport(
 public sealed class SystemDiagnostics(
     IConfiguration config, IWebHostEnvironment env, IDbContextFactory<AppDbContext> contexts, IAppDbContextFactory dbs, JobMonitor jobs,
     IJobLease lease, IOptionsMonitor<EmailOptions> email, OutboundCircuit circuit, CveRunLog cveLog, IRoleDirectory roles, UpdateCheckService updates,
-    TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts)
+    TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts,
+    Tide.Web.Security.SignInProtocols signIns)
 {
     public static readonly TimeSpan DatabaseTimeLimit = TimeSpan.FromSeconds(5);
 
@@ -84,12 +120,48 @@ public sealed class SystemDiagnostics(
         var jobHealth = Tide.Application.Operations.JobHealth.Evaluate(states, leaseStatus, time.GetUtcNow());
         var history = database.Reachable ? await HistoryAsync(ct) : JobRunHistory.None;
         var connection = new ConnectionInfo(presenceCircuit.Transport, transportCounts.Snapshot());
+        var signIn = new SignInInfo(signIns.For(user.UserId), signIns.Snapshot(), signIns.NtlmHosts(),
+            $"{System.Environment.UserDomainName}\\{System.Environment.MachineName}$");
         var checks = Checks(database, mail, storage, sources);
-        checks.InsertRange(1, ConnectionChecks(connection));
+        var connectionChecks = ConnectionChecks(connection).ToList();
+        checks.InsertRange(1, connectionChecks);
+        checks.InsertRange(1 + connectionChecks.Count, SignInChecks(signIn));
         checks.InsertRange(checks.FindIndex(c => c.Label == "Sources") + 1, JobChecks(states, leaseStatus, jobHealth));
         return new DiagnosticsReport(time.GetUtcNow(), build, database, states, mail, storage, sources, cveLog.Last, checks, connection,
-            leaseStatus, jobHealth, history);
+            leaseStatus, jobHealth, history, signIn);
     }
+
+    /// <summary>
+    /// The admin's own Windows sign-in (Attention on NTLM) and everyone's since the app started (Attention when anyone
+    /// signed in with NTLM), each with what makes Kerberos work. Nothing is shown for a sign-in that isn't Windows.
+    /// </summary>
+    internal static IEnumerable<HealthItem> SignInChecks(SignInInfo signIn)
+    {
+        var yours = signIn.Yours;
+        yield return signIn.Level switch
+        {
+            CheckLevel.Ok => new("Your sign-in", CheckLevel.Ok, $"Kerberos{At(yours?.Host)}."),
+            CheckLevel.Attention => new("Your sign-in", CheckLevel.Attention,
+                $"NTLM{At(yours?.Host)}, not Kerberos: Windows fell back to it. {signIn.Fix(yours?.Host)}"),
+            _ => new("Your sign-in", CheckLevel.Info, yours is null
+                ? "Not a Windows sign-in, or none seen since the app started."
+                : "Windows didn't say which protocol. Check again after a new page load."),
+        };
+        if (signIn.People == 0) yield break;
+        if (signIn.Ntlm == 0)
+        {
+            yield return new("Everyone's sign-ins", signIn.Kerberos == signIn.People ? CheckLevel.Ok : CheckLevel.Info,
+                signIn.Kerberos == signIn.People
+                    ? $"All {Tide.Web.Components.Shared.Ui.Plural(signIn.People, "person", "people")} since the app started signed in with Kerberos."
+                    : $"{signIn.Kerberos} of {signIn.People} people since the app started signed in with Kerberos; Windows didn't say for the rest.");
+            yield break;
+        }
+        var hosts = signIn.NtlmHosts.Count == 0 ? "" : $" (opened at {string.Join(", ", signIn.NtlmHosts.Take(3))})";
+        yield return new("Everyone's sign-ins", CheckLevel.Attention,
+            $"{signIn.Ntlm} of {signIn.People} people since the app started signed in with NTLM{hosts}. {signIn.Fix(signIn.NtlmHosts.Count > 0 ? signIn.NtlmHosts[0] : yours?.Host)}");
+    }
+
+    private static string At(string? host) => string.IsNullOrWhiteSpace(host) ? "" : $" at {host}";
 
     private async Task<JobRunHistory> HistoryAsync(CancellationToken ct)
     {
