@@ -715,6 +715,44 @@ public partial class DeployScriptPowerShellTests
     }
 
     [Fact]
+    public void The_app_pool_account_is_read_as_its_value_not_the_attribute_IIS_wraps_it_in()
+    {
+        // Get-ItemProperty returns processModel.userName as a ConfigurationAttribute, whose [string] is its type name, so
+        // a pool run as a gMSA or domain account wasn't resolved, and the kept deploy folder lost the pool's read access.
+        // A stand-in with a Value, as the attribute has.
+        var r = Run("""
+            . (Join-Path (Join-Path $deploy 'lib') 'TideIis.ps1')
+            $attribute = [pscustomobject]@{ Name = 'userName'; Value = 'CONTOSO\svc-tide$' }
+            ConvertTo-Json -Compress -InputObject ([ordered]@{
+                wrapped = ConvertFrom-TideIisValue $attribute
+                plain = ConvertFrom-TideIisValue 'SpecificUser'
+                none = ConvertFrom-TideIisValue $null
+            })
+            """);
+        r.GetProperty("wrapped").GetString().Should().Be(@"CONTOSO\svc-tide$");
+        r.GetProperty("plain").GetString().Should().Be("SpecificUser");
+        r.GetProperty("none").ValueKind.Should().Be(JsonValueKind.Null);
+
+        DeployScriptTests.ReadText("deploy", "lib", "TideIis.ps1").Should()
+            .Contain("$account = ConvertFrom-TideIisValue (Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.userName)")
+            .And.NotContain("[string](Get-ItemProperty \"IIS:\\AppPools\\$pool\" -Name processModel.userName)");
+    }
+
+    [Fact]
+    public void The_upgrade_exits_0_when_it_succeeds_not_with_robocopys_last_code()
+    {
+        // robocopy's 3 ("files copied") stayed in $LASTEXITCODE and became the process's exit code, so a scheduled task or
+        // pipeline read a successful upgrade as failed.
+        var script = DeployScriptTests.ReadText("deploy", "Upgrade-Tide.ps1").TrimEnd();
+        script.Should().EndWith("exit 0");
+        var handover = script.IndexOf("& $bundleScript @pass", StringComparison.Ordinal);
+        handover.Should().BeGreaterThan(-1);
+        var next = script.IndexOf("exit 0", handover, StringComparison.Ordinal);
+        next.Should().BeGreaterThan(handover);
+        script.IndexOf('}', handover).Should().BeGreaterThan(next, "the handover exits 0 before its block closes");
+    }
+
+    [Fact]
     public void A_script_that_manages_IIS_says_how_to_run_it_when_started_in_PowerShell_7()
     {
         var r = Run("""
