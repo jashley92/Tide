@@ -35,7 +35,10 @@ an existing site, such as `https://intranet.contoso.com/tide` (see [Under anothe
   polling just as a missing feature does.
 
 - **.NET.** The **.NET 10 Hosting Bundle**, and the .NET 10 SDK if you publish on the server.
-- **SQL Server.** 2019 or later. TIDE uses a database of its own on your existing instance.
+- **SQL Server.** 2019 or later. TIDE uses a database of its own on your existing instance. Its **TCP/IP** protocol must
+  be on (SQL Server Configuration Manager > SQL Server Network Configuration > Protocols), with its port open to the
+  web server: with only Named Pipes, each new connection first tries TCP, is refused, and takes seconds to fall back,
+  and the page that asked waits for it. `Verify-Install.ps1` times a new connection and fails when it's slow.
 - **Service account.** One account for the app pool. A gMSA (`CONTOSO\svc-tide$`) is best, because it has no
   password to manage.
 - **AD groups.** Groups for the roles:
@@ -371,7 +374,10 @@ ring, the data root, which node runs the background jobs) that it doesn't answer
 .\deploy\Verify-Install.ps1 -Url https://tide.contoso.com/
 ```
 
-Besides the pool, the site, the health endpoints and the sign-in, it checks WebSockets: the IIS WebSocket Protocol
+Besides the pool, the site, the health endpoints and the sign-in, it times a new database connection, opened as the
+app opens one (from the site's `ConnectionStrings:Default`, signed in as you), and fails when one takes over a second:
+usually SQL Server's TCP/IP protocol is off ([What you need](#1-what-you-need)). Run it as an account with a login on
+the database for that check; without one it only warns. It also checks WebSockets: the IIS WebSocket Protocol
 feature is installed, `system.webServer/webSocket` isn't off for the site, and a real WebSocket to the app (signed in
 as you, through any proxy on the way) gets its Upgrade. To check WebSockets another way:
 

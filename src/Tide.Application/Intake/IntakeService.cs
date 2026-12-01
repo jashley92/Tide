@@ -194,7 +194,7 @@ public sealed record SplitNote(Guid Batch, string ByName, DateTimeOffset AtUtc, 
 /// </summary>
 public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, IOutboundHttp http, ArticleService articles,
     IOptionsMonitor<IntakeOptions> options, TimeProvider time, SponsoredLog? sponsoredLog = null, SourcePollGuard? polls = null,
-    IJobLease? lease = null)
+    IJobLease? lease = null, AgedCountCache? agedCounts = null)
 {
     // The app's one guard (a singleton); a service made without one guards only its own polls.
     private readonly SourcePollGuard _polls = polls ?? new SourcePollGuard();
@@ -993,9 +993,31 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         return await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), cutoff, ct);
     }
 
-    // How many new items aged out of New into Older (see IntakeOptions.AgeDays).
-    private async Task<int> OlderCount(IAppDbContext db, CancellationToken ct) =>
-        (await AgedAmongAsync(db, db.FeedItems.AsNoTracking().Where(i => !i.Source!.IsRetired), AgeCutoff(), ct)).Count;
+    // The feed items from sources still in use. The retired sources' ids (a few, usually none) are read first rather than
+    // joined: joined, SQL Server read every item of every source to find the new ones (perf-validation-2026-12.md), where
+    // this seeks the (Status, FetchedAtUtc, SourceId) index.
+    private static async Task<IQueryable<FeedItem>> InUseAsync(IAppDbContext db, CancellationToken ct)
+    {
+        var retired = await db.Sources.AsNoTracking().Where(s => s.IsRetired).Select(s => s.Id).ToListAsync(ct);
+        var items = db.FeedItems.AsNoTracking();
+        return retired.Count == 0 ? items : items.Where(i => !retired.Contains(i.SourceId));
+    }
+
+    // How many new items, of those in use, aged out of New into Older (see IntakeOptions.AgeDays). With the app's cache
+    // (AgedCountCache) the aged items are read only when the number past the cutoff changed or the count is 30 s old.
+    private async Task<int> OlderCount(IAppDbContext db, IQueryable<FeedItem> inUse, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var ageDays = options.CurrentValue.AgeDays;
+        var cutoff = AgeCutoff(now, ageDays);
+        if (agedCounts is null) return (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
+        var pastCutoff = await inUse.CountAsync(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff, ct);
+        if (pastCutoff == 0) return 0;
+        if (agedCounts.TryGet(ageDays, pastCutoff, now, out var aged)) return aged;
+        aged = (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
+        agedCounts.Set(ageDays, pastCutoff, now, aged);
+        return aged;
+    }
 
     /// <summary>How many items wait in each state.</summary>
     public async Task<IReadOnlyDictionary<FeedItemStatus, int>> CountsAsync(CancellationToken ct = default) => (await TallyAsync(ct)).Counts;
@@ -1008,16 +1030,18 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         var counts = await db.FeedItems.AsNoTracking().Where(i => i.Status != FeedItemStatus.New || !i.Source!.IsRetired)
             .GroupBy(i => i.Status).Select(g => new { g.Key, Count = g.Count() }).ToListAsync(ct);
-        var older = await OlderCount(db, ct);   // New counts what's still in New, not what aged into Older
+        var older = await OlderCount(db, await InUseAsync(db, ct), ct);   // New counts what's still in New, not what aged into Older
         return (Enum.GetValues<FeedItemStatus>().ToDictionary(s => s, s => (counts.FirstOrDefault(c => c.Key == s)?.Count ?? 0) - (s == FeedItemStatus.New ? older : 0)), older);
     }
 
-    /// <summary>How many new items wait in the inbox: one count, for the sidebar (no rows loaded).</summary>
+    /// <summary>How many new items wait in the inbox, for the sidebar: counts, and the aged items read only when the app's
+    /// <see cref="AgedCountCache"/> can't answer.</summary>
     public async Task<int> NewCountAsync(CancellationToken ct = default)
     {
         RequireTriage();
         await using var db = await dbs.CreateAsync(ct);
-        return await db.FeedItems.AsNoTracking().CountAsync(i => i.Status == FeedItemStatus.New && !i.Source!.IsRetired, ct) - await OlderCount(db, ct);
+        var inUse = await InUseAsync(db, ct);
+        return await inUse.CountAsync(i => i.Status == FeedItemStatus.New, ct) - await OlderCount(db, inUse, ct);
     }
 
     /// <summary>

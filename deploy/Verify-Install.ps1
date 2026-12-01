@@ -5,7 +5,12 @@
     Checks a TIDE install: the pool and site are running, the app answers, its database is reachable, the rest of
     the site still asks for a Windows sign-in, and WebSockets work: the IIS WebSocket Protocol feature is installed and on
     for the site, and a real WebSocket to the app (signed in as you) gets its Upgrade. Without WebSockets TIDE falls back
-    to long polling, one request per keystroke.
+    to long polling, one request per keystroke. It also times a new connection to the database, opened as the app opens
+    one (from the site's ConnectionStrings:Default, signed in as you): with SQL Server's TCP/IP protocol off, each takes
+    seconds to fall back to Named Pipes, and every page that needs a new connection waits for it.
+
+.PARAMETER SitePath
+    The folder TIDE is installed in, for its appsettings.Production.json. Read from IIS when left out.
 
 .PARAMETER SkipWebSocketHandshake
     Leave out the real WebSocket handshake (the feature and configuration checks still run).
@@ -22,6 +27,7 @@ param(
     [Parameter(Mandatory = $true)] [string] $Url,
     [string] $AppPoolName = 'TIDE',
     [string] $SiteName = 'TIDE',
+    [string] $SitePath,
     [switch] $SkipWebSocketHandshake
 )
 
@@ -51,6 +57,9 @@ function Get-Status([string] $u, [switch] $UseDefaultCredentials) {
 
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideWebSockets.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideKerberos.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideJson.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSettings.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSql.ps1')
 $wsFix = Get-TideWebSocketFixText
 $warned = 0
 $elevated = Test-TideElevated
@@ -95,6 +104,32 @@ if (Get-Module -ListAvailable WebAdministration) {
 
 Report ((Get-Status "$base/health/live") -eq 200) "The app answers (/health/live)" "500.30/500.37: read the Application event log and stdout logs"
 Report ((Get-Status "$base/health") -eq 200) "The database answers (/health)" "Check ConnectionStrings:Default and the app-pool account's SQL login"
+
+# How long a new database connection takes to open, as the app opens one. The app opens one whenever its pool grows (a
+# burst, the first request after a quiet spell, a start) and the request waits for it; with SQL Server's TCP/IP off each
+# took seconds, falling back to Named Pipes, with /health still Healthy.
+if (-not $SitePath) { $SitePath = $physical }
+$settingsFile = if ($SitePath) { Join-Path $SitePath 'appsettings.Production.json' } else { $null }
+if (-not $settingsFile -or -not (Test-Path $settingsFile)) {
+    Warn "Couldn't find the site's appsettings.Production.json$(if ($settingsFile) { " ($settingsFile)" }), so new database connections weren't timed: pass -SitePath."
+} else {
+    try {
+        $cfg = Read-TideJsonFile $settingsFile
+        $dbProvider = "$(Get-TideJsonNode $cfg 'Database:Provider')"
+        if ($dbProvider -and $dbProvider -ne 'SqlServer') {
+            Warn "Database:Provider is '$dbProvider', so database connections weren't timed (SQL Server only)."
+        } else {
+            $db = ConvertFrom-TideConnectionString "$(Get-TideJsonNode $cfg 'ConnectionStrings:Default')"
+            $m = Measure-TideSqlConnection -SqlInstance $db.Instance -DbName $db.Name -ValidateServerCertificate:$db.ValidateServerCertificate -ApplicationName 'TIDE verify'
+            $v = Get-TideSqlConnectionVerdict -Instance $db.Instance -OpenMs $m.OpenMs -Transport $m.Transport -Failure $m.Error
+            if (-not $v.Checked) { Warn $v.Message }
+            elseif ($v.Ok) { Report $true $v.Message }
+            else { Report $false "New database connections open quickly" $v.Message }
+        }
+    } catch {
+        Warn "Couldn't time a new database connection ($($_.Exception.Message))."
+    }
+}
 $anon = Get-Status "$base/"
 Report ($anon -eq 401) "The site asks for a Windows sign-in (anonymous gets 401, got $anon)" "Windows Authentication must be on and Anonymous off for the site"
 $signedIn = Get-Status "$base/" -UseDefaultCredentials

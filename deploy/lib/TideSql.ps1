@@ -117,6 +117,87 @@ function ConvertFrom-TideConnectionString([string] $ConnectionString) {
     }
 }
 
+# How long a new connection may take to open before the connection check calls it slow. Over a LAN a new encrypted,
+# Kerberos-signed-in connection opens in tens of milliseconds; the app opens one whenever its pool grows (a burst, a
+# quiet spell after which idle connections were closed, a start), and the request that asked waits for it.
+function Get-TideSlowConnectMs { return 1000 }
+
+function Measure-TideSqlConnection {
+    # Opens new connections the way the app does (the instance named exactly as the connection string names it, so the
+    # client picks the protocol as the app's does, and no pool) and times them. Returns OpenMs (the faster of -Tries,
+    # so one cold DNS or ticket lookup doesn't count), Transport (CONNECTIONPROPERTY('net_transport'): 'TCP',
+    # 'Named pipe', 'Shared memory') and Error (the message when no try connected; OpenMs then says how long it took to
+    # fail). Never throws.
+    param(
+        [Parameter(Mandatory)] [string] $SqlInstance,
+        [Parameter(Mandatory)] [string] $DbName,
+        [switch] $ValidateServerCertificate,
+        [string] $ApplicationName = 'TIDE deploy',
+        [int] $Tries = 2
+    )
+    $cs = New-Object System.Data.SqlClient.SqlConnectionStringBuilder (New-TideConnectionString -SqlInstance $SqlInstance -DbName $DbName `
+        -ValidateServerCertificate:$ValidateServerCertificate -ApplicationName $ApplicationName)
+    $cs['Pooling'] = $false
+    $cs['Connect Timeout'] = 15
+    # The client retries some refusals itself (a database the login can't open, 10 s later): that time isn't the
+    # network's, and would read as a slow connection.
+    $cs['ConnectRetryCount'] = 0
+    $best = $null; $transport = $null; $err = $null
+    for ($i = 0; $i -lt $Tries; $i++) {
+        $conn = New-Object System.Data.SqlClient.SqlConnection $cs.ConnectionString
+        $sw = [Diagnostics.Stopwatch]::StartNew()
+        try {
+            $conn.Open()
+            $ms = [int]$sw.Elapsed.TotalMilliseconds
+            if ($null -eq $best -or $ms -lt $best -or $err) { $best = $ms; $err = $null }
+            if (-not $transport) { $transport = [string](Invoke-TideSqlScalar -Connection $conn -Sql "SELECT CONNECTIONPROPERTY('net_transport')" -TimeoutSeconds 30) }
+        } catch {
+            $e = $_.Exception; while ($e.InnerException) { $e = $e.InnerException }
+            if ($null -eq $best) { $best = [int]$sw.Elapsed.TotalMilliseconds; $err = ($e.Message -replace '\s+', ' ').Trim() }
+            break   # a refusal says what it has to; trying again only doubles the wait
+        } finally { $conn.Dispose() }
+    }
+    return [pscustomobject]@{ OpenMs = $best; Transport = $transport; Error = $err }
+}
+
+function Get-TideSqlConnectionVerdict {
+    # Whether new connections open quickly, from Measure-TideSqlConnection's result. Pure: no SQL here.
+    #   -Instance  : the instance as the connection string names it (a 'np:' or 'tcp:' prefix there picks the protocol).
+    #   -OpenMs, -Transport, -Failure : what was measured (Measure-TideSqlConnection's OpenMs, Transport and Error).
+    # Returns Ok, Checked (false when no connection opened: the check couldn't tell), and Message (a sentence for the
+    # operator, with the fix when it isn't Ok).
+    param(
+        [Parameter(Mandatory)] [string] $Instance,
+        $OpenMs,
+        [string] $Transport,
+        [string] $Failure,
+        [int] $SlowMs = (Get-TideSlowConnectMs)
+    )
+    $named = if ($Instance -match '^\s*(np|tcp|lpc|admin):') { $Matches[1].ToLowerInvariant() } else { $null }
+    $secs = if ($null -ne $OpenMs) { '{0:N1} s' -f ($OpenMs / 1000.0) } else { 'unknown' }
+    $fix = ("SQL Server's TCP/IP protocol is probably off, so each new connection tries TCP, is refused, and only then " +
+        "falls back to Named Pipes, and every page that needs a new connection waits for it. On the SQL Server, turn on " +
+        "TCP/IP (SQL Server Configuration Manager > SQL Server Network Configuration > Protocols > TCP/IP > Enabled), " +
+        "restart the SQL Server service and allow its port (1433 for a default instance) through the firewall. " +
+        "Until then, 'np:' before the server's name in ConnectionStrings:Default skips the TCP attempt.")
+    if ($Failure) {
+        if ($null -ne $OpenMs -and $OpenMs -ge $SlowMs) {
+            return [pscustomobject]@{ Ok = $false; Checked = $true
+                Message = "A new database connection took $secs and then failed ($Failure). $fix" }
+        }
+        return [pscustomobject]@{ Ok = $true; Checked = $false
+            Message = "Couldn't open a database connection to time it ($Failure). Run this as an account with a login on the database to check." }
+    }
+    $how = if ($Transport) { " over $Transport" } else { '' }
+    if ($null -ne $OpenMs -and $OpenMs -ge $SlowMs) {
+        $why = if ($named -eq 'np' -or $Transport -ne 'Named pipe') {
+            "Each new connection the app opens waits as long. Check the network and DNS between this server and SQL Server, and its name resolution (a stale name or a dead address tried first)."
+        } else { $fix }
+        return [pscustomobject]@{ Ok = $false; Checked = $true; Message = "A new database connection takes $secs to open$how (over $($SlowMs / 1000) s). $why" }
+    }
+    return [pscustomobject]@{ Ok = $true; Checked = $true; Message = "A new database connection opens in $OpenMs ms$how." }
+}
+
 # A SQL Server identifier, bracketed and with any closing bracket doubled.
 function Get-SqlName([string] $Name) { return '[' + $Name.Replace(']', ']]') + ']' }
 
