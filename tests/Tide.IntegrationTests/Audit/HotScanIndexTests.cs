@@ -28,6 +28,16 @@ public partial class HotScanIndexTests : IDisposable
     }
 
     [Fact]
+    public async Task TheSidebarsAgedItemRead_SeeksTheStatusIndex_WithoutJoiningSources()
+    {
+        // Joined to Sources, SQL Server read every item of every source to find the aged new ones: 69% of its CPU at
+        // volume (docs/operations/perf-validation-2026-12.md). The retired sources are read first and left out by id.
+        var plan = await PlanOfAsync(() => _db.Intake().NewCountAsync(), sql => sql.Contains("Excerpt", StringComparison.Ordinal));
+
+        plan.Should().Contain("IX_FeedItems_Status_FetchedAtUtc_SourceId").And.NotContain("Sources");
+    }
+
+    [Fact]
     public async Task TriagesTabTally_ReadsTheStatusIndexAlone()
     {
         var plan = await PlanOfAsync(() => _db.Intake().TallyAsync(), sql => sql.Contains("GROUP BY \"f\".\"Status\"", StringComparison.Ordinal));

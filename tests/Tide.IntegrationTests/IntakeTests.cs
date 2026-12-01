@@ -295,6 +295,54 @@ public class IntakeServiceTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task TheSidebarsCount_ReadsTheAgedItemsOnce_UntilWhatsPastTheCutoffChanges_OrHalfAMinutePasses(string provider)
+    {
+        _db = _db.On(provider);
+        var source = await Source();
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var now = clock.GetUtcNow();
+        Guid kev;
+        await using (var ctx = _db.Context())
+        {
+            FeedItem Item(string t, int daysAgo, string? cves = null) => new()
+            {
+                SourceId = source, Title = t, Url = "https://x.example/" + t.Replace(' ', '-'), UrlHash = t, Cves = cves,
+                PublishedAtUtc = now.AddDays(-daysAgo - 30), FetchedAtUtc = now.AddDays(-daysAgo),
+            };
+            var stale = Item("stale kev", 10, "CVE-2026-0201");
+            ctx.FeedItems.AddRange(Item("fresh story", 1), Item("stale story", 10), stale, Item("stale low epss", 10, "CVE-2026-0202"));
+            ctx.CveRecords.AddRange(new CveRecord { CveId = "CVE-2026-0201", IsKev = true }, new CveRecord { CveId = "CVE-2026-0202", EpssScore = 0.01m });
+            await ctx.SaveChangesAsync();
+            kev = stale.Id;
+        }
+        // As the app makes it: one cache for every analyst's sidebar.
+        var cache = new AgedCountCache();
+        IntakeService Intake() => new(_db, _db.User, _db.Http, _db.Articles(),
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions { Enabled = true, MinPollMinutes = 5, AgeDays = 7 }), clock, polls: _db.Polls, agedCounts: cache);
+        _db.Commands.Record = true;
+        async Task<(int Count, bool ReadTheItems)> Badge()
+        {
+            _db.Commands.Reset();
+            var n = await Intake().NewCountAsync();
+            return (n, _db.Commands.Sql.Any(s => s.Contains("Excerpt", StringComparison.Ordinal)));
+        }
+
+        (await Badge()).Should().Be((2, true), "the fresh story and the KEV one are in New; the first count reads the aged items");
+        (await Badge()).Should().Be((2, false), "the next page's sidebar counts only, another analyst's included");
+
+        await using (var ctx = _db.Context())
+            await ctx.FeedItems.Where(i => i.Id == kev).ExecuteUpdateAsync(s => s.SetProperty(i => i.Status, FeedItemStatus.Dismissed));
+        (await Badge()).Should().Be((1, true), "an item past the cutoff was triaged, so the aged ones are read again");
+
+        await using (var ctx = _db.Context())
+            await ctx.CveRecords.Where(c => c.CveId == "CVE-2026-0202").ExecuteUpdateAsync(s => s.SetProperty(c => c.IsKev, true));
+        (await Badge()).Should().Be((1, false), "a CVE newly KEV-listed leaves the number past the cutoff alone: the count kept stands");
+        clock.Now += AgedCountCache.Lifetime;
+        (await Badge()).Should().Be((2, true), "half a minute on, the aged items are read again and the KEV one is back in New");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task Inbox_LeavesOutARetiredSourcesNewItems_AndFiltersSinceAMoment(string provider)
     {
         _db = _db.On(provider);
