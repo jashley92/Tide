@@ -739,6 +739,52 @@ public partial class DeployScriptPowerShellTests
     }
 
     [Fact]
+    public void The_SPN_check_names_the_account_that_decrypts_and_the_setspn_that_fixes_it()
+    {
+        // Upgrade-Tide.ps1 and Verify-Install.ps1 warn, never stop, when HTTP/<host> isn't on the account IIS decrypts
+        // Kerberos tickets with: browsers then sign in with NTLM, or fail where the SPN is on another account.
+        var r = Run("""
+            . (Join-Path (Join-Path $deploy 'lib') 'TideKerberos.ps1')
+            $computer = Get-TideTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-tide$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $unread = Get-TideTicketAccount -UseKernelMode $null -UseAppPoolCredentials $null -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-tide$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $pool = Get-TideTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-tide$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $userMode = Get-TideTicketAccount -UseKernelMode 'false' -UseAppPoolCredentials 'false' -PoolIdentityType 'SpecificUser' -PoolUser 'CONTOSO\svc-tide$' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $builtIn = Get-TideTicketAccount -UseKernelMode 'true' -UseAppPoolCredentials 'true' -PoolIdentityType 'ApplicationPoolIdentity' -ComputerName 'WEB01' -ComputerDomain 'CONTOSO'
+            $v = { param($owners, $err) Get-TideSpnVerdict -HostName 'tide.contoso.com' -Expected $computer -Owners $owners -LookupError $err }
+            ConvertTo-Json -Compress -Depth 4 -InputObject ([ordered]@{
+                hosts = @(Get-TideBindingHostNames @('*:443:Tide.Contoso.com', '*:80:tide.contoso.com', '*:80:', '10.0.0.5:443:10.0.0.5', '*:443:*.contoso.com', '[::1]:80:[::1]'))
+                accounts = @($computer.Account, $unread.Account, $pool.Account, $userMode.Account, $builtIn.Account)
+                sams = @($computer.Sam, $pool.Sam)
+                ok = & $v @('WEB01$') $null
+                missing = & $v @() $null
+                elsewhere = & $v @('svc-other$') $null
+                duplicate = & $v @('WEB01$', 'svc-other$') $null
+                unknown = & $v @() 'The server is not operational.'
+            })
+            """);
+        r.GetProperty("hosts").EnumerateArray().Select(h => h.GetString()).Should().Equal("tide.contoso.com");
+        r.GetProperty("accounts").EnumerateArray().Select(a => a.GetString()).Should().Equal(
+            @"CONTOSO\WEB01$", @"CONTOSO\WEB01$", @"CONTOSO\svc-tide$", @"CONTOSO\svc-tide$", @"CONTOSO\WEB01$");
+        r.GetProperty("sams").EnumerateArray().Select(a => a.GetString()).Should().Equal("WEB01$", "svc-tide$");
+
+        string State(string name) => r.GetProperty(name).GetProperty("State").GetString()!;
+        string Fix(string name) => r.GetProperty(name).GetProperty("Fix").GetString() ?? "";
+        State("ok").Should().Be("ok");
+        r.GetProperty("ok").GetProperty("Fix").ValueKind.Should().Be(JsonValueKind.Null);
+        State("missing").Should().Be("missing");
+        Fix("missing").Should().Contain(@"setspn -S HTTP/tide.contoso.com CONTOSO\WEB01$");
+        State("elsewhere").Should().Be("elsewhere");
+        Fix("elsewhere").Should().Contain("setspn -D HTTP/tide.contoso.com svc-other$").And.Contain(@"setspn -S HTTP/tide.contoso.com CONTOSO\WEB01$");
+        State("duplicate").Should().Be("duplicate");
+        Fix("duplicate").Should().Contain("setspn -D HTTP/tide.contoso.com svc-other$").And.NotContain("-D HTTP/tide.contoso.com WEB01$");
+        State("unknown").Should().Be("unknown");
+        Fix("unknown").Should().Contain("setspn -Q HTTP/tide.contoso.com");
+
+        foreach (var script in new[] { "Upgrade-Tide.ps1", "Verify-Install.ps1" })
+            DeployScriptTests.ReadText("deploy", script).Should().Contain(@"lib\TideKerberos.ps1").And.Contain("Test-TideKerberosSpns -SiteName $SiteName");
+    }
+
+    [Fact]
     public void The_upgrade_exits_0_when_it_succeeds_not_with_robocopys_last_code()
     {
         // robocopy's 3 ("files copied") stayed in $LASTEXITCODE and became the process's exit code, so a scheduled task or

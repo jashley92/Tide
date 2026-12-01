@@ -213,6 +213,7 @@ $repoRoot  = Split-Path -Parent $deployDir
 . (Join-Path $deployDir 'lib\TideUpgrade.ps1')
 . (Join-Path $deployDir 'lib\TideBackup.ps1')
 . (Join-Path $deployDir 'lib\TideWebSockets.ps1')
+. (Join-Path $deployDir 'lib\TideKerberos.ps1')
 # Without a trailing backslash, which breaks the quoting of robocopy's arguments (lib\TidePath.ps1).
 $AppSource = Get-TideCleanPath $AppSource; $SitePath = Get-TideCleanPath $SitePath
 $BackupRoot = Get-TideCleanPath $BackupRoot; $DataRoot = Get-TideCleanPath $DataRoot
@@ -547,6 +548,17 @@ try {
     else { Write-Warn2 ("WARNING: WebSockets won't work, so TIDE falls back to long polling. $($ws.Problems -join ' ') " + (Get-TideWebSocketFixText)) }
 } catch {
     Write-Warn2 "WARNING: couldn't check WebSockets ($($_.Exception.Message)). $(Get-TideWebSocketFixText)"
+}
+
+# 3a''. KERBEROS, a warning only: without an HTTP/<host> SPN on the account that decrypts the tickets, sign-in falls back
+# to NTLM, or fails where the SPN is on another account. A domain admin sets it, so this says how and carries on.
+try {
+    foreach ($k in @(Test-TideKerberosSpns -SiteName $SiteName -IisPath $iisPath -AppPoolName $AppPoolName)) {
+        if ($k.State -eq 'ok') { Write-Info "Kerberos: $($k.Message)" }
+        else { Write-Warn2 "WARNING: $($k.Message) $($k.Fix)" }
+    }
+} catch {
+    Write-Warn2 "WARNING: couldn't check the Kerberos SPN ($($_.Exception.Message)). Check it with setspn -Q HTTP/<host name>."
 }
 
 # 3b. SQL reachable.

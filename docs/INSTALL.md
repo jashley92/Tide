@@ -63,6 +63,11 @@ an existing site, such as `https://intranet.contoso.com/tide` (see [Under anothe
   earlier visit.
 - **DNS and TLS.** A host name such as `tide.contoso.com` pointing at the server, and a TLS certificate for it in
   `LocalMachine\My`.
+- **A Kerberos SPN for that name**, set by a domain admin: `setspn -S HTTP/tide.contoso.com CONTOSO\WEB01$`, on the
+  server's computer account with IIS's defaults (kernel-mode authentication on, `useAppPoolCredentials` off). The
+  installer doesn't set it; `Verify-Install.ps1` and `Upgrade-Tide.ps1` warn, with the command, when it's missing or
+  on the wrong account. Without it, sign-in still works, over NTLM, which is slower, can't be delegated, and fails
+  where a domain turns NTLM off. **Administration > System > Diagnostics** shows which one people use.
 
 ### What each role can do
 
@@ -305,6 +310,10 @@ as you, through any proxy on the way) gets its Upgrade. To check WebSockets anot
   started used each, so you can see whether other people are falling back.
 - **The browser's Network tab** (F12, then reload a TIDE page): one `websocket` row for `_blazor` with status
   **101** is good. Many `xhr` rows for `_blazor?id=...`, a new one on every keystroke, mean long polling.
+
+Diagnostics also shows **Windows sign-in**: whether your own sign-in used Kerberos or NTLM, and how many people since
+the app started used each. NTLM is flagged with the `setspn` command for the host name it was opened at. Check it from
+a domain-joined machine other than the server.
 
 Then sign in as a member of the Admin group:
 

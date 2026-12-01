@@ -131,8 +131,10 @@ jobs. Run it there." on such a server.
 - **Cause:** the `HTTP/<host>` SPN is missing, duplicated, or on an account that can't decrypt the ticket. Under
   another site with `useAppPoolCredentials` on, the parent's pool account decrypts tickets and TIDE's can't, so
   sign-in falls back to NTLM, or fails where NTLM is off.
-- **Where to look:** `setspn -Q HTTP/<host>`; `klist` on a client; the Security log's logon events (Kerberos or NTLM);
-  `Install-Tide.ps1`'s warning about `useAppPoolCredentials`.
+- **Where to look:** **Administration > System > Diagnostics**, under Windows sign-in: your own sign-in's protocol and
+  everyone's since the app started, with the host names that ended in NTLM; `Verify-Install.ps1`, which checks each
+  host name's SPN against the account that decrypts the tickets; `setspn -Q HTTP/<host>`; `klist` on a
+  client; the Security log's logon events (Kerberos or NTLM); `Install-Tide.ps1`'s warning about `useAppPoolCredentials`.
 - **Fix:** one SPN per host name, on the account that decrypts: the computer account with kernel-mode authentication
   and `useAppPoolCredentials` off (IIS's default), or the shared pool account. See
   [INSTALL.md](../INSTALL.md#under-another-site-optional).
