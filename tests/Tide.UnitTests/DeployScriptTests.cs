@@ -488,6 +488,55 @@ public partial class DeployScriptPowerShellTests
     }
 
     [Fact]
+    public void The_connection_check_calls_a_slow_open_over_Named_Pipes_SQL_Servers_TCP_being_off_and_says_how_to_fix_it()
+    {
+        var r = Run("""
+            $cases = [ordered]@{
+                fast        = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 12 -Transport 'TCP'
+                pipesSlow   = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 4012 -Transport 'Named pipe'
+                pipesAsked  = Get-TideSqlConnectionVerdict -Instance 'np:SQL01' -OpenMs 2500 -Transport 'Named pipe'
+                tcpSlow     = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 3000 -Transport 'TCP'
+                loginFailed = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 30 -Failure 'Login failed for user X.'
+                slowFailure = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 15000 -Failure 'The remote computer refused the network connection'
+                justUnder   = Get-TideSqlConnectionVerdict -Instance 'SQL01' -OpenMs 999 -Transport 'Named pipe'
+            }
+            ConvertTo-Json -Depth 3 -Compress -InputObject $cases
+            """);
+        (bool Ok, bool Checked, string Message) Case(string name)
+        {
+            var c = r.GetProperty(name);
+            return (c.GetProperty("Ok").GetBoolean(), c.GetProperty("Checked").GetBoolean(), c.GetProperty("Message").GetString()!);
+        }
+        Case("fast").Should().Be((true, true, "A new database connection opens in 12 ms over TCP."));
+        Case("justUnder").Ok.Should().BeTrue("a second is the line");
+        Case("pipesSlow").Should().Match<(bool Ok, bool Checked, string Message)>(c => !c.Ok && c.Checked);
+        Case("pipesSlow").Message.Should().Contain("4.0 s").And.Contain("TCP/IP").And.Contain("np:");
+        // Named Pipes asked for by name, or TCP, slow: not the protocol fallback, so not its fix.
+        Case("pipesAsked").Ok.Should().BeFalse();
+        Case("pipesAsked").Message.Should().NotContain("TCP/IP protocol is probably off");
+        Case("tcpSlow").Message.Should().Contain("name resolution").And.NotContain("TCP/IP protocol is probably off");
+        // A refused login is quick: the check couldn't tell, so it's no failure.
+        Case("loginFailed").Should().Match<(bool Ok, bool Checked, string Message)>(c => c.Ok && !c.Checked && c.Message.Contains("login"));
+        Case("slowFailure").Should().Match<(bool Ok, bool Checked, string Message)>(c => !c.Ok && c.Checked && c.Message.Contains("15.0 s"));
+    }
+
+    [Fact]
+    public void Verify_Install_fails_and_the_upgrade_only_warns_on_a_slow_database_connection()
+    {
+        var verify = DeployScriptTests.ReadText("deploy", "Verify-Install.ps1");
+        verify.Should().Contain("Measure-TideSqlConnection -SqlInstance $db.Instance").And.Contain("Get-TideSqlConnectionVerdict")
+            .And.Contain("else { Report $false \"New database connections open quickly\" $v.Message }");
+        var upgrade = DeployScriptTests.ReadText("deploy", "Upgrade-Tide.ps1");
+        var check = upgrade[upgrade.IndexOf("# 3b'. NEW CONNECTIONS", StringComparison.Ordinal)..];
+        check = check[..check.IndexOf("# 3c.", StringComparison.Ordinal)];
+        check.Should().Contain("Measure-TideSqlConnection").And.Contain("Write-Warn2 \"WARNING: $($v.Message)\"")
+            .And.NotContain("throw", "a slow connection never stops an upgrade");
+        // Timed as the app opens one: the instance exactly as named, no pool, and no client retry counted as the network's.
+        var lib = DeployScriptTests.ReadText("deploy", "lib", "TideSql.ps1");
+        lib.Should().Contain("$cs['Pooling'] = $false").And.Contain("$cs['ConnectRetryCount'] = 0");
+    }
+
+    [Fact]
     public void The_migration_check_stops_on_a_mismatch_and_on_a_DbaApplies_database_that_lacks_a_migration()
     {
         var r = Run("""

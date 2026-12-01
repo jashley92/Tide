@@ -565,6 +565,17 @@ try {
 try { [void](Invoke-DbScalar 'SELECT 1') } catch { throw "Can't reach the database $DbName on $SqlInstance ($($_.Exception.Message))." }
 Write-Info "Database reachable."
 
+# 3b'. NEW CONNECTIONS, a warning only, like WebSockets: TIDE works, but each page that needs a new connection waits for
+# it. Timed as the app opens one (the instance as its connection string names it, no pool); with SQL Server's TCP/IP off
+# each took seconds, falling back to Named Pipes, and the warm-up below would take that much longer.
+try {
+    $m = Measure-TideSqlConnection -SqlInstance $SqlInstance -DbName $DbName -ValidateServerCertificate:$dbInfo.ValidateServerCertificate -ApplicationName 'TIDE upgrade'
+    $v = Get-TideSqlConnectionVerdict -Instance $SqlInstance -OpenMs $m.OpenMs -Transport $m.Transport -Failure $m.Error
+    if ($v.Ok) { Write-Info $v.Message } else { Write-Warn2 "WARNING: $($v.Message)" }
+} catch {
+    Write-Warn2 "WARNING: couldn't time a new database connection ($($_.Exception.Message))."
+}
+
 # 3c. MIGRATIONS: the database's history against the release's manifest. Stops on a lineage mismatch, and on a
 # DbaApplies install unless every migration in the manifest is already applied.
 if ($manifest -and (Test-Path $manifest)) {

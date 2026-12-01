@@ -82,6 +82,23 @@ failure and counts, not content.
 - **Fix:** check SQL Server, the network, and the pool account's login. A 401 on `/health` means the anonymous
   carve-out is missing: rerun `Install-Tide.ps1` or `Upgrade-Tide.ps1`, which add it.
 
+### Pages pause for a few seconds now and then: slow database connections
+
+- **Symptom:** a page that's usually instant takes 2 to 4 seconds, most often the first one after a quiet spell, the
+  first after a restart, or several people at once; then it's fast again. Today, Triage and the Library show it most,
+  as they read in parallel. `/health` stays `Healthy`. Diagnostics › Performance shows a low median and a slowest of
+  seconds.
+- **Cause:** opening a new connection to SQL Server is slow. The app opens one whenever its connection pool grows, and
+  the request that asked waits for it. Usually SQL Server's **TCP/IP protocol is off**: the client tries TCP first, is
+  refused, retries for about 2 seconds, and only then falls back to Named Pipes. Otherwise a slow or wrong name lookup
+  for the SQL Server's host.
+- **Where to look:** `Verify-Install.ps1` (it times a new connection; `Upgrade-Tide.ps1` warns too). On SQL Server,
+  `SELECT net_transport FROM sys.dm_exec_connections` for TIDE's sessions (`program_name = 'TIDE'`) says `Named pipe`,
+  and its error log's "Server is listening on" lines name no TCP port beyond 1434.
+- **Fix:** turn on TCP/IP (SQL Server Configuration Manager > SQL Server Network Configuration > Protocols > TCP/IP >
+  Enabled), restart the SQL Server service, and allow its port (1433 for a default instance) from the web server.
+  Until then, `np:` before the server's name in `ConnectionStrings:Default` (`Server=np:SQL01;…`) skips the TCP attempt.
+
 ### `/health/jobs` says `Unhealthy` or `Degraded`
 
 - **Cause:** a background job that's turned on is hung (a run past its limit), overdue (no good run in three of its

@@ -101,6 +101,9 @@ What it does, in order:
    (`<site>/health`, from the site's binding; `-HealthUrl` overrides it).
 2. **Preflight**, which changes nothing:
    - the ASP.NET Core Module and the .NET 10 runtime are installed, and SQL Server answers;
+   - how long a new database connection takes to open, as the app opens one. Over a second, it warns and carries on:
+     usually SQL Server's TCP/IP protocol is off, so every connection the app opens falls back to Named Pipes after
+     seconds ([troubleshooting](operations/troubleshooting.md#pages-pause-for-a-few-seconds-now-and-then-slow-database-connections));
    - the database's `__EFMigrationsHistory` against the release's `migrations-sqlserver.txt`. It stops if the database
      has a migration the release doesn't (a newer or different lineage), or TIDE's tables but no history, the state
      that makes the app fail at startup with "There is already an object named ...";
