@@ -326,7 +326,6 @@ public class WhatsNewTests
     public void TheBuiltInCatalog_HasV118sHighlights_ForEveryGroup_AndItsFullNotes()
     {
         var c = ReleaseNotesCatalog.Embedded;
-        c.Newest.Should().Be(V("1.18.0"));
         var v = c.Releases.Single(r => r.Version == V("1.18.0"));
         v.Notes.Should().Contain("No migrations").And.Contain("setspn").And.Contain("Fix the escaping").And.Contain("ATT&CK Enterprise v20.1");
         v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
@@ -336,6 +335,19 @@ public class WhatsNewTests
         v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Search");
         var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
         c.Due(V("1.18.0"), V("1.17.3"), everyone).Single().Version.Should().Be(V("1.18.0"), "someone who saw 1.17's sees 1.18.0's");
+    }
+
+    // A patch with notes and no highlights: nobody's What's new opens for it.
+    [Fact]
+    public void TheBuiltInCatalog_HasV1181sNotes_AndNoHighlights_SoWhatsNewStaysOnV118()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        var v = c.Releases.Single(r => r.Version == V("1.18.1"));
+        v.Notes.Should().Contain("CveSsvcExploitation").And.Contain("cveawg.mitre.org").And.Contain("Cve:MaxSsvcPerRun").And.Contain(">99.9%");
+        v.Highlights.Should().BeNull();
+        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
+        c.Due(V("1.18.1"), V("1.18.0"), everyone).Should().BeEmpty("someone who saw 1.18.0's has nothing new to see");
+        c.Due(V("1.18.1"), null, everyone).Single().Version.Should().Be(V("1.18.0"), "a new install still sees the latest highlights");
     }
 
     [Fact]
