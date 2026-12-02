@@ -230,8 +230,9 @@
         flash(el, edit.from, edit.from + edit.insert.length, btn.closest('[data-oi-panel]'));
     }, true);
 
-    // The check's "Show where": the trouble selected in its box. The page heard the text when typing last paused, so if
-    // it has moved since, the nearest place it's written is taken.
+    // The check's "Show where": the trouble selected in its box and flashed, as an insert is. The page heard the text
+    // when typing last paused, so if it has moved since, the nearest place it's written is taken. An outreach template's
+    // check and a pasted AI answer's JSON check (AnswerJsonProblem) both use it.
     doc.addEventListener('click', function (e) {
         var btn = e.target.closest && e.target.closest('[data-oi-select]');
         if (!btn) return;
@@ -244,10 +245,12 @@
             from = before < 0 ? after : after < 0 ? before : (from - before <= after - from ? before : after);
             if (from < 0) from = 0;
         }
+        var to = Math.min(el.value.length, from + text.length);
         el.focus();
-        el.setSelectionRange(from, Math.min(el.value.length, from + text.length));
+        el.setSelectionRange(from, to);
         el.scrollIntoView({ block: 'nearest' });
         remember(el);
+        flash(el, from, to);
     });
 
     ['focusin', 'keyup', 'mouseup', 'select'].forEach(function (type) {

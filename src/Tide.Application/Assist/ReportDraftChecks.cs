@@ -26,9 +26,7 @@ public static partial class ReportDraftChecks
     /// </summary>
     public static CheckedProse Check(string json, ProseSpec spec, string input)
     {
-        JsonDocument doc;
-        try { doc = JsonDocument.Parse(DraftChecks.Unwrapped(json), new JsonDocumentOptions { AllowTrailingCommas = true }); }
-        catch (JsonException) { throw new ArgumentException("The answer isn't the JSON TIDE asked for. Run the prompt again, or check it was pasted whole."); }
+        var doc = AnswerJson.Parse(json);
         using (doc)
         {
             var root = doc.RootElement;

@@ -86,6 +86,10 @@
 .tide-draft-suggestions { border-top: 1px solid var(--tide-border); padding-top: .75rem; }
 .tide-draft-item { padding: .5rem 0; border-bottom: 1px solid var(--tide-border); }
 .tide-draft-item:last-of-type { border-bottom: 0; }
+/* Under a pasted AI answer that isn't valid JSON (AnswerJsonProblem): the line with the trouble, its mark as the outreach
+   preview marks a gap. It wraps rather than scrolls, so the mark is always in sight. */
+.tide-answer-excerpt { margin: .35rem 0 0; padding: .35rem .5rem; white-space: pre-wrap; overflow-wrap: anywhere; font-size: .8125rem;
+    background: var(--tide-surface-2, transparent); border: 1px solid var(--tide-border); border-radius: var(--tide-radius-sm); }
 .tide-draft-text { border-left: 3px solid var(--tide-accent, var(--tide-border-strong)); padding: .2rem .6rem; background: var(--tide-surface-2);
     border-radius: 0 var(--tide-radius-md) var(--tide-radius-md) 0; font-size: .9rem; white-space: pre-line; overflow-wrap: anywhere; }
 

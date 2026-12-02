@@ -134,7 +134,7 @@ public static class DraftPrompt
     /// material. The pasted answer goes through the same checks.
     /// </summary>
     public static string ForCopy(DraftInput input) =>
-        Instructions + "\nAnswer with a single JSON object and nothing else. It must fit this JSON schema:\n" + Schema + "\n\n" + Material(input);
+        Instructions + "\n" + AnswerJson.Rules + "\n" + Schema + "\n\n" + Material(input);
 
     /// <summary>The texts as the prompt numbers them: the sources with text, then the feed summary (when there is one).</summary>
     public static IReadOnlyList<DraftSource> Numbered(DraftInput input)
