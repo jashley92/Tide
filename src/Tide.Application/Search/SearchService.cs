@@ -250,12 +250,12 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         // text isn't (a save marked it, or it isn't built yet), matched part by part. Which are the few is read first, by
         // id: left to the plan, SQL Server can match the parts of every article before it filters to the few (it did on a
         // 4-core server). None, the usual case, leaves out the part-by-part query; very many (after an upgrade, until the
-        // rebuild catches up) are matched by the filter itself.
+        // rebuild catches up) are matched by the filter itself. The few are still held to that filter: the rebuild job may
+        // bring one up to date between the two reads, and it's then matched by its text alone, not counted twice.
         var indexed = all.Where(ArticleSearchIndex.Current);
         var stale = await all.Where(ArticleSearchIndex.Stale).Select(a => a.Id).OrderBy(id => id).Take(StaleById + 1).ToListAsync(ct);
         var scanned = stale.Count == 0 ? null
-            : stale.Count <= StaleById ? all.Where(a => stale.Contains(a.Id))
-            : all.Where(ArticleSearchIndex.Stale);
+            : (stale.Count <= StaleById ? all.Where(a => stale.Contains(a.Id)) : all).Where(ArticleSearchIndex.Stale);
         var adversaryTags = db.ArticleAdversaries;
         foreach (var term in terms)
         {

@@ -156,6 +156,32 @@ public class ArticleSearchIndexTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task An_article_the_rebuild_brings_up_to_date_during_a_search_is_found_once(string provider)
+    {
+        using var db = new TestDb(provider: provider);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await using (var ctx = db.Context())
+        {
+            for (var i = 0; i < 3; i++) ctx.Articles.Add(new Article { Title = $"Wombat sighting {i}", Bluf = "Summary.", AuthorId = "x", AuthorName = "X" });
+            await ctx.SaveChangesAsync();
+        }
+        // The search reads which articles aren't up to date, then matches them and the rest; the background rebuild lands
+        // in between.
+        db.Commands.Before(sql => sql.Contains("UNION ALL", StringComparison.Ordinal), () =>
+        {
+            using var ctx = db.PlainContext();
+            ArticleSearchIndex.RebuildAsync(ctx).GetAwaiter().GetResult();
+        });
+
+        var found = (await new SearchService(db, db.User).SearchAsync("wombat")).Articles;
+
+        found.Total.Should().Be(3);
+        found.Items.Select(h => h.Id).Should().OnlyHaveUniqueItems("not again from the index it was just built into").And.HaveCount(3);
+        await using (var ctx = db.Context()) (await ArticleSearchIndex.LeftAsync(ctx)).Should().Be(0, "the rebuild did land mid-search");
+    }
+
     private static async Task BuildAllAsync(TestDb db)
     {
         while (true)
