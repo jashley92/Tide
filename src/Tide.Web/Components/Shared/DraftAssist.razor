@@ -106,8 +106,15 @@
             {
                 <div data-submit-scope>
                     <label class="tide-field-label mt-2" for="draft-answer">The tool's answer (JSON)</label>
-                    <textarea id="draft-answer" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="@ArticleService.MaxPaste" rows="4" placeholder='{ "bottomLine": "…", "bullets": [ … ] }'
-                              @bind="_answer" @bind:event="oninput"></textarea>
+                    <div class="tide-oi-field">
+                        <textarea id="draft-answer" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="@ArticleService.MaxPaste" rows="4" placeholder='{ "bottomLine": "…", "bullets": [ … ] }'
+                                  @bind="_answer" @bind:event="oninput"></textarea>
+                    </div>
+                    <AnswerJsonProblem Fault="_answerFault" BoxId="draft-answer" OnFix="FixAnswer" />
+                    @if (_answerFixed is { } fixedNote)
+                    {
+                        <div class="small tide-muted mt-1" role="status"><span class="bi bi-check2" aria-hidden="true"></span> @fixedNote</div>
+                    }
                     <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@(_busy || string.IsNullOrWhiteSpace(_answer))" data-busy="@(_busyOn == "check")" data-submit @onclick="CheckPasted">Check and show suggestions</button>
                 </div>
             }
@@ -408,15 +415,23 @@
         finally { Done(); }
     }
 
+    // A pasted answer that isn't valid JSON: where and why, shown under the box; and what "Fix the quotes" changed.
+    private AnswerJsonFault? _answerFault;
+    private string? _answerFixed;
+
+    internal void FixAnswer((string Answer, string Note) fix) => (_answer, _answerFault, _answerFixed) = (fix.Answer, null, fix.Note);
+
     internal async Task CheckPasted()
     {
         Start("check", "Checking the answer…");
         try
         {
+            (_answerFault, _answerFixed) = (null, null);
             var r = await Assist.FromPastedAsync(ArticleId, Form, Sources(), _answer);
             Show(r, "Pasted answer");
             _answer = null;
         }
+        catch (AnswerJsonException ex) { _answerFault = ex.Fault; }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { Done(); }
     }

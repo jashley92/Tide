@@ -1,0 +1,43 @@
+@* Under an AI tool's pasted answer that isn't valid JSON (AnswerJson): why, at which line and column, the line with the
+   trouble marked as the outreach preview marks a gap, and "Show where", which selects it in the paste box and flashes it
+   (js/placeholder-editor.js, as an outreach template's check does). When the trouble is quote marks or line breaks
+   written raw inside a text, "Fix the quotes" escapes them all in the box, for the person to check again. *@
+@using Tide.Application.Assist
+
+@if (Fault is { } f)
+{
+    <div class="tide-answer-problem small mt-2" role="alert">
+        <div class="tide-field-error"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span> @f.Message</div>
+        @if (f.Index >= 0)
+        {
+            <pre class="tide-answer-excerpt tide-data mb-1" aria-label="@($"Line {f.Line}")"><span class="tide-muted">@f.Line: </span>@f.Before<mark class="tide-oi-gap">@Shown(f.Marked)</mark>@f.After</pre>
+            <div class="d-flex flex-wrap gap-3 align-items-baseline">
+                <button type="button" class="btn btn-link btn-sm p-0" data-oi-select="@BoxId" data-oi-from="@f.Index" data-oi-text="@f.Marked">Show where</button>
+                @if (f.Repaired is not null)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="Fix">Fix the quotes</button>
+                }
+            </div>
+        }
+    </div>
+}
+
+@code {
+    /// <summary>The answer's trouble; nothing is shown when null.</summary>
+    [Parameter] public AnswerJsonFault? Fault { get; set; }
+
+    /// <summary>The paste box's id, for "Show where".</summary>
+    [Parameter, EditorRequired] public string BoxId { get; set; } = "";
+
+    /// <summary>"Fix the quotes": the answer with them escaped, and a note of what changed, for the box.</summary>
+    [Parameter] public EventCallback<(string Answer, string Note)> OnFix { get; set; }
+
+    // A line break or nothing marked as something you can see.
+    private static string Shown(string marked) => marked switch { "" => " ", "\n" or "\r" => "↵", _ => marked };
+
+    internal async Task Fix()
+    {
+        if (Fault is not { Repaired: { } repaired } f) return;
+        await OnFix.InvokeAsync((repaired, f.RepairNote ?? "Escaped. Check the answer again."));
+    }
+}

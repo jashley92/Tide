@@ -79,7 +79,7 @@ public static class ProsePrompt
     public static string ForCopy(ProseInput input)
     {
         var spec = For(input.Kind);
-        return spec.Instructions + "\nAnswer with a single JSON object and nothing else. It must fit this JSON schema:\n" + spec.Schema + "\n\n" + Material(input);
+        return spec.Instructions + "\n" + AnswerJson.Rules + "\n" + spec.Schema + "\n\n" + Material(input);
     }
 
     /// <summary>The material, as sent: what the answer's numbers are checked against.</summary>

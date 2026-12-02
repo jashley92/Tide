@@ -367,7 +367,12 @@ AMBER; the "based on" line says when they stayed behind.
   nothing or misquotes is flagged and offered only as Add anyway;
 - facts the sources disagree on are listed instead of settled;
 - what the article already has isn't offered again;
-- an answer that isn't the JSON asked for is refused.
+- an answer that isn't the JSON asked for is refused. A pasted one that isn't valid JSON (`AnswerJson`) says, under the
+  box, the line and column where it breaks and why, shows that line with the spot marked, and offers *Show where*,
+  which selects and flashes it in the box. When the trouble is quote marks or line breaks written raw inside a text
+  (the usual one: the tool wrote `"` where it meant `\"`), *Fix the quotes* escapes them and says what changed, for the
+  analyst to check again. The copied prompt asks for `\"` and `\n` inside strings, and for the JSON alone. Reports'
+  *Draft an assessment* and the title slide line's paste box do the same.
 
 The `[1] [3]` citation markers are for the editor only; they never reach the emails. Each suggestion goes into the form
 only when accepted. Every draft is an `AiDraft` row: provider (or "Pasted"), model, `DraftPrompt.Version`, a SHA-256 of

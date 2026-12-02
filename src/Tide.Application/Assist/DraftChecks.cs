@@ -84,9 +84,7 @@ public static partial class DraftChecks
     /// <summary>The checked suggestions in <paramref name="json"/>; an answer that isn't the JSON asked for is refused.</summary>
     public static Suggestions Check(string json, DraftContext context)
     {
-        JsonDocument doc;
-        try { doc = JsonDocument.Parse(Unwrapped(json), new JsonDocumentOptions { AllowTrailingCommas = true }); }
-        catch (JsonException) { throw new ArgumentException("The answer isn't the JSON TIDE asked for. Run the prompt again, or check it was pasted whole."); }
+        var doc = AnswerJson.Parse(json);
         using (doc)
         {
             var root = doc.RootElement;
@@ -218,13 +216,4 @@ public static partial class DraftChecks
     }
 
     private static string Bulleted(string text) => text.TrimStart('-', '*', '•', ' ', '\t');
-
-    // A pasted answer may come wrapped in a Markdown code fence, or with a line of chat before it.
-    internal static string Unwrapped(string json)
-    {
-        var s = json.Trim();
-        var start = s.IndexOf('{');
-        var end = s.LastIndexOf('}');
-        return start >= 0 && end > start ? s[start..(end + 1)] : s;
-    }
 }
