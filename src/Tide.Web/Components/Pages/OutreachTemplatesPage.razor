@@ -218,10 +218,11 @@ else
         FocusList();
     }
 
-    // What typing {{ offers: every placeholder, whether a section can be about it, and a section's {{else}}.
+    // What typing {{ offers: every placeholder, whether a section can be about it (a block only starts one), and a
+    // section's {{else}}.
     private static readonly string SuggestNames = PlaceholderNames.Json(
-        OutreachFill.All.Select(p => (p.Name, p.Description, p.MayBeEmpty))
-            .Append((OutreachFill.ElseName, "Inside a section: what follows is written when there's nothing to fill.", false)));
+        OutreachFill.All.Select(p => (p.Name, p.Description, p.Section, p.Block is not null))
+            .Append((OutreachFill.ElseName, "Inside a section: what follows is written when there's nothing to fill.", false, false)));
 
     // A new template starts from a common question, so the placeholders are there to keep or cut.
     internal const string StarterSubject = "{{product.name}}: are we affected? ({{article.title}})";

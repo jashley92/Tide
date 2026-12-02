@@ -278,6 +278,33 @@ public class OutreachServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCveBlock_IsFilledFromWhatTideKnowsOfEachCve_AndTheArticlesActivelyExploitedTag()
+    {
+        var (action, _) = await Scene();
+        await using (var ctx = _db.Context())
+        {
+            var r = await ctx.CveRecords.SingleAsync(c => c.CveId == "CVE-2026-1234");
+            (r.SsvcExploitation, r.EpssPercentile) = ("poc", 0.97m);
+            var tag = new ScorecardTag { Category = new ScorecardCategory { Key = "vulns", Name = "Vulnerabilities" }, Key = OutreachFill.ExploitedTagKey, Name = "Actively exploited" };
+            ctx.ArticleTags.Add(new ArticleTag { ArticleId = action.ArticleId!.Value, Tag = tag });
+            await ctx.SaveChangesAsync();
+        }
+        const string body = "Hello,\n\n{{#cve}}\n{{cve.id}}: EPSS {{cve.epss|not scored}} ({{cve.epss-percentile|unranked}})\nKEV: {{cve.kev|not checked}}\n"
+            + "Known exploited: {{cve.exploited}}\nExploit maturity: {{cve.maturity|not assessed}}\n\n{{else}}\nNo CVE yet.\n{{/cve}}\nThanks";
+        var template = await Template(body: body);
+
+        var w = await _db.Outreach().WriteAsync(action.Id, template);
+
+        w.Draft.Body.Should().Contain("Hello,\n\n"
+            + "CVE-2026-0002: EPSS not scored (unranked)\nKEV: not checked\nKnown exploited: Yes, per the article\nExploit maturity: not assessed\n\n"
+            + "CVE-2026-1234: EPSS 50% (97th percentile)\nKEV: Yes\nKnown exploited: Yes, per CISA's KEV list and the article\n"
+            + "Exploit maturity: Proof of concept public (CISA SSVC)\n\nThanks\n");
+        w.Draft.Unfilled.Should().BeEmpty();
+        w.Draft.Marking.Should().Be(TlpLevel.Green);
+        (await _db.Outreach().PreviewAsync(action.Id, TlpLevel.Green)).Fill("x", body).Body.Should().Be(w.Draft.Body, "a draft fills as the saved template does");
+    }
+
+    [Fact]
     public async Task ADraft_IsFilledAsASavedTemplateIs_FromWhatsReadOnce_SavesNothing_AndIsRefusedWhenTideCantFillIt()
     {
         var (action, _) = await Scene();

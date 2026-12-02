@@ -3,6 +3,7 @@ using System.Text;
 using System.Text.RegularExpressions;
 using Tide.Application.Briefs;
 using Tide.Application.Content;
+using Tide.Application.Intake;
 using Tide.Application.Org;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -14,16 +15,25 @@ namespace Tide.Application.Actions;
 /// <param name="Name">Its name, as written between the braces ("article.title").</param>
 /// <param name="Group">What it's filled from, the page's heading over it.</param>
 /// <param name="Description">What it becomes.</param>
-public sealed record OutreachPlaceholder(string Name, string Group, string Description)
+/// <param name="Block">For a block that repeats (<c>{{#cve}}…{{/cve}}</c>), the text the Insert menu puts in to start
+/// one; null for a placeholder.</param>
+public sealed record OutreachPlaceholder(string Name, string Group, string Description, string? Block = null)
 {
-    /// <summary>As a template writes it ("{{article.title}}").</summary>
-    public string Written => "{{" + Name + "}}";
+    /// <summary>As a template writes it ("{{article.title}}", or "{{#cve}}…{{/cve}}" for a block).</summary>
+    public string Written => Block is null ? "{{" + Name + "}}" : "{{#" + Name + "}}…{{/" + Name + "}}";
 
     /// <summary>
-    /// Whether it can have nothing to fill, so be optional, carry text for then, or have a section: all but
-    /// <c>{{tlp}}</c>, as the email always carries its TLP.
+    /// Whether it can have nothing to fill, so be optional or carry text for then: all but <c>{{tlp}}</c>, as the email
+    /// always carries its TLP, and a block, which isn't filled itself.
     /// </summary>
-    public bool MayBeEmpty => !string.Equals(Name, OutreachFill.TlpName, StringComparison.OrdinalIgnoreCase);
+    public bool MayBeEmpty => Block is null && !string.Equals(Name, OutreachFill.TlpName, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>Whether it's about one CVE (<c>{{cve.epss}}</c>), so goes only inside <c>{{#cve}}…{{/cve}}</c>.</summary>
+    public bool InBlock => OutreachFill.IsCveField(Name);
+
+    /// <summary>Whether <c>{{#name}}</c> can start a section about it: a block, or a placeholder that may be empty and
+    /// isn't inside a block (a section can't hold another).</summary>
+    public bool Section => Block is not null || (MayBeEmpty && !InBlock);
 }
 
 /// <summary>
@@ -86,8 +96,13 @@ public sealed record OutreachFacts
 
     public EditionArticle? Article { get; init; }
 
-    /// <summary>What TIDE knows of the article's CVEs, by id; read only for <see cref="OutreachFill.CvesDetailedName"/>.</summary>
+    /// <summary>What TIDE knows of the article's CVEs, by id; read only for <see cref="OutreachFill.CvesDetailedName"/> and
+    /// the CVE block (<see cref="OutreachFill.CveBlockName"/>).</summary>
     public IReadOnlyDictionary<string, CveRecord> Cves { get; init; } = new Dictionary<string, CveRecord>();
+
+    /// <summary>Whether the article carries the Actively exploited tag (<see cref="OutreachFill.ExploitedTagKey"/>), which
+    /// <c>{{cve.exploited}}</c> counts; read only for the CVE block.</summary>
+    public bool ArticleSaysExploited { get; init; }
 
     /// <summary>The addresses of the other reports added to the article (<see cref="ArticleLink"/>), oldest first, which
     /// <c>{{article.other-links}}</c> lists. They carry the article's marking.</summary>
@@ -155,6 +170,22 @@ public static partial class OutreachFill
     public const string IndicatorsGroup = "The indicators";
     public const string ProductGroup = "The Our stack product";
     public const string ActionGroup = "The action and you";
+    public const string CveGroup = "Each CVE";
+
+    /// <summary>The block that repeats for each of the article's CVEs: <c>{{#cve}}…{{else}}…{{/cve}}</c>.</summary>
+    public const string CveBlockName = "cve";
+
+    /// <summary>Whether <paramref name="name"/> is about one CVE (<c>cve.epss</c>), so goes only inside the CVE block.</summary>
+    public static bool IsCveField(string name) => name.StartsWith(CveBlockName + ".", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>The scorecard tag whose presence on the article <c>{{cve.exploited}}</c> counts as saying it's exploited.</summary>
+    public const string ExploitedTagKey = "actively-exploited";
+
+    // What Insert placeholder puts in for the CVE block: a layout to keep or cut, saying something for each fact TIDE
+    // may not have yet. The blank line before {{/cve}} puts one between the CVEs.
+    private const string CveBlockStarter = "{{#cve}}\n{{cve.id}}: CVSS {{cve.cvss|not yet scored}}\n"
+        + "EPSS: {{cve.epss|not yet scored}}\nOn CISA's KEV list: {{cve.kev|not yet checked}}\n"
+        + "Known exploited: {{cve.exploited|not yet checked}}\nExploit maturity: {{cve.maturity|not assessed}}\n{{cve.link}}\n\n{{/cve}}";
 
     /// <summary>The placeholder for the action's indicators; <c>{{indicators:kind}}</c> takes one kind.</summary>
     public const string IndicatorsName = "indicators";
@@ -207,10 +238,23 @@ public static partial class OutreachFill
         new(TodayName + ":+2", ActionGroup, $"A date that many business days from today (up to {MaxDaysAhead}), skipping weekends and holidays, as in \"action required by {{{{today:+2}}}}\"."),
         new(TodayName + ":-2", ActionGroup, $"A date that many business days before today (up to {MaxDaysAhead}), as in \"since {{{{today:-2}}}}\"."),
         new(TlpName, ActionGroup, "The email's TLP, as TLP:GREEN. Without it, the body starts with a TLP line."),
+        new(CveBlockName, CveGroup, "Repeats what's inside it for each of the article's CVEs, with the cve. placeholders filled from that CVE. What follows {{else}} is written when it has none.",
+            CveBlockStarter),
+        new("cve.id", CveGroup, "The CVE's number."),
+        new("cve.link", CveGroup, "Its page on the NVD."),
+        new("cve.cvss", CveGroup, "Its CVSS score and severity, as 9.8 critical."),
+        new("cve.epss", CveGroup, "Its EPSS score, the chance it's exploited in the next 30 days, as 94.1%."),
+        new("cve.epss-percentile", CveGroup, "Where its EPSS score ranks among all CVEs, as 99th percentile."),
+        new("cve.kev", CveGroup, "Whether CISA's KEV list has it: Yes, with since when, its due date and ransomware use; or No."),
+        new("cve.exploited", CveGroup, "Whether it's known to be exploited, and who says so: CISA's KEV list, CISA's SSVC assessment, or the article's Actively exploited tag."),
+        new("cve.maturity", CveGroup, "Its exploit maturity, from CISA's SSVC assessment: active exploitation, a public proof of concept, or none known."),
+        new("cve.product", CveGroup, "Its vendor and product."),
+        new("cve.description", CveGroup, "The NVD's description of it."),
     ];
 
-    // The names a template may use; {{indicators:kind}} is checked by kind.
-    private static readonly HashSet<string> Names = All.Select(p => p.Name).Where(n => !n.Contains(':')).ToHashSet(StringComparer.OrdinalIgnoreCase);
+    // The names a template may use as placeholders; {{indicators:kind}} is checked by kind, and a block only starts one.
+    private static readonly HashSet<string> Names = All.Where(p => p.Block is null).Select(p => p.Name).Where(n => !n.Contains(':'))
+        .ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // The one of names a mistyped name (lower case) is nearest to: two letters off at most, a typo rather than another word.
     private static string? Nearest(string name, IEnumerable<string> names)
@@ -285,7 +329,11 @@ public static partial class OutreachFill
                     if (open is not null)
                         throw Refused(t, $"{Plain(t)} is inside {Plain(open)}: close it with {Plain(open with { Kind = OutreachTokenKind.Close })} first. A section can't hold another.");
                     if (t.Name == TlpName) throw Refused(t, $"{Plain(t)} can't start a section: the email always carries its TLP.");
-                    CheckPlaceholder(t);
+                    if (IsCveField(t.Name))
+                        throw Refused(t, $"{Plain(t)} can't start a section: {{{{{t.Name}}}}} goes inside {{{{#{CveBlockName}}}}}, and a section can't hold another. Write {{{{{t.Name}|text}}}} for what to say when it's empty.");
+                    if (t.Name == CveBlockName && t.Modifier is not null)
+                        throw Refused(t, $"{t.Written} takes nothing after a colon: write {{{{#{CveBlockName}}}}}.");
+                    if (t.Name != CveBlockName) CheckPlaceholder(t);
                     (open, sawElse) = (t, false);
                     break;
                 case OutreachTokenKind.Else:
@@ -348,8 +396,20 @@ public static partial class OutreachFill
         text ??= "";
         var tokens = Tokens(text);
         CheckSections(Tags(tokens));
-        foreach (var t in tokens.Where(t => t.Kind == OutreachTokenKind.Placeholder))
+        // A CVE's placeholders go only inside the block that repeats for each CVE; sections don't nest, so the block's
+        // own tags are the only ones between its start and end.
+        var inBlock = false;
+        foreach (var t in tokens)
+        {
+            if (t.Kind != OutreachTokenKind.Placeholder)
+            {
+                if (t.Name == CveBlockName) inBlock = t.Kind == OutreachTokenKind.Open;
+                continue;
+            }
             CheckToken(t);
+            if (IsCveField(t.Name) && !inBlock)
+                throw Refused(t, $"{t.Written} is about one CVE: put it inside {{{{#{CveBlockName}}}}} … {{{{/{CveBlockName}}}}}, which repeats for each of the article's CVEs.");
+        }
         // Braces round a name that doesn't parse ("{{today: +2}}", "{{article_title}}") would go out in every email as
         // typed: Fill leaves them, and they aren't a marker that holds the send back. What does parse is blanked out, at
         // its length, so where a typo is stays where it is.
@@ -379,6 +439,8 @@ public static partial class OutreachFill
     private static void CheckPlaceholder(OutreachToken t)
     {
         var (name, modifier) = (t.Name, t.Modifier);
+        if (name == CveBlockName)
+            throw Refused(t, $"{t.Written} isn't filled itself: {{{{#{CveBlockName}}}}} … {{{{/{CveBlockName}}}}} repeats what's between them for each CVE, with {{{{cve.id}}}} and the other cve. placeholders inside.");
         if (!Names.Contains(name))
             throw Refused(t, $"{{{{{name}}}}} isn't a placeholder TIDE fills. " + (Nearest(name, Names) is { } near
                 ? $"Did you mean {{{{{near}}}}}?"
@@ -441,7 +503,7 @@ public static partial class OutreachFill
             kept = BriefEditions.BuildArticle(article, Edition.Team, ceiling);
             if (kept is null)
                 leftOut.Add(new($"The article is {Tlp.Label(article.Tlp)}, above this template's {Tlp.Label(ceiling)}: its title, bottom line, link, CVEs and indicators are left out.",
-                    [.. All.Select(p => p.Name).Where(n => n.StartsWith("article.", StringComparison.Ordinal)), IndicatorsName]));
+                    [.. All.Select(p => p.Name).Where(n => n.StartsWith("article.", StringComparison.Ordinal)), IndicatorsName, CveBlockName]));
             else
             {
                 var bullets = article.Bullets.Count - kept.Bullets.Count;
@@ -536,28 +598,88 @@ public static partial class OutreachFill
             return sb.Append(text, pos, text.Length - pos).ToString();
         }
 
+        // What a CVE's placeholders were filled with, held out of the text until the end (as slots, CveSlot) so a value
+        // that happens to hold braces (a description quoting a template injection, "{{7*7}}") isn't read as a placeholder.
+        var cveValues = new List<string>();
+
+        // Each CVE block written out once for each of the article's CVEs, its cve. placeholders filled from that CVE and
+        // the rest left for the pass below; with no CVEs (or the article left out), what follows its {{else}}, or nothing.
+        // Its tags go as a section's do. Sections that don't pair up are left for Sections to leave as they are.
+        string Blocks(string text)
+        {
+            var tags = Tags(Tokens(text));
+            if (!tags.Exists(t => t.Kind == OutreachTokenKind.Open && t.Name == CveBlockName)) return text;
+            try { CheckSections(tags); }
+            catch (ArgumentException) { return text; }
+            used.Add(CveBlockName);
+            var ids = facts.Article is { } cut ? CveIds(cut.Article) : [];
+            var sb = new StringBuilder();
+            var pos = 0;
+            for (var i = 0; i < tags.Count; i++)
+            {
+                var open = tags[i];
+                if (open.Kind != OutreachTokenKind.Open || open.Name != CveBlockName) continue;
+                var otherwise = tags[i + 1].Kind == OutreachTokenKind.Else ? tags[i + 1] : null;
+                var close = tags[otherwise is null ? i + 1 : i + 2];
+                sb.Append(text, pos, open.Index - pos).Append(GoneSlot);
+                if (ids.Count > 0)
+                {
+                    var inside = text[open.End..(otherwise ?? close).Index];
+                    // The line break after a tag on a line of its own goes once, not once a CVE.
+                    if (inside.StartsWith('\n'))
+                    {
+                        sb.Append('\n');
+                        inside = inside[1..];
+                    }
+                    foreach (var id in ids) sb.Append(EachCve(inside, id));
+                    if (facts.Article!.Article.Tlp > marking) marking = facts.Article.Article.Tlp;
+                }
+                else if (otherwise is not null) sb.Append(text, otherwise.End, close.Index - otherwise.End);
+                sb.Append(GoneSlot);
+                pos = close.End;
+                i += otherwise is null ? 1 : 2;
+            }
+            return sb.Append(text, pos, text.Length - pos).ToString();
+        }
+
+        // One CVE's copy of a block: its cve. placeholders filled, as the pass below fills the others.
+        string EachCve(string inside, string id) => TokenPattern().Replace(inside, m =>
+        {
+            var t = TokenOf(m);
+            if (t.Kind != OutreachTokenKind.Placeholder || !IsCveField(t.Name)) return m.Value;
+            if (CveValue(t.Name, id, facts) is { } value && !string.IsNullOrWhiteSpace(value))
+            {
+                cveValues.Add(value);
+                return CveSlot(cveValues.Count - 1);
+            }
+            return Empty(t, t.Name, above: false);
+        });
+
+        // What a placeholder with nothing to fill becomes. Optional: dropped, with its line when nothing else is on it
+        // (what the ceiling held back is still said). With text for when it's empty: that text, which carries no marking.
+        // Otherwise a marker, listed as unfilled.
+        string Empty(OutreachToken t, string label, bool above)
+        {
+            if (t.Optional) return GoneSlot;
+            if (t.Fallback?.Trim() is { Length: > 0 } instead) return instead;
+            var written = "{{" + label + "}}";
+            if (!unfilled.Contains(written)) unfilled.Add(written);
+            return Marker(label, above ? facts.Ceiling : null);
+        }
+
         // Section tags still there belong to sections that don't pair up, and are left as they are.
-        string Replace(string text) => TokenPattern().Replace(Sections(text ?? ""), m =>
+        string Replace(string text) => TokenPattern().Replace(Sections(Blocks(text ?? "")), m =>
         {
             var t = TokenOf(m);
             if (t.Kind != OutreachTokenKind.Placeholder) return m.Value;
             if (t.Name == TlpName) { used.Add(t.Name); return TlpSlot; }   // filled once the marking is known
             var (label, value, tlp, above) = Look(t.Name, t.Modifier);
-            if (string.IsNullOrWhiteSpace(value))
-            {
-                // Optional: dropped, with its line when nothing else is on it. What the ceiling held back is still said.
-                if (t.Optional) return GoneSlot;
-                // With text for when it's empty: that text, which carries no marking.
-                if (t.Fallback?.Trim() is { Length: > 0 } instead) return instead;
-                var written = "{{" + label + "}}";
-                if (!unfilled.Contains(written)) unfilled.Add(written);
-                return Marker(label, above ? facts.Ceiling : null);
-            }
+            if (string.IsNullOrWhiteSpace(value)) return Empty(t, label, above);
             if (tlp > marking) marking = tlp;
             return value;
         });
-        var filledSubject = Gone(Replace(subject).ReplaceLineEndings(" ")).Trim();
-        var filledBody = Lines(Replace((body ?? "").Replace("\r\n", "\n")));
+        var filledSubject = Restored(Gone(Replace(subject).ReplaceLineEndings(" ")).Trim(), cveValues, oneLine: true);
+        var filledBody = Restored(Lines(Replace((body ?? "").Replace("\r\n", "\n"))), cveValues, oneLine: false);
         var line = $"{Tlp.Label(marking)}: {Tlp.Meaning(marking)}";
         var placed = filledBody.Contains(TlpSlot, StringComparison.Ordinal);
         filledSubject = filledSubject.Replace(TlpSlot, Tlp.Label(marking), StringComparison.Ordinal);
@@ -570,6 +692,20 @@ public static partial class OutreachFill
 
     // Where {{tlp}} was, until the marking is known: a value filled in that happens to say "{{tlp}}" stays as it is.
     private const string TlpSlot = "\u0000tlp\u0000";
+
+    // Where a CVE's value goes, until the rest is filled (Fill's cveValues).
+    private static string CveSlot(int index) => "\u0000cve" + index.ToString(CultureInfo.InvariantCulture) + "\u0000";
+
+    [GeneratedRegex("\u0000cve(\\d+)\u0000", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex CveSlotPattern();
+
+    // The text with each CVE value put back where its slot is; on one line for a subject.
+    private static string Restored(string text, List<string> values, bool oneLine) => values.Count == 0 ? text
+        : CveSlotPattern().Replace(text, m =>
+        {
+            var value = values[int.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)];
+            return oneLine ? value.ReplaceLineEndings(" ") : value;
+        });
 
     // The body's lines with each line only an empty optional placeholder or a section's tags were on dropped, and the
     // gaps in the rest closed. A blank line that would then follow another blank line goes too: "a\n\n{{x?}}\n\nb" reads "a\n\nb", not "a\n\n\nb".
@@ -668,15 +804,78 @@ public static partial class OutreachFill
     private static List<string> CveIds(Article a) => [.. a.Cves.Select(c => c.CveId).Order(StringComparer.OrdinalIgnoreCase)];
 
     // "on CISA's KEV list[ since Nov 1, 2026][, due Nov 22, 2026][, used in ransomware]", for a CVE on it.
-    private static string? KevNote(CveRecord? r) => r is not { IsKev: true } ? null
-        : "on CISA's KEV list"
-          + (r.KevAddedDate is { } added ? " since " + Words.MonthDayYear(added) : "")
-          + (r.KevDueDate is { } due ? ", due " + Words.MonthDayYear(due) : "")
-          + (r.KevRansomware ? ", used in ransomware" : "");
+    private static string? KevNote(CveRecord? r) => r is not { IsKev: true } ? null : "on CISA's KEV list" + KevDetails(r, " since ");
+
+    // "[{since}Nov 1, 2026][, due Nov 22, 2026][, used in ransomware]": what CISA's KEV list says of a CVE on it.
+    private static string KevDetails(CveRecord r, string since) =>
+        (r.KevAddedDate is { } added ? since + Words.MonthDayYear(added) : "")
+        + (r.KevDueDate is { } due ? ", due " + Words.MonthDayYear(due) : "")
+        + (r.KevRansomware ? ", used in ransomware" : "");
 
     // "EPSS 94.1%", when TIDE knows it.
-    private static string? EpssNote(CveRecord? r) =>
-        r?.EpssScore is { } epss ? $"EPSS {(epss * 100).ToString("0.#", CultureInfo.InvariantCulture)}%" : null;
+    private static string? EpssNote(CveRecord? r) => r?.EpssScore is { } epss ? "EPSS " + Percent(epss) : null;
+
+    // A share as a percentage: 0.941 is "94.1%".
+    private static string Percent(decimal share) => (share * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+
+    // "9.8 critical", when the NVD has scored it.
+    private static string? CvssText(CveRecord? r) => r?.CvssScore is { } score
+        ? score.ToString("0.0", CultureInfo.InvariantCulture) + (string.IsNullOrWhiteSpace(r.CvssSeverity) ? "" : " " + r.CvssSeverity.Trim().ToLowerInvariant())
+        : null;
+
+    // "Ivanti Connect Secure", as far as TIDE knows the vendor and product.
+    private static string Made(CveRecord? r) =>
+        string.Join(" ", new[] { r?.Vendor, r?.Product }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+
+    // A percentile as people say it: 0.992 is "99th percentile".
+    private static string Percentile(decimal share)
+    {
+        var n = (int)Math.Floor(share * 100);
+        var suffix = (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+        return n.ToString(CultureInfo.InvariantCulture) + suffix + " percentile";
+    }
+
+    // CISA's SSVC exploitation as an email says it, with whose word it is.
+    private static string? Maturity(string? ssvc) => ssvc switch
+    {
+        CveParsers.SsvcActive => "Active exploitation (CISA SSVC)",
+        CveParsers.SsvcPoc => "Proof of concept public (CISA SSVC)",
+        CveParsers.SsvcNone => "None known (CISA SSVC)",
+        _ => null,
+    };
+
+    // A CVE's value for one of the block's placeholders, or null when TIDE has nothing for it. A CVE TIDE holds no record
+    // of (enrichment off, or not yet run for it) has its number and link only; one it holds says No for KEV and
+    // exploitation rather than nothing, as the KEV catalog is read whole each run.
+    private static string? CveValue(string name, string id, OutreachFacts f)
+    {
+        f.Cves.TryGetValue(id, out var r);
+        return name switch
+        {
+            "cve.id" => id,
+            "cve.link" => CveLink(id),
+            "cve.cvss" => CvssText(r),
+            "cve.epss" => r?.EpssScore is { } epss ? Percent(epss) : null,
+            "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Percentile(p) : null,
+            "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : "No",
+            "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
+            "cve.maturity" => Maturity(r?.SsvcExploitation),
+            "cve.product" => Made(r) is { Length: > 0 } made ? made : null,
+            "cve.description" => r?.Description?.ReplaceLineEndings(" ").Trim(),
+            _ => null,
+        };
+    }
+
+    // "Yes, per CISA's KEV list and the article", "No known exploitation" when TIDE has checked and nothing says so, or
+    // null when it hasn't (and the article doesn't say so).
+    private static string? Exploited(CveRecord? r, bool articleSays)
+    {
+        var per = new List<string>();
+        if (r is { IsKev: true }) per.Add("CISA's KEV list");
+        if (r?.SsvcExploitation == CveParsers.SsvcActive) per.Add("CISA's SSVC assessment");
+        if (articleSays) per.Add("the article");
+        return per.Count > 0 ? "Yes, per " + Words.List(per) : r is null ? null : "No known exploitation";
+    }
 
     // A paragraph a CVE, a blank line between:
     //   CVE-2026-1234: CVSS 9.8 critical; on CISA's KEV list since Nov 1, 2026, due Nov 22, 2026, used in ransomware; EPSS 94.1%
@@ -693,13 +892,9 @@ public static partial class OutreachFill
         {
             var lines = new List<string>();
             records.TryGetValue(id, out var r);
-            var cvss = r?.CvssScore is { } score
-                ? $"CVSS {score.ToString("0.0", CultureInfo.InvariantCulture)}" + (string.IsNullOrWhiteSpace(r.CvssSeverity) ? "" : " " + r.CvssSeverity.Trim().ToLowerInvariant())
-                : null;
-            var notes = new[] { cvss, KevNote(r), EpssNote(r) }.OfType<string>().ToList();
+            var notes = new[] { CvssText(r) is { } cvss ? "CVSS " + cvss : null, KevNote(r), EpssNote(r) }.OfType<string>().ToList();
             lines.Add(id + (notes.Count > 0 ? ": " + string.Join("; ", notes) : ""));
-            var made = string.Join(" ", new[] { r?.Vendor, r?.Product }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
-            if (made.Length > 0) lines.Add(made);
+            if (Made(r) is { Length: > 0 } made) lines.Add(made);
             if (!string.IsNullOrWhiteSpace(r?.Description)) lines.Add(r.Description.ReplaceLineEndings(" ").Trim());
             lines.Add(CveLink(id));
             paragraphs.Add(string.Join("\n", lines));

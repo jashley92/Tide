@@ -101,8 +101,112 @@ public class OutreachFillTests
         FluentActions.Invoking(() => OutreachFill.Check(text)).Should().Throw<ArgumentException>().WithMessage(message);
 
     [Fact]
-    public void EveryPlaceholderListed_IsOneTheCheckAccepts() =>
-        OutreachFill.All.Should().AllSatisfy(p => FluentActions.Invoking(() => OutreachFill.Check(p.Written)).Should().NotThrow());
+    public void EveryPlaceholderListed_IsOneTheCheckAccepts_ACvesInsideTheBlock_AndTheBlocksStartingLayoutToo() =>
+        OutreachFill.All.Should().AllSatisfy(p => FluentActions.Invoking(() => OutreachFill.Check(
+            p.Block ?? (p.InBlock ? "{{#cve}}" + p.Written + "{{/cve}}" : p.Written))).Should().NotThrow());
+
+    // --- the CVE block -------------------------------------------------------------------------------------------------
+
+    [Theory]
+    [InlineData("{{cve.epss}}", "{{cve.epss}} is about one CVE: put it inside {{#cve}} … {{/cve}}, which repeats for each of the article's CVEs.")]
+    [InlineData("{{#cve}}{{cve.id}}{{/cve}} {{cve.kev}}", "{{cve.kev}} is about one CVE*")]
+    [InlineData("{{cve}}", "{{cve}} isn't filled itself: {{#cve}} … {{/cve}} repeats what's between them for each CVE*")]
+    [InlineData("{{#cve.kev}}KEV{{/cve.kev}}", "{{#cve.kev}} can't start a section: {{cve.kev}} goes inside {{#cve}}, and a section can't hold another. Write {{cve.kev|text}}*")]
+    [InlineData("{{#cve}}{{#article.cves}}x{{/article.cves}}{{/cve}}", "{{#article.cves}} is inside {{#cve}}*")]
+    [InlineData("{{#cve:x}}{{/cve:x}}", "{{#cve:x}} takes nothing after a colon: write {{#cve}}.")]
+    [InlineData("{{#cve}}{{cve.epsss}}{{/cve}}", "{{cve.epsss}} isn't a placeholder TIDE fills. Did you mean {{cve.epss}}?")]
+    [InlineData("{{#cve}}{{cve.id}}", "{{#cve}} is never closed*")]
+    public void Check_RefusesACvesPlaceholderOutsideTheBlock_AndABlockWrittenWrong(string text, string message) =>
+        FluentActions.Invoking(() => OutreachFill.Check(text)).Should().Throw<ArgumentException>().WithMessage(message);
+
+    private static readonly CveRecord Known = new()
+    {
+        CveId = "CVE-2026-1234", CvssScore = 9.8m, CvssSeverity = "CRITICAL", IsKev = true, KevAddedDate = new(2026, 11, 1),
+        KevDueDate = new(2026, 11, 22), KevRansomware = true, EpssScore = 0.941m, EpssPercentile = 0.9921m, SsvcExploitation = "active",
+        Vendor = "Ivanti", Product = "Connect Secure", Description = "A pre-auth flaw\nin the gateway.",
+    };
+
+    [Fact]
+    public void TheCveBlock_RepeatsForEachCve_InOrder_WithWhatTideKnowsOfThatOne_AndTheTextForWhatItDoesnt()
+    {
+        var facts = Facts(Article(TlpLevel.Green), TlpLevel.Green) with { Cves = new Dictionary<string, CveRecord> { [Known.CveId] = Known } };
+        var body = "Affected:\n\n{{#cve}}\n{{cve.id}}: CVSS {{cve.cvss|not yet scored}} ({{cve.product?}})\n"
+            + "EPSS: {{cve.epss|not yet scored}}, {{cve.epss-percentile|unranked}}\nOn CISA's KEV list: {{cve.kev|not yet checked}}\n"
+            + "Known exploited: {{cve.exploited|not yet checked}}\nExploit maturity: {{cve.maturity|not assessed}}\n{{cve.description?}}\n{{cve.link}}\n\n{{/cve}}\nThanks";
+        var d = OutreachFill.Fill("x", body, facts);
+
+        d.Body.Should().Be("TLP:GREEN: Limited disclosure: may be shared within the community, not publicly.\n\nAffected:\n\n"
+            + "CVE-2026-0002: CVSS not yet scored ()\nEPSS: not yet scored, unranked\nOn CISA's KEV list: not yet checked\n"
+            + "Known exploited: not yet checked\nExploit maturity: not assessed\nhttps://nvd.nist.gov/vuln/detail/CVE-2026-0002\n\n"
+            + "CVE-2026-1234: CVSS 9.8 critical (Ivanti Connect Secure)\nEPSS: 94.1%, 99th percentile\n"
+            + "On CISA's KEV list: Yes, since Nov 1, 2026, due Nov 22, 2026, used in ransomware\n"
+            + "Known exploited: Yes, per CISA's KEV list and CISA's SSVC assessment\nExploit maturity: Active exploitation (CISA SSVC)\n"
+            + "A pre-auth flaw in the gateway.\nhttps://nvd.nist.gov/vuln/detail/CVE-2026-1234\n\nThanks\n",
+            "a CVE TIDE holds no record of has its number and link; the blank line before {{/cve}} spaces them");
+        d.Marking.Should().Be(TlpLevel.Green, "the CVEs carry the article's marking");
+        d.Unfilled.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void TheCveBlock_SaysNo_ForACveTideHasCheckedAndNothingSaysIsExploited_AndCountsTheArticlesTag()
+    {
+        var quiet = new CveRecord { CveId = "CVE-2026-0002", EpssScore = 0.012m, EpssPercentile = 0.41m, SsvcExploitation = "poc" };
+        var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [quiet.CveId] = quiet } };
+        const string body = "{{#cve}}{{cve.id}}\n{{cve.kev?}}\n{{cve.exploited?}}\n{{cve.maturity?}}\n{{cve.epss-percentile?}}\n{{/cve}}";
+
+        OutreachFill.Fill("x", body, facts).Body.Should().EndWith(
+            "\n\nCVE-2026-0002\nNo\nNo known exploitation\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\n",
+            "the CVE with no record has none of these, and their lines go");
+        OutreachFill.Fill("x", body, facts with { ArticleSaysExploited = true }).Body.Should().EndWith(
+            "\n\nCVE-2026-0002\nNo\nYes, per the article\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\nYes, per the article\n");
+    }
+
+    [Fact]
+    public void TheCveBlock_WritesItsElse_WhenTheArticleHasNoCves_OrTheCeilingLeavesTheArticleOut_AndSaysSo()
+    {
+        const string body = "Hello\n\n{{#cve}}\n{{cve.id}}\n{{else}}\nNo CVE has been assigned yet.\n{{/cve}}\n\nThanks";
+        var noCves = Article();
+        noCves.Cves = [];
+        var none = OutreachFill.Fill("x", body, Facts(noCves, TlpLevel.Clear));
+        none.Body.Should().EndWith("\n\nHello\n\nNo CVE has been assigned yet.\n\nThanks\n");
+        none.LeftOut.Should().BeEmpty();
+
+        var above = OutreachFill.Fill("x", body, Facts(Article(TlpLevel.Amber), TlpLevel.Green));
+        above.Body.Should().EndWith("\n\nHello\n\nNo CVE has been assigned yet.\n\nThanks\n");
+        above.Marking.Should().Be(TlpLevel.Clear, "nothing marked was filled in");
+        above.LeftOut.Should().ContainSingle().Which.Should().StartWith("The article is TLP:AMBER, above this template's TLP:GREEN");
+
+        OutreachFill.Fill("x", "A\n{{#cve}}\n{{cve.id}}\n{{/cve}}\nB", Facts(noCves, TlpLevel.Clear)).Body
+            .Should().EndWith("\n\nA\nB\n", "with no else, the block goes, tags and all");
+    }
+
+    [Fact]
+    public void TheCveBlock_MarksWhatItCantFill_AndNeverReadsAValuesBracesAsAPlaceholder()
+    {
+        var ssti = new CveRecord { CveId = "CVE-2026-1234", Description = "Template injection: {{7*7}} and {{article.title}} are evaluated." };
+        var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [ssti.CveId] = ssti } };
+        var d = OutreachFill.Fill("{{#cve}}{{cve.id}} {{/cve}}", "{{#cve}}\n{{cve.id}}: {{cve.maturity}}\n{{cve.description?}}\n{{/cve}}\nFor {{product.name}}", facts);
+
+        d.Subject.Should().Be("CVE-2026-0002 CVE-2026-1234", "a block works on one line too");
+        d.Body.Should().Contain("CVE-2026-0002: [[cve.maturity: nothing to fill]]\nCVE-2026-1234: [[cve.maturity: nothing to fill]]\n"
+            + "Template injection: {{7*7}} and {{article.title}} are evaluated.\nFor Edge VPN\n");
+        d.Unfilled.Should().Equal("{{cve.maturity}}");
+        OutreachFill.HasMarker(d.Body).Should().BeTrue("the send is held back until it's dealt with");
+    }
+
+    [Theory]
+    [InlineData(0.9921, "99th percentile")]
+    [InlineData(0.011, "1st percentile")]
+    [InlineData(0.112, "11th percentile")]
+    [InlineData(0.223, "22nd percentile")]
+    [InlineData(0.635, "63rd percentile")]
+    [InlineData(0.0, "0th percentile")]
+    public void TheEpssPercentile_ReadsAsPeopleSayIt(double percentile, string said)
+    {
+        var r = new CveRecord { CveId = "CVE-2026-1234", EpssScore = 0.5m, EpssPercentile = (decimal)percentile };
+        var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [r.CveId] = r } };
+        OutreachFill.Fill("{{#cve}}{{cve.epss-percentile?}}{{/cve}}", "x", facts).Subject.Should().Be(said);
+    }
 
     [Fact]
     public void TodayPlusDays_CountsBusinessDays_SkippingWeekendsAndHolidays()

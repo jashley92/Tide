@@ -1872,6 +1872,13 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<DateTimeOffset?>("SsvcCheckedAtUtc")
+                        .HasColumnType("datetimeoffset");
+
+                    b.Property<string>("SsvcExploitation")
+                        .HasMaxLength(16)
+                        .HasColumnType("nvarchar(16)");
+
                     b.Property<string>("Vendor")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");

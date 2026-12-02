@@ -54,7 +54,7 @@ public static partial class LibraryFills
 
     // What a section, a closing ? or |text adds to the placeholder's description.
     private static string Note(OutreachToken t) =>
-        t.Kind == OutreachTokenKind.Open ? " Its section shows only when there's something to fill."
+        t.Kind == OutreachTokenKind.Open ? t.Name == OutreachFill.CveBlockName ? "" : " Its section shows only when there's something to fill."
         : t.Optional ? " Left out when there's nothing to fill."
         : t.Fallback is { } instead ? $" \"{instead.Trim()}\" when there's nothing to fill."
         : "";

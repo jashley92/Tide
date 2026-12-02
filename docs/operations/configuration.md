@@ -322,12 +322,14 @@ to.` (or link-local, private, reserved) on **Test** and as its last result.
 
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
-| `Cve:Enabled` | `false` | Scheduled KEV, EPSS and NVD refresh. | In app: **Sources** | At once |
-| `Cve:RefreshHours` | `24` | 1 to 168. EPSS refreshes this often; NVD weekly. | In app: **Sources** | At once |
+| `Cve:Enabled` | `false` | Scheduled KEV, EPSS, NVD and CISA SSVC (CVE.org) refresh. | In app: **Sources** | At once |
+| `Cve:RefreshHours` | `24` | 1 to 168. EPSS refreshes this often; NVD and CVE.org weekly. | In app: **Sources** | At once |
 | `Cve:NvdApiKey` | blank | Secret. Set as `Cve__NvdApiKey`. Raises NVD's rate limit tenfold. | Server (environment) | Recycle |
 | `Cve:NvdUrl` | `https://services.nvd.nist.gov/rest/json/cves/2.0` | An address, or an internal mirror. | Server | Next run |
 | `Cve:EpssUrl` | `https://api.first.org/data/v1/epss` | As above. | Server | Next run |
 | `Cve:KevUrl` | `https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json` | As above. | Server | Next run |
+| `Cve:CveOrgUrl` | `https://cveawg.mitre.org/api/cve` | As above. CVE.org's record API, read for CISA's SSVC exploitation (none, PoC or active); the CVE id is added as a path segment. | Server | Next run |
+| `Cve:MaxSsvcPerRun` | `100` | Clamped to 0 to 1,000. CVE records read from CVE.org in one scheduled run, missing first, then those older than 7 days. A refresh by hand reads fewer. A CVE CVE.org has no record of (404) is marked checked; any other failure stops that part for the run. | Server | Next run |
 | `Cve:MaxNvdPerRun` | `40` | Clamped to 0 to 500. NVD lookups in one scheduled run. A refresh by hand makes fewer. | Server | Next run |
 | `Cve:NvdDelayMs` | blank | Milliseconds between NVD requests. Blank uses 6,500 without a key, 700 with one. Not in `appsettings.json`. | Server | Next run |
 | `Cve:NvdTimeoutSeconds` | `60` | Clamped to 10 to 180. How long one NVD request may take; NVD's API is often slow, so it has this limit rather than `Intake:TimeoutSeconds`. A request that times out, or that NVD answers with a 5xx or 429, is tried twice more (after 10 s and 30 s, or NVD's `Retry-After` up to 2 minutes) before the run stops asking NVD. | Server | Next run |

@@ -220,7 +220,7 @@ public sealed class DatabaseInitializer(
             new() { Type = IndicatorType.IpAddress, Value = "203.0.113.45" },
             new() { Type = IndicatorType.Domain, Value = "update-check.example.net" },
         ]);
-        foreach (var key in new[] { "actively-exploited", "zero-day" })
+        foreach (var key in new[] { OutreachFill.ExploitedTagKey, "zero-day" })
             if (Tag(key) is var id && id != Guid.Empty) vpn.Tags.Add(new() { TagId = id });
 
         var phish = new Article

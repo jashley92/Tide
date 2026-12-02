@@ -17,6 +17,17 @@
             the whole section goes, heading and all.</dd>
     </dl>
 </details>
+<details class="tide-outreach-help small mt-1">
+    <summary>A block for each CVE</summary>
+    <dl class="tide-outreach-placeholders mt-2">
+        <dt class="tide-data">{{#cve}} … {{else}} … {{/cve}}</dt>
+        <dd>What's before {{else}} is written once for each of the article's CVEs, with {{cve.id}}, {{cve.epss}},
+            {{cve.kev}}, {{cve.exploited}}, {{cve.maturity}} and the other cve. placeholders filled from that CVE. What's
+            after it is written when the article has none. A blank line before {{/cve}} puts one between the CVEs.</dd>
+        <dt class="tide-data">{{cve.maturity|not assessed}}</dt>
+        <dd>Facts TIDE may not have yet (EPSS, KEV, CISA's SSVC) take text for when they're empty, or ? to drop them.</dd>
+    </dl>
+</details>
 
 @code {
     [Parameter, EditorRequired] public string Id { get; set; } = "";

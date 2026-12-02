@@ -16,7 +16,7 @@ function Get-TideServerSettingPaths {
         'Email:SmtpUsername', 'Email:SmtpUseDefaultCredentials', 'Email:SmtpTimeoutSeconds',
         'Intake:Proxy', 'Intake:AllowPrivateNetworks', 'Intake:TimeoutSeconds', 'Intake:MaxResponseKB',
         'Webhooks:AllowPrivateNetworks',
-        'Cve:NvdUrl', 'Cve:EpssUrl', 'Cve:KevUrl', 'Cve:MaxNvdPerRun', 'Cve:NvdTimeoutSeconds',
+        'Cve:NvdUrl', 'Cve:EpssUrl', 'Cve:KevUrl', 'Cve:MaxNvdPerRun', 'Cve:NvdTimeoutSeconds', 'Cve:CveOrgUrl', 'Cve:MaxSsvcPerRun',
         'Updates:Repository')
 }
 

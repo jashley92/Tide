@@ -193,9 +193,13 @@ public sealed class OutreachService(IAppDbContextFactory dbs, ICurrentUser user,
         // Only what the ceiling lets through is merged, as a hunt merges the article's indicators and the action's own.
         var indicators = ActionService.HuntIndicators(cut.Article is null ? [] : a.Article!.Indicators, cut.OwnIndicators ? a.Indicators : []);
 
-        var cveIds = uses(OutreachFill.CvesDetailedName) ? cut.Article?.Article.Cves.Select(c => c.CveId).ToList() ?? [] : [];
+        var block = uses(OutreachFill.CveBlockName);
+        var cveIds = block || uses(OutreachFill.CvesDetailedName) ? cut.Article?.Article.Cves.Select(c => c.CveId).ToList() ?? [] : [];
         var cves = cveIds.Count == 0 ? new Dictionary<string, CveRecord>()
             : await db.CveRecords.AsNoTracking().Where(c => cveIds.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, StringComparer.OrdinalIgnoreCase, ct);
+        var articleId = cut.Article?.Article.Id;
+        var saysExploited = block && cveIds.Count > 0 && await db.ArticleTags.AsNoTracking()
+            .AnyAsync(t => t.ArticleId == articleId && t.Tag!.Key == OutreachFill.ExploitedTagKey, ct);
         List<string> links = [];
         if (cut.Article is { } kept && uses(OutreachFill.OtherLinksName))
         {
@@ -219,6 +223,7 @@ public sealed class OutreachService(IAppDbContextFactory dbs, ICurrentUser user,
             FromArticle = a.Article is not null,
             Article = cut.Article,
             Cves = cves,
+            ArticleSaysExploited = saysExploited,
             ArticleLinks = links,
             Indicators = indicators,
             IndicatorsTlp = cut.IndicatorsTlp,

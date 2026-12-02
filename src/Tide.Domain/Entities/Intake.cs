@@ -219,7 +219,17 @@ public class CveRecord
     public string? Vendor { get; set; }
     public string? Product { get; set; }
 
+    /// <summary>CISA's SSVC "Exploitation" for it, from its CVE record (CVE.org): "none", "poc" or "active"; null when
+    /// CISA hasn't assessed it.</summary>
+    public string? SsvcExploitation { get; set; }
+
+    /// <summary>The longest <see cref="SsvcExploitation"/> is kept.</summary>
+    public const int MaxSsvcExploitation = 16;
+
     public DateTimeOffset? NvdCheckedAtUtc { get; set; }
     public DateTimeOffset? EpssCheckedAtUtc { get; set; }
     public DateTimeOffset? KevCheckedAtUtc { get; set; }
+
+    /// <summary>When its CVE record was last read for <see cref="SsvcExploitation"/>.</summary>
+    public DateTimeOffset? SsvcCheckedAtUtc { get; set; }
 }

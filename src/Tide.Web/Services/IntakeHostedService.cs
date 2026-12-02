@@ -90,7 +90,7 @@ public sealed class IntakeHostedService(IServiceScopeFactory scopes, ChangeFeed 
                 jobs.Started(JobMonitor.CveRefresh, at);
             }, ct);
             if (run is { Error: { } error }) jobs.Failed(JobMonitor.CveRefresh, started, error);
-            else if (run is not null) jobs.Succeeded(JobMonitor.CveRefresh, started, $"KEV {run.Kev}, EPSS {run.Epss}, NVD {run.Nvd}");
+            else if (run is not null) jobs.Succeeded(JobMonitor.CveRefresh, started, $"KEV {run.Kev}, EPSS {run.Epss}, NVD {run.Nvd}, CVE.org {run.Ssvc}");
             var last = jobs.Get(JobMonitor.CveRefresh).LastFinishedUtc;
             jobs.Scheduled(JobMonitor.CveRefresh, o.Enabled, o.Enabled ? (last ?? started) + CveInterval(o) : null, CveInterval(o));
         }

@@ -191,7 +191,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         (await Saved(OperationalSettings.CveRefreshHours)).Should().BeNull();
     }
 
-    // The last run's error read as part of its summary: "2 from NVD.NVD: services.nvd.nist.gov didn't answer…".
+    // The last run's error read as part of its summary: "2 from NVD, 0 from CVE.org.NVD: services.nvd.nist.gov didn't answer…".
     [Fact]
     public async Task Sources_TheLastCveRun_SetsItsErrorApartFromItsSummary()
     {
@@ -201,7 +201,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         try
         {
             await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
-            (await r.Html()).Should().Contain("2 from NVD. <span class=\"text-danger\">NVD: services.nvd.nist.gov");
+            (await r.Html()).Should().Contain("2 from NVD, 0 from CVE.org. <span class=\"text-danger\">NVD: services.nvd.nist.gov");
         }
         finally { log.Last = before; }
     }

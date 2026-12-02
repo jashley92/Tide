@@ -4,7 +4,8 @@
 // [{ n: name, d: what it becomes, s: whether a section can be about it }]), its boxes ([data-oi-target]) take
 // placeholders two ways:
 //   - The Insert menu's buttons: [data-oi-insert] puts its text where the cursor was in the box last used (the body
-//     when none was); [data-oi-section] wraps what was selected in that placeholder's section, or starts one round it.
+//     when none was); [data-oi-section] wraps what was selected in that placeholder's section, or starts one round it
+//     (round [data-oi-inner] when it has one: a block's first placeholder).
 //     What went in is brought into view and flashes, so the eye finds it.
 //   - Typing "{{" (or "{{#", "{{/") opens a list of the names that match what follows, just under the "{{" being typed
 //     ([data-oi-list-for]), or over it when there's no room below. Up and Down move through it, Enter or Tab writes the
@@ -57,11 +58,11 @@
 
     // A section round the selection, or round the placeholder itself when nothing is selected. In the body its tags go on
     // lines of their own, with an {{else}} line to fill or delete; in the subject, inline.
-    function section(state, name, inline) {
+    function section(state, name, inline, empty) {
         var t = state.text, s = state.start, e = state.end;
         var inner = t.slice(s, e), trailing = '';
         if (inner.slice(-1) === '\n') { inner = inner.slice(0, -1); trailing = '\n'; }
-        if (!inner.trim()) inner = '{{' + name + '}}';
+        if (!inner.trim()) inner = empty || '{{' + name + '}}';
         var open = '{{#' + name + '}}', close = '{{/' + name + '}}';
         if (inline) {
             var piece = open + inner + close;
@@ -220,7 +221,7 @@
         if (!el) return;
         var state = stateOf(el, el.__oiSel);
         var edit = btn.hasAttribute('data-oi-section')
-            ? section(state, btn.getAttribute('data-oi-section'), inline(el))
+            ? section(state, btn.getAttribute('data-oi-section'), inline(el), btn.getAttribute('data-oi-inner'))
             : insert(state, btn.getAttribute('data-oi-insert'));
         // The browser would scroll to the cursor as the text goes in, while the menu above is still open, and overshoot
         // once it closes: the page stays put, and flash() scrolls once the menu has gone.
@@ -292,7 +293,8 @@
         if (!form || !list) return;
         var found = suggest(stateOf(el));
         // A section's tag ("{{#", "{{/") takes only a name a section can be about.
-        var names = found && found.sign ? namesOf(form).filter(function (p) { return p.s; }) : namesOf(form);
+        // A block's name only starts or ends one, never stands alone.
+        var names = namesOf(form).filter(function (p) { return found && found.sign ? p.s : !p.b; });
         var shown = found ? matches(names, found.query) : [];
         if (!found || !shown.length) { close(el); return; }
         el.__oiFound = found;

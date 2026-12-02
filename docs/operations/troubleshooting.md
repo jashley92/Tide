@@ -357,10 +357,10 @@ jobs. Run it there." on such a server.
 ### CVE chips are missing or stale
 
 - **Cause:** `Cve:Enabled` is off; the run hasn't come due (`Cve:RefreshHours`); NVD is slow without a key (one lookup
-  per 6.5 seconds, `MaxNvdPerRun` a run, so a large backlog takes several runs); or a service failed. KEV, EPSS and NVD
-  fail independently and the run keeps what it got. An NVD request that times out (`Cve:NvdTimeoutSeconds`, 60) or is
+  per 6.5 seconds, `MaxNvdPerRun` a run, so a large backlog takes several runs); or a service failed. KEV, EPSS, NVD and
+  CVE.org fail independently and the run keeps what it got. An NVD request that times out (`Cve:NvdTimeoutSeconds`, 60) or is
   answered 5xx or 429 is tried twice more before the run stops asking NVD; the error then ends "(3 tries)".
-- **Where to look:** **Sources** shows the last run: counts "KEV n, EPSS n, NVD n" and the first error ("KEV: …",
+- **Where to look:** **Sources** shows the last run: counts "KEV n, EPSS n, NVD n, CVE.org n" and the first error ("KEV: …",
   "EPSS: …", "NVD (CVE-…): …"). Diagnostics' "Refreshing the CVE data" job; the log's "Refreshing the CVE data
   failed".
 - **Fix:** turn it on; set `Cve__NvdApiKey`; check the proxy; for a mirror on a private address, set

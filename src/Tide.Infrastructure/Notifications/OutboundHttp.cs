@@ -98,7 +98,8 @@ public sealed class OutboundHttp : IOutboundHttp, IDisposable
                 if (busy) _circuit.Failed(target);
                 else _circuit.Succeeded(target);
                 return new HttpFetch(FetchStatus.Failed, Error: $"The server answered HTTP {(int)response.StatusCode} {response.ReasonPhrase}.",
-                    Retryable: busy, RetryAfter: busy && response.Headers.RetryAfter is { } after ? after.Delta ?? after.Date - DateTimeOffset.UtcNow : null);
+                    Retryable: busy, RetryAfter: busy && response.Headers.RetryAfter is { } after ? after.Delta ?? after.Date - DateTimeOffset.UtcNow : null,
+                    StatusCode: (int)response.StatusCode);
             }
             var max = Math.Max(64, o.MaxResponseKB) * 1024L;
             if (response.Content.Headers.ContentLength is > 0 and var length && length > max)

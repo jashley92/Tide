@@ -429,8 +429,9 @@
 
 <section class="tide-card" aria-labelledby="cve-title">
     <h2 id="cve-title"><span class="bi bi-shield-exclamation" aria-hidden="true"></span> CVE enrichment</h2>
-    <p class="small tide-muted">CVSS from NVD, the EPSS exploit-prediction score from FIRST, and CISA's known exploited list, for the CVEs on articles and recent
-        feed items. KEV and EPSS are refreshed on the interval below, NVD weekly@(string.IsNullOrWhiteSpace(Cves.Options.NvdApiKey) ? "; NVD without an API key is slow (one CVE every 6.5 seconds)" : "").
+    <p class="small tide-muted">CVSS from NVD, the EPSS exploit-prediction score from FIRST, CISA's known exploited list, and CISA's SSVC exploitation
+        (none, PoC or active) from each CVE's record on CVE.org, for the CVEs on articles and recent feed items. KEV and EPSS are refreshed on the
+        interval below, NVD and CVE.org weekly@(string.IsNullOrWhiteSpace(Cves.Options.NvdApiKey) ? "; NVD without an API key is slow (one CVE every 6.5 seconds)" : "").
         The addresses and the NVD key are set on the server.</p>
     <div class="row g-3 align-items-end mb-2">
         <div class="col-md-4">
@@ -453,7 +454,7 @@
     }
     @if (Cves.LastRun is { } run)
     {
-        <p class="small">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
+        <p class="small">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD, @run.Ssvc from CVE.org.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
     }
     <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == "refresh")" @onclick="Refresh"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Refresh now</button>
 </section>
@@ -910,7 +911,7 @@
         {
             var run = await Cves.EnrichNowAsync();
             if (run is null) Toasts.Show("A refresh is already running.");
-            else if (run.Error is null) Toasts.Show($"CVE data refreshed: {run.Kev} on KEV, {run.Epss} EPSS, {run.Nvd} NVD.");
+            else if (run.Error is null) Toasts.Show($"CVE data refreshed: {run.Kev} on KEV, {run.Epss} EPSS, {run.Nvd} NVD, {run.Ssvc} CVE.org.");
             else Toasts.Error(run.Error);
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }

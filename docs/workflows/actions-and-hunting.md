@@ -605,6 +605,19 @@ marked by the setting `Data:StarterOutreachTemplates`, as the starter saved quer
 | Indicators | `indicators` (every indicator on the article and action, defanged), `indicators:domain` and the like (one `HuntValueKind`) |
 | Product | `product.name`, `product.versions`, `product.team`, `product.contact` |
 | Action and sender | `action.number`, `action.link` (needs `App:BaseUrl`), `action.due`, `sender.name`, `sender.team`, `today`, `today:+N` and `today:-N` (N business days after or before today, 1 to 60, skipping weekends and holidays: "reply by {{today:+2}}", "since {{today:-2}}"), `tlp` |
+| Each CVE (inside `{{#cve}} … {{/cve}}`) | `cve.id`, `cve.link` (its NVD page), `cve.cvss` ("9.8 critical"), `cve.epss` ("94.1%"), `cve.epss-percentile` ("99th percentile"), `cve.kev` ("Yes, since Nov 1, 2026, due Nov 22, 2026, used in ransomware", or "No"), `cve.exploited` ("Yes, per CISA's KEV list and the article", or "No known exploitation"), `cve.maturity` (CISA's SSVC exploitation: "Active exploitation", "Proof of concept public" or "None known", each with "(CISA SSVC)"), `cve.product`, `cve.description` |
+
+**The CVE block.** `{{#cve}} … {{else}} … {{/cve}}` writes what's before `{{else}}` once for each of the article's CVEs, in
+number order, with its `cve.` placeholders filled from that CVE's record (`CveRecord`); the other placeholders inside are
+filled as anywhere else. With no CVEs, or the article above the ceiling, it writes what's after `{{else}}` (or nothing).
+A tag alone on its line takes the line with it, once; a blank line before `{{/cve}}` puts one between the CVEs. A CVE
+TIDE holds no record of (enrichment off, or not yet run for it) has its number and link only, so the starting layout
+*Insert placeholder* puts in gives each other fact text for when it's empty (`{{cve.maturity|not assessed}}`). A CVE it
+holds a record of says No for KEV (the catalog is read whole each run) and "No known exploitation" when nothing says it's
+exploited. `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
+exploited* scorecard tag (key `actively-exploited`). The CVEs carry the article's marking. A value is put in after the
+rest is filled, so a description quoting braces (`{{7*7}}`) is never read as a placeholder. `OutreachFill.Check` refuses
+a `cve.` placeholder outside the block, `{{cve}}` on its own, and a section on a `cve.` placeholder (sections don't nest).
 
 Any placeholder but `tlp` can be made optional with a closing `?` (`{{article.other-links?}}`, `{{indicators:domain?}}`).
 With nothing to fill, or held back by the ceiling, an optional one is dropped rather than left as a `[[…]]` marker: its

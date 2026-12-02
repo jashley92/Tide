@@ -888,6 +888,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.EpssPercentile).HasPrecision(8, 5);
             e.Property(x => x.Vendor).HasMaxLength(200);
             e.Property(x => x.Product).HasMaxLength(200);
+            e.Property(x => x.SsvcExploitation).HasMaxLength(CveRecord.MaxSsvcExploitation);
             e.HasIndex(x => x.IsKev);
         });
 

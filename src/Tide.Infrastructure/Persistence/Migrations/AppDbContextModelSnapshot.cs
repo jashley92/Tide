@@ -1867,6 +1867,13 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("SsvcCheckedAtUtc")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("SsvcExploitation")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Vendor")
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
