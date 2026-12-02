@@ -9,6 +9,11 @@ public static class Words
     /// unless there's exactly one.</summary>
     public static string Plural(int n, string one, string? many = null) => $"{n} {(n == 1 ? one : many ?? one + "s")}";
 
+    /// <summary>"a", "a and b", "a, b and c": <paramref name="items"/> as a list in a sentence, joined with
+    /// <paramref name="and"/>.</summary>
+    public static string List(IReadOnlyList<string> items, string and = "and") =>
+        items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + $" {and} " + items[^1];
+
     /// <summary>"An" before <paramref name="word"/> when it starts with a vowel, else "A", to start a sentence ("An Outreach
     /// action", "A Block action"). By the letter, not the sound, which is right for the names it's used with.</summary>
     public static string AOrAn(string word) => word.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(word[0])) ? "An" : "A";

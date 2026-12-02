@@ -52,16 +52,16 @@ public class AnswerJsonPasteTests(TideApp app) : IClassFixture<TideApp>
         var html = await pane.Html();
         pane.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should().BeEmpty("the trouble is shown under the box, not in a toast");
         html.Should().Contain("The answer isn&#x27;t valid JSON. Line 2, column 34: a quote mark inside a text ends the text early")
-            .And.Contain("<mark class=\"tide-oi-gap\">&quot;</mark>patch now")
+            .And.Contain("<mark class=\"tide-answer-mark\">&quot;</mark>patch now")
             .And.Contain($"data-oi-select=\"draft-answer\" data-oi-from=\"{answer.IndexOf("\"patch", StringComparison.Ordinal)}\" data-oi-text=\"&quot;\">Show where</button>")
             .And.Contain(">Fix the quotes</button>");
         html.Should().NotContain("Suggestions</h3>", "nothing was checked");
 
         var fault = (AnswerJsonFault)Field(pane.Component, "_answerFault")!;
-        await Press(pane, c => { c.FixAnswer((fault.Repaired!, fault.RepairNote!)); return Task.CompletedTask; });
+        await Press(pane, c => { c.FixAnswer((fault.Repair!.Answer, fault.Repair.Note)); return Task.CompletedTask; });
         html = await pane.Html();
         html.Should().Contain("Escaped 2 quote marks, on line 2. Check the answer again.").And.NotContain("Fix the quotes");
-        Field(pane.Component, "_answer").Should().Be(fault.Repaired);
+        Field(pane.Component, "_answer").Should().Be(fault.Repair!.Answer);
 
         await Press(pane, c => c.CheckPasted());
         (await pane.Html()).Should().Contain("Suggestions</h3>").And.Contain("The vendor said &quot;patch now&quot; on Monday.").And.NotContain("isn&#x27;t valid JSON");

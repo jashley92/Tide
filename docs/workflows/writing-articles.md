@@ -369,9 +369,12 @@ AMBER; the "based on" line says when they stayed behind.
 - what the article already has isn't offered again;
 - an answer that isn't the JSON asked for is refused. A pasted one that isn't valid JSON (`AnswerJson`) says, under the
   box, the line and column where it breaks and why, shows that line with the spot marked, and offers *Show where*,
-  which selects and flashes it in the box. When the trouble is quote marks or line breaks written raw inside a text
-  (the usual one: the tool wrote `"` where it meant `\"`), *Fix the quotes* escapes them and says what changed, for the
-  analyst to check again. The copied prompt asks for `\"` and `\n` inside strings, and for the JSON alone. Reports'
+  which selects and flashes it in the box. When the trouble is something TIDE can put right with certainty, a button
+  does it and says what changed, for the analyst to check again: quote marks written raw inside a text (the usual one:
+  the tool wrote `"` where it meant `\"`; *Fix the quotes*), line breaks, tabs or backslashes written raw (a Windows
+  path such as `C:\temp\x.dll` is escaped whole; *Fix the escaping*), and curly quote marks round a name or text
+  (*Straighten the quotes*). More after the object ends (a brace too many, or two answers pasted) is named as such,
+  for the analyst to delete. Comments and trailing commas, which some tools add anyway, are let pass. The copied prompt asks for `\"` and `\n` inside strings, and for the JSON alone. Reports'
   *Draft an assessment* and the title slide line's paste box do the same.
 
 The `[1] [3]` citation markers are for the editor only; they never reach the emails. Each suggestion goes into the form
