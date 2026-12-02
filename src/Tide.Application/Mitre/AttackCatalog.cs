@@ -5,7 +5,7 @@ using Tide.Domain.Enums;
 namespace Tide.Application.Mitre;
 
 /// <summary>
-/// The embedded MITRE ATT&amp;CK Enterprise catalog (v19.1), loaded once from a generated JSON
+/// The embedded MITRE ATT&amp;CK Enterprise catalog (v20.1), loaded once from a generated JSON
 /// resource. Backs the technique picker: exact-id lookup (<see cref="Find"/>) and a ranked
 /// type-ahead (<see cref="Search"/>). Pure reference data — no DB, no network (the app is
 /// on-prem / air-gapped); refresh by regenerating <c>Mitre/attack-techniques.json</c>.
@@ -16,7 +16,7 @@ public sealed record RetiredTechnique(string Id, string Name, AttackTechnique? R
 public static class AttackCatalog
 {
     /// <summary>The ATT&amp;CK version the embedded catalog was generated from.</summary>
-    public const string Version = "v19.1";
+    public const string Version = "v20.1";
 
     private static readonly Lazy<ImmutableArray<AttackTechnique>> _all = new(Load);
     private static readonly Lazy<Dictionary<string, RetiredTechnique>> _retired = new(LoadRetired);
@@ -29,7 +29,7 @@ public static class AttackCatalog
     public static RetiredTechnique? Retired(string? techniqueId) =>
         string.IsNullOrWhiteSpace(techniqueId) ? null : _retired.Value.GetValueOrDefault(techniqueId.Trim());
 
-    /// <summary>"T1574.002 (DLL Side-Loading) is no longer in ATT&amp;CK v19.1: it was replaced by T1574.001 DLL.", or that
+    /// <summary>"T1574.002 (DLL Side-Loading) is no longer in ATT&amp;CK v20.1: it was replaced by T1574.001 DLL.", or that
     /// it was deprecated. The version is the catalogue's, not when the change happened (ATT&amp;CK may have retired it
     /// several versions earlier), and it says "replaced" because a revocation isn't always a merge.</summary>
     public static string RetiredText(RetiredTechnique r) => r.ReplacedBy is { } by
