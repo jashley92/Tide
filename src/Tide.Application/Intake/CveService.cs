@@ -202,7 +202,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     }
 
     /// <summary>The most NVD lookups (and CVE.org lookups) a refresh started by hand makes, so the page isn't held for minutes.</summary>
-    public const int ManualNvdLookups = 5;
+    public const int ManualLookups = 5;
 
     /// <summary>An administrator refreshes the CVE data now (whether or not the schedule is on). NVD is limited to a few
     /// lookups; the scheduled run does the rest. Null when a refresh is already running. Refused on a process standing
@@ -211,7 +211,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can refresh the CVE data.");
         await lease.RequireHeldAsync(ct);
-        return await EnrichAsync(ct, ManualNvdLookups);
+        return await EnrichAsync(ct, ManualLookups);
     }
 
     // One run at a time: one asked for meanwhile (by hand, or the schedule's) doesn't run, and is null.

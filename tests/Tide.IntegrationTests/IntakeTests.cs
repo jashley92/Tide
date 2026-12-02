@@ -1795,7 +1795,7 @@ public class CveAndStoryTests : IDisposable
     [Fact]
     public async Task Enrich_ARefreshByHand_ReadsAFewRecordsFromCveOrg_TheScheduledRunTheRest()
     {
-        for (var i = 10; i < 10 + CveService.ManualNvdLookups + 2; i++) await ArticleWithCve($"CVE-2026-00{i}");
+        for (var i = 10; i < 10 + CveService.ManualLookups + 2; i++) await ArticleWithCve($"CVE-2026-00{i}");
         var o = NvdOnly();
         o.MaxSsvcPerRun = 1;
         _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
@@ -1804,8 +1804,8 @@ public class CveAndStoryTests : IDisposable
 
         _db.Http.Requests.Clear();
         o.MaxSsvcPerRun = 100;
-        (await _db.Cves(o).EnrichNowAsync())!.Ssvc.Should().Be(CveService.ManualNvdLookups, "of the six still to read");
-        CveOrgRequests(o).Should().Be(CveService.ManualNvdLookups);
+        (await _db.Cves(o).EnrichNowAsync())!.Ssvc.Should().Be(CveService.ManualLookups, "of the six still to read");
+        CveOrgRequests(o).Should().Be(CveService.ManualLookups);
     }
 
     [Fact]

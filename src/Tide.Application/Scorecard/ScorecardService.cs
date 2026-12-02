@@ -157,6 +157,10 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>The starter "Actively exploited" tag's key (<see cref="KeyFor"/> of its name), which outreach's
+    /// <c>{{cve.exploited}}</c> counts on an article.</summary>
+    public const string ActivelyExploitedKey = "actively-exploited";
+
     /// <summary>A stable key from a name: lower-case letters and digits joined by hyphens ("Third-party &amp; supply
     /// chain" is "third-party-supply-chain").</summary>
     public static string KeyFor(string name)

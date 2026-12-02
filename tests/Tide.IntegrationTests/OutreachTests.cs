@@ -285,7 +285,7 @@ public class OutreachServiceTests : IDisposable
         {
             var r = await ctx.CveRecords.SingleAsync(c => c.CveId == "CVE-2026-1234");
             (r.SsvcExploitation, r.EpssPercentile) = ("poc", 0.97m);
-            var tag = new ScorecardTag { Category = new ScorecardCategory { Key = "vulns", Name = "Vulnerabilities" }, Key = OutreachFill.ExploitedTagKey, Name = "Actively exploited" };
+            var tag = new ScorecardTag { Category = new ScorecardCategory { Key = "vulns", Name = "Vulnerabilities" }, Key = Tide.Application.Scorecard.ScorecardService.ActivelyExploitedKey, Name = "Actively exploited" };
             ctx.ArticleTags.Add(new ArticleTag { ArticleId = action.ArticleId!.Value, Tag = tag });
             await ctx.SaveChangesAsync();
         }

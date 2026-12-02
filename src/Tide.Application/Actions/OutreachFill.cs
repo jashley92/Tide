@@ -100,7 +100,7 @@ public sealed record OutreachFacts
     /// the CVE block (<see cref="OutreachFill.CveBlockName"/>).</summary>
     public IReadOnlyDictionary<string, CveRecord> Cves { get; init; } = new Dictionary<string, CveRecord>();
 
-    /// <summary>Whether the article carries the Actively exploited tag (<see cref="OutreachFill.ExploitedTagKey"/>), which
+    /// <summary>Whether the article carries the Actively exploited tag (<see cref="Scorecard.ScorecardService.ActivelyExploitedKey"/>), which
     /// <c>{{cve.exploited}}</c> counts; read only for the CVE block.</summary>
     public bool ArticleSaysExploited { get; init; }
 
@@ -177,9 +177,6 @@ public static partial class OutreachFill
 
     /// <summary>Whether <paramref name="name"/> is about one CVE (<c>cve.epss</c>), so goes only inside the CVE block.</summary>
     public static bool IsCveField(string name) => name.StartsWith(CveBlockName + ".", StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>The scorecard tag whose presence on the article <c>{{cve.exploited}}</c> counts as saying it's exploited.</summary>
-    public const string ExploitedTagKey = "actively-exploited";
 
     // What Insert placeholder puts in for the CVE block: a layout to keep or cut, saying something for each fact TIDE
     // may not have yet. The blank line before {{/cve}} puts one between the CVEs.
@@ -823,9 +820,13 @@ public static partial class OutreachFill
         ? score.ToString("0.0", CultureInfo.InvariantCulture) + (string.IsNullOrWhiteSpace(r.CvssSeverity) ? "" : " " + r.CvssSeverity.Trim().ToLowerInvariant())
         : null;
 
-    // "Ivanti Connect Secure", as far as TIDE knows the vendor and product.
-    private static string Made(CveRecord? r) =>
-        string.Join(" ", new[] { r?.Vendor, r?.Product }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim()));
+    // "Ivanti Connect Secure", as far as TIDE knows the vendor and product; null when it knows neither.
+    private static string? Made(CveRecord? r) =>
+        string.Join(" ", new[] { r?.Vendor, r?.Product }.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s!.Trim())) is { Length: > 0 } made ? made : null;
+
+    // The NVD's description on one line, when TIDE has it.
+    private static string? Described(CveRecord? r) =>
+        string.IsNullOrWhiteSpace(r?.Description) ? null : r.Description.ReplaceLineEndings(" ").Trim();
 
     // A percentile as people say it: 0.992 is "99th percentile".
     private static string Percentile(decimal share)
@@ -860,8 +861,8 @@ public static partial class OutreachFill
             "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : "No",
             "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
             "cve.maturity" => Maturity(r?.SsvcExploitation),
-            "cve.product" => Made(r) is { Length: > 0 } made ? made : null,
-            "cve.description" => r?.Description?.ReplaceLineEndings(" ").Trim(),
+            "cve.product" => Made(r),
+            "cve.description" => Described(r),
             _ => null,
         };
     }
@@ -894,8 +895,8 @@ public static partial class OutreachFill
             records.TryGetValue(id, out var r);
             var notes = new[] { CvssText(r) is { } cvss ? "CVSS " + cvss : null, KevNote(r), EpssNote(r) }.OfType<string>().ToList();
             lines.Add(id + (notes.Count > 0 ? ": " + string.Join("; ", notes) : ""));
-            if (Made(r) is { Length: > 0 } made) lines.Add(made);
-            if (!string.IsNullOrWhiteSpace(r?.Description)) lines.Add(r.Description.ReplaceLineEndings(" ").Trim());
+            if (Made(r) is { } made) lines.Add(made);
+            if (Described(r) is { } described) lines.Add(described);
             lines.Add(CveLink(id));
             paragraphs.Add(string.Join("\n", lines));
         }

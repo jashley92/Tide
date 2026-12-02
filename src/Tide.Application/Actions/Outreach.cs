@@ -199,7 +199,7 @@ public sealed class OutreachService(IAppDbContextFactory dbs, ICurrentUser user,
             : await db.CveRecords.AsNoTracking().Where(c => cveIds.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, StringComparer.OrdinalIgnoreCase, ct);
         var articleId = cut.Article?.Article.Id;
         var saysExploited = block && cveIds.Count > 0 && await db.ArticleTags.AsNoTracking()
-            .AnyAsync(t => t.ArticleId == articleId && t.Tag!.Key == OutreachFill.ExploitedTagKey, ct);
+            .AnyAsync(t => t.ArticleId == articleId && t.Tag!.Key == Scorecard.ScorecardService.ActivelyExploitedKey, ct);
         List<string> links = [];
         if (cut.Article is { } kept && uses(OutreachFill.OtherLinksName))
         {
