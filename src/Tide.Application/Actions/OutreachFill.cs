@@ -825,14 +825,6 @@ public static partial class OutreachFill
     private static string? Described(CveRecord? r) =>
         string.IsNullOrWhiteSpace(r?.Description) ? null : r.Description.ReplaceLineEndings(" ").Trim();
 
-    // A percentile as people say it: 0.992 is "99th percentile".
-    private static string Percentile(decimal share)
-    {
-        var n = (int)Math.Floor(share * 100);
-        var suffix = (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
-        return n.ToString(CultureInfo.InvariantCulture) + suffix + " percentile";
-    }
-
     // CISA's SSVC exploitation as an email says it, with whose word it is.
     private static string? Maturity(string? ssvc) => ssvc switch
     {
@@ -854,7 +846,7 @@ public static partial class OutreachFill
             "cve.link" => CveLink(id),
             "cve.cvss" => CvssText(r),
             "cve.epss" => r?.EpssScore is { } epss ? Words.Epss(epss) : null,
-            "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Percentile(p) : null,
+            "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Words.EpssPercentile(p) : null,
             "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : "No",
             "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
             "cve.maturity" => Maturity(r?.SsvcExploitation),
@@ -874,8 +866,8 @@ public static partial class OutreachFill
         if (r?.SsvcExploitation == CveParsers.SsvcActive) per.Add("CISA's SSVC assessment");
         if (articleSays) per.Add("the article");
         if (per.Count > 0) return "Yes, per " + Words.List(per);
-        return r is null ? null
-            : r.SsvcExploitation == CveParsers.SsvcPoc ? "Not seen in the wild yet; a proof of concept is public" : "No known exploitation";
+        if (r is null) return null;
+        return r.SsvcExploitation == CveParsers.SsvcPoc ? "Not seen in the wild yet; a proof of concept is public" : "No known exploitation";
     }
 
     // A paragraph a CVE, a blank line between:
