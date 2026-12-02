@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using Tide.Application.Content;
@@ -260,7 +261,7 @@ public static class AnswerJson
                     sb.Append("\\t"); changes.Add((i, Change.Tab));
                     break;
                 case < ' ':
-                    sb.Append($"\\u{(int)c:x4}"); changes.Add((i, Change.Control));
+                    sb.Append(CultureInfo.InvariantCulture, $"\\u{(int)c:x4}"); changes.Add((i, Change.Control));
                     break;
                 case '"' when Closes(json, i + 1):
                     inString = false; sb.Append(c);
