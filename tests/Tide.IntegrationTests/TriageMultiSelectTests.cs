@@ -19,6 +19,9 @@ public class KevRoundupServiceTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    // Each seeded CVE has a number of its own: random ones could repeat, and a CveRecord's key is its id.
+    private static int _nextCve = 10000;
+
     // Items from one feed, newest first, each naming a CVE of its own; those in kev are on KEV in TIDE's records.
     private async Task<List<Guid>> Seed(int count, Func<int, bool>? kev = null, FeedItemStatus status = FeedItemStatus.New, int hoursAgo = 0)
     {
@@ -29,7 +32,7 @@ public class KevRoundupServiceTests : IDisposable
         var at = DateTimeOffset.UtcNow.AddHours(-hoursAgo);
         var items = Enumerable.Range(0, count).Select(n =>
         {
-            var cve = $"CVE-2026-{Random.Shared.Next(10000, 99999)}";
+            var cve = $"CVE-2026-{Interlocked.Increment(ref _nextCve)}";
             if (kev(n))
                 ctx.Add(new CveRecord { CveId = cve, IsKev = true, CvssScore = 8.8m, EpssScore = .5m, KevDueDate = new DateOnly(2026, 12, 14), Vendor = "Plex", Product = "Media Server" });
             return new FeedItem
