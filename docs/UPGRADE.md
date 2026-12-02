@@ -227,6 +227,39 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.18.1
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds one migration, `CveSsvcExploitation` (two nullable
+columns on `CveRecords`: CISA's SSVC exploitation and when it was last checked). None of the earlier ones change. On a
+DbaApplies install, the DBA applies it first.
+
+**Before upgrading**
+- **A new outbound host: `cveawg.mitre.org`** (HTTPS), for CVE enrichment. Allow it through the proxy or firewall where
+  outbound traffic is restricted, as for the NVD and FIRST. Without it the new step stops for the run and says so on
+  Sources; KEV, EPSS and the NVD carry on.
+
+**New settings**
+- `Cve:CveOrgUrl` (`https://cveawg.mitre.org/api/cve`), the CVE record API, and `Cve:MaxSsvcPerRun` (`100`), how many
+  CVEs a run looks up there ([configuration](operations/configuration.md#cve-enrichment)). Upgrade-Tide lists them to
+  add to `appsettings.Production.json` at the values in use; nothing changes until you edit them.
+
+**New**
+- **A block for each CVE in outreach templates.** `{{#cve}}…{{else}}…{{/cve}}` repeats for each of the article's CVEs,
+  with its CVSS, EPSS and percentile, KEV status, known exploitation, exploit maturity, product and description
+  ([Outreach](workflows/actions-and-hunting.md#outreach)). *Insert placeholder* offers it with a starting layout.
+  `{{cve.exploited}}` counts CISA's KEV list, CISA's SSVC "active" and the article's *Actively exploited* tag; a public
+  proof of concept reads "Not seen in the wild yet", not "No known exploitation".
+- **CISA's SSVC from CVE.org.** CVE enrichment gains a fourth step, reading each CVE's record on CVE.org weekly for the
+  exploitation CISA assessed (`{{cve.maturity}}`). A reserved or mistyped CVE is marked checked; any other failure stops
+  the step for that run. Enrichment has to be on, and have run since the upgrade, before EPSS, KEV or SSVC values
+  appear in a template.
+
+**Changes**
+- **EPSS never reads as certain.** Everywhere TIDE shows an EPSS score (outreach, the AI draft prompt, the KEV
+  round-up, CVE notices, the CVE chip and the triage rail) it's one decimal place, ">99.9%" above 99.9% and "<0.1%"
+  below 0.05%. A score of 0.99999 showed as "100%", and the chip and triage rail rounded to whole percents. The chip's
+  percentile reads "99th percentile".
+
 ### v1.18.0
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations and no new settings.
