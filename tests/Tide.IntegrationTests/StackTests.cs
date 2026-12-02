@@ -479,7 +479,7 @@ public partial class StackPageTests(TideApp app) : IClassFixture<TideApp>
 
         await using var analyst = await ComponentHarness.RenderAsync<StackPage>(app, "/stack");
         var seen = await After(analyst, p => p.SetWords("nowcast"));
-        seen.Should().Contain("CVE-2026-4141").And.Contain("<span class=\"tide-kev\">KEV</span>").And.Contain(">9.1</span>").And.Contain("62 %")
+        seen.Should().Contain("CVE-2026-4141").And.Contain("<span class=\"tide-kev\">KEV</span>").And.Contain(">9.1</span>").And.Contain(">62%</span>")
             .And.Contain("<a href=\"triage?named=true\">1 new in triage</a>");
         seen.Should().Contain("CVE-2026-4666", "a CVE seen only on the RED article is named, as the article is in the app").And.NotContain(" above TLP:");
 

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
+using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
@@ -117,7 +118,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         .SelectMany(r => new[]
         {
             r.IsKev ? $"{r.CveId} is on CISA's known exploited list{(r.KevRansomware ? ", used in ransomware" : "")}." : null,
-            !r.IsKev && r.EpssScore >= HighEpss ? $"{r.CveId} has a {r.EpssScore:P0} chance of exploitation in the next 30 days (EPSS)." : null,
+            !r.IsKev && r.EpssScore >= HighEpss ? $"{r.CveId} has a {Words.Epss(r.EpssScore.Value)} chance of exploitation in the next 30 days (EPSS)." : null,
         })
         .OfType<string>().ToList();
 
@@ -156,7 +157,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             return new(Priority.P1, Join(kevText, cvssText));
         }
         if (critical && SaysExploited(title)) return new(Priority.P1, Join(cvssText, "\"exploit\" in the title"));
-        var epssText = epss >= SuggestEpss ? "EPSS " + epss!.Value.ToString("P0", CultureInfo.InvariantCulture).Replace(" ", "", StringComparison.Ordinal) : null;
+        var epssText = epss >= SuggestEpss ? "EPSS " + Words.Epss(epss!.Value) : null;
         if (epssText is not null || critical) return new(Priority.P2, Join(epssText, cvssText));
         return null;
     }

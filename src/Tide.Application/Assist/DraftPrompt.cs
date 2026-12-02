@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using Tide.Application.Content;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -185,7 +186,7 @@ public static class DraftPrompt
         if (!string.IsNullOrWhiteSpace(c.Vendor) || !string.IsNullOrWhiteSpace(c.Product)) parts.Add($"{c.Vendor} {c.Product}".Trim());
         if (c.CvssScore is { } score) parts.Add($"CVSS {score.ToString("0.0", CultureInfo.InvariantCulture)} {c.CvssSeverity}".Trim());
         if (c.IsKev) parts.Add($"on CISA KEV since {c.KevAddedDate:yyyy-MM-dd}" + (c.KevRansomware ? ", used in ransomware" : ""));
-        if (c.EpssScore is { } epss) parts.Add($"EPSS {(epss * 100).ToString("0.#", CultureInfo.InvariantCulture)}%");
+        if (c.EpssScore is { } epss) parts.Add("EPSS " + Words.Epss(epss));
         if (!string.IsNullOrWhiteSpace(c.Description)) parts.Add(OneLine(c.Description));
         return string.Join("; ", parts);
     }

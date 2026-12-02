@@ -24,7 +24,7 @@
                 {
                     <dl class="tide-facts tide-facts-side tide-triage-rail-facts">
                         <div class="tide-fact"><dt>CVSS</dt><dd class="@(r.CvssScore >= 9 ? "tide-triage-rail-critical" : null)">@(r.CvssScore?.ToString("0.0", CultureInfo.InvariantCulture) ?? "Not known")</dd></div>
-                        <div class="tide-fact"><dt>EPSS</dt><dd>@(r.EpssScore?.ToString("P0", CultureInfo.InvariantCulture).Replace(" ", "", StringComparison.Ordinal) ?? "Not known")</dd></div>
+                        <div class="tide-fact"><dt>EPSS</dt><dd>@(r.EpssScore is { } epss ? Words.Epss(epss) : "Not known")</dd></div>
                         <div class="tide-fact"><dt>On KEV</dt><dd>@(r.IsKev ? "Yes" : "No")</dd></div>
                     </dl>
                     @if (!string.IsNullOrWhiteSpace(r.Description)) { <p class="small tide-muted tide-triage-rail-desc" title="@r.Description">@r.Description</p> }

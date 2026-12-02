@@ -9,7 +9,7 @@
     }
     @if (Record?.EpssScore is { } epss)
     {
-        <span class="tide-epss" title="EPSS: chance of exploitation in the next 30 days">@epss.ToString("P0", CultureInfo.InvariantCulture)</span>
+        <span class="tide-epss" title="EPSS: chance of exploitation in the next 30 days">@Words.Epss(epss)</span>
     }
     @if (Record?.IsKev == true)
     {
@@ -38,7 +38,7 @@
             var parts = new List<string>();
             if (Affected(Record) is { } affected) parts.Add(affected);
             if (Record.CvssScore is { } s) parts.Add($"CVSS {s.ToString("0.0", CultureInfo.InvariantCulture)} {Record.CvssSeverity}");
-            if (Record.EpssScore is { } e) parts.Add($"EPSS {e.ToString("P1", CultureInfo.InvariantCulture)} (percentile {Record.EpssPercentile?.ToString("P0", CultureInfo.InvariantCulture)})");
+            if (Record.EpssScore is { } e) parts.Add($"EPSS {Words.Epss(e)}" + (Record.EpssPercentile is { } p ? $" ({Words.EpssPercentile(p)})" : ""));
             if (KevLine(Record) is { } kev) parts.Add(kev);
             if (Record.Description is not null) parts.Add(Record.Description.Length > 300 ? Record.Description[..300] + "…" : Record.Description);
             return string.Join("\n", parts);

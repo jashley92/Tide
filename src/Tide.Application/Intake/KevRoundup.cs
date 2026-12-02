@@ -1,5 +1,6 @@
 using System.Globalization;
 using Tide.Application.Articles;
+using Tide.Application.Content;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -53,7 +54,7 @@ public static class KevRoundup
         var facts = new List<string>
         {
             r.CvssScore is { } cvss ? "CVSS " + cvss.ToString("0.0", CultureInfo.InvariantCulture) : "CVSS not known",
-            r.EpssScore is { } epss ? "EPSS " + epss.ToString("P0", CultureInfo.InvariantCulture).Replace(" ", "", StringComparison.Ordinal) : "EPSS not known",
+            r.EpssScore is { } epss ? "EPSS " + Words.Epss(epss) : "EPSS not known",
             r.KevDueDate is { } due ? "due " + due.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) : "no due date",
         };
         if (r.KevRansomware) facts.Add("ransomware use");

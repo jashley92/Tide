@@ -21,6 +21,23 @@ public static class Words
     /// <summary><paramref name="text"/> cut to at most <paramref name="max"/> characters, unmarked: for a column's length.</summary>
     public static string Clip(string text, int max) => text.Length <= max ? text : text[..max];
 
+    /// <summary>An EPSS score as a percentage: 0.941 is "94.1%". It never reads as certain either way: above 99.9% it's
+    /// "&gt;99.9%", and a score that would round to 0% is "&lt;0.1%".</summary>
+    public static string Epss(decimal score) => score switch
+    {
+        > 0.999m => ">99.9%",
+        > 0m and < 0.0005m => "<0.1%",
+        _ => (score * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%",
+    };
+
+    /// <summary>An EPSS percentile as people say it: 0.992 is "99th percentile".</summary>
+    public static string EpssPercentile(decimal share)
+    {
+        var n = (int)Math.Floor(share * 100);
+        var suffix = (n % 100) is 11 or 12 or 13 ? "th" : (n % 10) switch { 1 => "st", 2 => "nd", 3 => "rd", _ => "th" };
+        return n.ToString(CultureInfo.InvariantCulture) + suffix + " percentile";
+    }
+
     /// <summary>A report's number: "7", "2.5", one decimal at most, whatever the server's culture; <paramref name="none"/>
     /// when there's none.</summary>
     public static string Num(double? n, string none = "") => n is { } v ? v.ToString("0.#", CultureInfo.InvariantCulture) : none;
