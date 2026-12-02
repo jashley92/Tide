@@ -227,6 +227,46 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.18.0
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations and no new settings.
+
+**Checked at upgrade** (neither stops it)
+- **Kerberos.** Upgrade-Tide's preflight and Verify-Install check each host name's `HTTP/<host>` SPN on the account
+  that decrypts the site's tickets (the computer account with IIS's defaults). One that's missing, on another account
+  or on two accounts means people sign in with NTLM without noticing; the warning gives the `setspn` command that fixes
+  it. [INSTALL.md](INSTALL.md) now covers Kerberos with the app pool's account, for a load-balanced farm.
+- **The database connection.** Upgrade-Tide and Verify-Install time a new connection to SQL Server. With TCP/IP off
+  there, each new connection waits 2–4 s for TCP to be refused before falling back to Named Pipes: page stalls, a slow
+  start and a long tail under load. Verify-Install fails on one over a second. TCP/IP is now a listed prerequisite.
+
+**New**
+- **Diagnostics shows whether people sign in with Kerberos or NTLM:** *Your sign-in* and *Everyone's sign-ins* since
+  the app started, with the host names used, Attention when anyone used NTLM with the `setspn` command for this
+  server, and a *Windows sign-in* card beside Connections.
+- **A pasted AI answer that isn't valid JSON says where and why,** in an article's *Draft from the sources*, a report's
+  *Draft an assessment* and the title slide line: the line and column, the reason in plain words, the line with the
+  spot marked, and *Show where* to select it in the box. When TIDE can be sure of the fix, a button applies it: *Fix
+  the quotes* (quote marks written raw inside a text), *Fix the escaping* (raw line breaks, tabs, or backslashes such
+  as a Windows path) or *Straighten the quotes* (curly quote marks round a name or text). The copied prompt asks for
+  `\"` and `\n` inside strings, and for the JSON alone; comments and trailing commas are accepted.
+- **ATT&CK Enterprise v20.1.** Nine techniques were added and none removed. Among them are AI Result Poisoning
+  (T1608.007), Impair Autonomous Defenses (T1685.007), Anti-Automation Evasion (T1696), Steal Application Specific
+  Passwords (T1697), Indirect and Direct Prompt Injection (T1698, T1699) and AI-Enabled Exfiltration (T1700).
+
+**Changes**
+- **The sidebar's Triage count is much cheaper.** At volume it was most of SQL Server's CPU, reading every feed item
+  of every source on every page for every analyst. It now seeks an index and is cached for 30 s (triage, pruning and
+  ageing still refresh it at once); on the test server throughput went from 15 to about 50 requests a second.
+
+**Fixes**
+- **Upgrade-Tide could fail on a pool that runs as a gMSA or domain account.** It couldn't resolve the account, so
+  every upgrade left the kept deploy folder readable by Administrators and SYSTEM only. The Updates page then lost
+  sight of the script.
+- **Upgrade-Tide exits 0 after a successful upgrade.** It ended with robocopy's 3, so a scheduled task or pipeline
+  read a successful upgrade as failed. It also exits 0 after `-WhatIf`.
+- **Search no longer lists an article twice while the search index is being rebuilt.** The count is right too.
+
 ### v1.17.3
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations.

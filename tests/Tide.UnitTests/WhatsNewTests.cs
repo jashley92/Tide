@@ -309,18 +309,33 @@ public class WhatsNewTests
         c.Due(V("1.17.2"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
     }
 
-    // A third patch with notes and no highlights: newest, and still nobody's What's new opens for it.
+    // A third patch with notes and no highlights: still nobody's What's new opens for it.
     [Fact]
     public void TheBuiltInCatalog_HasV1173sNotes_AndNoHighlights_SoWhatsNewStaysOnV117()
     {
         var c = ReleaseNotesCatalog.Embedded;
-        c.Newest.Should().Be(V("1.17.3"));
         var v = c.Releases.Single(r => r.Version == V("1.17.3"));
         v.Notes.Should().Contain("Org:OpenActionsReview").And.Contain("No migrations.");
         v.Highlights.Should().BeNull();
         var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
         c.Due(V("1.17.3"), V("1.17.2"), everyone).Should().BeEmpty("someone who saw 1.17.0's has nothing new to see");
         c.Due(V("1.17.3"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
+    }
+
+    [Fact]
+    public void TheBuiltInCatalog_HasV118sHighlights_ForEveryGroup_AndItsFullNotes()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        c.Newest.Should().Be(V("1.18.0"));
+        var v = c.Releases.Single(r => r.Version == V("1.18.0"));
+        v.Notes.Should().Contain("No migrations").And.Contain("setspn").And.Contain("Fix the escaping").And.Contain("ATT&CK Enterprise v20.1");
+        v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
+        v.Highlights.Sections[RoleGroup.Analysts].Should().Contain("Show where").And.Contain("v20.1");
+        v.Highlights.Sections[RoleGroup.Presenters].Should().Contain("Draft an assessment");
+        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("Kerberos or NTLM");
+        v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Search");
+        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
+        c.Due(V("1.18.0"), V("1.17.3"), everyone).Single().Version.Should().Be(V("1.18.0"), "someone who saw 1.17's sees 1.18.0's");
     }
 
     [Fact]
