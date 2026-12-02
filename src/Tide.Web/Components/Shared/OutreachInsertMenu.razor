@@ -41,13 +41,25 @@
                 <div class="tide-oi-how" role="group" aria-label="@($"How to insert {c.Written}")">
                     <div class="tide-field-label mb-1">Insert <span class="tide-data">@c.Written</span></div>
                     <div class="d-flex flex-wrap gap-2 align-items-center">
-                        <button type="button" class="btn btn-primary btn-sm" data-oi-insert="@("{{" + name + "}}")" @onclick="Close">As it is</button>
-                        @if (c.MayBeEmpty)
+                        @if (c.Block is { } block)
                         {
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-oi-insert="@("{{" + name + "?}}")" @onclick="Close"
-                                    title="Dropped when there's nothing to fill, with its line when nothing else is on it">Optional</button>
-                            <button type="button" class="btn btn-outline-secondary btn-sm" data-oi-section="@name" @onclick="Close"
-                                    title="Round what's selected: kept only when there's something to fill, with an else part for when there isn't">As a section</button>
+                            <button type="button" class="btn btn-primary btn-sm" data-oi-insert="@block" @onclick="Close">With a starting layout</button>
+                            <button type="button" class="btn btn-outline-secondary btn-sm" data-oi-section="@name" data-oi-inner="{{cve.id}}" @onclick="Close"
+                                    title="Round what's selected: repeated for each CVE, with an else part for when there are none">Round what's selected</button>
+                        }
+                        else
+                        {
+                            <button type="button" class="btn btn-primary btn-sm" data-oi-insert="@("{{" + name + "}}")" @onclick="Close">As it is</button>
+                            @if (c.MayBeEmpty)
+                            {
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-oi-insert="@("{{" + name + "?}}")" @onclick="Close"
+                                        title="Dropped when there's nothing to fill, with its line when nothing else is on it">Optional</button>
+                            }
+                            @if (c.Section)
+                            {
+                                <button type="button" class="btn btn-outline-secondary btn-sm" data-oi-section="@name" @onclick="Close"
+                                        title="Round what's selected: kept only when there's something to fill, with an else part for when there isn't">As a section</button>
+                            }
                         }
                     </div>
                     @if (c.MayBeEmpty)

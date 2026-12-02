@@ -255,6 +255,7 @@ public class JobMonitorHistoryTests
         normal.Should().BeGreaterThan(TimeSpan.FromHours(2), "40 lookups of up to 3 tries of 60 seconds, with the waits between");
         Tide.Application.Intake.CveService.LongestRun(new() { MaxNvdPerRun = 80 }).Should().BeGreaterThan(normal);
         Tide.Application.Intake.CveService.LongestRun(new() { NvdTimeoutSeconds = 120 }).Should().BeGreaterThan(normal);
-        Tide.Application.Intake.CveService.LongestRun(new() { MaxNvdPerRun = 0 }).Should().Be(TimeSpan.FromHours(2));
+        Tide.Application.Intake.CveService.LongestRun(new() { MaxSsvcPerRun = 200 }).Should().BeGreaterThan(normal, "CVE.org lookups count too");
+        Tide.Application.Intake.CveService.LongestRun(new() { MaxNvdPerRun = 0, MaxSsvcPerRun = 0 }).Should().Be(TimeSpan.FromHours(2));
     }
 }

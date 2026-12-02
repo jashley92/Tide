@@ -1539,24 +1539,26 @@ public class CveAndStoryTests : IDisposable
     }
 
     [Fact]
-    public async Task Enrich_FillsKevEpssAndNvd_ForTheCvesOnArticles()
+    public async Task Enrich_FillsKevEpssNvdAndSsvc_ForTheCvesOnArticles()
     {
         await ArticleWithCve("CVE-2026-0001");
         var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
         _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0001","vendorProject":"Example","product":"Edge VPN","vulnerabilityName":"x","dateAdded":"2026-10-24","dueDate":"2026-11-14","knownRansomwareCampaignUse":"Known"}]}""");
         _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0001","epss":"0.9","percentile":"0.99"}]}""");
         _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0001","descriptions":[{"lang":"en","value":"Bypass."}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":9.8,"baseSeverity":"CRITICAL","vectorString":"v"}}]}}}]}""");
+        _db.Http.Set(o.CveOrgUrl + "/CVE-2026-0001", CveRecordSaying("poc"));
 
         var run = (await _db.Cves(o).EnrichDueAsync())!;
 
         run.Error.Should().BeNull();
-        (run.Kev, run.Epss, run.Nvd).Should().Be((1, 1, 1));
+        (run.Kev, run.Epss, run.Nvd, run.Ssvc).Should().Be((1, 1, 1, 1));
         var r = (await _db.Cves(o).GetAsync(["cve-2026-0001"]))["CVE-2026-0001"];
         r.IsKev.Should().BeTrue();
         r.KevRansomware.Should().BeTrue();
         r.EpssScore.Should().Be(0.9m);
         r.CvssScore.Should().Be(9.8m);
         r.Description.Should().Be("Bypass.");
+        r.SsvcExploitation.Should().Be("poc");
         CveService.ThreatHints([r]).Single().Should().Contain("known exploited").And.Contain("ransomware");
 
         (await _db.Cves(o).EnrichDueAsync()).Should().BeNull("it ran a moment ago");
@@ -1571,6 +1573,7 @@ public class CveAndStoryTests : IDisposable
         _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0004","dateAdded":"2026-10-24"},{"cveID":"CVE-2026-0004","dateAdded":"2026-10-25"}]}""");
         _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0004","epss":"0.6"},{"cve":"CVE-2026-0004","epss":"0.7"}]}""");
         _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying(null));
 
         var run = (await _db.Cves(o).EnrichNowAsync())!;
 
@@ -1652,6 +1655,7 @@ public class CveAndStoryTests : IDisposable
         var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
         _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
         _db.Http.Set(o.EpssUrl, """{"data":[]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying(null));
         return o;
     }
 
@@ -1735,6 +1739,73 @@ public class CveAndStoryTests : IDisposable
 
         _db.Http.Requests.Single(r => r.Url.StartsWith(o.NvdUrl, StringComparison.Ordinal)).Request!.Timeout.Should().Be(TimeSpan.FromSeconds(expected));
         _db.Http.Requests.Where(r => !r.Url.StartsWith(o.NvdUrl, StringComparison.Ordinal)).Should().OnlyContain(r => r.Request == null || r.Request.Timeout == null);
+    }
+
+    // A CVE record from CVE.org with CISA's SSVC exploitation, or with no CISA assessment for null.
+    private static string CveRecordSaying(string? exploitation) => exploitation is null
+        ? """{"containers":{"cna":{}}}"""
+        : """{"containers":{"adp":[{"providerMetadata":{"shortName":"CISA-ADP"},"metrics":[{"other":{"type":"ssvc","content":{"options":[{"Exploitation":"""
+          + "\"" + exploitation + "\"" + """}]}}}]}]}}""";
+
+    private int CveOrgRequests(CveOptions o) => _db.Http.Requests.Count(r => r.Url.StartsWith(o.CveOrgUrl, StringComparison.Ordinal));
+
+    [Fact]
+    public async Task Enrich_ACveCveOrgHasNoRecordOf_IsMarkedChecked_AndTheOthersStillRead()
+    {
+        await ArticleWithCve("CVE-2026-0005");
+        await ArticleWithCve("CVE-2026-0006");
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Responses[o.CveOrgUrl + "/CVE-2026-0005"] = new HttpFetch(FetchStatus.Failed, Error: "The server answered HTTP 404 Not Found.", StatusCode: 404);
+        _db.Http.Set(o.CveOrgUrl + "/CVE-2026-0006", CveRecordSaying("active"));
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().BeNull("a CVE that's reserved or mistyped isn't a failure of the service");
+        run.Ssvc.Should().Be(1);
+        var records = await _db.Cves(o).GetAsync(["CVE-2026-0005", "CVE-2026-0006"]);
+        records["CVE-2026-0005"].Should().Match<CveRecord>(r => r.SsvcExploitation == null && r.SsvcCheckedAtUtc != null);
+        records["CVE-2026-0006"].SsvcExploitation.Should().Be("active");
+
+        _db.Http.Requests.Clear();
+        await _db.Cves(o).EnrichNowAsync();
+        CveOrgRequests(o).Should().Be(0, "each is read again in a week");
+    }
+
+    [Fact]
+    public async Task Enrich_CveOrgBusyOrAnsweringWithAPageThatIsntJson_StopsThatPart_WithTheError_AndMarksNothing()
+    {
+        await ArticleWithCve("CVE-2026-0005");
+        await ArticleWithCve("CVE-2026-0006");
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Then(o.CveOrgUrl, Busy());
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().Be("CVE.org: The server answered HTTP 503 Service Unavailable.");
+        CveOrgRequests(o).Should().Be(1, "the run stops rather than hammer a struggling service");
+        run.Nvd.Should().Be(2, "NVD's part ran first, and kept what it got");
+
+        _db.Http.Set(o.CveOrgUrl, "<html>Rate limit exceeded</html>");
+        (await _db.Cves(o).EnrichNowAsync())!.Error.Should().MatchRegex(@"^CVE\.org \(CVE-2026-000[56]\): The CVE record isn't valid JSON\.");
+        (await _db.Cves(o).GetAsync(["CVE-2026-0005", "CVE-2026-0006"])).Values.Should().OnlyContain(r => r.SsvcCheckedAtUtc == null);
+    }
+
+    [Fact]
+    public async Task Enrich_ARefreshByHand_ReadsAFewRecordsFromCveOrg_TheScheduledRunTheRest()
+    {
+        for (var i = 10; i < 10 + CveService.ManualLookups + 2; i++) await ArticleWithCve($"CVE-2026-00{i}");
+        var o = NvdOnly();
+        o.MaxSsvcPerRun = 1;
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+
+        (await _db.Cves(o).EnrichDueAsync())!.Ssvc.Should().Be(1, "MaxSsvcPerRun holds a scheduled run");
+
+        _db.Http.Requests.Clear();
+        o.MaxSsvcPerRun = 100;
+        (await _db.Cves(o).EnrichNowAsync())!.Ssvc.Should().Be(CveService.ManualLookups, "of the six still to read");
+        CveOrgRequests(o).Should().Be(CveService.ManualLookups);
     }
 
     [Fact]

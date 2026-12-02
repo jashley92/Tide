@@ -26,6 +26,13 @@ public sealed class CveOptions
     public string EpssUrl { get; set; } = "https://api.first.org/data/v1/epss";
     public string KevUrl { get; set; } = "https://www.cisa.gov/sites/default/files/feeds/known_exploited_vulnerabilities.json";
 
+    /// <summary>CVE.org's record API, read for CISA's SSVC assessment (exploitation: none, PoC or active); the CVE id is
+    /// added to it as a path segment.</summary>
+    public string CveOrgUrl { get; set; } = "https://cveawg.mitre.org/api/cve";
+
+    /// <summary>The most CVE records read from CVE.org in one run, missing first, then the stalest (each refreshed weekly).</summary>
+    public int MaxSsvcPerRun { get; set; } = 100;
+
     /// <summary>The most NVD lookups in one run (NVD allows 5 requests in 30 seconds without a key, 50 with one).</summary>
     public int MaxNvdPerRun { get; set; } = 40;
 
@@ -41,7 +48,7 @@ public sealed class CveOptions
 }
 
 /// <summary>What one enrichment run updated, and the first thing that went wrong.</summary>
-public sealed record CveRun(DateTimeOffset AtUtc, int Kev, int Epss, int Nvd, string? Error);
+public sealed record CveRun(DateTimeOffset AtUtc, int Kev, int Epss, int Nvd, string? Error, int Ssvc = 0);
 
 /// <summary>A priority suggested from an item's CVE data, and the reason shown beside it ("on KEV, CVSS 10").</summary>
 public sealed record PrioritySuggestion(Priority Priority, string Reason);
@@ -75,7 +82,8 @@ public sealed class CveRunLog
 
 /// <summary>
 /// CVE context from public sources: the CISA KEV catalog (known exploited, due date, ransomware use), FIRST's EPSS score
-/// (how likely exploitation is in the next 30 days), and NVD's CVSS. A scheduled run (off until <c>Cve:Enabled</c>)
+/// (how likely exploitation is in the next 30 days), NVD's CVSS, and CISA's SSVC exploitation (none, PoC or active)
+/// from the CVE's record on CVE.org. A scheduled run (off until <c>Cve:Enabled</c>)
 /// refreshes the CVEs on articles and on recent feed items; pages read what's stored and never wait on these services.
 /// </summary>
 public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOutboundHttp http, IOptionsMonitor<CveOptions> options, TimeProvider time,
@@ -162,16 +170,20 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     /// <summary>
     /// The longest a scheduled run can take before it's called hung: KEV and EPSS, then <see cref="CveOptions.MaxNvdPerRun"/>
     /// NVD lookups that each take every try to the full <see cref="CveOptions.NvdTimeout"/>, with the waits between tries
-    /// and between lookups; never under two hours.
+    /// and between lookups, then <see cref="CveOptions.MaxSsvcPerRun"/> CVE.org lookups of <see cref="SsvcLookup"/> each;
+    /// never under two hours.
     /// </summary>
     public static TimeSpan LongestRun(CveOptions o)
     {
         var tries = NvdRetryWaits.Count + 1;
         var pause = TimeSpan.FromMilliseconds(o.NvdDelayMs ?? 6500);
         var lookup = o.NvdTimeout * tries + NvdRetryWaits.Aggregate(TimeSpan.Zero, (a, b) => a + b) + pause;
-        var longest = TimeSpan.FromMinutes(10) + lookup * Math.Clamp(o.MaxNvdPerRun, 0, 500);
+        var longest = TimeSpan.FromMinutes(10) + lookup * Math.Clamp(o.MaxNvdPerRun, 0, 500) + SsvcLookup * Math.Clamp(o.MaxSsvcPerRun, 0, 1000);
         return longest > TimeSpan.FromHours(2) ? longest : TimeSpan.FromHours(2);
     }
+
+    /// <summary>The longest one CVE.org lookup is counted as taking, for <see cref="LongestRun"/>.</summary>
+    public static readonly TimeSpan SsvcLookup = TimeSpan.FromSeconds(30);
 
     /// <summary>Runs enrichment if it's on and due. Returns the run, or null when nothing ran. <paramref name="started"/>
     /// is told when a run starts.</summary>
@@ -189,8 +201,8 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         return await EnrichAsync(ct, started: started);
     }
 
-    /// <summary>The most NVD lookups a refresh started by hand makes, so the page isn't held for minutes.</summary>
-    public const int ManualNvdLookups = 5;
+    /// <summary>The most NVD lookups (and CVE.org lookups) a refresh started by hand makes, so the page isn't held for minutes.</summary>
+    public const int ManualLookups = 5;
 
     /// <summary>An administrator refreshes the CVE data now (whether or not the schedule is on). NVD is limited to a few
     /// lookups; the scheduled run does the rest. Null when a refresh is already running. Refused on a process standing
@@ -199,25 +211,25 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can refresh the CVE data.");
         await lease.RequireHeldAsync(ct);
-        return await EnrichAsync(ct, ManualNvdLookups);
+        return await EnrichAsync(ct, ManualLookups);
     }
 
     // One run at a time: one asked for meanwhile (by hand, or the schedule's) doesn't run, and is null.
-    private async Task<CveRun?> EnrichAsync(CancellationToken ct, int? nvdCap = null, Action<DateTimeOffset>? started = null)
+    private async Task<CveRun?> EnrichAsync(CancellationToken ct, int? lookupCap = null, Action<DateTimeOffset>? started = null)
     {
         var at = time.GetUtcNow();
         if (!log.TryStart(at)) return null;
         started?.Invoke(at);
-        try { return await RunAsync(nvdCap, ct); }
+        try { return await RunAsync(lookupCap, ct); }
         finally { log.Finished(); }
     }
 
-    private async Task<CveRun> RunAsync(int? nvdCap, CancellationToken ct)
+    private async Task<CveRun> RunAsync(int? lookupCap, CancellationToken ct)
     {
         var o = options.CurrentValue;
         var now = time.GetUtcNow();
         string? error = null;
-        int kev = 0, epss = 0, nvd = 0;
+        int kev = 0, epss = 0, nvd = 0, ssvc = 0;
         await using var db = await dbs.CreateAsync(ct);
 
         // The CVEs anyone looks at: on articles, and on feed items from the last two weeks.
@@ -286,9 +298,14 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             catch (FormatException ex) { error ??= "EPSS: " + ex.Message; break; }
         }
 
-        // 3. NVD, one CVE per request, paced to its rate limit; missing first, then the stalest.
-        var nvdDue = wanted.Where(id => Record(id).NvdCheckedAtUtc is not { } at || now - at >= TimeSpan.FromDays(7))
-            .OrderBy(id => Record(id).NvdCheckedAtUtc ?? DateTimeOffset.MinValue).Take(Math.Min(nvdCap ?? int.MaxValue, Math.Clamp(o.MaxNvdPerRun, 0, 500))).ToList();
+        // The CVEs a one-CVE-a-request source is due to be asked about: never asked, or not within a week; missing first,
+        // then the stalest, at most max (and the cap on a refresh by hand).
+        List<string> WeeklyDue(Func<CveRecord, DateTimeOffset?> checkedAt, int max) =>
+            [.. wanted.Where(id => checkedAt(Record(id)) is not { } at || now - at >= TimeSpan.FromDays(7))
+                .OrderBy(id => checkedAt(Record(id)) ?? DateTimeOffset.MinValue).Take(Math.Min(lookupCap ?? int.MaxValue, max))];
+
+        // 3. NVD, one CVE per request, paced to its rate limit.
+        var nvdDue = WeeklyDue(r => r.NvdCheckedAtUtc, Math.Clamp(o.MaxNvdPerRun, 0, 500));
         var headers = string.IsNullOrWhiteSpace(o.NvdApiKey) ? null : new Dictionary<string, string> { ["apiKey"] = o.NvdApiKey.Trim() };
         var pause = TimeSpan.FromMilliseconds(o.NvdDelayMs ?? (headers is null ? 6500 : 700));
         var nvdRequest = new OutboundRequest(Headers: headers, Timeout: o.NvdTimeout);
@@ -332,13 +349,41 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         }
         if (unreadable is not null && unreadable == nvdDue[^1]) Record(unreadable).NvdCheckedAtUtc = now;   // the last one, alone
 
+        // 4. CISA's SSVC from each CVE's record on CVE.org, one a request, weekly. A CVE CVE.org has no record of (a 404:
+        // reserved, rejected or mistyped) is marked checked; any other failure, or an answer that can't be read, stops
+        // this part for the run.
+        var cveOrg = o.CveOrgUrl.TrimEnd('/');
+        foreach (var id in WeeklyDue(r => r.SsvcCheckedAtUtc, Math.Clamp(o.MaxSsvcPerRun, 0, 1000)))
+        {
+            var fetch = await http.GetAsync($"{cveOrg}/{id}", null, ct);
+            var r = Record(id);
+            if (fetch is not { Status: FetchStatus.Ok, Content: { } bytes })
+            {
+                if (fetch.StatusCode == 404)
+                {
+                    r.SsvcCheckedAtUtc = now;
+                    continue;
+                }
+                error ??= "CVE.org: " + (fetch.Error ?? "not fetched");
+                break;
+            }
+            try
+            {
+                using var ms = new MemoryStream(bytes, writable: false);
+                r.SsvcExploitation = CveParsers.ParseSsvcExploitation(ms);
+                r.SsvcCheckedAtUtc = now;
+                ssvc++;
+            }
+            catch (FormatException ex) { error ??= $"CVE.org ({id}): " + ex.Message; break; }
+        }
+
         var key = await db.Settings.FirstOrDefaultAsync(s => s.Key == LastRunKey, ct);
         if (key is null) db.Settings.Add(key = new AppSetting { Key = LastRunKey });
         key.Value = now.ToString("o", CultureInfo.InvariantCulture);
         key.UpdatedAtUtc = now;
         key.UpdatedBy = "system";
         await db.SaveChangesAsync(ct);
-        return log.Last = new CveRun(now, kev, epss, nvd, error is null ? null : Trim(error, 300));
+        return log.Last = new CveRun(now, kev, epss, nvd, error is null ? null : Trim(error, 300), ssvc);
     }
 
     /// <summary>The waits before NVD is asked again for a CVE after a timeout, a 5xx or a 429: its API is slow and now and
@@ -426,6 +471,41 @@ public static class CveParsers
             throw new FormatException("The NVD answer isn't in the expected shape.", ex);
         }
     }
+
+    /// <summary>The SSVC exploitation values CISA uses, as kept: none known, proof of concept public, active.</summary>
+    public const string SsvcNone = "none", SsvcPoc = "poc", SsvcActive = "active";
+
+    private static readonly HashSet<string> SsvcExploitations = new(StringComparer.Ordinal) { SsvcNone, SsvcPoc, SsvcActive };
+
+    /// <summary>
+    /// A CVE record from CVE.org (CVE JSON 5): CISA's SSVC "Exploitation" from the CISA-ADP container, lower case
+    /// ("none", "poc" or "active"), or null when CISA hasn't assessed the CVE or says something else:
+    /// <c>{"containers":{"adp":[{"providerMetadata":{"shortName":"CISA-ADP"},"metrics":[{"other":{"type":"ssvc",
+    /// "content":{"options":[{"Exploitation":"poc"},…]}}}]}]}}</c>.
+    /// </summary>
+    public static string? ParseSsvcExploitation(Stream content)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 32 });
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("containers", out var containers))
+                throw new FormatException("There's no containers object.");
+            if (containers.ValueKind != JsonValueKind.Object || !containers.TryGetProperty("adp", out var adp) || adp.ValueKind != JsonValueKind.Array) return null;
+            var options = adp.EnumerateArray()
+                .Where(a => a.ValueKind == JsonValueKind.Object && a.TryGetProperty("providerMetadata", out var p) && Str(p, "shortName") == "CISA-ADP")
+                .SelectMany(a => Items(a, "metrics"))
+                .Select(m => m.ValueKind == JsonValueKind.Object && m.TryGetProperty("other", out var o) ? o : default)
+                .Where(o => Str(o, "type") == "ssvc" && o.TryGetProperty("content", out _))
+                .SelectMany(o => Items(o.GetProperty("content"), "options"));
+            var said = options.Select(o => Str(o, "Exploitation")).FirstOrDefault(s => s is not null)?.Trim().ToLowerInvariant();
+            return said is not null && SsvcExploitations.Contains(said) ? said : null;
+        }
+        catch (JsonException ex) { throw new FormatException("The CVE record isn't valid JSON.", ex); }
+    }
+
+    // An array property's items, or none when it's missing or isn't an array.
+    private static IEnumerable<JsonElement> Items(JsonElement e, string name) =>
+        e.ValueKind == JsonValueKind.Object && e.TryGetProperty(name, out var p) && p.ValueKind == JsonValueKind.Array ? p.EnumerateArray() : [];
 
     // An entry that isn't an object (a stray number in the list) reads as having nothing, not as a crash.
     private static string? Str(JsonElement e, string name) =>

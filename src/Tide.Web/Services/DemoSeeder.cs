@@ -378,7 +378,7 @@ public static class DemoSeeder
         private static readonly (string Title, string Source, Classification Kind, string[] Tags, string[] Techniques)[] Pool =
         [
             ("Ransomware group claims victims in regional manufacturing", "Research blog", Classification.Threat, ["ransomware", "data-extortion", "cybercrime"], ["T1486", "T1567"]),
-            ("Edge appliance exploited ahead of a vendor patch", "Vendor advisory", Classification.Threat, ["actively-exploited", "zero-day"], ["T1190"]),
+            ("Edge appliance exploited ahead of a vendor patch", "Vendor advisory", Classification.Threat, [ScorecardService.ActivelyExploitedKey, "zero-day"], ["T1190"]),
             ("Credential phishing kit targets payroll portals", "Industry ISAC", Classification.Threat, ["phishing", "financial-sector"], ["T1566.002", "T1557"]),
             ("Vendor discloses breach of its customer support portal", "Vendor notice", Classification.Threat, ["vendor-breach", "cloud-saas-provider"], ["T1199"]),
             ("Typosquatted open-source packages steal developer tokens", "Research blog", Classification.Threat, ["software-supply-chain", "open-source"], ["T1195.001", "T1552"]),
@@ -386,7 +386,7 @@ public static class DemoSeeder
             ("Supplier impersonation drives business email compromise", "Industry ISAC", Classification.Threat, ["business-email-compromise", "payment-fraud"], ["T1534", "T1114"]),
             ("Access broker advertises bank VPN credentials", "Dark web monitoring", Classification.Threat, ["initial-access-brokers", "financial-sector"], ["T1078", "T1133"]),
             ("Hacktivists announce denial-of-service campaign against banks", "News", Classification.Informational, ["hacktivism", "financial-sector"], ["T1498"]),
-            ("Patch released for exploited file transfer flaw", "Vendor advisory", Classification.Threat, ["patch-released", "actively-exploited"], ["T1190"]),
+            ("Patch released for exploited file transfer flaw", "Vendor advisory", Classification.Threat, ["patch-released", ScorecardService.ActivelyExploitedKey], ["T1190"]),
             ("Identity provider warns of session token replay", "Vendor advisory", Classification.Informational, ["cloud-saas-provider"], ["T1550.004"]),
             ("Former employee charged with copying customer records", "News", Classification.Informational, ["insider"], ["T1052"]),
             ("Government advisory on SIM-swap fraud", "Government advisory", Classification.Informational, ["government-advisory", "payment-fraud"], ["T1111"]),

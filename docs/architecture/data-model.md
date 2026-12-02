@@ -739,8 +739,8 @@ closed instead.
 
 ### `CveRecords` (not audited)
 
-What public sources say about a CVE: CVSS from NVD, the EPSS score from FIRST, and whether CISA lists it as known
-exploited. The enrichment job refreshes it (`CveService`, run by `IntakeHostedService`). It isn't linked to articles
+What public sources say about a CVE: CVSS from NVD, the EPSS score from FIRST, whether CISA lists it as known
+exploited, and CISA's SSVC exploitation from its CVE record on CVE.org. The enrichment job refreshes it (`CveService`, run by `IntakeHostedService`). It isn't linked to articles
 by FK: `ArticleCves.CveId` and `FeedItems.Cves` find it by id.
 
 | Column | Type | Null | Meaning |
@@ -755,7 +755,8 @@ by FK: `ArticleCves.CveId` and `FeedItems.Cves` find it by id.
 | `KevAddedDate`, `KevDueDate` | date | yes | |
 | `KevRansomware` | bit | no | |
 | `Vendor`, `Product` | nvarchar(200) | yes | |
-| `NvdCheckedAtUtc`, `EpssCheckedAtUtc`, `KevCheckedAtUtc` | datetimeoffset | yes | When each source was last asked. |
+| `SsvcExploitation` | nvarchar(16) | yes | CISA's SSVC "Exploitation" from the CISA-ADP container of the CVE record: `none`, `poc` or `active`; null when CISA hasn't assessed it. |
+| `NvdCheckedAtUtc`, `EpssCheckedAtUtc`, `KevCheckedAtUtc`, `SsvcCheckedAtUtc` | datetimeoffset | yes | When each source was last asked. |
 
 ## Articles
 

@@ -238,10 +238,10 @@ source, or when a non-API source already has that name. See [API.md](../API.md).
 
 ## CVE enrichment
 
-`CveService` keeps one `CveRecord` per CVE: CVSS from NVD, EPSS from FIRST, and the KEV flag, dates and ransomware
-use from CISA. It runs when `Cve:Enabled`, every `Cve:RefreshHours` (24). The time of the last run is a `Settings` row,
+`CveService` keeps one `CveRecord` per CVE: CVSS from NVD, EPSS from FIRST, the KEV flag, dates and ransomware
+use from CISA, and CISA's SSVC exploitation (none, PoC or active) from the CVE's record on CVE.org. It runs when `Cve:Enabled`, every `Cve:RefreshHours` (24). The time of the last run is a `Settings` row,
 so the schedule survives a restart. An administrator can refresh now (`CveService.EnrichNowAsync`), which makes at most
-5 NVD lookups so the page isn't held. One run goes at a time (`CveRunLog.TryStart`).
+5 NVD lookups and 5 CVE.org lookups so the page isn't held. One run goes at a time (`CveRunLog.TryStart`).
 
 Which CVEs it looks at: every CVE on an article, and every CVE on a feed item from the last 14 days.
 
@@ -250,6 +250,7 @@ Which CVEs it looks at: every CVE on an article, and every CVE on a feed item fr
 | 1. KEV | `Cve:KevUrl` | The whole catalog, every run. A CVE on it is `IsKev`; one no longer on it is cleared. |
 | 2. EPSS | `Cve:EpssUrl` | 100 CVEs a request, for those not checked within `RefreshHours`. |
 | 3. NVD | `Cve:NvdUrl` | One CVE a request, missing ones first and then the stalest (older than 7 days), at most `Cve:MaxNvdPerRun` (40). Paced at 6.5 s without an API key, 0.7 s with one (`Cve:NvdApiKey`). Each request may take `Cve:NvdTimeoutSeconds` (60); one that times out or is answered 5xx or 429 is tried twice more (after 10 s, then 30 s) before the NVD part stops for the run. |
+| 4. CISA SSVC | `Cve:CveOrgUrl` | One CVE record a request (`…/api/cve/CVE-2026-1234`), missing ones first and then the stalest (older than 7 days), at most `Cve:MaxSsvcPerRun` (100). The "Exploitation" option of the `ssvc` metric in the `CISA-ADP` container is kept as `SsvcExploitation`. A 404 (a reserved, rejected or mistyped CVE) is marked checked; any other failure, or an answer that isn't JSON, stops this part for the run. |
 
 An NVD answer for one CVE that can't be read is set aside and marked checked once the next reads fine, so it can't
 block the queue. Two unreadable answers in a row, or one that isn't JSON at all (a proxy's error page), stop the run.

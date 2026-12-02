@@ -122,9 +122,10 @@ public sealed record OutboundRequest(string? ETag = null, string? LastModified =
 
 /// <summary>What a GET returned. <see cref="Error"/> is safe to show an administrator. <see cref="Retryable"/>: the server
 /// was slow or busy (a timeout, a 5xx or a 429), so the same request may well work shortly, after <see cref="RetryAfter"/>
-/// when the server said how long.</summary>
+/// when the server said how long. <see cref="StatusCode"/>: the HTTP status a server answered a failure with (404), or null
+/// when it didn't answer one.</summary>
 public sealed record HttpFetch(FetchStatus Status, byte[]? Content = null, string? ETag = null, string? LastModified = null, string? Error = null,
-    bool Retryable = false, TimeSpan? RetryAfter = null);
+    bool Retryable = false, TimeSpan? RetryAfter = null, int? StatusCode = null);
 
 /// <summary>
 /// Outbound GETs to configured addresses only (sources an administrator added, the CVE data services): with a time

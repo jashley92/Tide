@@ -77,7 +77,7 @@ Dotted lines are copy and paste: TIDE has no connection to the SIEM or SharePoin
 | Active Directory | Out | Negotiate, LSA SID translation, `PrincipalContext` | No (Windows sign-in) | `Auth:Mode`, role mappings |
 | SMTP relay | Out | SMTP, STARTTLS | Yes | `Email:*` |
 | Feeds and article pages | Out | HTTP(S) GET | Yes | `Intake:*`, Sources |
-| KEV, EPSS, NVD | Out | HTTPS GET | Yes | `Cve:*` |
+| KEV, EPSS, NVD, CVE.org (CISA SSVC) | Out | HTTPS GET | Yes | `Cve:*` |
 | MITRE TAXII | Out | HTTPS GET, TAXII 2.1 | On demand | An analyst's click |
 | Azure OpenAI | Out | HTTPS POST | Yes | `Ai:*` |
 | GitHub releases | Out | HTTPS GET | Yes | `Updates:*` |
@@ -197,7 +197,7 @@ Triage's reading pane and the editor's "Draft from the sources" read an article'
 |---|---|
 | **Direction** | Outbound. |
 | **Protocol** | HTTPS GET through the outbound client. |
-| **Config** | `Cve:Enabled`, `Cve:RefreshHours` (in app on **Sources**); `Cve:KevUrl`, `EpssUrl`, `NvdUrl`, `NvdApiKey`, `MaxNvdPerRun`, `NvdDelayMs`, `NvdTimeoutSeconds` (server). The URLs can point at an internal mirror. |
+| **Config** | `Cve:Enabled`, `Cve:RefreshHours` (in app on **Sources**); `Cve:KevUrl`, `EpssUrl`, `NvdUrl`, `CveOrgUrl`, `NvdApiKey`, `MaxNvdPerRun`, `MaxSsvcPerRun`, `NvdDelayMs`, `NvdTimeoutSeconds` (server). The URLs can point at an internal mirror. |
 | **What leaves** | KEV: a GET for the whole catalog. EPSS: CVE ids, up to 100 per request (`?cve=CVE-…,CVE-…`). NVD: one CVE id per request (`?cveId=`), with the `apiKey` header when a key is set. Nothing else. |
 
 Which CVEs: those on articles, and those on feed items fetched in the last 14 days. KEV is read whole every run; EPSS

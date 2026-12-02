@@ -294,6 +294,29 @@ public class FeedParserTests
         n.Severity.Should().Be("CRITICAL");
         CveParsers.ParseNvd(Text("""{"vulnerabilities":[]}""")).Should().BeNull();
     }
+
+    [Fact]
+    public void Ssvc_IsReadFromCisasAdpContainer_OnlyThere_AndOnlyAsAValueCisaUses()
+    {
+        // As CVE.org's record API answers, trimmed: another ADP's SSVC doesn't count, nor a CNA's metrics.
+        const string record = """
+            {"dataType":"CVE_RECORD","cveMetadata":{"cveId":"CVE-2024-3400"},
+             "containers":{"cna":{"metrics":[{"other":{"type":"ssvc","content":{"options":[{"Exploitation":"none"}]}}}]},
+               "adp":[{"providerMetadata":{"shortName":"other"},"metrics":[{"other":{"type":"ssvc","content":{"options":[{"Exploitation":"none"}]}}}]},
+                      {"providerMetadata":{"orgId":"134c704f","shortName":"CISA-ADP"},"title":"CISA ADP Vulnrichment",
+                       "metrics":[{"cvssV3_1":{"baseScore":10}},
+                                  {"other":{"type":"kev","content":{"dateAdded":"2024-04-12"}}},
+                                  {"other":{"type":"ssvc","content":{"timestamp":"2024-04-12T00:00:00Z",
+                                    "options":[{"Exploitation":"Active"},{"Automatable":"yes"},{"Technical Impact":"total"}]}}}]}]}}
+            """;
+        CveParsers.ParseSsvcExploitation(Text(record)).Should().Be("active", "kept lower case");
+
+        CveParsers.ParseSsvcExploitation(Text("""{"containers":{"cna":{}}}""")).Should().BeNull("CISA hasn't assessed it");
+        CveParsers.ParseSsvcExploitation(Text("""{"containers":{"adp":[7,{"providerMetadata":{"shortName":"CISA-ADP"},"metrics":[1,{"other":{"type":"ssvc","content":{"options":[{"Exploitation":"rumoured"}]}}}]}]}}"""))
+            .Should().BeNull("a value CISA doesn't use, among entries that aren't objects");
+        FluentActions.Invoking(() => CveParsers.ParseSsvcExploitation(Text("""{"error":"CVE_RECORD_DNE"}"""))).Should().Throw<FormatException>();
+        FluentActions.Invoking(() => CveParsers.ParseSsvcExploitation(Text("<html>"))).Should().Throw<FormatException>();
+    }
 }
 
 public class CategoryFilterTests

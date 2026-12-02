@@ -30,7 +30,7 @@
     [Parameter, EditorRequired] public string PanelId { get; set; } = "";
 
     /// <summary>What typing "{{" offers in a saved query's box: every placeholder, none a section.</summary>
-    public static readonly string SuggestNames = PlaceholderNames.Json(QueryPlaceholder.All.Select(p => (p.Name, p.Description, false)));
+    public static readonly string SuggestNames = PlaceholderNames.Json(QueryPlaceholder.All.Select(p => (p.Name, p.Description, false, false)));
 
     private bool _open;
     private ElementReference _toggle;
