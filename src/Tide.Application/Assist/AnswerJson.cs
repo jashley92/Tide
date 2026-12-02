@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Text;
 using System.Text.Json;
 using Tide.Application.Content;
@@ -22,10 +23,10 @@ public sealed record AnswerJsonFault(
     AnswerJsonRepair? Repair = null);
 
 /// <summary>
-/// A pasted answer put right: the whole <see cref="Answer"/> (it parses), where each change was in the text as pasted,
+/// A pasted answer put right: the whole <see cref="Answer"/> (it parses),
 /// the <see cref="Note"/> that says what changed, and the <see cref="Label"/> of the button that applies it.
 /// </summary>
-public sealed record AnswerJsonRepair(string Answer, IReadOnlyList<int> Spots, string Note, string Label);
+public sealed record AnswerJsonRepair(string Answer, string Note, string Label);
 
 /// <summary>A pasted answer that isn't valid JSON, with where and why (<see cref="AnswerJsonFault"/>).</summary>
 public sealed class AnswerJsonException(AnswerJsonFault fault) : ArgumentException(fault.Message)
@@ -53,9 +54,6 @@ public static class AnswerJson
     // How much of the line either side of the trouble is shown.
     private const int Around = 50;
 
-    private const string CurlyWhy = "a curly quote mark can't stand in for JSON's straight \" round a name or text";
-    private const string BackslashWhy = "a backslash inside a text starts an escape; a backslash itself must be written \\\\ (as in C:\\\\Windows)";
-
     /// <summary>What the repair changed at a place.</summary>
     internal enum Change { Quote, Break, Tab, Control, Backslash, Curly }
 
@@ -66,8 +64,8 @@ public static class AnswerJson
         (Change.Break, "line break", "line breaks", "a line break inside a text; inside JSON text it must be written \\n"),
         (Change.Tab, "tab", "tabs", "a tab inside a text; inside JSON text it must be written \\t"),
         (Change.Control, "control character", "control characters", "a control character inside a text; inside JSON text it must be escaped"),
-        (Change.Backslash, "backslash", "backslashes", BackslashWhy),
-        (Change.Curly, "curly quote mark", "curly quote marks", CurlyWhy),
+        (Change.Backslash, "backslash", "backslashes", "a backslash inside a text starts an escape; a backslash itself must be written \\\\ (as in C:\\\\Windows)"),
+        (Change.Curly, "curly quote mark", "curly quote marks", "a curly quote mark can't stand in for JSON's straight \" round a name or text"),
     ];
 
     /// <summary>The answer's JSON object, parsed; an answer that isn't valid JSON throws <see cref="AnswerJsonException"/>.</summary>
@@ -87,7 +85,8 @@ public static class AnswerJson
     {
         var start = answer.IndexOf('{');
         var end = answer.LastIndexOf('}');
-        return start >= 0 && end > start ? (start, end + 1) : start >= 0 ? (start, answer.Length) : (-1, -1);
+        if (start < 0) return (-1, -1);
+        return (start, end > start ? end + 1 : answer.Length);
     }
 
     private static AnswerJsonFault Diagnose(string answer, int start, int end, string body, JsonException ex)
@@ -102,13 +101,14 @@ public static class AnswerJson
 
         var here = at < answer.Length ? answer[at] : '\0';
         if (here is '\u201C' or '\u201D' or '\u2018' or '\u2019')
-            return Fault(answer, at, 1, CurlyWhy + ".");
-        if (here == '\\' || (at > start && answer[at - 1] == '\\'))
-            return Fault(answer, here == '\\' ? at : at - 1, 1, BackslashWhy + ".");
+            return Fault(answer, at, 1, Why(Change.Curly) + ".");
+        var slash = here == '\\' ? at : at > start && answer[at - 1] == '\\' ? at - 1 : -1;
+        if (slash >= 0)
+            return Fault(answer, slash, 1, Why(Change.Backslash) + ".");
         if (at > start && at < end && Parses(answer[start..at]))
             return Fault(answer, at, 1,
                 "the JSON object has already ended here, so this is extra: a closing bracket too many, or a second answer pasted after the first. Paste just one object.");
-        if (at >= end || ex.Message.Contains("end of data", StringComparison.Ordinal) || ex.Message.Contains("depth to be zero", StringComparison.Ordinal))
+        if (at >= end)
             return Fault(answer, Math.Max(start, end - 1), 1,
                 "the answer stops before its JSON is finished. Check it was pasted whole, or run the prompt again.");
         return Fault(answer, at, at < answer.Length ? 1 : 0, Reason(ex.Message));
@@ -118,27 +118,28 @@ public static class AnswerJson
     // with what the repair does to the rest.
     private static AnswerJsonFault Repaired(string answer, int start, int end, int at, string fixedBody, List<(int At, Change Kind)> changes)
     {
-        var spots = changes.Select(c => (At: start + c.At, c.Kind)).ToList();
-        var first = spots.LastOrDefault(c => c.At <= at, spots[0]);
-        var kinds = changes.Select(c => c.Kind).ToHashSet();
-        var (verb, done, label) = kinds switch
-        {
-            _ when kinds.SetEquals([Change.Curly]) => ("straighten", "Straightened", "Straighten the quotes"),
-            _ when kinds.Contains(Change.Curly) => ("fix", "Fixed", "Fix the answer"),
-            _ when kinds.SetEquals([Change.Quote]) => ("escape", "Escaped", "Fix the quotes"),
-            _ => ("escape", "Escaped", "Fix the escaping"),
-        };
-        var counted = Words.List(Changes.Select(k => (k, n: changes.Count(c => c.Kind == k.Kind))).Where(x => x.n > 0)
-            .Select(x => Words.Plural(x.n, x.k.One, x.k.Many)).ToList());
-        var offer = $"TIDE can {verb} {(spots.Count == 1 ? "it" : $"all {counted}")} for you.";
-        var lines = spots.Select(c => 1 + answer.AsSpan(0, c.At).Count('\n')).Distinct().ToList();
+        var first = changes.LastOrDefault(c => start + c.At <= at, changes[0]);
+        var counts = changes.CountBy(c => c.Kind).ToDictionary();
+        var curly = counts.ContainsKey(Change.Curly);
+        var (verb, done, label) =
+            curly ? (counts.Count == 1 ? ("straighten", "Straightened", "Straighten the quotes") : ("fix", "Fixed", "Fix the answer"))
+            : counts.Count == 1 && counts.ContainsKey(Change.Quote) ? ("escape", "Escaped", "Fix the quotes")
+            : ("escape", "Escaped", "Fix the escaping");
+        var counted = Words.List(Changes.Where(k => counts.ContainsKey(k.Kind)).Select(k => Words.Plural(counts[k.Kind], k.One, k.Many)).ToList());
+        var offer = $"TIDE can {verb} {(changes.Count == 1 ? "it" : $"all {counted}")} for you.";
+        var lines = changes.Select(c => LineOf(answer, start + c.At)).Distinct().ToList();
         var note = $"{done} {counted}, on {(lines.Count == 1 ? "line" : "lines")} {string.Join(", ", lines)}. Check the answer again.";
-        var why = Changes.First(k => k.Kind == first.Kind).Why;
-        return Fault(answer, first.At, 1, $"{why}. {offer}") with
+        return Fault(answer, start + first.At, 1, $"{Why(first.Kind)}. {offer}") with
         {
-            Repair = new(answer[..start] + fixedBody + answer[end..], spots.Select(c => c.At).ToList(), note, label),
+            Repair = new(answer[..start] + fixedBody + answer[end..], note, label),
         };
     }
+
+    // The line, from 1, that a place in the text is on.
+    private static int LineOf(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');
+
+    // Why a change was trouble, from its row in Changes (listed in the enum's order).
+    private static string Why(Change kind) => Changes[(int)kind].Why;
 
     private static AnswerJsonFault Fault(string answer, int index, int length, string why)
     {
@@ -147,7 +148,7 @@ public static class AnswerJson
         var lineStart = index == 0 ? 0 : answer.LastIndexOf('\n', index - 1) + 1;
         var lineEnd = answer.IndexOf('\n', index + length);
         if (lineEnd < 0) lineEnd = answer.Length;
-        var line = 1 + answer.AsSpan(0, lineStart).Count('\n');
+        var line = LineOf(answer, lineStart);
         var column = index - lineStart + 1;
         var from = Math.Max(lineStart, index - Around);
         var to = Math.Min(lineEnd, index + length + Around);
@@ -283,10 +284,10 @@ public static class AnswerJson
     {
         var n = i + 1 < json.Length ? json[i + 1] : '\0';
         return n is '"' or '\\' or '/' or 'b' or 'f' or 'n' or 'r' or 't'
-            || (n == 'u' && i + 6 <= json.Length && json.AsSpan(i + 2, 4).IndexOfAnyExcept(HexDigits) < 0);
+            || (n == 'u' && i + 6 <= json.Length && !json.AsSpan(i + 2, 4).ContainsAnyExcept(HexDigits));
     }
 
-    private static readonly System.Buffers.SearchValues<char> HexDigits = System.Buffers.SearchValues.Create("0123456789abcdefABCDEF");
+    private static readonly SearchValues<char> HexDigits = SearchValues.Create("0123456789abcdefABCDEF");
 
     // Whether, later in the same text (up to a quote mark that isn't escaped, or a line's end), a backslash starts no escape.
     private static bool StartsNoEscapeAhead(string json, int i)
@@ -312,9 +313,9 @@ public static class AnswerJson
             case ',' or ':':
                 var v = Skip(json, k + 1);
                 if (v >= json.Length) return true;
-                var n = json[v];
-                return n is '"' or '{' or '[' or '-' or '}' or ']' or '\u201C' or '\u201D' || char.IsAsciiDigit(n)
-                    || json.AsSpan(v).StartsWith("true") || json.AsSpan(v).StartsWith("false") || json.AsSpan(v).StartsWith("null");
+                var rest = json.AsSpan(v);
+                return rest[0] is '"' or '{' or '[' or '-' or '}' or ']' or '\u201C' or '\u201D' || char.IsAsciiDigit(rest[0])
+                    || rest.StartsWith("true") || rest.StartsWith("false") || rest.StartsWith("null");
             default:
                 return false;
         }

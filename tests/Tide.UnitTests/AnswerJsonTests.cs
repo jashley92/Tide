@@ -22,7 +22,6 @@ public class AnswerJsonTests
         (f.Before + f.Marked + f.After).Should().Be("\"bottomLine\": \"The vendor said \"patch now\" on Monday.\",", "the line, trimmed, split at the mark");
 
         f.Repair!.Answer.Should().Be("{\n  \"bottomLine\": \"The vendor said \\\"patch now\\\" on Monday.\",\n  \"bullets\": []\n}");
-        f.Repair!.Spots.Should().Equal(answer.IndexOf("\"patch", StringComparison.Ordinal), answer.IndexOf("\" on", StringComparison.Ordinal));
         f.Repair!.Note.Should().Be("Escaped 2 quote marks, on line 2. Check the answer again.");
         using var doc = AnswerJson.Parse(f.Repair!.Answer);
         doc.RootElement.GetProperty("bottomLine").GetString().Should().Be("The vendor said \"patch now\" on Monday.");
