@@ -23,6 +23,15 @@ public static class Words
 
     /// <summary>A report's number: "7", "2.5", one decimal at most, whatever the server's culture; <paramref name="none"/>
     /// when there's none.</summary>
+    /// <summary>An EPSS score as a percentage: 0.941 is "94.1%". It never reads as certain either way: above 99.9% it's
+    /// "&gt;99.9%", and a score that would round to 0% is "&lt;0.1%".</summary>
+    public static string Epss(decimal score) => score switch
+    {
+        > 0.999m => ">99.9%",
+        > 0m and < 0.0005m => "<0.1%",
+        _ => (score * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%",
+    };
+
     public static string Num(double? n, string none = "") => n is { } v ? v.ToString("0.#", CultureInfo.InvariantCulture) : none;
 
     /// <summary>"1 day", "2.5 days": the number as <see cref="Num"/> shows it decides, so no floating-point comparison.</summary>

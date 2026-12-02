@@ -155,10 +155,12 @@ public class OutreachFillTests
         const string body = "{{#cve}}{{cve.id}}\n{{cve.kev?}}\n{{cve.exploited?}}\n{{cve.maturity?}}\n{{cve.epss-percentile?}}\n{{/cve}}";
 
         OutreachFill.Fill("x", body, facts).Body.Should().EndWith(
-            "\n\nCVE-2026-0002\nNo\nNo known exploitation\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\n",
-            "the CVE with no record has none of these, and their lines go");
+            "\n\nCVE-2026-0002\nNo\nNot seen in the wild yet; a proof of concept is public\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\n",
+            "a public PoC isn't exploitation, but isn't all clear either; the CVE with no record has none of these, and their lines go");
         OutreachFill.Fill("x", body, facts with { ArticleSaysExploited = true }).Body.Should().EndWith(
             "\n\nCVE-2026-0002\nNo\nYes, per the article\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\nYes, per the article\n");
+        quiet.SsvcExploitation = "none";
+        OutreachFill.Fill("x", body, facts).Body.Should().Contain("\nNo known exploitation\nNone known (CISA SSVC)\n");
     }
 
     [Fact]

@@ -318,4 +318,13 @@ public class WordsNumTests
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = was; }
     }
+
+    [Theory]
+    [InlineData(0.941, "94.1%")]
+    [InlineData(0.9989, "99.9%")]
+    [InlineData(0.99999, ">99.9%")]
+    [InlineData(0.0005, "0.1%")]
+    [InlineData(0.00004, "<0.1%")]
+    [InlineData(0.0, "0%")]
+    public void Epss_NeverReadsAsCertain(double score, string said) => Words.Epss((decimal)score).Should().Be(said);
 }

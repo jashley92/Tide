@@ -243,7 +243,7 @@ public static partial class OutreachFill
         new("cve.epss", CveGroup, "Its EPSS score, the chance it's exploited in the next 30 days, as 94.1%."),
         new("cve.epss-percentile", CveGroup, "Where its EPSS score ranks among all CVEs, as 99th percentile."),
         new("cve.kev", CveGroup, "Whether CISA's KEV list has it: Yes, with since when, its due date and ransomware use; or No."),
-        new("cve.exploited", CveGroup, "Whether it's known to be exploited, and who says so: CISA's KEV list, CISA's SSVC assessment, or the article's Actively exploited tag."),
+        new("cve.exploited", CveGroup, "Whether it's known to be exploited, and who says so: CISA's KEV list, CISA's SSVC assessment, or the article's Actively exploited tag. If not, whether a proof of concept is public."),
         new("cve.maturity", CveGroup, "Its exploit maturity, from CISA's SSVC assessment: active exploitation, a public proof of concept, or none known."),
         new("cve.product", CveGroup, "Its vendor and product."),
         new("cve.description", CveGroup, "The NVD's description of it."),
@@ -810,10 +810,7 @@ public static partial class OutreachFill
         + (r.KevRansomware ? ", used in ransomware" : "");
 
     // "EPSS 94.1%", when TIDE knows it.
-    private static string? EpssNote(CveRecord? r) => r?.EpssScore is { } epss ? "EPSS " + Percent(epss) : null;
-
-    // A share as a percentage: 0.941 is "94.1%".
-    private static string Percent(decimal share) => (share * 100).ToString("0.#", CultureInfo.InvariantCulture) + "%";
+    private static string? EpssNote(CveRecord? r) => r?.EpssScore is { } epss ? "EPSS " + Words.Epss(epss) : null;
 
     // "9.8 critical", when the NVD has scored it.
     private static string? CvssText(CveRecord? r) => r?.CvssScore is { } score
@@ -856,7 +853,7 @@ public static partial class OutreachFill
             "cve.id" => id,
             "cve.link" => CveLink(id),
             "cve.cvss" => CvssText(r),
-            "cve.epss" => r?.EpssScore is { } epss ? Percent(epss) : null,
+            "cve.epss" => r?.EpssScore is { } epss ? Words.Epss(epss) : null,
             "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Percentile(p) : null,
             "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : "No",
             "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
@@ -867,15 +864,18 @@ public static partial class OutreachFill
         };
     }
 
-    // "Yes, per CISA's KEV list and the article", "No known exploitation" when TIDE has checked and nothing says so, or
-    // null when it hasn't (and the article doesn't say so).
+    // "Yes, per CISA's KEV list and the article"; when TIDE has checked and nothing says so, "No known exploitation", or
+    // that it's not been seen but could be when CISA says a proof of concept is public (a PoC isn't exploitation, nor
+    // nothing to worry about); null when TIDE hasn't checked (and the article doesn't say so).
     private static string? Exploited(CveRecord? r, bool articleSays)
     {
         var per = new List<string>();
         if (r is { IsKev: true }) per.Add("CISA's KEV list");
         if (r?.SsvcExploitation == CveParsers.SsvcActive) per.Add("CISA's SSVC assessment");
         if (articleSays) per.Add("the article");
-        return per.Count > 0 ? "Yes, per " + Words.List(per) : r is null ? null : "No known exploitation";
+        if (per.Count > 0) return "Yes, per " + Words.List(per);
+        return r is null ? null
+            : r.SsvcExploitation == CveParsers.SsvcPoc ? "Not seen in the wild yet; a proof of concept is public" : "No known exploitation";
     }
 
     // A paragraph a CVE, a blank line between:
