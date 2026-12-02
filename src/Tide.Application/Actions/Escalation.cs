@@ -65,7 +65,7 @@ public sealed record EscalationStep(int Offset, EscalationDoes Does)
         {
             var names = EscalationLadder.Menu.Where(m => Does.HasFlag(m.Does))
                 .Select((m, i) => i == 0 ? m.Name : char.ToLowerInvariant(m.Name[0]) + m.Name[1..]).ToList();
-            return names.Count <= 1 ? string.Concat(names) : string.Join(", ", names[..^1]) + " and " + names[^1];
+            return Words.List(names);
         }
     }
 
