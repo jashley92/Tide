@@ -253,6 +253,7 @@ DbaApplies install, the DBA applies it first.
   exploitation CISA assessed (`{{cve.maturity}}`). A reserved or mistyped CVE is marked checked; any other failure stops
   the step for that run. Enrichment has to be on, and have run since the upgrade, before EPSS, KEV or SSVC values
   appear in a template.
+
 **Changes**
 - **EPSS never reads as certain.** Everywhere TIDE shows an EPSS score (outreach, the AI draft prompt, the KEV
   round-up, CVE notices, the CVE chip and the triage rail) it's one decimal place, ">99.9%" above 99.9% and "<0.1%"
