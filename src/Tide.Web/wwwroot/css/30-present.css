@@ -55,12 +55,20 @@ html:has(.tide-present), html:has(.tide-present) body { overflow: hidden; scroll
     -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
     transition: --tide-fade-top var(--tide-dur-base) var(--tide-ease-out), --tide-fade-bottom var(--tide-dur-base) var(--tide-ease-out);
 }
-.tide-scrollfade.is-more-above { --tide-fade-top: 3em; }
+/* The fades' sizes, shared by the mask and the fades drawn over a page that turns without it (below). */
+.tide-present { --tide-fade-above: 3em; --tide-fade-below: 3.5em; }
+.tide-scrollfade.is-more-above { --tide-fade-top: var(--tide-fade-above); }
 /* A slide change turns the page (present.js): the old page, a copy, turns away from its left edge over the new one; going
    back, the new page turns in over the old. Each is the slide's own color, so the other doesn't show through. */
 .tide-slide-body.tide-scrollfade { transform-origin: left center; }
 .tide-slide > .tide-slide-body { grid-area: 1 / 1; }
-.tide-slide > .tide-page-turning { z-index: 2; transform-origin: left center; pointer-events: none; overflow: hidden; background: var(--tide-slide-bg); will-change: transform, opacity; }
+.tide-slide > .tide-page-turning { position: relative; z-index: 2; transform-origin: left center; pointer-events: none; overflow: hidden; background: var(--tide-slide-bg); will-change: transform, opacity; }
+/* A page turning without its mask (the copy turning away, the new page turning in over it: see .tide-page-over below)
+   keeps its edge fades, drawn in the slide's colour over its edges, so the turn starts and ends as the page looks. */
+.tide-slide > :is(.tide-page-turning, .tide-page-over).is-more-above::before, .tide-slide > :is(.tide-page-turning, .tide-page-over).is-more-below::after {
+    content: ''; position: absolute; left: 0; right: 0; z-index: 1; pointer-events: none; }
+.tide-slide > :is(.tide-page-turning, .tide-page-over).is-more-above::before { top: 0; height: var(--tide-fade-above); background: linear-gradient(var(--tide-slide-bg), transparent); }
+.tide-slide > :is(.tide-page-turning, .tide-page-over).is-more-below::after { bottom: 0; height: var(--tide-fade-below); background: linear-gradient(transparent, var(--tide-slide-bg)); }
 /* The shade turning with the page (present.js): darkest at the edge that lifts. */
 .tide-slide > .tide-page-shade { grid-area: 1 / 1; z-index: 4; transform-origin: left center; pointer-events: none; opacity: 0; will-change: transform, opacity;
     background: linear-gradient(to left, rgb(0 0 0 / .45), rgb(0 0 0 / .08) 60%, transparent); }
@@ -69,13 +77,14 @@ html:has(.tide-present), html:has(.tide-present) body { overflow: hidden; scroll
    late in a 3D turn: present.js keeps its scroll bar's room) and on a layer of its own. */
 .tide-slide > .tide-slide-body.tide-page-over { position: relative; z-index: 3; background: var(--tide-slide-bg); overflow: hidden;
     -webkit-mask-image: none; mask-image: none; will-change: transform, opacity; }
-.tide-scrollfade.is-more-below { --tide-fade-bottom: 3.5em; }
+.tide-scrollfade.is-more-below { --tide-fade-bottom: var(--tide-fade-below); }
 /* "More ↓": at the bottom of the slide while there's more below; and, for a follower who scrolled by hand, the way back
    to the presenter's place beside it. */
 .tide-slide-dock { position: absolute; left: 0; right: 0; bottom: .7em; display: flex; justify-content: center; gap: .6em; pointer-events: none; z-index: 2; }
 .tide-slide-dock > button { pointer-events: auto; display: inline-flex; align-items: center; gap: .35em; padding: .3em .95em; border-radius: var(--tide-radius-pill); font-size: .8em; line-height: 1.3; box-shadow: 0 4px 14px var(--tide-shadow-strong); }
 .tide-slide-more { display: none !important; border: 1px solid var(--tide-slide-line-strong); background: var(--tide-slide-surface); color: var(--tide-slide-text); }
-.tide-slide:has(> .tide-slide-body:not(.tide-page-turning).is-more-below) .tide-slide-more { display: inline-flex !important; }
+/* Not while a page turns: the next slide's pill would show over the page turning away before it has moved. */
+.tide-slide:not(:has(> .tide-page-turning)):has(> .tide-slide-body.is-more-below) .tide-slide-more { display: inline-flex !important; }
 /* A slide that scrolls keeps a strip below its body for the pill, so the pill never sits over the last line it shows. */
 /* The page shown's, not a copy turning away (present.js), which keeps its own height: the new page lays out as it will stay. */
 .tide-slide:has(> .tide-slide-body:not(.tide-page-turning):is(.is-more-below, .is-more-above)) { padding-bottom: 2.4em; }
