@@ -650,7 +650,7 @@ else if (_canSend)
         }
         // Read again only for another day or a fresh read of the brief: the page also redraws the dialog for things beside
         // it (a colleague's article saved anywhere, a feed poll), and its callbacks always count as changed, so the ticks stay.
-        if (_loadedFor is { } was && was.Date == Date && ReferenceEquals(was.Brief, Brief)) return;
+        if (_loadedFor == (Date, Brief)) return;   // Brief has no ==, so the brief compares by reference
         _loadedFor = (Date, Brief);
         await Load();
     }
