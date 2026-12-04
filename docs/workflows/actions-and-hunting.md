@@ -1138,7 +1138,7 @@ Every one of these follows colleagues' saves live through the `actions` and `act
 | A part due before it was raised | Its timeline bar starts at its due date and runs past due from there. |
 | An outreach body still holding `[[…]]` | Mark sent is refused until it's filled or removed. |
 | An action's article deleted | Its hunts and outreach use the action's own indicators only. |
-| Reminder relay down | Recipients not reached aren't marked, so the next scan tries them; an action anyone got is marked whole. |
+| Reminder relay down | Recipients not reached aren't marked, so the next scan tries them; an action anyone got is marked whole. The run is a failure: its error says how many emails weren't sent and why (a relay that's down, refused the sign-in or isn't set), and Diagnostics shows the job failing, naming the scan. |
 | Reminder relay timed out or dropped the connection | The email may have gone, so it's marked as sent and not tried again; the run's note and Diagnostics say to check it arrived. An escalation step's history says so too. |
 | A team at its limit set to Warn | Creating (the meeting's quick add and recommended lines too), reopening, moving into an active status, or handing to it asks why; cancelled, nothing changes. |
 | The ladder's run stopped partway (a shutdown, a send that threw) | The steps whose email went are kept (their marks, history and changes), so the next run doesn't email them again; the rest wait for it. |

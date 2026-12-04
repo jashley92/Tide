@@ -276,6 +276,44 @@ public class EmailOutcomeTests : IDisposable
     }
 
     [Fact]
+    public async Task AReminderTheRelayRefused_MakesThePassAFailure_NamingTheScan_AndIsTriedAgain()
+    {
+        var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        var team = await _db.Teams().AddAsync("Vulnerability Management", null, "vm@example.org");
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Patch it", TeamId = team, DueDate = clock.Today.AddDays(-3) });
+        var options = new ReminderOptions { Overdue = { Enabled = true } };
+        _db.Email.Result = new EmailSendResult(EmailSendStatus.Failed, "The mail relay refused the sign-in (535).");
+        var log = new ReminderLog();
+
+        var pass = await _db.Reminders(options, clock, log).RunDueAsync();
+
+        pass.Failed.Should().ContainSingle("the relay didn't take it: Diagnostics shows the job failing, not a success")
+            .Which.Kind.Should().Be(ReminderKind.Overdue);
+        log.Last(ReminderKind.Overdue)!.Error.Should().Contain("1 email").And.Contain("refused the sign-in (535)");
+        _db.Email.Result = new EmailSendResult(EmailSendStatus.Sent);
+        await _db.Reminders(options, clock, log).RunDueAsync();
+        _db.Email.Sent.Should().HaveCount(2, "a reminder that clearly didn't go isn't marked: it goes once the relay takes it");
+    }
+
+    [Fact]
+    public async Task AReminderTheRelayRefused_AfterAnEarlierRunThatDaySent_IsStillRecordedAsAFailure()
+    {
+        var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        var team = await _db.Teams().AddAsync("Vulnerability Management", null, "vm@example.org");
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Patch it", TeamId = team, DueDate = clock.Today.AddDays(-3) });
+        var options = new ReminderOptions { Overdue = { Enabled = true } };
+        var log = new ReminderLog();
+        await _db.Reminders(options, clock, log).RunDueAsync();
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Rotate the keys", TeamId = team, DueDate = clock.Today.AddDays(-2) });
+        _db.Email.Result = new EmailSendResult(EmailSendStatus.Failed, "No mail relay is set (Email:SmtpHost).");
+
+        var pass = await _db.Reminders(options, clock, log).RunDueAsync();
+
+        pass.Failed.Should().ContainSingle("a run whose emails failed isn't a quiet poll").Which.Kind.Should().Be(ReminderKind.Overdue);
+        log.Last(ReminderKind.Overdue)!.Error.Should().Contain("Email:SmtpHost");
+    }
+
+    [Fact]
     public async Task AnExternalReminderThatMayHaveGone_IsMarked_NotSentAgainByItself()
     {
         var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
