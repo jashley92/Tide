@@ -167,3 +167,42 @@ public class ReportsPageTests(TideApp app) : IClassFixture<TideApp>
             .And.Contain("line=actions%3Aon-time").And.Contain(">Outcomes</h2>").And.Contain("Median days to close, P1").And.Contain("Hunts with hits");
     }
 }
+
+/// <summary>Reports moved on (Earlier twice, quickly) while it's still reading the last period: that read is dropped.</summary>
+public class ReportsOvertakenReadTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
+{
+    [Fact]
+    public async Task ClickingEarlierTwiceQuickly_ShowsTheLaterClickedPeriod_NotTheOneItMovedOnFrom()
+    {
+        await SaveOctober();
+
+        await using var r = await ComponentHarness.RenderAsync<Reports>(app, "/reports?p=2024-11");
+        app.Held.Arm("FROM \"ReportAssessments\"");
+        Task first = Task.CompletedTask;
+        await r.Renderer.Dispatcher.InvokeAsync(() => { first = r.Pressed(c => { c.PeriodParam = "2024-10"; return c.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.Empty); }); });
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+        try
+        {
+            // From a flow of its own, as a second click would come: its sign-in doesn't sign out the read still running.
+            Task second;
+            using (ExecutionContext.SuppressFlow())
+                second = Task.Run(() => r.Click(c => { c.PeriodParam = "2024-09"; return c.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.Empty); }));
+            await second.WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { app.Held.Release(); }
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var html = System.Net.WebUtility.HtmlDecode(await r.Html());
+        html.Should().Contain("Monthly report · September 2024").And.NotContain("October 2024 assessment",
+            "the boxes hold the period in the heading, not the one the page moved on from");
+        html.Should().Contain("Headlines <span class=\"small tide-muted fw-normal ms-auto\">vs Aug 2024</span>", "the figures are September's").And.NotContain("vs Sep 2024");
+    }
+
+    // In its own method, so its sign-in stays out of the test's flow, which the page's clicks run in.
+    private async Task SaveOctober()
+    {
+        await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        await scope.ServiceProvider.GetRequiredService<ReportService>()
+            .SaveAssessmentAsync(new Period(PeriodKind.Month, 2024, 10), "headlines", "October 2024 assessment", TlpLevel.Green, null);
+    }
+}
