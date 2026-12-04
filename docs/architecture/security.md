@@ -318,6 +318,8 @@ live meeting, only that meeting:
   the seat in the browser cache.
 - The slides draw no links out for them. Their joins count as attendance like anyone's. They can't take notes or
   present.
+- The seat counts only in the meeting. The API (`ApiService`) needs a person to read actions on their own role, so a
+  Visitor can't read there the action the presenter has open, which the meeting cuts at the team edition's ceiling.
 
 Tests: `tests/Tide.IntegrationTests/ViewerVisitorRoleTests.cs` and `ViewerVisitorAppTests.cs`.
 

@@ -294,6 +294,22 @@ public class ViewerVisitorRoleTests : IDisposable
     }
 
     [Fact]
+    public async Task Visitor_Seated_IsRefusedTheOpenActionThroughTheApi_WhichIsNoMeetingSurface()
+    {
+        var s = await Seed();
+        using var presenter = Present(s.Brief);
+        As(AppRole.Visitor);
+        using var seat = Sit();
+        _meetings.Open(presenter, s.Action);
+        (await _db.Actions().GetAsync(s.Action)).Should().NotBeNull("the room sees the card the presenter opened");
+
+        // The API has no team ceiling for a person, so a seat there would hand over what the meeting withholds.
+        await Refused(() => _db.Api().ActionAsync(s.Action, null));
+        await Refused(() => _db.Api().UpdateActionAsync(s.Action, new("Done", null, null), null));
+        await Refused(() => _db.Api().OpenFileAsync(s.Action, Guid.NewGuid(), null));
+    }
+
+    [Fact]
     public async Task Visitor_LoadsASlideImage_OnlyWhileSeated_AndOnlyForThatBrief()
     {
         var s = await Seed();

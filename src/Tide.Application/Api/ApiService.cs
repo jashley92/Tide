@@ -119,6 +119,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     public async Task<FileDownload?> OpenFileAsync(int number, Guid fileId, TlpLevel? callerCeiling, CancellationToken ct = default)
     {
+        ActionService.RequireRead(user);
         if (await actions.FindReadableAsync(number, ct) is not { } a) return null;
         if (a.ArticleId is { } article && (await WithheldArticlesAsync([article], callerCeiling, ct)).Contains(article)) return null;
         return await files.OpenAsync(fileId, a.Id, liveOnly: true, ct);
@@ -141,8 +142,11 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         return await ActionAsync(number, callerCeiling, apiBase, ct);
     }
 
+    // The API is no meeting surface: a seat that lets a Visitor read the action the presenter has open counts only in the
+    // meeting, which cuts it at the team edition's ceiling. Here a person has no ceiling, so they need to read actions.
     private async Task<ActionDetail?> VisibleAsync(int number, TlpLevel? callerCeiling, CancellationToken ct)
     {
+        ActionService.RequireRead(user);
         if (await actions.GetAsync(number, ct) is not { } d) return null;
         return d.Action.ArticleId is { } a && (await WithheldArticlesAsync([a], callerCeiling, ct)).Contains(a) ? null : d;
     }
