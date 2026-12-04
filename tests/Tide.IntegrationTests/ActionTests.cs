@@ -146,6 +146,42 @@ public class ActionServiceTests : IDisposable
         (await _db.Actions().SuggestedDueAsync(Priority.P4, ActionKind.Block)).Should().Be(ActionSla.DueDate(_db.Clock.Today, 20));
     }
 
+    // The Teams page's form: every priority and kind, as the targets in force fill it.
+    private static (Dictionary<Priority, int?> ByPriority, Dictionary<ActionKind, int?> ByKind) SlaForm(SlaTargets t) =>
+        (Enum.GetValues<Priority>().ToDictionary(p => p, p => t.ByPriority.TryGetValue(p, out var v) ? v : (int?)null),
+         Enum.GetValues<ActionKind>().ToDictionary(k => k, k => t.ByKind.TryGetValue(k, out var v) ? v : (int?)null));
+
+    [Fact]
+    public async Task Sla_SavingOneTarget_KeepsAnotherAdministratorsNewerTarget_AndLeavesTheRestOnTheServerDefaults()
+    {
+        var loaded = await _db.Sla().GetAsync();
+        var (byPriority, byKind) = SlaForm(loaded);
+        await _db.Sla().SaveAsync(new Dictionary<Priority, int?> { [Priority.P1] = 2 }, new Dictionary<ActionKind, int?>());
+
+        byKind[ActionKind.IocSweep] = 3;
+        await _db.Sla().SaveAsync(byPriority, byKind, loaded);
+
+        var now = await _db.Sla().GetAsync();
+        now.ByPriority[Priority.P1].Should().Be(2, "the other administrator's change wasn't made on this page");
+        now.ByKind[ActionKind.IocSweep].Should().Be(3);
+        await using var db = await _db.CreateAsync();
+        (await db.Settings.Where(s => s.Key.StartsWith("Actions:Sla:")).Select(s => s.Key).ToListAsync())
+            .Should().BeEquivalentTo(["Actions:Sla:Priority:P1", "Actions:Sla:Kind:IocSweep"], "a target left alone still follows the server's");
+    }
+
+    [Fact]
+    public async Task Sla_ChangingATargetSomeoneElseChangedSinceThePageLoaded_IsRefused()
+    {
+        var loaded = await _db.Sla().GetAsync();
+        var (byPriority, byKind) = SlaForm(loaded);
+        await _db.Sla().SaveAsync(new Dictionary<Priority, int?> { [Priority.P1] = 2 }, new Dictionary<ActionKind, int?>());
+
+        byPriority[Priority.P1] = 5;
+        var save = () => _db.Sla().SaveAsync(byPriority, byKind, loaded);
+        await save.Should().ThrowAsync<StaleEditException>();
+        (await _db.Sla().GetAsync()).ByPriority[Priority.P1].Should().Be(2);
+    }
+
     [Fact]
     public async Task Status_DoneNeedsAnOutcome_AHuntNeedsWhatItFound_ReopenClears()
     {

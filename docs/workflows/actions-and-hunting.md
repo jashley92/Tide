@@ -263,7 +263,10 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
 A new action's due date is a number of business days from today: the kind's target when one is set, else the
 priority's (`SlaTargets.DaysFor`). The defaults are in `Actions:Sla` (P1 1, P2 3, P3 10, P4 20 business days; no kind
 overrides) and an administrator overrides them on Teams & SLA (`SlaSettings`, a `Settings` row per value, 260 business
-days at most). Business days are the organization's working days: Monday to Friday less the holidays
+days at most). The page saves only the targets changed on it, so another administrator's change to another target
+since it opened stands, and a target left alone still follows the server's default; one changed here that someone else
+has changed since is refused ("Someone else changed an SLA target you changed here since you opened this page…")
+rather than put back. Business days are the organization's working days: Monday to Friday less the holidays
 (`OrgClock.Days`, [ADR 0018](../decisions/0018-holidays-are-days-off-like-weekends.md)).
 
 | State (`SlaState`) | Rule (`ActionSla.StateOf`) |

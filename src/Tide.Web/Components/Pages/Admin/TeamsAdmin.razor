@@ -363,6 +363,9 @@
     private readonly Dictionary<Guid, string> _add = [];
     private readonly Dictionary<Priority, int?> _byPriority = [];
     private readonly Dictionary<ActionKind, int?> _byKind = [];
+
+    // The SLA targets the form showed when it loaded, or since its last save: only those changed on it are saved.
+    private SlaTargets? _slaLoaded;
     private ReminderForm _rem = new();
     private EscalationForm _esc = new();
 
@@ -442,10 +445,16 @@
         Loaded(ZipValues());
         _counts = await NotifyPrefs.CountsAsync();
         _people = await Users.ListAsync();
-        var targets = await Sla.GetAsync();
+        SlaLoaded(await Sla.GetAsync());
+        await Load();
+    }
+
+    // Fills the SLA form from the targets in force, and keeps them as what it loaded.
+    private void SlaLoaded(SlaTargets targets)
+    {
+        _slaLoaded = targets;
         foreach (var p in Enum.GetValues<Priority>()) _byPriority[p] = targets.ByPriority.TryGetValue(p, out var v) ? v : null;
         foreach (var k in Enum.GetValues<ActionKind>()) _byKind[k] = targets.ByKind.TryGetValue(k, out var v) ? v : null;
-        await Load();
     }
 
     // The internal teams: the external ones are kept on their own page, by whoever works actions.
@@ -734,7 +743,8 @@
         _busy = true;
         try
         {
-            await Sla.SaveAsync(_byPriority, _byKind);
+            await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded);
+            SlaLoaded(await Sla.GetAsync());
             Toasts.Show("SLA targets saved.");
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
