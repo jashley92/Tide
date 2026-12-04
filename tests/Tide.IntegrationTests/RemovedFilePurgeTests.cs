@@ -66,6 +66,46 @@ public class RemovedFilePurgeTests
         await FluentActions.Invoking(() => db.ActionFiles().RestoreAsync(oldRemoved.Id)).Should().ThrowAsync<ArgumentException>().WithMessage("*bytes were purged*");
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task Restoring_an_action_after_its_files_were_purged_lists_them_as_removed_and_says_so(string provider)
+    {
+        using var db = new TestDb(provider: provider);
+        var team = new Team { Key = "cd", Name = "Cyber Defense" };
+        var gone = new ActionItem
+        {
+            Number = 1, Title = "Deleted", Kind = ActionKind.IocSweep, Team = team, DeletedAtUtc = Now.AddDays(-40),
+            DeletedById = "x", DeletedByName = "X", DeleteReason = "A mistake",
+        };
+        var comment = new ActionComment { ActionId = gone.Id, Text = "See attached", AuthorId = "x", AuthorName = "X", AtUtc = Now.AddDays(-50) };
+        StoredFile Stored() => new() { FileName = "f.png", ContentType = "image/png", SizeBytes = 1, Sha256 = new string('a', 64) };
+        var (own, shot) = (Stored(), Stored());
+        await using (var ctx = db.Context())
+        {
+            ctx.AddRange(team, gone, comment, own, shot);
+            ctx.ActionFiles.Add(new ActionFile
+            {
+                ActionId = gone.Id, FileId = own.Id, FileName = "f.png", SizeBytes = 1, Sha256 = own.Sha256, IsImage = true,
+                AddedById = "x", AddedByName = "X", AddedAtUtc = Now.AddDays(-60),
+            });
+            ctx.ActionCommentFiles.Add(new ActionCommentFile { CommentId = comment.Id, FileId = shot.Id, FileName = "c.png", SizeBytes = 1, IsImage = true });
+            await ctx.SaveChangesAsync();
+        }
+        foreach (var f in new[] { own, shot }) db.Store.Files[f.Id] = [1];
+        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Should().Be(2);
+
+        db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
+        var restored = await db.Actions().RestoreAsync(gone.Id);
+
+        var files = await db.ActionFiles().ListAsync(gone.Id);
+        files.Live.Should().BeEmpty("their bytes are gone: nothing to download or show");
+        restored.Should().Be(new Tide.Application.Actions.RestoredAction(1, 2));
+        files.Removed.Select(f => (f.FileId, f.BytesPurgedAtUtc, f.RemovedReason)).Should().BeEquivalentTo(
+            [(own.Id, (DateTimeOffset?)Now, (string?)ActionFile.PurgedWhileDeletedReason), (shot.Id, (DateTimeOffset?)Now, (string?)ActionFile.PurgedWhileDeletedReason)]);
+        var page = (await db.Actions().GetAsync(1))!;
+        page.Action.Events.Select(e => e.Text).Should().Contain(t => t.StartsWith("Restored it") && t.Contains("2 files' bytes were purged"));
+    }
+
     [Fact]
     public async Task The_job_says_what_it_purged()
     {

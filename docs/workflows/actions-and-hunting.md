@@ -256,7 +256,9 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
 - **Restore.** Administration › Deleted actions (`/admin/deleted-actions`) lists each deleted action, the latest first,
   with its team and status, who deleted it, when and why, and *Restore* (`RestoreAsync`, administrators only). It comes
   back as it was, with "Restored it (deleted … by …: why)." in its history, audited. A part whose parent is deleted too
-  waits for the parent.
+  waits for the parent. With `Files:PurgeRemovedAfterDays` set, the purge counts a deleted action's files as gone, so a
+  file whose bytes it deleted comes back under *Removed files* ("Its bytes were purged while its action was deleted",
+  with *Bytes purged …*), not as a live download; the history line and the toast say how many.
 
 ## SLA and due dates
 
