@@ -240,6 +240,15 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         finally { log.Finished(); }
     }
 
+    /// <summary>Marks a CVE record as on the KEV catalog, as that entry lists it: the refresh and a KEV poll both do.</summary>
+    internal static void MarkKev(CveRecord r, FeedParser.KevEntry e)
+    {
+        r.IsKev = true;
+        r.KevAddedDate = e.Added;
+        r.KevDueDate = e.Due;
+        r.KevRansomware = e.Ransomware;
+    }
+
     private async Task<CveRun> RunAsync(int? lookupCap, CancellationToken ct)
     {
         var o = options.CurrentValue;
@@ -272,10 +281,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 foreach (var e in entries.Values)
                 {
                     var r = Record(e.CveId);
-                    r.IsKev = true;
-                    r.KevAddedDate = e.Added;
-                    r.KevDueDate = e.Due;
-                    r.KevRansomware = e.Ransomware;
+                    MarkKev(r, e);
                     r.Vendor ??= Trim(e.Vendor, 200);
                     r.Product ??= Trim(e.Product, 200);
                     r.Description ??= Trim(e.Description, 2000);

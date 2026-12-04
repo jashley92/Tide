@@ -316,12 +316,14 @@ public static partial class FeedParser
         }
     }
 
+    /// <summary>The KEV entries a poll takes in, newest first: the ones <see cref="KevItems"/> makes items of.</summary>
+    public static IEnumerable<KevEntry> NewestKev(IEnumerable<KevEntry> entries) => entries.OrderByDescending(e => e.Added).Take(MaxItems);
+
     /// <summary>KEV entries as triage items, newest first: one per CVE, linked to its NVD page. The catalog gives only
     /// the day an entry was added, so the item is dated at the end of that day (UTC), which intake brings back to when it
     /// was fetched if that is sooner. Dated at the day's start, an entry listed after a meeting held that day read as
     /// older than the meeting and never counted as "since the last brief" (the filter and the KEV round-up).</summary>
-    public static IReadOnlyList<ParsedItem> KevItems(IEnumerable<KevEntry> entries) => entries
-        .OrderByDescending(e => e.Added).Take(MaxItems)
+    public static IReadOnlyList<ParsedItem> KevItems(IEnumerable<KevEntry> entries) => NewestKev(entries)
         .Select(e => new ParsedItem(
             PlainText($"{e.CveId}: {e.Vendor} {e.Product}: {e.Name}", 500),
             "https://nvd.nist.gov/vuln/detail/" + e.CveId,

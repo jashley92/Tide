@@ -654,7 +654,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // catalog. A record the refresh adds at the same moment wins: it says the same.
     private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
     {
-        var entries = listed.OrderByDescending(e => e.Added).Take(FeedParser.MaxItems).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
+        var entries = FeedParser.NewestKev(listed).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
         if (entries.Count == 0) return;
         await using var db = await dbs.CreateAsync(ct);
         var ids = entries.Keys.ToList();
@@ -662,10 +662,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         foreach (var e in entries.Values)
         {
             if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
-            r.IsKev = true;
-            r.KevAddedDate = e.Added;
-            r.KevDueDate = e.Due;
-            r.KevRansomware = e.Ransomware;
+            CveService.MarkKev(r, e);
         }
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException) { /* added by the CVE refresh meanwhile */ }
