@@ -162,6 +162,10 @@ public sealed record ActionRow(Guid Id, int Number, string Title, ActionKind Kin
 public sealed record DeletedAction(Guid Id, int Number, string Title, string TeamName, ActionStatus Status, DateTimeOffset DeletedAtUtc,
     string? DeletedByName, string? Reason, bool ParentDeleted);
 
+/// <summary>A restored action's number, and how many of its files came back removed because the removed-file purge
+/// deleted their bytes while it was deleted.</summary>
+public sealed record RestoredAction(int Number, int PurgedFiles);
+
 /// <summary>An open action the meeting looks at again: how late it is, and whether nobody holds it and its team has no
 /// members (so nobody sees it as theirs). <see cref="Tlp"/> is the TLP of the article it was raised from, if any: what
 /// it's marked at. On the meeting's slide (<see cref="ActionService.MeetingActionsAsync"/>) also how long it has gone
@@ -1509,22 +1513,44 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// Brings a deleted action back, as it was, its number and history included. Administrators only; audited, with a
     /// line in its history. A part whose parent is deleted waits for the parent.
     /// </summary>
-    public async Task<int> RestoreAsync(Guid id, CancellationToken ct = default)
+    public async Task<RestoredAction> RestoreAsync(Guid id, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var a = await db.Actions.IgnoreQueryFilters([ActionItem.DeletedFilter]).FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException("That action no longer exists.");
-        if (a.DeletedAtUtc is not { } deleted) return a.Number;
+        if (a.DeletedAtUtc is not { } deleted) return new(a.Number, 0);
         if (a.ParentId is { } parentId
             && await db.Actions.IgnoreQueryFilters([ActionItem.DeletedFilter]).Where(p => p.Id == parentId && p.DeletedAtUtc != null)
                 .Select(p => (int?)p.Number).FirstOrDefaultAsync(ct) is { } parent)
             throw new InvalidOperationException($"It's a part of A-{parent}, which is deleted too: restore A-{parent} first.");
         var line = $"Restored it (deleted {Day(clock.DayOf(deleted))} by {a.DeletedByName ?? "someone"}: {a.DeleteReason}).";
+        // The removed-file purge counts a deleted action's files as gone, so a file still live on it may have lost its
+        // bytes: it comes back removed, as its deletion left it in effect, not as a live file whose download 404s.
+        var purged = await PurgedLiveFilesAsync(db, a.Id, ct);
+        foreach (var f in purged)
+            (f.RemovedAtUtc, f.RemovedById, f.RemovedByName, f.RemovedReason) = (deleted, a.DeletedById, a.DeletedByName, ActionFile.PurgedWhileDeletedReason);
+        if (purged.Count > 0) line += " " + PurgedOnRestore(purged.Count);
         (a.DeletedAtUtc, a.DeletedById, a.DeletedByName, a.DeleteReason) = (null, null, null, null);
         a.EditVersion = Guid.NewGuid();
         db.ActionEvents.Add(Event(user, a.Id, line));
         await SaveEditAsync(db, ct);
-        return a.Number;
+        return new(a.Number, purged.Count);
+    }
+
+    /// <summary>What a restore says of the files whose bytes the removed-file purge deleted while the action was deleted.</summary>
+    public static string PurgedOnRestore(int files) =>
+        $"{Words.Plural(files, "file's bytes were", "files' bytes were")} purged while it was deleted: listed under Removed files.";
+
+    // A deleted action's files, and its comments', still live but whose stored bytes were purged: tracked, to mark removed.
+    private static async Task<List<IRemovableFile>> PurgedLiveFilesAsync(IAppDbContext db, Guid actionId, CancellationToken ct)
+    {
+        var purged = db.Files.IgnoreQueryFilters().Where(s => s.BytesPurgedAtUtc != null).Select(s => s.Id);
+        var own = await db.ActionFiles.IgnoreQueryFilters([ActionItem.DeletedFilter])
+            .Where(f => f.ActionId == actionId && f.RemovedAtUtc == null && purged.Contains(f.FileId)).ToListAsync(ct);
+        var comments = db.ActionComments.IgnoreQueryFilters([ActionItem.DeletedFilter]).Where(c => c.ActionId == actionId).Select(c => c.Id);
+        var onComments = await db.ActionCommentFiles.IgnoreQueryFilters([ActionItem.DeletedFilter])
+            .Where(f => f.RemovedAtUtc == null && purged.Contains(f.FileId) && comments.Contains(f.CommentId)).ToListAsync(ct);
+        return [.. own, .. onComments];
     }
 
     private void RequireAdmin()
