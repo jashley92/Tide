@@ -241,10 +241,17 @@ public sealed class DistributionService(
         await using (var db = await dbs.CreateAsync(ct))
         {
             // One real send of an edition at a time: refused while another is with the relay, and the brief's edit version
-            // moves in the same save, so of two analysts confirming at once only the first freezes; the second is refused.
-            var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == cut.Brief.Id, ct);
-            if (brief is null || brief.EditVersion != cut.Brief.EditVersion)
-                throw new InvalidOperationException("The brief changed since you confirmed. Check it again and confirm.");
+            // moves in the same save, so of two analysts confirming at once only the first freezes; the second is checked again.
+            // When it moved since the cut was read (another edition's send froze or finished meanwhile), every check runs
+            // again once, as when it moves during the save below.
+            var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == cut.Brief.Id, ct)
+                        ?? throw new InvalidOperationException("The brief changed since you confirmed. Check it again and confirm.");
+            if (brief.EditVersion != cut.Brief.EditVersion)
+            {
+                if (retried)
+                    throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.");
+                return await SendAsync(confirmed, withoutMeeting, retried: true, ct);
+            }
             var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
             var sending = await db.BriefSends.AsNoTracking()
                 .Where(s => s.BriefId == brief.Id && s.Edition == confirmed.Edition && !s.IsTest && s.Status == SendStatus.Sending)

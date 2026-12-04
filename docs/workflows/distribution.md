@@ -449,7 +449,7 @@ the next run, as of when it was marked, and not by both. See [operations/integra
 | A bullet edited after the confirmation | The fingerprint differs; the send is refused and shown again. |
 | A recipient added after the confirmation | The recipient lists are compared; refused. |
 | Two analysts send the same edition at once | The freeze's `EditVersion` check and the in-flight rule; the second is refused. |
-| Team and company-wide sent at the same moment | The second freeze conflicts on `EditVersion` and is re-checked once; it goes if nothing it showed changed. |
+| Team and company-wide sent at the same moment | The second freeze conflicts on `EditVersion` and is re-checked once; it goes if nothing it showed changed. The same holds when the other edition's send freezes, or its outcome is recorded, while this one is being checked. |
 | Send both, and the team edition doesn't go | The company-wide edition isn't attempted; the dialog says which went and which didn't. |
 | The browser closes mid-send | The relay call runs without the request's token; the outcome is still recorded. |
 | The database is busy as the outcome is saved | Retried up to four times. |
