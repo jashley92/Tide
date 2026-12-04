@@ -137,4 +137,13 @@ public sealed class SignInProtocolTests
         SystemDiagnostics.SignInChecks(Info(null, 0, 0)).Should().ContainSingle()
             .Which.Should().Be(new HealthItem("Your sign-in", CheckLevel.Info, "Not a Windows sign-in, or none seen since the app started."));
     }
+
+    [Fact]
+    public void Diagnostics_names_the_computer_account_in_the_machine_s_domain_not_the_app_pool_s()
+    {
+        // Under ApplicationPoolIdentity the process's own domain is IIS APPPOOL (NT AUTHORITY under NetworkService), which
+        // holds no computer account: setspn needs the domain the server is joined to, as the deploy scripts name it.
+        SystemDiagnostics.ComputerAccount("SERVER22-APPA", "CORP").Should().Be(@"CORP\SERVER22-APPA$");
+        SystemDiagnostics.ComputerAccount("SERVER22-APPA", null).Should().Be("SERVER22-APPA$", "a server in a workgroup has no domain to name");
+    }
 }
