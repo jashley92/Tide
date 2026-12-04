@@ -2427,6 +2427,7 @@ else
             await JoinIfLive();   // someone else started it a moment ago: join theirs
             return;
         }
+        if (_rollSkippedHere) Meetings.SkipRoll(_seat, true);   // skipped before it started: skipped for the room
         _seat.At(_slide, key: SlideKey(_slide));
         if (_actionDetail is { } open) Meetings.Open(_seat, open.Action.Number);   // what's open goes to the room
         else if (CardOpen && _popup.Shown is { } card)
