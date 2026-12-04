@@ -44,10 +44,9 @@ public sealed class DiskFileStore : IFileStore
     {
         var path = PathFor(id);
         try { File.Delete(path); return true; }
-        catch (DirectoryNotFoundException) { return true; }
-        // In use or not ours to delete: an orphan file is harmless, a failed request isn't. The caller hears it stayed.
-        catch (IOException) { return !File.Exists(path); }
-        catch (UnauthorizedAccessException) { return !File.Exists(path); }
+        // In use or not ours to delete: an orphan file is harmless, a failed request isn't. The caller hears it stayed
+        // (a missing folder means it's gone).
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return !File.Exists(path); }
     }
 
     public IEnumerable<(Guid Id, DateTimeOffset WrittenAtUtc)> List()
