@@ -1158,6 +1158,7 @@ Every one of these follows colleagues' saves live through the `actions` and `act
 | An escalated action's date moved, even to one still before today | It's no longer escalated; its ladder starts again for the new date at that date's latest step, which may flag it again. |
 | A ladder step's emails all fail | Nothing is changed or marked; the next poll tries the step again. |
 | Raise priority on a P1 | It stays P1; the history says "priority already P1". |
+| Back, Forward or a link to another action while one is still loading | The one it left is dropped, so the action shown, and the edit form, comments and steps on the page, are always the one in the address. |
 
 ## Where it lives in code
 

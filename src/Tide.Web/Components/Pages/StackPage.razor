@@ -443,13 +443,19 @@ else
         if (was is { } id && Shown.ToList().FindIndex(r => r.Product.Id == id) is >= 0 and var at) _selected = at;
     }
 
+    // The page's loads, counted, so one it has moved on from (Back, Forward or a link to another product) is dropped.
+    private readonly ReadSequence _reads = new();
+
     private async Task Load()
     {
+        var gone = _reads.Begin();
         try
         {
             if (Id is { } id)
             {
-                _detail = await Stack.GetAsync(id);
+                var detail = await Stack.GetAsync(id);
+                if (gone()) return;
+                _detail = detail;
                 _form = _detail is null ? null : StackForm.From(_detail.Product);
                 _changedBy = null;
                 if (_canWrite && _teams.Count == 0) _teams = await TeamSvc.ListAsync();

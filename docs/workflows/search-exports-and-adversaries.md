@@ -257,7 +257,9 @@ names aren't saved away.
 **Live.** The list and a profile's page follow the `adversaries` topic (a profile changed, or an article tagged with
 one or untagged), and re-read in place. A profile's form keeps what's typed in it, and one not touched takes a
 colleague's change; when a colleague changes the profile someone has typed into, the form says who
-(`ChangedElsewhere`, with Reload), and saving it is refused by the profile's `EditVersion`.
+(`ChangedElsewhere`, with Reload), and saving it is refused by the profile's `EditVersion`. Back, Forward or a link to
+another profile while one is still loading drops the one it left, so the profile shown and its form are always the one
+in the address.
 
 **The earlier actors note.** `Article.Actors` was a free-text box before the picker. It's kept and no longer written.
 `AdversaryService.ForArticleAsync` splits it on commas and semicolons: a name a live profile goes by is offered as a
@@ -342,7 +344,8 @@ retired). Analysts keep it; the team edition reads it.
 - **Live.** The list and a product's page follow the `stack` topic; a product's edit form keeps what's typed in it and
   one not touched takes a colleague's change. When a colleague saves the product someone has typed into, the form says
   who (`ChangedElsewhere`, with Reload), and saving it is refused by the product's `EditVersion` rather than putting
-  back what they changed.
+  back what they changed. Back, Forward or a link to another product while one is still loading drops the one it left,
+  so the product shown and its form are always the one in the address.
 
 ## The tag pickers
 

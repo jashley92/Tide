@@ -354,7 +354,7 @@ else
             if (Id is { } id)
             {
                 var before = _detail?.Adversary;
-                await Read(id);
+                if (!await Read(id, () => Id != id)) return;   // the page moved on to another profile meanwhile
                 var now = _detail?.Adversary;
                 if (now is null) _form = null;
                 else if (_form is null || before is null || Untouched(_form, before)) (_form, _changedBy) = (AdversaryForm.From(now), null);
@@ -387,13 +387,17 @@ else
         Toasts.Show("Reloaded. Your unsaved changes were dropped.");
     }
 
+    // The page's loads, counted, so one it has moved on from (Back, Forward or a link to another profile) is dropped.
+    private readonly ReadSequence _reads = new();
+
     private async Task Load()
     {
+        var gone = _reads.Begin();
         try
         {
             if (Id is { } id)
             {
-                await Read(id);
+                if (!await Read(id, gone)) return;
                 _form = _detail is null ? null : AdversaryForm.From(_detail.Adversary);
                 _changedBy = null;
             }
@@ -403,15 +407,19 @@ else
         _loaded = true;
     }
 
-    // A profile, its techniques' rules and the profiles it could merge into; the form is the caller's.
-    private async Task Read(Guid id)
+    // A profile, its techniques' rules and the profiles it could merge into; the form is the caller's. Nothing is kept, and
+    // it's false, when the page moved on (gone) before it was done.
+    private async Task<bool> Read(Guid id, Func<bool> gone)
     {
-        _detail = await Adversaries.GetAsync(id);
-        _runs = _detail is null ? null : await Stack.RunByArticlesAsync(_detail.Articles.Select(a => a.Id).ToList());
+        var detail = await Adversaries.GetAsync(id);
+        var runs = detail is null ? null : await Stack.RunByArticlesAsync(detail.Articles.Select(a => a.Id).ToList());
         // EP-79: each technique's rules, for analysts, once rules are imported.
-        _rules = _detail is { Techniques.Count: > 0 } d && CurrentUser.Has(Permission.WriteArticles)
+        var rules = detail is { Techniques.Count: > 0 } d && CurrentUser.Has(Permission.WriteArticles)
             ? await Detections.ForTechniquesAsync(d.Techniques.Select(t => t.Id)) : null;
-        if (_canWrite) _others = (await Adversaries.ListAsync()).Where(r => r.Adversary.Id != id).OrderBy(r => r.Adversary.Name).ToList();
+        var others = _canWrite ? (await Adversaries.ListAsync()).Where(r => r.Adversary.Id != id).OrderBy(r => r.Adversary.Name).ToList() : _others;
+        if (gone()) return false;
+        (_detail, _runs, _rules, _others) = (detail, runs, rules, others);
+        return true;
     }
 
     private async Task ReadList()
