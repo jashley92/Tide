@@ -348,7 +348,7 @@ public class MeetingActionsTests(TideApp app) : IClassFixture<TideApp>
             number = await actions.CreateAsync(new ActionForm { Title = "Hunt for shells (edited)", Kind = ActionKind.ThreatHunt, TeamId = team });
             var hunt = await actions.AddHandWrittenHuntAsync((await actions.GetAsync(number))!.Action.Id, "kql", "DeviceProcessEvents");
             await actions.RecordHuntResultAsync(hunt.Id, HuntResult.Hits, 2, null, null);
-            await actions.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents | take 50");
+            await actions.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents | take 50", hunt.Text);
         }
         await using var r = await RenderAsync<ActionPage>(app, "/actions/" + number, new() { ["Number"] = (int?)number });
         (await r.HtmlOnce("Edited after its result")).Should().Contain("<div class=\"small tide-muted\">Edited after its result was recorded (");

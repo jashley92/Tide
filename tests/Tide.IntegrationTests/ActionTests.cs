@@ -567,7 +567,7 @@ public class ActionServiceTests : IDisposable
         var hunt = await svc.GenerateHuntAsync(action.Id, "kql");
         hunt.Text.Should().Contain("\"203.0.113.45\"").And.Contain("\"bad.example.net\"").And.Contain("DeviceNetworkEvents");
 
-        await svc.SaveHuntTextAsync(hunt.Id, hunt.Text + "| take 100");
+        await svc.SaveHuntTextAsync(hunt.Id, hunt.Text + "| take 100", hunt.Text);
         var evidence = await _db.Screenshots().StoreEvidenceAsync(new ScreenshotUpload("result.png", TestDb.Png));
         await svc.RecordHuntResultAsync(hunt.Id, HuntResult.Hits, 3, "Two hosts", evidence);
         (await _db.Screenshots().OpenAttachmentAsync(evidence))!.Value.FileName.Should().Be("result.png", "the screenshot dialog downloads it");
@@ -594,13 +594,31 @@ public class ActionServiceTests : IDisposable
         var hunt = await svc.AddHandWrittenHuntAsync((await svc.GetAsync(n))!.Action.Id, "kql", "DeviceProcessEvents");
         await svc.RecordHuntResultAsync(hunt.Id, HuntResult.NoHits, null, null, null);
 
-        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents");
+        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents", "DeviceProcessEvents");
         (await svc.GetAsync(n))!.Action.Hunts.Single().EditedAfterResultAtUtc.Should().BeNull("the text didn't change");
 
-        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents | take 10");
+        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents | take 10", "DeviceProcessEvents");
         var a = (await svc.GetAsync(n))!.Action;
         a.Hunts.Single().Should().Match<HuntQuery>(h => h.Text == "DeviceProcessEvents | take 10" && h.EditedAfterResultAtUtc != null && h.Result == HuntResult.NoHits);
         a.Events.Select(e => e.Text).Should().Contain("Edited the Microsoft Sentinel / Defender (KQL) hunt query after its result was recorded.");
+    }
+
+    [Fact]
+    public async Task AHuntQuery_SavedFromTextAColleagueHasSinceChanged_IsRefusedAsStale_AndKeepsTheirEdit()
+    {
+        var team = await Team();
+        var svc = _db.Actions();
+        var n = await svc.CreateAsync(new ActionForm { Title = "Hunt", Kind = ActionKind.ThreatHunt, TeamId = team });
+        var hunt = await svc.AddHandWrittenHuntAsync((await svc.GetAsync(n))!.Action.Id, "kql", "DeviceProcessEvents");
+        var opened = hunt.Text;   // A clicks Edit
+
+        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents\n| where FileName == \"evil.exe\"", opened);   // B saves first
+
+        var stale = () => svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents | take 10", opened);
+        await stale.Should().ThrowAsync<StaleEditException>();
+        (await svc.GetAsync(n))!.Action.Hunts.Single().Text.Should().Be("DeviceProcessEvents\n| where FileName == \"evil.exe\"", "B's lines aren't written over");
+
+        await svc.SaveHuntTextAsync(hunt.Id, "DeviceProcessEvents\n| where FileName == \"evil.exe\"", opened);   // the same text as now: nothing to refuse
     }
 
     [Fact]
