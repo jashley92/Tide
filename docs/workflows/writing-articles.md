@@ -204,12 +204,16 @@ What else moves `EditVersion`:
 | Tagging a product or adversary | No | Tags are their own rows, heard on `ChangeFeed.ArticleTags`, so a tag never makes an open editor stale. |
 | Clearing the earlier actors note (`AdversaryService.ClearEarlierNoteAsync`) | No | Only that column changes. |
 
+A change that leaves `EditVersion` alone is still heard by an editor open on the article. With unsaved edits there, it
+shows what changed (a colleague's screenshot joins the form's, a removed one goes) and keeps the edits. There's no
+banner, since saving would go through, and autosave carries on. Only a change that moved the version raises the banner.
+
 **Autosave.** After a two-second pause in typing the editor saves the form, and the save bar says "Saving…", then
 "Saved at 3:17 PM", or why it didn't. An analyst who closes the tab or loses the connection loses at most a few
 seconds. It keeps the same safety properties as an explicit save:
 
 - **Concurrency.** Every autosave goes through `ArticleService.SaveAsync`, with its permission, edit-version and audit
-  checks. When a colleague has saved meanwhile, autosave stops and says who; it never overwrites or merges, and the
+  checks. When a colleague's save has moved the edit version meanwhile, autosave stops and says who; it never overwrites or merges, and the
   typing stays in the form. A repeated save from the same copy is refused as stale.
 - **Markings.** Nothing is autosaved while a change to any TLP marking is pending, or an edit that would put a part
   into the company-wide edition (a new bullet or screenshot, or a part written for the first time at or under its
