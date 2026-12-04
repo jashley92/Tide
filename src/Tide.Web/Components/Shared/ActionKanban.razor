@@ -472,10 +472,8 @@
     private Guid? UnderShown(ActionRow card, ActionStatus status)
     {
         var lane = Board.In(status);
-        var shown = Shown(status, lane).Where(c => c.Id != card.Id).ToList();
-        if (shown.Count == 0) return null;
-        var last = lane.ToList().FindIndex(c => c.Id == shown[^1].Id);
-        return lane.Skip(last + 1).FirstOrDefault(c => c.Id != card.Id)?.Id;
+        if (Shown(status, lane).LastOrDefault(c => c.Id != card.Id) is not { } last) return null;
+        return lane.SkipWhile(c => c.Id != last.Id).Skip(1).FirstOrDefault(c => c.Id != card.Id)?.Id;
     }
 
     /// <summary>This tab is moving the card itself (a move, or taking it on, which starts it): the reload that follows
