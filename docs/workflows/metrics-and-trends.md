@@ -115,7 +115,8 @@ and date, so reading a file twice changes nothing.
 
 **Per row** (`MetricImportService.ApplyAsync`), a row is skipped, with its reason recorded, when:
 
-- the date isn't `yyyy-MM-dd`, is a weekend, or hasn't happened yet;
+- the date isn't `yyyy-MM-dd`, is a weekend, or is after the current brief day (on a weekend or holiday, the next
+  working day's numbers are taken, as on the Metrics page);
 - no metric has the key, or it's retired;
 - the value is blank or isn't a number TIDE can keep, or the note is longer than 300 characters;
 - the day's brief has been sent;

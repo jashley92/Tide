@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tide.Application.Files;
 using Tide.Application.Metrics;
+using Tide.Application.Org;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -182,6 +183,25 @@ public class MetricImportTests : IDisposable
             "Row 10: Open on 2026-10-26 is also in row 9, which was used.");
         (await Value(open, Mon))!.Value.Should().Be(5);
         _ = Sat;
+    }
+
+    [Fact]
+    public async Task OnAWeekendOrHoliday_AnImport_TakesTheNextBriefDaysNumbers_AsTypingThemWould()
+    {
+        var (open, _) = await Metrics();
+        // Sunday 6 December: the current brief day is Monday 7th, and Tuesday 8th is still ahead.
+        var sunday = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 12, 6, 12, 0, 0, TimeSpan.Zero)));
+
+        var result = await _db.MetricImports(sunday).UploadAsync("monday.csv", Csv("2026-12-07,open,7,", "2026-12-08,open,8,"));
+
+        result.Should().BeEquivalentTo(new { Applied = 1, Skipped = 1 });
+        result.Problems.Should().Be("Row 3: 2026-12-08 hasn't happened yet.");
+        (await Value(open, new DateOnly(2026, 12, 7)))!.Value.Should().Be(7);
+
+        // Friday 11th is a holiday: Monday 14th is the brief day its numbers are for.
+        var holiday = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 12, 11, 12, 0, 0, TimeSpan.Zero)));
+        holiday.UseHolidays(new Dictionary<DateOnly, string> { [new DateOnly(2026, 12, 11)] = "Closure" });
+        (await _db.MetricImports(holiday).UploadAsync("next.csv", Csv("2026-12-14,open,14,"))).Applied.Should().Be(1);
     }
 
     [Fact]
