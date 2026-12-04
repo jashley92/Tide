@@ -414,8 +414,11 @@ else
             try
             {
                 var (was, chosen) = (_rows, SelectedRow);
+                // A read too: one the page is still doing is overtaken by it, and it by one the page starts next.
+                var gone = _reads.Begin();
                 _holders = await ActionSvc.HoldersAsync();
-                await Fetch();
+                if (!await Fetch(gone)) return;
+                _loading = false;
                 if (!_asBoard)
                 {
                     // The selected action stays selected where it's still on the page, as the focused row does, rather
@@ -1267,8 +1270,12 @@ else
         await Load();
     }
 
-    // Reads the board, or the list's page (with each rule filter's count).
-    private async Task Fetch()
+    // The page's reads, counted, so one it has moved on from (another tab, filter or page before it was done) is dropped.
+    private readonly ReadSequence _reads = new();
+
+    // Reads the board, or the list's page (with each rule filter's count). Nothing is kept, and it's false, when the page
+    // moved on (gone) before it was done.
+    private async Task<bool> Fetch(Func<bool> gone)
     {
         var filter = Filter();
         // The team's count against its limit and the tabs' counts are read alongside, each on its own context.
@@ -1278,17 +1285,19 @@ else
         {
             var board = ActionSvc.BoardAsync(filter, _boardSort);
             await Task.WhenAll(active, board, counts);
+            if (gone()) return false;
             (_board, _active, _counts) = (board.Result, active.Result, counts.Result);
             _picked.Clear();   // the list's choice; the board has none
             // A card the address named (?card=12), once.
             if (_cardAsked is { } number && _board.Cards.FirstOrDefault(c => c.Number == number) is { } named) (_cardId, _revealCard) = (named.Id, true);
             _cardAsked = null;
             _ruleCounts = _rules.Where(r => r.ShowAsFilter).ToDictionary(r => r.Id, r => _board.Cards.Count(c => ActionRules.Matches(r, c, ActionSvc.Today, ActionSvc.Days)));
-            return;
+            return true;
         }
         var grouping = _groupByKind ? ActionGrouping.Kind : ByUrgency ? ActionGrouping.Urgency : ActionGrouping.None;
         var read = ActionSvc.PageAsync(filter with { RuleId = _ruleId }, SortOf(_sort), _sort?.Descending ?? false, grouping, _page);
         await Task.WhenAll(active, read, counts);
+        if (gone()) return false;
         var page = read.Result;
         (_active, _counts, _workers) = (active.Result, counts.Result, page.Workers);
         // A page past the end (an old link, or the list shrank) shows the last one; the pager says which, and so does the
@@ -1306,27 +1315,30 @@ else
             _applied = applied with { Page = _page > 1 ? _page.ToString(System.Globalization.CultureInfo.InvariantCulture) : null };
             _sayPage = true;
         }
-        _ruleCounts = _rules.Any(r => r.ShowAsFilter) ? await ActionSvc.RuleCountsAsync(filter, _rules.Where(r => r.ShowAsFilter)) : new Dictionary<Guid, int>();
+        var ruleCounts = _rules.Any(r => r.ShowAsFilter) ? await ActionSvc.RuleCountsAsync(filter, _rules.Where(r => r.ShowAsFilter)) : new Dictionary<Guid, int>();
+        if (gone()) return false;
+        _ruleCounts = ruleCounts;
+        return true;
     }
 
     // Quiet, the list stays as it is while it's read (it's the prerendered one); otherwise it shows "Loading". False when
-    // the read failed.
+    // the read failed, or the page moved on before it was done (the newer read then owns "Loading").
     private async Task<bool> Read(bool quiet)
     {
+        var gone = _reads.Begin();
         if (!quiet) _loading = true;
         _movedBy = new Dictionary<Guid, string>();   // what's shown next is this person's choice, not a colleague's news
         _marks?.Clear();
         try
         {
-            await Fetch();
-            return true;
+            return await Fetch(gone);
         }
         catch (Exception ex)
         {
-            Toasts.Error(UserFacingError.For(ex));
+            if (!gone()) Toasts.Error(UserFacingError.For(ex));
             return false;
         }
-        finally { _loading = false; }
+        finally { if (!gone()) _loading = false; }
     }
 
     public void Dispose()
