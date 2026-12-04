@@ -1100,7 +1100,8 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   who work it, and Copy saves it through `GenerateHuntAsync`. A closed action's rail on Recently closed has **Reopen**.
   The rail reads beyond the row only once the selection has rested for 150ms.
 - **The board** loads every open card and caps each column on screen: its first 20 cards, then *Show N more*, 20 at a
-  time. A card moved into a column (by you or a colleague) stays in view. The four lanes fill the window's height and
+  time. A card moved into a column (by you or a colleague) stays in view. In the team's own order, a card dropped under
+  the last card a column shows goes there, before the cards still hidden, not after them. The four lanes fill the window's height and
   each scrolls on its own, with a drop area under its cards. A card shows its title, the article's short title (left
   off for anyone who can't read the team edition), a KEV flag, its checklist progress, a sweep's or hunt's hunt state,
   and how long it has been in its column (`ActionItem.StatusChangedAtUtc`, set whenever the status changes). Closed actions aren't drawn: a strip under the
