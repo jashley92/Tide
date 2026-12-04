@@ -1116,6 +1116,38 @@ public class WebhookDeliveryTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task ASendTheRelayTookAFewSecondsOver_IsPostedOnce(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.BriefSent]);
+        var frozen = DateTimeOffset.UtcNow;
+        var send = new BriefSend
+        {
+            Edition = Edition.Team, Status = SendStatus.Sent, Ceiling = TlpLevel.Green, Marking = TlpLevel.Green, Subject = "Daily brief",
+            Recipients = "soc@example.org", RecipientCount = 1, SentAtUtc = frozen, OutcomeAtUtc = frozen.AddSeconds(10),
+            SentById = "x", SentByName = "X", EmailHtml = "<p>brief</p>", WebHtml = "<p>brief</p>",
+        };
+        await using (var ctx = _db.Context())
+        {
+            var brief = new Brief { BriefDate = _db.Clock.Today, AnalystName = "Robin" };
+            ctx.Briefs.Add(brief);
+            send.BriefId = brief.Id;
+            send.BriefDate = brief.BriefDate;
+            ctx.BriefSends.Add(send);
+            await ctx.SaveChangesAsync();
+        }
+
+        // A run 35 seconds after it was frozen reads up to 5 seconds after: past its time, short of when the relay took it.
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromSeconds(5))).DeliverDueAsync();
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromMinutes(1))).DeliverDueAsync();
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromMinutes(2))).DeliverDueAsync();
+
+        _db.Posts.Posted.Should().ContainSingle("each send the relay took is posted once")
+            .Which.Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{send.Id}");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task ARun_WritesNoAuditRow_AndTheSecretIsntInTheTrail(string provider)
     {
         _db = _db.On(provider);
