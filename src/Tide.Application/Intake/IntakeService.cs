@@ -630,7 +630,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (fetch.Status != FetchStatus.NotModified) source.LastFilteredOut = result.FilteredOut;
         }
         else source.LastError = StoredError(SecretMask.Scrub(result.Error));
-        await db.SaveChangesAsync(ct);   // the new items
+        var repeats = await SaveNewItemsAsync(db, ct);
+        if (repeats > 0) { result = result with { New = result.New - repeats }; source.LastNewItems = result.New; }
         var ok = result.Error is null;
         var fetched = ok && fetch.Status != FetchStatus.NotModified;
         await db.Sources.Where(s => s.Id == source.Id).ExecuteUpdateAsync(u =>
@@ -643,6 +644,34 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                     .SetProperty(s => s.LastModified, source.LastModified).SetProperty(s => s.SeenCategories, source.SeenCategories);
         }, ct);
         return result;
+    }
+
+    // Saves the new items. Another source polled at the same moment can store one of the same links between StoreAsync's
+    // read and this save, and the address hash is unique: that item is the other poll's, skipped here as a repeat, and
+    // the rest are saved rather than the whole poll failing. Returns how many were skipped.
+    private static async Task<int> SaveNewItemsAsync(IAppDbContext db, CancellationToken ct)
+    {
+        for (var repeats = 0; ; )
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return repeats;
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                var added = db.ChangeTracker.Entries<FeedItem>().Where(e => e.State == EntityState.Added).ToList();
+                var hashes = added.Select(e => e.Entity.UrlHash).ToList();
+                var taken = (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
+                if (taken.Count == 0) throw;
+                var skipped = added.Where(e => taken.Contains(e.Entity.UrlHash)).ToList();
+                var skippedIds = skipped.Select(e => e.Entity.Id).ToHashSet();
+                foreach (var e in skipped) e.State = EntityState.Detached;
+                // An item flagged as like one skipped would point at a row that was never saved.
+                foreach (var e in added.Where(e => e.Entity.SimilarToId is { } like && skippedIds.Contains(like))) e.Entity.SimilarToId = null;
+                repeats += skipped.Count;
+            }
+        }
     }
 
     // Adds the items not seen before (by canonical address), flagging ones whose title matches a recent item's. An item
