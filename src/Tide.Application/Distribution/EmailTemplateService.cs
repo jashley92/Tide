@@ -62,8 +62,11 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
     /// template that goes outside TIDE (BCC only, so its readers never see an internal address), and, unless
     /// <paramref name="confirmOutside"/>, an address outside the organization's boundary not confirmed before
     /// (<see cref="OutsideCopiesException"/>, naming them, for the page to ask). Audited like any setting; takes effect at once.
+    /// A page passes the copies it showed when it loaded as <paramref name="loaded"/>: then only a list changed on it is
+    /// saved, so another administrator's change to the other stands, and a list changed here that someone else has changed
+    /// since is refused (<see cref="Articles.StaleEditException"/>) rather than put back.
     /// </summary>
-    public async Task SaveCopiesAsync(string id, string? cc, string? bcc, bool confirmOutside = false, CancellationToken ct = default)
+    public async Task SaveCopiesAsync(string id, string? cc, string? bcc, bool confirmOutside = false, TemplateCopies? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
         var t = EmailTemplateCatalog.ById(id) ?? throw new KeyNotFoundException("There's no such email template.");
@@ -71,20 +74,50 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
         var bccList = EmailCopyRules.Parse(bcc, "Blind copy (BCC)");
         if (EmailCopyRules.GoesOutside(t) && ccList.Count > 0)
             throw new ArgumentException($"“{t.Title}” goes to people outside TIDE: use Blind copy (BCC), so they don't see who else gets it.");
+        string ccKey = EmailCopyRules.Key(t.Id, bcc: false), bccKey = EmailCopyRules.Key(t.Id, bcc: true), confirmedKey = EmailCopyRules.ConfirmedKey(t.Id);
+        string ccValue = EmailCopyRules.Join(ccList), bccValue = EmailCopyRules.Join(bccList);
+        bool ccChanged = loaded is null || ccValue != EmailCopyRules.Join(loaded.Cc);
+        bool bccChanged = loaded is null || bccValue != EmailCopyRules.Join(loaded.Bcc);
+        if (!ccChanged && !bccChanged) return;
         var inside = Boundary;
-        var outside = inside.Outside(ccList.Concat(bccList));
-        // One confirmed when saved before isn't asked about again.
-        var asked = outside.Except(_copies.ConfirmedOutside(t.Id), StringComparer.OrdinalIgnoreCase).ToList();
-        if (asked.Count > 0 && !confirmOutside) throw new OutsideCopiesException(asked, inside);
-        // The ones confirmed are kept as such: each is checked again as an email goes (CopyingEmailSender), and only
-        // these may be outside then.
-        await SaveCopyRowsAsync(new Dictionary<string, string>
+        // The check and the save it guards in one serializable transaction, read from the rows rather than the copies in
+        // force, so a colleague's save in between is seen.
+        try
         {
-            [EmailCopyRules.Key(t.Id, bcc: false)] = EmailCopyRules.Join(ccList),
-            [EmailCopyRules.Key(t.Id, bcc: true)] = EmailCopyRules.Join(bccList),
-            [EmailCopyRules.ConfirmedKey(t.Id)] = EmailCopyRules.Join(outside),
-        }, ct);
+            await dbs.SerializedAsync(async db =>
+            {
+                var keys = new List<string> { ccKey, bccKey, confirmedKey };
+                var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
+                AppSetting? Row(string key) => rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+                string Now(string key) => Row(key)?.Value ?? "";
+                // A list changed on the page that someone else has changed since it loaded is refused, not put back.
+                if (loaded is not null && ((ccChanged && Now(ccKey) != EmailCopyRules.Join(loaded.Cc) && Now(ccKey) != ccValue)
+                                           || (bccChanged && Now(bccKey) != EmailCopyRules.Join(loaded.Bcc) && Now(bccKey) != bccValue)))
+                    throw StaleCopies(t);
+                // A list left alone here stays as it is now, which someone else may have changed.
+                var finalCc = ccChanged ? ccValue : Now(ccKey);
+                var finalBcc = bccChanged ? bccValue : Now(bccKey);
+                var outside = inside.Outside(Split(finalCc).Concat(Split(finalBcc)));
+                // One confirmed when saved before isn't asked about again.
+                var asked = outside.Except(Split(Now(confirmedKey)), StringComparer.OrdinalIgnoreCase).ToList();
+                if (asked.Count > 0 && !confirmOutside) throw new OutsideCopiesException(asked, inside);
+                // The ones confirmed are kept as such: each is checked again as an email goes (CopyingEmailSender), and only
+                // these may be outside then.
+                var values = new Dictionary<string, string> { [confirmedKey] = EmailCopyRules.Join(outside) };
+                if (ccChanged) values[ccKey] = ccValue;
+                if (bccChanged) values[bccKey] = bccValue;
+                WriteCopyRows(db, rows, values);
+            }, ct);
+        }
+        catch (DbUpdateException e) when (Settings.OperationalSettingsService.KeyTaken(e)) { throw StaleCopies(t); }
+        await _copies.RefreshAsync(dbs, ct);
     }
+
+    private static string[] Split(string list) => list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    private static Articles.StaleEditException StaleCopies(EmailTemplate t) =>
+        new($"Someone changed “{t.Title}”'s copies since you opened it, so nothing was saved: it would have undone their change. " +
+            "Reload the page, then make yours again.");
 
     /// <summary>
     /// Saves the archive copy: one address blind-copied on every email TIDE sends, a brief's editions included, so it
@@ -110,23 +143,28 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
         {
             var keys = values.Keys.ToList();
             var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
-            foreach (var (key, value) in values)
-            {
-                var row = rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
-                if (value.Length == 0)
-                {
-                    if (row is not null) db.Settings.Remove(row);
-                    continue;
-                }
-                if (row?.Value == value) continue;
-                if (row is null) db.Settings.Add(row = new AppSetting { Key = key });
-                row.Value = value;
-                row.UpdatedAtUtc = time.GetUtcNow();
-                row.UpdatedBy = user.UserId;
-            }
+            WriteCopyRows(db, rows, values);
             await db.SaveChangesAsync(ct);
         }
         await _copies.RefreshAsync(dbs, ct);
+    }
+
+    private void WriteCopyRows(IAppDbContext db, List<AppSetting> rows, IReadOnlyDictionary<string, string> values)
+    {
+        foreach (var (key, value) in values)
+        {
+            var row = rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
+            if (value.Length == 0)
+            {
+                if (row is not null) db.Settings.Remove(row);
+                continue;
+            }
+            if (row?.Value == value) continue;
+            if (row is null) db.Settings.Add(row = new AppSetting { Key = key });
+            row.Value = value;
+            row.UpdatedAtUtc = time.GetUtcNow();
+            row.UpdatedBy = user.UserId;
+        }
     }
 
     public async Task<IReadOnlyList<EmailTemplateView>> GetAllAsync(CancellationToken ct = default)
