@@ -621,6 +621,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                 result = new PollResult(0, 0, ex.Message);
             }
         }
+        if (await SaveNewItemsAsync(db, ct) is var repeats and > 0) result = result with { New = result.New - repeats };
         if (result.Error is null)
         {
             source.LastSuccessAtUtc = now;
@@ -630,8 +631,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (fetch.Status != FetchStatus.NotModified) source.LastFilteredOut = result.FilteredOut;
         }
         else source.LastError = StoredError(SecretMask.Scrub(result.Error));
-        var repeats = await SaveNewItemsAsync(db, ct);
-        if (repeats > 0) { result = result with { New = result.New - repeats }; source.LastNewItems = result.New; }
         var ok = result.Error is null;
         var fetched = ok && fetch.Status != FetchStatus.NotModified;
         await db.Sources.Where(s => s.Id == source.Id).ExecuteUpdateAsync(u =>
@@ -661,8 +660,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
             {
                 var added = db.ChangeTracker.Entries<FeedItem>().Where(e => e.State == EntityState.Added).ToList();
-                var hashes = added.Select(e => e.Entity.UrlHash).ToList();
-                var taken = (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
+                var taken = await StoredHashesAsync(db, added.Select(e => e.Entity.UrlHash).ToList(), ct);
                 if (taken.Count == 0) throw;
                 var skipped = added.Where(e => taken.Contains(e.Entity.UrlHash)).ToList();
                 var skippedIds = skipped.Select(e => e.Entity.Id).ToHashSet();
@@ -692,8 +690,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             .DistinctBy(x => x.Hash)
             .ToList();
         if (candidates.Count == 0) return 0;
-        var hashes = candidates.Select(c => c.Hash).ToList();
-        var seen = (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
+        var seen = await StoredHashesAsync(db, candidates.Select(c => c.Hash).ToList(), ct);
         var since = now - SimilarWindow;
         var recent = await db.FeedItems.AsNoTracking().Where(i => i.FetchedAtUtc >= since).Select(i => new { i.Id, i.TitleKey }).ToListAsync(ct);
         var keys = recent.Select(r => (r.Id, r.TitleKey)).ToList();
@@ -715,6 +712,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         }
         return added;
     }
+
+    // Which of these address hashes an item is already stored under.
+    private static async Task<HashSet<string>> StoredHashesAsync(IAppDbContext db, List<string> hashes, CancellationToken ct) =>
+        (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
 
     // --- the inbox ------------------------------------------------------------------------------------------------
 
