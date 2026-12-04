@@ -651,7 +651,8 @@ In **Administration › API access › Webhooks** (administrators only):
    data protection keys (`DataProtection:KeyPath`) and can't show it again.
 2. **Send a test.** Posts a `ping` event now and shows the status the address answered.
 3. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
-   in a burst.
+   in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
+   nothing, so what it hasn't sent yet is still sent.
 4. **Remove** deletes it.
 
 If another administrator removed a webhook after the page listed it, any of these says so in a message and the list
