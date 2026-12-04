@@ -1511,7 +1511,7 @@ const meetingOf = (as, hands, people = 8) => async (page, demo) => {
 const handsListOpen = async (page, demo) => {
   await meetingOf('presenter', 5)(page, demo);
   await page.locator('.tide-hands-btn').click();
-  await page.waitForFunction(() => { const list = document.querySelector('#present-hands'); return !!list && !!window.tidePopout?.opener(list); }, null, { timeout: 10000 });
+  await page.waitForFunction(() => !!window.tidePopout?.opener(document.querySelector('#present-hands')), null, { timeout: 10000 });
 };
 
 /** Setup: the list of hands opened (the room's view of them: the presenter lowers a hand from the rail), then Escape. */
