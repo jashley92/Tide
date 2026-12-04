@@ -848,7 +848,7 @@ public static partial class OutreachFill
             "cve.cvss" => CvssText(r),
             "cve.epss" => r?.EpssScore is { } epss ? Words.Epss(epss) : null,
             "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Words.EpssPercentile(p) : null,
-            "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : r.KevCheckedAtUtc is null ? null : "No",
+            "cve.kev" => r is { IsKev: true } ? "Yes" + KevDetails(r, ", since ") : r?.KevCheckedAtUtc is null ? null : "No",
             "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
             "cve.maturity" => Maturity(r?.SsvcExploitation),
             "cve.product" => Made(r),
