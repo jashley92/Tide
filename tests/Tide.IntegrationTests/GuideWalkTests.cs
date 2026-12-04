@@ -31,6 +31,7 @@ public partial class GuideWalkTests(RecordingHttpApp app) : IClassFixture<Record
     // and each article's and action's edit version.
     private async Task<string> Written()
     {
+        await StartupPruneDone();
         await using var scope = SignedIn(app, SignIn.Analyst);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var counts = new[]
@@ -43,6 +44,16 @@ public partial class GuideWalkTests(RecordingHttpApp app) : IClassFixture<Record
         var versions = await db.Articles.AsNoTracking().OrderBy(a => a.Id).Select(a => a.EditVersion).ToListAsync();
         var statuses = await db.Actions.AsNoTracking().OrderBy(a => a.Id).Select(a => a.Status).ToListAsync();
         return string.Join(',', counts) + "|" + string.Join(',', versions) + "|" + string.Join(',', statuses);
+    }
+
+    // The app's first intake pass prunes old feed items as it starts, and records the cutoff it used as a setting, which
+    // is audited: landing part way through a walk, that row isn't the walk's. Waited for, so a snapshot is taken after it.
+    private async Task StartupPruneDone()
+    {
+        var jobs = app.Services.GetRequiredService<JobMonitor>();
+        for (var i = 0; i < 300 && jobs.Get(JobMonitor.Prune) is not { LastFinishedUtc: not null, Running: false }; i++)
+            await Task.Delay(50);
+        jobs.Get(JobMonitor.Prune).LastSucceeded.Should().BeTrue("the app's start-up prune has run");
     }
 
     // Starts the guide `key` from the page's Show me around, as the layout's host does on the page open.
