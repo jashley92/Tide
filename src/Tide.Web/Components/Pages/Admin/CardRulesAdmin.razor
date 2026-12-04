@@ -142,7 +142,12 @@ else
     private IReadOnlyList<ActionCardRule> _rules = [];
     private IReadOnlyList<Team> _teams = [];
     private ActionCardRule? _editing;
+    // The rule as the list showed it when its editor opened: a save changes only what was changed here, and one someone
+    // else has changed or deleted since is refused rather than put back.
+    private ActionCardRule? _loaded;
     private bool _busy, _isNew;
+    internal IReadOnlyList<ActionCardRule> Rules => _rules;
+    internal ActionCardRule? Editing => _editing;
 
     protected override async Task OnInitializedAsync()
     {
@@ -155,11 +160,12 @@ else
     private void New()
     {
         _editing = new ActionCardRule();
+        _loaded = null;
         _isNew = true;
     }
 
     // A detached copy, so Cancel leaves the list as it was.
-    private void Edit(ActionCardRule r)
+    internal void Edit(ActionCardRule r)
     {
         _editing = new ActionCardRule
         {
@@ -167,12 +173,13 @@ else
             PriorityAtLeast = r.PriorityAtLeast, TeamId = r.TeamId, Status = r.Status, Sla = r.Sla, Unassigned = r.Unassigned,
             HasChecklist = r.HasChecklist, IsPart = r.IsPart,
         };
+        _loaded = r;
         _isNew = false;
     }
 
-    private Task Save() => Run(async () =>
+    internal Task Save() => Run(async () =>
     {
-        await RuleSvc.SaveAsync(_editing!);
+        await RuleSvc.SaveAsync(_editing!, _loaded);
         Toasts.Show($"{_editing!.Name.Trim()} saved.");
         _editing = null;
     });
