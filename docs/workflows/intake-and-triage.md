@@ -718,6 +718,7 @@ shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows g
 | Attaching while a colleague promotes the same item | The attach claim checks the item isn't someone else's article, in one transaction with the link. |
 | Attaching to an article open in an editor | The article's `EditVersion` moves when a CVE is added; the editor's save is refused as stale. |
 | Two pulls of one source | `SourcePollGuard`; the scheduled pass skips it, a second manual pull is refused. |
+| Two sources polled at once that list the same new link | The unique `UrlHash`; the poll that saves second skips that item as a repeat and keeps the rest. |
 | A feed with a hostile DOCTYPE or bad characters | Parsed without the DTD; bad control characters become spaces. |
 | A redirect to an internal address | `AddressPolicy` is checked on every hop and connection. |
 | A long-dead feed | Interval doubles per failure, up to 16 times. |
