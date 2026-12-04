@@ -50,8 +50,11 @@ public sealed class FilePurgeHostedService(IServiceScopeFactory scopes, IFileSto
     {
         await using var scope = scopes.CreateAsyncScope();
         await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync(ct);
-        var purged = await RemovedFilePurge.RunAsync(db, store, files.CurrentValue.PurgeRemovedAfterDays, time.GetUtcNow(), ct: ct);
+        var (purged, failed) = await RemovedFilePurge.RunAsync(db, store, files.CurrentValue.PurgeRemovedAfterDays, time.GetUtcNow(), ct: ct);
         if (purged > 0) log.LogInformation("Purged the bytes of {Count} removed file(s); their records and hashes stay.", purged);
+        if (failed.Count > 0)
+            throw new JobProblemException($"{purged:N0} removed file(s) purged; {failed.Count:N0} couldn't be deleted (in use?), tried again at the next run: "
+                + string.Join(", ", failed.Take(5)) + (failed.Count > 5 ? ", …" : ""));
         return purged == 0 ? "nothing removed long enough" : $"{purged:N0} removed file(s) purged";
     }
 }
