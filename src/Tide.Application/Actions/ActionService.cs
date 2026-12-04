@@ -1584,13 +1584,18 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     // --- creating and editing -----------------------------------------------------------------------------------
 
     /// <summary>Creates an action. A blank due date takes the SLA target's. Returns its number.</summary>
-    public async Task<int> CreateAsync(ActionForm form, CancellationToken ct = default)
+    public Task<int> CreateAsync(ActionForm form, CancellationToken ct = default) => CreateAsync(form, null, ct);
+
+    // With linking, it's run on the new action and the context that saves it: a check of what it's raised from, and a
+    // link to it saved with it, one create at a time (AddActionsAsync), so two raises at once can't both pass the check.
+    private async Task<int> CreateAsync(ActionForm form, Func<IAppDbContext, ActionItem, Task>? linking, CancellationToken ct)
     {
         if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only analysts can create actions.");
         var made = await AddActionsAsync(dbs, user, async db =>
         {
             var a = new ActionItem();
             await Apply(db, a, form, ct);
+            if (linking is not null) await linking(db, a);
             if (form.RecommendationLine is { } recommended)
                 a.RecommendationLine = await RecommendationLineAsync(db, a.ArticleId ?? throw new ArgumentException("A recommendation is an article's: raise it from the article."), recommended, ct);
             a.DueDate ??= ActionSla.DueDate(clock.Today, (await sla.GetAsync(ct)).DaysFor(a.Priority, a.Kind), clock.Days);
@@ -1675,9 +1680,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// team's work is a part split off an action, so it has a parent to follow it up. A blank due date takes the SLA
     /// target's, a kind's own target first (ADR 0008). <paramref name="raisedOn"/> is a past day's brief being presented after the fact;
     /// <paramref name="overLimitReason"/> is why it goes ahead over a team's limit that warns (<see cref="ActiveLimits"/>).
+    /// <paramref name="linking"/>, if any, checks what it's raised from (a meeting note) and links it, in the save that
+    /// adds it.
     /// </summary>
     public async Task<QuickAdded> QuickAddAsync(Guid? articleId, string title, ActionKind kind, Guid teamId, DateOnly? due, DateOnly? raisedOn = null,
-        string? overLimitReason = null, string? recommendation = null, CancellationToken ct = default)
+        string? overLimitReason = null, string? recommendation = null, Func<IAppDbContext, ActionItem, Task>? linking = null, CancellationToken ct = default)
     {
         Priority? articlePriority;
         bool member;
@@ -1697,7 +1704,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
             // Whoever raises it in the meeting holds it when they're on the team, so it's on someone's list from the start;
             // they can hand it on. Otherwise it's the team's, as a holder is always one of its members.
             AssigneeId = member ? user.UserId : null,
-        }, ct);
+        }, linking, ct);
         return new QuickAdded(number, member);
     }
 

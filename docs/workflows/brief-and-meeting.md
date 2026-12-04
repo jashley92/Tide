@@ -474,8 +474,9 @@ page (the Meeting card before the meeting ends, the recap after):
   if it's still in use, else the first internal team; held by whoever raises it when they're on that team; for the
   brief's day when it has gone. A team that warns at its limit asks why first (`OverLimitDialog`). The note keeps the
   action (`MeetingNote.ActionId`) and shows **Raised as A-14**, which opens it; it can't raise a second ("That note was
-  raised already, as A-14."). Only someone who may create actions raises (`MeetingService.CanRaiseNotes`: an analyst;
-  a Viewer or an action owner takes notes but has no Raise).
+  raised already, as A-14."). The note is checked and linked in the save that adds the action, one create at a time,
+  so of two raises at once (two tabs) the second is refused and raises nothing. Only someone who may create actions
+  raises (`MeetingService.CanRaiseNotes`: an analyst; a Viewer or an action owner takes notes but has no Raise).
 - **Mark done**, and **Reopen** once done (`MeetingService.MarkNoteDoneAsync`, `MeetingNote.DoneAtUtc`). Anyone who
   takes notes marks their own.
 
