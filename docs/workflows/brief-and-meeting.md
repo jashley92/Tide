@@ -275,7 +275,8 @@ focus back on **Rail**. It holds, for the slide on screen:
 
 A bar is pinned at the top of the rail, under its head, and never scrolls away: **Mark discussed** with its `D` and
 the slide's state ("Discussed" once it is) on an article's slide, and in a meeting **Lock to me** (on or off) and the
-count of hands up, which opens the list of hands. The rest of the rail scrolls under it.
+count of hands up, which opens the list of hands. The rest of the rail scrolls under it. One press of `D` is one tick:
+holding it down doesn't tick and untick the article, and a press while the last one is still saving does nothing.
 
 ![An article's slide with the presenter's rail docked beside it](../screenshots/doc-present-rail.png)
 

@@ -497,7 +497,7 @@ window.tidePresent = (function () {
             if (document.querySelector('.tide-modal')) return;
             if (e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey || typing(e.target)) return;
             const action = e.key === ']' || e.key === 'Escape' ? 'rail' : railKeys[e.key];
-            if (!action || action === 'discussed' && !window.tideShortcuts.on()) return;
+            if (!action || action === 'discussed' && (e.repeat || !window.tideShortcuts.on())) return;   // a held D ticks once
             e.preventDefault();
             if (moves[action] && cardOver()) return;   // a card over the slide holds them, as below
             ref.invokeMethodAsync('OnPresentKey', action).then(function () {
@@ -523,7 +523,7 @@ window.tidePresent = (function () {
             return;
         }
         const action = keys[e.key];
-        if (!action) return;
+        if (!action || action === 'discussed' && e.repeat) return;   // a held D ticks once, not once per repeat
         // Escape leaves full screen by itself; only a second Escape (not in full screen) closes the zoomed image.
         if (action === 'close' && document.fullscreenElement) return;
         if (moves[action] && cardOver()) { e.preventDefault(); return; }
