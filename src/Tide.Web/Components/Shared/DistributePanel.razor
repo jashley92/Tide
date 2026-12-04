@@ -398,17 +398,17 @@ else if (_canSend)
     private void StopCorrecting() => _correcting = null;
 
     // A correction went to the relay: say how it went, and show the log with it.
-    private async Task Corrected(BriefCorrection c)
+    internal async Task Corrected(BriefCorrection c)
     {
         var done = c.Status == SendStatus.Sent
-            ? $"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to {Ui.Plural(c.RecipientCount, "recipient")}."
+            ? WentTo($"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to", c.RecipientCount, c.Error)
             : c.Error ?? "The relay didn't take the message.";
         // A slip withdraws the day's sends so far whatever became of its email.
         if (c.IsTlpSlip)
             done += c.Status == SendStatus.Sent
                 ? " The day's sends so far are withdrawn from the published briefs: send the edition again to publish the corrected version."
                 : " The day's sends so far are withdrawn from the published briefs all the same; send the slip again to reach the recipients.";
-        if (c.Status == SendStatus.Sent) Toasts.Show(done);
+        if (c.Status == SendStatus.Sent && c.Error is null) Toasts.Show(done);
         else Toasts.Error(done);
         _correcting = null;
         await Load();
@@ -462,6 +462,11 @@ else if (_canSend)
     public const string WithdrawnNote = "Withdrawn from the published briefs by a TLP slip. Send the edition again to publish the corrected version.";
 
     private static bool Correctable(BriefSend s) => !s.IsTest && s.Status == SendStatus.Sent;
+
+    // What an email the relay took says: who it went to, and how many addresses the relay refused, if any (the error a
+    // sent email keeps, SendOutcome.Error), so a partly refused send never reads as wholly delivered.
+    private static string WentTo(string lead, int recipients, string? refused) =>
+        $"{lead} {Ui.Plural(recipients, "recipient")}." + (refused is null ? "" : $" {refused}");
 
     private string EmailUrl(Edition e) => $"briefs/{Date:yyyy-MM-dd}/email/{e.ToString().ToLowerInvariant()}";
 
@@ -545,6 +550,7 @@ else if (_canSend)
         _bothChecked.Clear();
         var said = new List<string>();
         string? stopped = null;   // why the sends stopped, once one didn't go
+        var refused = false;   // the relay refused some addresses of an edition that went
         var logged = false;   // a send was frozen and logged, so the brief may be Sent now
         try
         {
@@ -565,8 +571,9 @@ else if (_canSend)
                     logged = true;
                     if (send.Status == SendStatus.Sent)
                     {
-                        _notes[plan.Edition] = $"Sent to {Ui.Plural(send.RecipientCount, "recipient")}.";
-                        said.Add($"The {name} went to {Ui.Plural(send.RecipientCount, "recipient")}.");
+                        _notes[plan.Edition] = WentTo("Sent to", send.RecipientCount, send.Error);
+                        said.Add(WentTo($"The {name} went to", send.RecipientCount, send.Error));
+                        refused |= send.Error is not null;
                         continue;
                     }
                     stopped = send.Status == SendStatus.Unknown
@@ -582,7 +589,7 @@ else if (_canSend)
             }
             var allWent = stopped is null;
             _bothNote = string.Join(" ", said);
-            if (allWent) Toasts.Show(_bothNote);
+            if (allWent && !refused) Toasts.Show(_bothNote);
             else Toasts.Error(_bothNote);
             await Load();   // the plans read again: what went says so, and anything refused is shown as it is now
             if (logged) await Sent.InvokeAsync();
@@ -732,9 +739,9 @@ else if (_canSend)
         {
             var send = await Distribution.SendAsync(plan, _withoutMeeting);
             var done = send.Status == SendStatus.Sent
-                ? $"Sent to {Ui.Plural(send.RecipientCount, "recipient")}."
+                ? WentTo("Sent to", send.RecipientCount, send.Error)
                 : send.Error ?? "The relay didn't take the message.";
-            if (send.Status == SendStatus.Sent) Toasts.Show(done);
+            if (send.Status == SendStatus.Sent && send.Error is null) Toasts.Show(done);
             else Toasts.Error(done);
             _notes[plan.Edition] = done;
             await Load();

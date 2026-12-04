@@ -209,7 +209,7 @@ stateDiagram-v2
 | Status | Means | Brief finished? | Published? | Correctable? |
 |---|---|---|---|---|
 | `Sending` | Frozen and with the relay. | No | No | No |
-| `Sent` | The relay took it (some addresses may have been refused; `Error` says how many). | Yes | Company-wide, unless slipped | Yes |
+| `Sent` | The relay took it (some addresses may have been refused; `Error` says how many, and the toast and the edition's note say it after the count, as an error toast). | Yes | Company-wide, unless slipped | Yes |
 | `Failed` | The relay clearly didn't take it (it refused a recipient, the sign-in or the sender before any data, or couldn't be reached at all); `Error` says why, without addresses or message text. | No | No | No |
 | `Unknown` | The relay may have taken it: it didn't answer within `Email:SmtpTimeoutSeconds`, the connection dropped once the session began, or the send failed in a way that doesn't say. `Error` says to check whether it arrived before sending again; nothing sends it again by itself. The next confirmation warns it may have gone. | No | No | No |
 
