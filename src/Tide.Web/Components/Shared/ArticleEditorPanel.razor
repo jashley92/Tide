@@ -804,8 +804,10 @@ else
         var who = LiveChanges.Who(changes);
         // Only a save that moved the edit version makes these edits stale. A screenshot added, a report attached, a
         // hand-off or Keep it leaves it alone: what they changed is shown, the edits stay, and autosave carries on.
-        if ((_dirty || _busy || _uploading) && _form is not null && (await ArticleSvc.GetAsync(Id))?.EditVersion == _form.EditVersion)
-            await Reload(keepEdits: true);
+        // The article read for that check is the one the reload keeps the edits against, so it's read once.
+        if ((_dirty || _busy || _uploading) && _form is not null && await ArticleSvc.GetAsync(Id) is { } saved
+            && saved.EditVersion == _form.EditVersion)
+            await Reload(keepEdits: true, saved);
         else if (_dirty || _busy || _uploading)
         {
             _changedBy = who;
@@ -877,9 +879,9 @@ else
     // keepEdits: the form on screen was the prerender's, and anything typed into it since stays, as a save in progress
     // does; its edit version stays too, so if someone saved in between, saving it is refused as stale (and the banner
     // says so) rather than overwriting theirs.
-    private async Task Reload(bool keepEdits = false)
+    private async Task Reload(bool keepEdits = false, Article? read = null)
     {
-        var article = await ArticleSvc.GetAsync(Id);
+        var article = read ?? await ArticleSvc.GetAsync(Id);
         // Set each time: the page stays open from one article to the next (Ctrl+K, the stepper), missing or not.
         _notFound = article is null;
         _article = article;
@@ -914,7 +916,7 @@ else
         _form!.Screenshots.RemoveAll(s => !saved.Contains(s.Id));
         var shown = _form.Screenshots.Select(s => s.Id).ToHashSet();
         foreach (var s in article.Screenshots.Where(s => !shown.Contains(s.Id)).OrderBy(s => s.SortOrder))
-            _form.Screenshots.Add(new ScreenshotForm { Id = s.Id, FileId = s.FileId, Caption = s.Caption, Tlp = s.Tlp });
+            _form.Screenshots.Add(ScreenshotForm.From(s));
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
@@ -1308,7 +1310,7 @@ else
                 uploads.Add(new ScreenshotUpload(f.Name, ms.ToArray()));
             }
             var added = await Shots.AddAsync(Id, uploads);
-            foreach (var s in added) _form.Screenshots.Add(new ScreenshotForm { Id = s.Id, FileId = s.FileId, Tlp = s.Tlp });
+            foreach (var s in added) _form.Screenshots.Add(ScreenshotForm.From(s));
             // The saved article has the new screenshots: the review card reads from it (a new image needs review too).
             _article = await ArticleSvc.GetAsync(Id) ?? _article;
             var marking = Tlp.Label(added[0].Tlp);

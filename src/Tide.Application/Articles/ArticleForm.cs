@@ -173,7 +173,7 @@ public sealed class ArticleForm
         WhyItMattersKeptHash = a.WhyItMattersKeptHash,
         Bullets = a.Bullets.OrderBy(b => b.SortOrder).Select(b => new BulletForm { Text = b.Text, Tlp = b.Tlp }).ToList(),
         Screenshots = a.Screenshots.OrderBy(s => s.SortOrder)
-            .Select(s => new ScreenshotForm { Id = s.Id, FileId = s.FileId, Caption = s.Caption, Tlp = s.Tlp }).ToList(),
+            .Select(ScreenshotForm.From).ToList(),
         TagIds = a.Tags.Select(t => t.TagId).ToHashSet(),
         TechniqueIds = a.Techniques.Select(t => t.TechniqueId).Order(StringComparer.OrdinalIgnoreCase).ToList(),
         Indicators = a.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase)
@@ -194,6 +194,9 @@ public sealed class ScreenshotForm
     public Guid FileId { get; set; }
     public string? Caption { get; set; }
     public TlpLevel Tlp { get; set; } = TlpLevel.Clear;
+
+    /// <summary>The form for a saved screenshot.</summary>
+    public static ScreenshotForm From(ArticleScreenshot s) => new() { Id = s.Id, FileId = s.FileId, Caption = s.Caption, Tlp = s.Tlp };
 }
 
 public sealed class IndicatorForm
