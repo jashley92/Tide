@@ -217,7 +217,15 @@ public sealed class MemoryFileStore : IFileStore
 
     public Stream? OpenRead(Guid id) => Files.TryGetValue(id, out var b) ? new MemoryStream(b) : null;
 
-    public void Delete(Guid id) => Files.Remove(id);
+    /// <summary>Files whose delete fails, as a file open elsewhere does on disk.</summary>
+    public HashSet<Guid> InUse { get; } = [];
+
+    public bool Delete(Guid id)
+    {
+        if (InUse.Contains(id)) return false;
+        Files.Remove(id);
+        return true;
+    }
 
     /// <summary>When each file was written, for the stored-file check; files written by WriteAsync are a day old.</summary>
     public Dictionary<Guid, DateTimeOffset> Written { get; } = [];

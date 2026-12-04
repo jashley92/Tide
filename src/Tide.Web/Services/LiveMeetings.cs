@@ -1,4 +1,5 @@
 using Tide.Application.Briefs;
+using Tide.Application.Security;
 
 namespace Tide.Web.Services;
 
@@ -184,24 +185,34 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
     }
 
     /// <summary>Starts <paramref name="day"/>'s meeting with me presenting. Refused when it's already going, and before
-    /// the brief's day (<see cref="MeetingDay"/>): ending it would be refused, so it would stay live until then.</summary>
-    public IMeetingSeat Start(DateOnly day, Guid briefId, string userId, string name, string circuitId, Guid origin, int slide)
+    /// the brief's day (<see cref="MeetingDay"/>): ending it would be refused, so it would stay live until then.
+    /// <paramref name="canPresent"/> says whether I may present now (my page's PresentBriefs, as the session's re-check
+    /// keeps it; null: always), asked again whenever my seat would present: refused at once without it.</summary>
+    public IMeetingSeat Start(DateOnly day, Guid briefId, string userId, string name, string circuitId, Guid origin, int slide, Func<bool>? canPresent = null)
     {
         if (TooEarly(day, _time.GetUtcNow())) throw new ArgumentException(MeetingDay.TooEarly);
+        canPresent ??= Always;
+        if (!canPresent()) throw new ForbiddenException("You can't present briefs.");
         Seat seat;
         lock (_gate)
         {
             if (_meetings.ContainsKey(day)) throw new InvalidOperationException("This brief's meeting has already started.");
             var m = new Meeting(day, briefId, userId, name, _time.GetUtcNow()) { Slide = slide };
             _meetings[day] = m;
-            seat = Sit(m, userId, name, canPresent: true, circuitId, origin, slide);
+            seat = Sit(m, userId, name, canPresent, circuitId, origin, slide);
         }
         Notify(day, origin);
         return seat;
     }
 
     /// <summary>Joins <paramref name="day"/>'s meeting, following it, or null when none is going.</summary>
-    public IMeetingSeat? Join(DateOnly day, string userId, string name, bool canPresent, string circuitId, Guid origin, int slide)
+    public IMeetingSeat? Join(DateOnly day, string userId, string name, bool canPresent, string circuitId, Guid origin, int slide) =>
+        Join(day, userId, name, canPresent ? Always : Never, circuitId, origin, slide);
+
+    /// <summary>Joins <paramref name="day"/>'s meeting, following it, or null when none is going. <paramref name="canPresent"/>
+    /// says whether I may present now, asked each time it matters (handed the meeting, taking it over, ending it): someone
+    /// whose access was cut since they joined can't.</summary>
+    public IMeetingSeat? Join(DateOnly day, string userId, string name, Func<bool> canPresent, string circuitId, Guid origin, int slide)
     {
         Seat seat;
         lock (_gate)
@@ -296,7 +307,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         MeetingScroll said;
         lock (_gate)
         {
-            if (Seated(seat) is not (var m, var s) || m.PresenterId != s.UserId || Math.Abs(m.Scroll - fraction) < 1e-9) return false;
+            if (Seated(seat) is not (var m, var s) || !Presents(m, s) || Math.Abs(m.Scroll - fraction) < 1e-9) return false;
             if (slideKey is not null && m.SlideKey is not null && slideKey != m.SlideKey) return false;
             (m.Scroll, m.ScrollOrigin) = (fraction, s.Origin);
             said = new MeetingScroll(m.Day, m.ScrollOrigin, m.SlideKey, m.Slide, m.Scroll);
@@ -328,7 +339,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         Guid origin;
         lock (_gate)
         {
-            if (Seated(seat) is not (var m, var s) || m.PresenterId != s.UserId && !(s.CanPresent && CanTakeOver(m))) return null;
+            if (Seated(seat) is not (var m, var s) || !Presents(m, s) && !(s.CanPresent && CanTakeOver(m))) return null;
             left = LastSeen(m, _time.GetUtcNow());
             _meetings.Remove(m.Day);
             origin = s.Origin;
@@ -438,7 +449,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         Guid origin;
         lock (_gate)
         {
-            if (Seated(seat) is not (var m, var s) || presenter && m.PresenterId != s.UserId || !change(m, s)) return false;
+            if (Seated(seat) is not (var m, var s) || presenter && !Presents(m, s) || !change(m, s)) return false;
             origin = s.Origin;
         }
         Notify(seat.Day, origin);
@@ -458,7 +469,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         return true;
     }
 
-    private Seat Sit(Meeting m, string userId, string name, bool canPresent, string circuitId, Guid origin, int slide)
+    private Seat Sit(Meeting m, string userId, string name, Func<bool> canPresent, string circuitId, Guid origin, int slide)
     {
         var following = userId != m.PresenterId;
         var seat = new Seat(this, m.Day, userId, name, canPresent, circuitId, origin)
@@ -475,7 +486,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         lock (_gate)
         {
             if (Seated(seat) is not (var m, _)) return;
-            var presenting = seat.UserId == m.PresenterId;
+            var presenting = Presents(m, seat);
             // Locked: on the presenter's slide, and moved with it (while the presenter is there to hold it).
             if (m.Locked && !presenting && PresenterHere(m)) return;
             if (seat.Slide == slide && seat.Key == key && seat.Following == following && (!presenting || m.Slide == slide)) return;
@@ -531,13 +542,39 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
     // The seats whose connection is up: who's in the meeting now.
     private static IEnumerable<Seat> Here(Meeting m) => m.Seats.Values.Where(s => !s.Down);
 
-    private static bool PresenterHere(Meeting m) => Here(m).Any(s => s.UserId == m.PresenterId);
+    // The presenter is there, and may still present: one whose access was cut mid-meeting counts as gone, so the others
+    // can take over (at once: CanTakeOver) and a lock no longer holds them.
+    private static bool PresenterHere(Meeting m) => Here(m).Any(s => Presents(m, s));
+
+    // This seat presents the meeting: it's the presenter's, and they may still present.
+    private static bool Presents(Meeting m, Seat s) => s.UserId == m.PresenterId && s.CanPresent;
+
+    private static readonly Func<bool> Always = () => true, Never = () => false;
 
     // The meeting this seat is in, and the seat, while it's in it (not after it ended or the seat left).
     private (Meeting, Seat)? Seated(IMeetingSeat seat) =>
         seat is Seat s && _meetings.TryGetValue(s.Day, out var m) && m.Seats.ContainsKey(s.SeatId) ? (m, s) : null;
 
-    private bool CanTakeOver(Meeting m) => m.PresenterGoneAtUtc is { } gone && _time.GetUtcNow() - gone >= Grace && !PresenterHere(m);
+    // The presenter has been gone for the grace period, or is there but may no longer present (no grace: they aren't
+    // coming back to it).
+    private bool CanTakeOver(Meeting m) => CanTakeOver(m, Presence(m));
+
+    private bool CanTakeOver(Meeting m, (bool Presents, bool Seated) presenter) => !presenter.Presents
+        && (m.PresenterGoneAtUtc is { } gone && _time.GetUtcNow() - gone >= Grace || presenter.Seated);
+
+    // In one pass over the seats here: whether the presenter is there and may still present (PresenterHere), and whether
+    // they're there at all. Each seat's CanPresent is asked at most once.
+    private static (bool Presents, bool Seated) Presence(Meeting m)
+    {
+        var seated = false;
+        foreach (var s in Here(m))
+        {
+            if (s.UserId != m.PresenterId) continue;
+            seated = true;
+            if (s.CanPresent) return (true, true);
+        }
+        return (false, seated);
+    }
 
     private LiveMeetingView View(Meeting m)
     {
@@ -550,8 +587,9 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
             })
             .OrderBy(p => p.UserId != m.PresenterId).ThenBy(p => p.Name, StringComparer.CurrentCulture)
             .ToList();
+        var presenter = Presence(m);
         return new LiveMeetingView(m.Day, m.BriefId, m.PresenterId, m.PresenterName, m.Slide, m.Summons,
-            people.Any(p => p.UserId == m.PresenterId), CanTakeOver(m), people, m.Hands.Values.OrderBy(h => h.AtUtc).ToList(), m.StartedAtUtc,
+            presenter.Presents, CanTakeOver(m, presenter), people, m.Hands.Values.OrderBy(h => h.AtUtc).ToList(), m.StartedAtUtc,
             m.Locked, m.SlideKey, m.Action, m.Card, m.Scroll, m.RollSkipped);
     }
 
@@ -594,7 +632,7 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         public Dictionary<string, DateTimeOffset> LastLeftAtUtc { get; } = new(StringComparer.Ordinal);
     }
 
-    private sealed class Seat(LiveMeetings owner, DateOnly day, string userId, string name, bool canPresent, string circuitId, Guid origin) : IMeetingSeat
+    private sealed class Seat(LiveMeetings owner, DateOnly day, string userId, string name, Func<bool> canPresent, string circuitId, Guid origin) : IMeetingSeat
     {
         private static long _moves;
 
@@ -602,7 +640,8 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
         public DateOnly Day => day;
         public string UserId => userId;
         public string Name => name;
-        public bool CanPresent => canPresent;
+        /// <summary>Whether they may present now: asked each time, as their access can be cut mid-meeting.</summary>
+        public bool CanPresent => canPresent();
         public string CircuitId => circuitId;
         public Guid Origin => origin;
         public int Slide { get; set; }

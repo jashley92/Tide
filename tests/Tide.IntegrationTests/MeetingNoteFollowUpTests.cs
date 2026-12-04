@@ -69,6 +69,36 @@ public class MeetingNoteFollowUpTests : IDisposable
     }
 
     [Fact]
+    public async Task RaisingTheSameNoteFromTwoTabsAtOnce_MakesOneAction_AndTheSecondRaiseIsRefused()
+    {
+        using var db = new TestDb(connectionPerContext: true);
+        db.User.UserId = Analyst;
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var article = await db.Articles().CreateAsync("Edge VPN zero-day");
+        var brief = await db.Briefs().GetOrStartAsync(Day);
+        await db.Briefs().AddArticleAsync(brief.Id, article);
+        await db.Teams().AddAsync("Cyber Defense", null, null);
+        var note = await db.Meetings().AddNoteAsync(brief.Id, article, "Ask the vendor if the hotfix covers 9.x");
+
+        // The second tab's raise starts as the first saves its action, and has a second to get as far as it can meanwhile.
+        Task<ActionService.QuickAdded>? second = null;
+        db.BeforeSave = _ =>
+        {
+            db.BeforeSave = null;
+            second = Task.Run(() => db.Meetings().RaiseFromNoteAsync(note));
+            second.Wait(TimeSpan.FromSeconds(1));
+        };
+        var first = await db.Meetings().RaiseFromNoteAsync(note);
+
+        await FluentActions.Awaiting(() => second!).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage($"That note was raised already, as A-{first.Number}.");
+        await using var ctx = db.Context();
+        (await ctx.Actions.CountAsync()).Should().Be(1, "one action per note");
+        var raised = await ctx.Actions.SingleAsync();
+        (await ctx.MeetingNotes.SingleAsync(n => n.Id == note)).ActionId.Should().Be(raised.Id, "the note links the one it raised");
+    }
+
+    [Fact]
     public async Task ANoteOnTheMeeting_RaisesAnActionOnNoArticle_ForTheTeamThatLastTookThatKind()
     {
         var (brief, article) = await Brief();

@@ -40,11 +40,13 @@ public sealed class DiskFileStore : IFileStore
         return File.Exists(path) ? new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 81920, useAsync: true) : null;
     }
 
-    public void Delete(Guid id)
+    public bool Delete(Guid id)
     {
-        try { File.Delete(PathFor(id)); }
-        catch (IOException) { /* in use or gone: an orphan file is harmless, a failed request isn't */ }
-        catch (UnauthorizedAccessException) { }
+        var path = PathFor(id);
+        try { File.Delete(path); return true; }
+        // In use or not ours to delete: an orphan file is harmless, a failed request isn't. The caller hears it stayed
+        // (a missing folder means it's gone).
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { return !File.Exists(path); }
     }
 
     public IEnumerable<(Guid Id, DateTimeOffset WrittenAtUtc)> List()

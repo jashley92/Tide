@@ -256,7 +256,9 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
 - **Restore.** Administration › Deleted actions (`/admin/deleted-actions`) lists each deleted action, the latest first,
   with its team and status, who deleted it, when and why, and *Restore* (`RestoreAsync`, administrators only). It comes
   back as it was, with "Restored it (deleted … by …: why)." in its history, audited. A part whose parent is deleted too
-  waits for the parent.
+  waits for the parent. With `Files:PurgeRemovedAfterDays` set, the purge counts a deleted action's files as gone, so a
+  file whose bytes it deleted comes back under *Removed files* ("Its bytes were purged while its action was deleted",
+  with *Bytes purged …*), not as a live download; the history line and the toast say how many.
 
 ## SLA and due dates
 
@@ -1158,6 +1160,7 @@ Every one of these follows colleagues' saves live through the `actions` and `act
 | An escalated action's date moved, even to one still before today | It's no longer escalated; its ladder starts again for the new date at that date's latest step, which may flag it again. |
 | A ladder step's emails all fail | Nothing is changed or marked; the next poll tries the step again. |
 | Raise priority on a P1 | It stays P1; the history says "priority already P1". |
+| Back, Forward or a link to another action while one is still loading | The one it left is dropped, so the action shown, and the edit form, comments and steps on the page, are always the one in the address. |
 
 ## Where it lives in code
 

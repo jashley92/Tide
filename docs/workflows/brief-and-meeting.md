@@ -380,6 +380,7 @@ What people in the meeting can do:
 | The presenter, with `WorkActions` | Raise actions from the rail, from the quick add or a recommended line, each assigned to whoever raises it when they're on that team, else the team's (they can hand it on), and for one of the security team's own teams: an external team's work is split off an action afterwards, so it has a parent to follow it up. Take them (when on their team) or assign them (a team that warns at its limit asks why first, `OverLimitDialog`). The quick add's title is kept per article as it's typed, so a slide moved by the presenter doesn't lose it. An assignee the service turns away (they left the team a moment ago) is said in a toast and that row's list is drawn afresh (`Present.AssignResets`), as the due box is. |
 | The presenter | Bring everyone here (`Summon`), lock everyone to their slide (`Lock`), clear hands, open an action or card for the room, hand presenting to another analyst who's there (`HandTo`; one who left a moment ago is refused in a toast and the list goes back to "Hand off to…"), take off anyone who attended, joined or added by name (`MeetingService.RemoveAttendeeAsync`), mark articles discussed, end the meeting. |
 | An analyst, once the presenter has been gone 30 seconds | Take over (`TakeOver`, `LiveMeetings.Grace`). A lock doesn't outlast a presenter who dropped out. |
+| A presenter who loses `PresentBriefs` mid-meeting (their Analyst mapping removed) | Nothing more as presenter, within the session's two-minute re-check: the seat asks for the permission each time it would present (`Present.MayPresent`), so they can't move the meeting, open an action or card, hand it on or end it, and the others can take over at once, without the grace. No one can start a meeting, take one over or be handed it without the permission either. Someone left a Visitor reads nothing through a seat they still present from (`MeetingAccess.Seats`). |
 
 **Connections.** A circuit whose connection drops is "away": not shown and not presenting, so a presenter's drop starts
 the grace period at once (`SetConnected`). A tab that closes without saying so is cleared with its circuit
@@ -473,8 +474,9 @@ page (the Meeting card before the meeting ends, the recap after):
   if it's still in use, else the first internal team; held by whoever raises it when they're on that team; for the
   brief's day when it has gone. A team that warns at its limit asks why first (`OverLimitDialog`). The note keeps the
   action (`MeetingNote.ActionId`) and shows **Raised as A-14**, which opens it; it can't raise a second ("That note was
-  raised already, as A-14."). Only someone who may create actions raises (`MeetingService.CanRaiseNotes`: an analyst;
-  a Viewer or an action owner takes notes but has no Raise).
+  raised already, as A-14."). The note is checked and linked in the save that adds the action, one create at a time,
+  so of two raises at once (two tabs) the second is refused and raises nothing. Only someone who may create actions
+  raises (`MeetingService.CanRaiseNotes`: an analyst; a Viewer or an action owner takes notes but has no Raise).
 - **Mark done**, and **Reopen** once done (`MeetingService.MarkNoteDoneAsync`, `MeetingNote.DoneAtUtc`). Anyone who
   takes notes marks their own.
 

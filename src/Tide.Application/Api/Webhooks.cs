@@ -91,6 +91,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
+        // Already as asked (a colleague switched it first, and this page was stale): nothing changes. Turned on again, an
+        // on hook would skip the backlog its receiver hasn't taken yet.
+        if (hook.Enabled == enabled) return;
         hook.Enabled = enabled;
         // Switched back on, it starts from now: what happened while it was off isn't sent in a burst.
         if (enabled)
@@ -210,7 +213,10 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             }
             if (events.Contains(BriefSent))
             {
-                due.AddRange(sends.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete)
+                // One marked Sent after complete (the relay took a few seconds) waits: the watermark passes its time, so the
+                // next run posts it as marked, and only then. Posted now too, it would go twice.
+                due.AddRange(sends.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete
+                        && (s.OutcomeAtUtc == null || s.OutcomeAtUtc <= complete))
                     .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s), s.SentAtUtc, SendPlace(s.Id))));
                 due.AddRange(MarkedSent(sends, after, complete));
             }

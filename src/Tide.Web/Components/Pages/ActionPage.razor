@@ -491,6 +491,7 @@ else
         var addressOnly = Number is not null && _detail is not null && _shownNumber == Number && (ToolParam, DoParam) != _address;
         TakeAddress();
         if (addressOnly) return;
+        var gone = _reads.Begin();   // another address drops what is still loading for the last (Read)
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the
         // page; it's read again below, quietly, only if something was saved in between.
         var adopted = false;
@@ -503,10 +504,12 @@ else
         else _loaded = false;
         if (adopted && current) return;
         _teams = await TeamSvc.ListAsync(includeRetired: true, holdersOnly: true);
+        if (gone()) return;
         // A new action's form is kept as the prerender left it: built again, the editor would start over in front of them.
         if (Number is null)
         {
             if (!adopted) await PrepareNew();
+            if (gone()) return;
         }
         else
         {
@@ -528,7 +531,7 @@ else
                 _staged = 0;   // the Files panel is keyed by the action, so it starts with none waiting
             }
             _shownNumber = Number;
-            await Reload();
+            if (!await Reload()) return;
         }
         _loaded = true;
         PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
@@ -907,13 +910,20 @@ else
     }
 
     // Re-reads the action after this page's own step on it.
-    private Task Reload() => Read(own: true);
+    private Task<bool> Reload() => Read(own: true);
 
-    private async Task Read(bool own)
+    // The page's reads, counted, so one it has moved on from (another address, or a newer read) is dropped.
+    private readonly ReadSequence _reads = new();
+
+    // False when the page moved on before it was done: nothing of it is kept.
+    private async Task<bool> Read(bool own)
     {
+        var gone = _reads.Begin();
         var shown = _detail?.Action.EditVersion;
+        var detail = await ActionSvc.GetAsync(Number!.Value);
+        if (gone()) return false;
         _changedBy = null;
-        _detail = await ActionSvc.GetAsync(Number!.Value);
+        _detail = detail;
         _topic = _detail is null ? "" : ChangeFeed.Action(_detail.Action.Id);
         Derive();
         CloseEditOfGoneComment();
@@ -925,6 +935,7 @@ else
             if (_editing.CarryOnto(_editBase, now)) _editBase = ActionForm.From(now);
             else _changedBy = "Someone else";
         }
+        return true;
     }
 
     private void OnPrompting(bool open) => _prompting = open;
