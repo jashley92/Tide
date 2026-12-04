@@ -131,7 +131,8 @@ the same audited methods Today does (`ArticleService.MarkWhyItMattersAmberAsync`
 [brief-and-meeting.md](brief-and-meeting.md#building-the-running-order)). Otherwise Set to AMBER changes the form, and
 Save saves it.
 
-On today's brief, `BriefStepper` walks to the article before or after this one in the running order.
+On today's brief, `BriefStepper` walks to the article before or after this one in the running order. Stepped on again
+before an article has loaded, the editor drops that load (`ReadSequence`) and shows only the article in the address.
 
 ### Keys
 
