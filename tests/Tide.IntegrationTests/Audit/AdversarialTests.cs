@@ -838,7 +838,7 @@ public sealed class ServiceWorld : IDisposable
             ("Actions.ApplyPlaybook", () => db.Actions().ApplyPlaybookAsync(Action, Guid.NewGuid())),
             ("Actions.GenerateHunt", () => db.Actions().GenerateHuntAsync(Action, "kql")),
             ("Actions.AddHandWrittenHunt", () => db.Actions().AddHandWrittenHuntAsync(Action, "kql", "x")),
-            ("Actions.SaveHuntText", () => db.Actions().SaveHuntTextAsync(Hunt, "x")),
+            ("Actions.SaveHuntText", () => db.Actions().SaveHuntTextAsync(Hunt, "x", "")),
             ("Actions.RecordHuntResult", () => db.Actions().RecordHuntResultAsync(Hunt, HuntResult.NoHits, 0, null, null)),
             ("Actions.RemoveHunt", () => db.Actions().RemoveHuntAsync(Hunt)),
             ("Actions.AddSavedHunt", () => db.Actions().AddSavedHuntAsync(Action, Guid.NewGuid())),

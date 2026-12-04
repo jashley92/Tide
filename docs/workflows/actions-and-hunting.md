@@ -449,6 +449,8 @@ Someone who can't is told so (`ActionService.OnTheArticle`). An action with no a
 optionally an evidence screenshot (`RecordHuntResultAsync`). A result, once recorded, stands: a second recording is
 refused, and recording moves the action's `EditVersion` so two at once can't both land. Editing a query after its
 result marks it "edited after the result" in its row and the history. A query with a result can't be removed.
+Saving an edit carries the text the editor opened with (`SaveHuntTextAsync`): if a colleague saved another text since,
+the save is refused as stale, the card reads the query again, and their lines aren't written over.
 
 **How long a query is.** A person writes at most 20,000 characters (`HuntQuery.MaxWritten`): all of a hand-written
 query, or added to one TIDE wrote. A query TIDE fills (generated, or a saved one with the action's indicators) grows

@@ -326,17 +326,17 @@ public class SavedQueryServiceTests : IDisposable
 
         var saved = await svc.AddSavedHuntAsync(action.Id, await Save("Hash sweep", text: "DeviceFileEvents\n| where SHA256 in~ ({{values}})"));
         saved.Text.Length.Should().BeGreaterThan(20000);
-        await svc.SaveHuntTextAsync(saved.Id, saved.Text + "\n| take 100");
+        await svc.SaveHuntTextAsync(saved.Id, saved.Text + "\n| take 100", saved.Text);
 
         var generated = await svc.GenerateHuntAsync(action.Id, "kql");
         generated.Text.Length.Should().BeGreaterThan(20000);
-        await svc.SaveHuntTextAsync(generated.Id, generated.Text + "\n| take 100");
+        await svc.SaveHuntTextAsync(generated.Id, generated.Text + "\n| take 100", generated.Text);
 
         var hunts = (await svc.GetAsync(action.Number))!.Action.Hunts;
         hunts.Should().HaveCount(2).And.OnlyContain(h => h.Text.EndsWith("| take 100"));
         await FluentActions.Invoking(() => svc.AddHandWrittenHuntAsync(action.Id, "kql", new string('x', 20001)))
             .Should().ThrowAsync<ArgumentException>().WithMessage("That query is too long.");
-        await FluentActions.Invoking(() => svc.SaveHuntTextAsync(generated.Id, generated.GeneratedText + new string('x', 20001)))
+        await FluentActions.Invoking(() => svc.SaveHuntTextAsync(generated.Id, generated.GeneratedText + new string('x', 20001), generated.Text))
             .Should().ThrowAsync<ArgumentException>().WithMessage("That query is too long.");
     }
 
