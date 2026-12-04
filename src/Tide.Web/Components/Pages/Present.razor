@@ -94,7 +94,7 @@ else
     var slideMatch = slideArticle is null ? default : RecommendedActions.Match(slideArticle.Article.RecommendedActions, slideArticle.Actions, r => r.Recommendation);
     var notRaised = _slide == last && TeamEdition ? edition.Articles.Select(x => (x.Article, Lines: Unraised(x))).Where(x => x.Lines.Count > 0).ToList() : null;
     List<BriefItem> undiscussed = _slide == last && !Presented ? Undiscussed(edition) : [];
-    @* The rail's carry choices are the whole brief's, whichever edition the room sees. *@
+    @* The rail's carry choices are the team edition's, whichever edition the room sees. *@
     List<BriefItem> carryable = _slide == last && !Presented ? Carryable() : [];
     <div id="present-root" class="tide-present @(RailDocked ? "has-rail" : "") @(ActionBeside ? "has-beside" : "")">
         @* Who's here and the hands come and go live: the dots glide aside for one arriving (and one leaving fades out), and
