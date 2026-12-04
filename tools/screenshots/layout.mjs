@@ -1505,11 +1505,13 @@ const meetingOf = (as, hands, people = 8) => async (page, demo) => {
   await wideFont(page);
 };
 
-/** Setup: the presenter's meeting with five hands up, and its list of hands opened from the top bar. */
+/** Setup: the presenter's meeting with five hands up, and its list of hands opened from the top bar. The list is drawn
+ *  before it's watched (that starts after the render, and the server isn't busy in between), so this waits until the
+ *  popout script knows it: a press or Escape before then would go unheard. */
 const handsListOpen = async (page, demo) => {
   await meetingOf('presenter', 5)(page, demo);
   await page.locator('.tide-hands-btn').click();
-  await page.locator('#present-hands').waitFor();
+  await page.waitForFunction(() => !!window.tidePopout?.opener(document.querySelector('#present-hands')), null, { timeout: 10000 });
 };
 
 /** Setup: the list of hands opened (the room's view of them: the presenter lowers a hand from the rail), then Escape. */
