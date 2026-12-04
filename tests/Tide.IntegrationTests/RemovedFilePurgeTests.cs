@@ -48,8 +48,8 @@ public class RemovedFilePurgeTests
         }
         foreach (var f in new[] { oldRemoved, newRemoved, alsoScreenshot, onDeleted, commentFile, kept }) db.Store.Files[f.Id] = [1];
 
-        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, null, Now)).Should().Be(0, "off by default");
-        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Should().Be(3);
+        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, null, Now)).Purged.Should().Be(0, "off by default");
+        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Purged.Should().Be(3);
 
         db.Store.Files.Keys.Should().BeEquivalentTo([newRemoved.Id, alsoScreenshot.Id, kept.Id], "removed too lately, still a screenshot, still live");
         await using (var ctx = db.Context())
@@ -58,12 +58,48 @@ public class RemovedFilePurgeTests
             purged.Should().BeEquivalentTo([oldRemoved.Id, onDeleted.Id, commentFile.Id]);
             (await ctx.Files.CountAsync()).Should().Be(6, "every row stays");
         }
-        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Should().Be(0, "nothing twice");
+        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Purged.Should().Be(0, "nothing twice");
 
         db.User.Roles = new HashSet<AppRole> { AppRole.Admin, AppRole.Analyst };
         var files = await db.ActionFiles().ListAsync(live.Id);
         files.Removed.Single(f => f.FileId == oldRemoved.Id).BytesPurgedAtUtc.Should().Be(Now);
         await FluentActions.Invoking(() => db.ActionFiles().RestoreAsync(oldRemoved.Id)).Should().ThrowAsync<ArgumentException>().WithMessage("*bytes were purged*");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task A_file_whose_delete_fails_is_not_marked_purged_and_is_tried_again_next_run(string provider)
+    {
+        using var db = new TestDb(provider: provider);
+        var team = new Team { Key = "cd", Name = "Cyber Defense" };
+        var action = new ActionItem { Number = 1, Title = "Live", Kind = ActionKind.IocSweep, Team = team };
+        var file = new StoredFile { FileName = "f.png", ContentType = "image/png", SizeBytes = 1, Sha256 = new string('a', 64) };
+        await using (var ctx = db.Context())
+        {
+            ctx.AddRange(team, action, file);
+            ctx.ActionFiles.Add(new ActionFile
+            {
+                ActionId = action.Id, FileId = file.Id, FileName = "f.png", SizeBytes = 1, Sha256 = file.Sha256, AddedById = "x", AddedByName = "X",
+                AddedAtUtc = Now.AddDays(-60), RemovedAtUtc = Now.AddDays(-40), RemovedById = "x", RemovedByName = "X", RemovedReason = "Wrong file",
+            });
+            await ctx.SaveChangesAsync();
+        }
+        db.Store.Files[file.Id] = [1];
+        db.Store.InUse.Add(file.Id);
+
+        await using (var ctx = db.Context())
+        {
+            var run = await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now);
+            run.Purged.Should().Be(0, "its bytes are still there");
+            run.Failed.Should().Equal([file.Id], "the run reports the file it couldn't delete");
+        }
+        db.Store.Files.Should().ContainKey(file.Id);
+        await using (var ctx = db.Context())
+            (await ctx.Files.AsNoTracking().SingleAsync(f => f.Id == file.Id)).BytesPurgedAtUtc.Should().BeNull("the bytes weren't purged");
+
+        db.Store.InUse.Clear();
+        await using (var ctx = db.Context()) (await RemovedFilePurge.RunAsync(ctx, db.Store, 30, Now)).Purged.Should().Be(1, "tried again");
+        db.Store.Files.Should().NotContainKey(file.Id);
     }
 
     [Fact]

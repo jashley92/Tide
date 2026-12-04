@@ -211,7 +211,9 @@ public interface IFileStore
     /// <summary>The file's bytes, or null when they're missing.</summary>
     Stream? OpenRead(Guid id);
 
-    void Delete(Guid id);
+    /// <summary>Deletes the file's bytes; whether they're gone (true when there were none). Never throws: a file in use
+    /// stays, and false says so.</summary>
+    bool Delete(Guid id);
 
     /// <summary>Every file the store holds: its id and when it was last written. For the weekly check of stored files.</summary>
     IEnumerable<(Guid Id, DateTimeOffset WrittenAtUtc)> List();
