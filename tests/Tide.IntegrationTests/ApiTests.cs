@@ -164,7 +164,9 @@ public class ApiServiceTests : IDisposable
 
         _db.Posts.Status = 503;
         var later = new ShiftedClock(WebhookService.SettleDelay);
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(1);
+        var failing = await _db.Webhooks(later).DeliverDueAsync();
+        failing.Sent.Should().Be(0, "the receiver didn't take it");
+        failing.Failed.Should().ContainSingle().Which.Should().StartWith("https://xsoar.example.org/hooks/tide: ").And.Contain("503");
         (await _db.Webhooks().ListAsync()).Single().LastError.Should().Contain("503");
 
         _db.Posts.Status = 200;
@@ -210,7 +212,7 @@ public class ApiServiceTests : IDisposable
             await _db.Webhooks().SetEnabledAsync(hook.Id, true);
         };
 
-        (await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(5))).DeliverDueAsync()).Should().Be(1);
+        (await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(5))).DeliverDueAsync()).Sent.Should().Be(1);
 
         await using var db = _db.Context();
         var row = await db.Webhooks.AsNoTracking().SingleAsync();
@@ -583,7 +585,7 @@ public class WebhookDeliveryTests : IDisposable
         var later = new ShiftedClock(TimeSpan.FromMinutes(1));
 
         var runs = new List<int>();
-        for (var i = 0; i < 4; i++) runs.Add(await _db.Webhooks(later).DeliverDueAsync());
+        for (var i = 0; i < 4; i++) runs.Add((await _db.Webhooks(later).DeliverDueAsync()).Sent);
 
         runs.Should().Equal(100, 100, 50, 0);
         var ids = _db.Posts.Posted.Select(p => p.Headers["X-Tide-Event-Id"]).ToList();
@@ -623,7 +625,7 @@ public class WebhookDeliveryTests : IDisposable
 
         var later = new ShiftedClock(TimeSpan.FromMinutes(5));
         var runs = new List<int>();
-        for (var i = 0; i < 4; i++) runs.Add(await _db.Webhooks(later).DeliverDueAsync());
+        for (var i = 0; i < 4; i++) runs.Add((await _db.Webhooks(later).DeliverDueAsync()).Sent);
 
         runs.Should().Equal([111, 105, 35, 0], "a run stops at 100 only between moments: the first at 110 and the brief, the second at 215");
         var sent = _db.Posts.Posted.Select(p => JsonElement.Parse(p.Body))
@@ -667,9 +669,9 @@ public class WebhookDeliveryTests : IDisposable
         };
         var later = new ShiftedClock(TimeSpan.FromMinutes(5));
 
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(99);
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(7, "the moment's cursor kept the three that went before the failure");
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(98, "the 99th failed");
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(7, "the moment's cursor kept the three that went before the failure");
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(0);
 
         delivered.Distinct().Should().Equal(Enumerable.Range(1, 105), "none is skipped");
         delivered.Should().HaveCount(105, "none goes twice");
@@ -728,13 +730,13 @@ public class WebhookDeliveryTests : IDisposable
         var raised = (await _db.Actions().GetAsync(number))!.Action.CreatedAtUtc;
         var clock = new TestClock(raised + WebhookService.SettleDelay - TimeSpan.FromSeconds(1));
 
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(0, "a save that recent may still be committing");
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(0, "a save that recent may still be committing");
         await using (var ctx = _db.Context())
             (await ctx.Webhooks.AsNoTracking().SingleAsync()).SentUpToUtc.Should().BeBefore(raised, "the watermark stops short of it");
 
         clock.Now = raised + WebhookService.SettleDelay;
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(1);
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(1);
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(0);
     }
 
     // A receiver that takes 14 seconds a post, just under the poster's 15-second limit: the run's clock moves on by that
@@ -775,7 +777,7 @@ public class WebhookDeliveryTests : IDisposable
         for (var i = 0; i < 4; i++)
         {
             var started = clock.Now;
-            runs.Add(await _db.Webhooks(clock).DeliverDueAsync());
+            runs.Add((await _db.Webhooks(clock).DeliverDueAsync()).Sent);
             (clock.Now - started).Should().BeLessThan(WebhookService.RunBudget + TimeSpan.FromSeconds(15),
                 "a run keeps to its budget, overrunning by one post at most");
             clock.Now += TimeSpan.FromMinutes(1);
@@ -816,7 +818,7 @@ public class WebhookDeliveryTests : IDisposable
         for (var i = 0; i < 8; i++)
         {
             var started = clock.Now;
-            runs.Add(await _db.Webhooks(clock).DeliverDueAsync());
+            runs.Add((await _db.Webhooks(clock).DeliverDueAsync()).Sent);
             (clock.Now - started).Should().BeLessThan(WebhookService.RunBudget + TimeSpan.FromSeconds(15), "the day's 150 don't hold one run past its budget");
             clock.Now += TimeSpan.FromMinutes(1);
         }
@@ -835,7 +837,7 @@ public class WebhookDeliveryTests : IDisposable
         var numbers = await RaisedAtOneMoment(150, _db.Clock.Today.AddDays(-1));
 
         var runs = new List<int>();
-        for (var i = 0; i < 3; i++) runs.Add(await _db.Webhooks().DeliverDueAsync());
+        for (var i = 0; i < 3; i++) runs.Add((await _db.Webhooks().DeliverDueAsync()).Sent);
 
         runs.Should().Equal(100, 50, 0);
         _db.Posts.Posted.Select(p => Number(p.Body)).Should().Equal(numbers, "each once, by number");
@@ -859,11 +861,11 @@ public class WebhookDeliveryTests : IDisposable
             return Task.CompletedTask;
         };
 
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(22);
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(21, "the 22nd failed");
         clock.Now += TimeSpan.FromMinutes(1);
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(9, "from the one that failed to the moment's end");
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(9, "from the one that failed to the moment's end");
         clock.Now += TimeSpan.FromMinutes(1);
-        (await _db.Webhooks(clock).DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks(clock).DeliverDueAsync()).Sent.Should().Be(0);
 
         delivered.Should().Equal(numbers, "each once, in order");
     }
@@ -912,7 +914,7 @@ public class WebhookDeliveryTests : IDisposable
         var runs = new List<int>();
         for (var i = 0; i < 3; i++)
         {
-            runs.Add(await _db.Webhooks(clock).DeliverDueAsync());
+            runs.Add((await _db.Webhooks(clock).DeliverDueAsync()).Sent);
             clock.Now += TimeSpan.FromMinutes(1);
         }
 
@@ -937,9 +939,9 @@ public class WebhookDeliveryTests : IDisposable
             return Task.CompletedTask;
         };
 
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(10);
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(21, "from the tenth, the one that failed");
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(9, "the tenth failed");
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(21, "from the tenth, the one that failed");
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
 
         delivered.Should().Equal(numbers, "each once, by number");
     }
@@ -978,7 +980,7 @@ public class WebhookDeliveryTests : IDisposable
         var later = new ShiftedClock(TimeSpan.FromMinutes(5));
 
         await Cursor("garbage");
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(5, "a place it can't read would sort after the moment's events and skip them all");
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(5, "a place it can't read would sort after the moment's events and skip them all");
         _db.Posts.Posted.Select(p => Number(p.Body)).Should().Equal(numbers);
     }
 
@@ -993,7 +995,7 @@ public class WebhookDeliveryTests : IDisposable
         await using (var ctx = _db.Context())
             await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.MomentCursor, $"{ticks}|A0000000002"));
 
-        (await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(5))).DeliverDueAsync()).Should().Be(3);
+        (await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(5))).DeliverDueAsync()).Sent.Should().Be(3);
         _db.Posts.Posted.Select(p => Number(p.Body)).Should().Equal(3, 4, 5);
     }
 
@@ -1037,9 +1039,12 @@ public class WebhookDeliveryTests : IDisposable
         var later = new ShiftedClock(TimeSpan.FromMinutes(1));
 
         _db.Posts.Status = 503;
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(1);
+        var failed = await _db.Webhooks(later).DeliverDueAsync();
+        _db.Posts.Posted.Should().ContainSingle("the run stops at the first failure");
+        failed.Sent.Should().Be(0, "a post the receiver didn't take isn't counted as sent");
+        failed.Failed.Should().ContainSingle();
         _db.Posts.Status = 200;
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(3);
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(3);
 
         var ids = _db.Posts.Posted.Select(p => p.Headers["X-Tide-Event-Id"]).ToList();
         ids[1].Should().Be(ids[0], "the failed event is posted again under the same id");
@@ -1069,11 +1074,11 @@ public class WebhookDeliveryTests : IDisposable
         }
         var later = new ShiftedClock(WebhookService.SettleDelay);
 
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(0, "it's still with the relay");
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(0, "it's still with the relay");
         await using (var ctx = _db.Context())
             await ctx.BriefSends.Where(s => s.Id == send.Id).ExecuteUpdateAsync(u => u.SetProperty(s => s.Status, SendStatus.Sent));
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(1);
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(1);
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(0);
 
         _db.Posts.Posted.Single().Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{send.Id}");
     }
@@ -1099,13 +1104,13 @@ public class WebhookDeliveryTests : IDisposable
             ctx.BriefSends.Add(send);
             await ctx.SaveChangesAsync();
         }
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(0, "left sending past the in-flight time, it may or may not have gone");
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0, "left sending past the in-flight time, it may or may not have gone");
 
         await _db.Distribution().SettleAsync(send.Id, went: true);   // someone asked a recipient: it went
 
         var later = new ShiftedClock(WebhookService.SettleDelay);
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(1, "the watermark had passed its time, but not when it was marked");
-        (await _db.Webhooks(later).DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(1, "the watermark had passed its time, but not when it was marked");
+        (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(0);
         _db.Posts.Posted.Single().Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{send.Id}");
     }
 
@@ -1160,7 +1165,7 @@ public class WebhookDeliveryTests : IDisposable
         await _db.Actions().CreateAsync(new ActionForm { Title = "Late", TeamId = team, DueDate = _db.Clock.Today.AddDays(-3) });
         await _db.Actions().CreateAsync(new ActionForm { Title = "Later", TeamId = team, DueDate = _db.Clock.Today.AddDays(-1) });
 
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(2);
-        (await _db.Webhooks().DeliverDueAsync()).Should().Be(0);
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(2);
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
     }
 }
