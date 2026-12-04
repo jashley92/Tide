@@ -95,7 +95,8 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
         var sent = (await MetricsService.LockedDays(db).Where(d => dates.Contains(d)).ToListAsync(ct)).ToHashSet();
         var existing = (await db.MetricValues.Where(v => dates.Contains(v.BriefDate)).ToListAsync(ct))
             .ToDictionary(v => (v.DefinitionId, v.BriefDate));
-        var today = clock.Today;
+        // Up to the current brief day, as on the Metrics page: on a weekend or holiday that is the next one.
+        var latest = clock.CurrentBriefDate;
         var seen = new Dictionary<(Guid, DateOnly), int>();
         var problems = new List<string>();
         var name = Content.Words.Ellipsis("Import: " + fileName, 256);
@@ -115,7 +116,7 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
             if (row.Value.Length == 0) { Skip($"{label} has no value."); continue; }
             if (!MetricMath.TryParseValue(row.Value, out var parsed)) { Skip($"'{Show(row.Value)}' isn't a number TIDE can keep."); continue; }
             if (WorkingDays.IsWeekend(day)) { Skip($"{day:yyyy-MM-dd} is a weekend; metrics are kept for business days."); continue; }
-            if (day > today) { Skip($"{day:yyyy-MM-dd} hasn't happened yet."); continue; }
+            if (day > latest) { Skip($"{day:yyyy-MM-dd} hasn't happened yet."); continue; }
             if (sent.Contains(day)) { Skip($"the brief for {day:yyyy-MM-dd} has been sent, so its numbers are fixed."); continue; }
             if (seen.TryGetValue((metric.Id, day), out var first)) { Skip($"{label} is also in row {first}, which was used."); continue; }
             seen[(metric.Id, day)] = row.Row;
