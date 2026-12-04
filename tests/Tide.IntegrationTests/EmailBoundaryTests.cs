@@ -138,6 +138,27 @@ public class EmailBoundaryTests : IDisposable
     }
 
     [Fact]
+    public async Task RaisingAnEditionsCeiling_AsksAgainForTheAddressesOutsideOnItsList_AtTheNewMarking()
+    {
+        var settings = _db.Settings();
+        await settings.SaveRecipientsAsync("cti@example.org", "all@example.org; partner@othercorp.example", confirmOutside: true);   // confirmed at GREEN
+        var loaded = await settings.GetAsync();
+
+        var asked = await FluentActions.Invoking(() => settings.SaveAsync(TlpLevel.Amber, TlpLevel.Amber, loaded))
+            .Should().ThrowAsync<OutsideAddressesException>();
+        asked.Which.Outside.Should().Equal("partner@othercorp.example");
+        asked.Which.Message.Should().Contain("company-wide edition").And.Contain(Tlp.Label(TlpLevel.Amber));
+        (await settings.GetAsync()).Should().Be(loaded, "nothing is saved until it's confirmed");
+
+        await settings.SaveAsync(TlpLevel.Amber, TlpLevel.Amber, loaded, confirmOutside: true);
+        (await settings.GetAsync()).Should().Be((TlpLevel.Amber, TlpLevel.Amber));
+
+        await settings.SaveAsync(TlpLevel.Green, TlpLevel.Amber);   // lowering it isn't asked about
+        await settings.SaveRecipientsAsync(Edition.Public, "all@example.org");
+        await settings.SaveAsync(TlpLevel.Amber, TlpLevel.Red);   // nobody outside on either list: not asked
+    }
+
+    [Fact]
     public async Task TheManagersToldAboutSwaps_AskBeforeAnAddressOutside()
     {
         var rotation = _db.Rotation();

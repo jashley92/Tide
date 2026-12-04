@@ -31,7 +31,7 @@
             <TlpSelect @bind-Value="_team" Id="ceiling-team" DescribedBy="@CeilingError" Label="Team edition ceiling" />
         </div>
         <div class="col-md-4">
-            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveCeilings">Save ceilings</button>
+            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => SaveCeilings()">Save ceilings</button>
         </div>
     </div>
     @if (_public > _team)
@@ -298,12 +298,18 @@
         return null;
     }
 
-    internal Task SaveCeilings() => Run(async () =>
+    // A ceiling raised while its edition's list has an address outside the organization is asked about first, at the new
+    // marking: the address was confirmed at the old one.
+    internal async Task SaveCeilings(bool confirmOutside = false)
     {
-        await Distribution.SaveAsync(_public, _team, loaded: _loadedCeilings);
-        (_public, _team) = _loadedCeilings = await Distribution.GetAsync();
-        Toasts.Show("Edition ceilings saved.");
-    });
+        var ask = await RunAsking(async () =>
+        {
+            await Distribution.SaveAsync(_public, _team, loaded: _loadedCeilings, confirmOutside: confirmOutside);
+            (_public, _team) = _loadedCeilings = await Distribution.GetAsync();
+            Toasts.Show("Edition ceilings saved.");
+        });
+        if (await _confirm.AskOutside(ask, "Send more outside your organization?")) await SaveCeilings(true);
+    }
 
     // One change at a time: a second click while one runs (a double-click on Grant) does nothing, so nothing is granted
     // twice. The buttons are disabled meanwhile.
