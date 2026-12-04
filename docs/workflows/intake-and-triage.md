@@ -249,7 +249,7 @@ Which CVEs it looks at: every CVE on an article, and every CVE on a feed item fr
 
 | Step | Source | How |
 |---|---|---|
-| 1. KEV | `Cve:KevUrl` | The whole catalog, every run. A CVE on it is `IsKev`; one no longer on it is cleared. |
+| 1. KEV | `Cve:KevUrl` | The whole catalog, every run. A CVE on it is `IsKev`; one no longer on it is cleared. Once it is read, every record (those the run makes too) gets `KevCheckedAtUtc`; while it can't be fetched, a new record has none, and the outreach templates don't call it not on KEV. |
 | 2. EPSS | `Cve:EpssUrl` | 100 CVEs a request, for those not checked within `RefreshHours`. |
 | 3. NVD | `Cve:NvdUrl` | One CVE a request, missing ones first and then the stalest (older than 7 days), at most `Cve:MaxNvdPerRun` (40). Paced at 6.5 s without an API key, 0.7 s with one (`Cve:NvdApiKey`). Each request may take `Cve:NvdTimeoutSeconds` (60); one that times out or is answered 5xx or 429 is tried twice more (after 10 s, then 30 s) before the NVD part stops for the run. |
 | 4. CISA SSVC | `Cve:CveOrgUrl` | One CVE record a request (`…/api/cve/CVE-2026-1234`), missing ones first and then the stalest (older than 7 days), at most `Cve:MaxSsvcPerRun` (100). The "Exploitation" option of the `ssvc` metric in the `CISA-ADP` container is kept as `SsvcExploitation`. A 404 (a reserved, rejected or mistyped CVE) is marked checked; any other failure, or an answer that isn't JSON, stops this part for the run. |
@@ -720,6 +720,7 @@ shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows g
 | Attaching while a colleague promotes the same item | The attach claim checks the item isn't someone else's article, in one transaction with the link. |
 | Attaching to an article open in an editor | The article's `EditVersion` moves when a CVE is added; the editor's save is refused as stale. |
 | Two pulls of one source | `SourcePollGuard`; the scheduled pass skips it, a second manual pull is refused. |
+| Two sources polled at once that list the same new link | The unique `UrlHash`; the poll that saves second skips that item as a repeat and keeps the rest. |
 | A feed with a hostile DOCTYPE or bad characters | Parsed without the DTD; bad control characters become spaces. |
 | A redirect to an internal address | `AddressPolicy` is checked on every hop and connection. |
 | A long-dead feed | Interval doubles per failure, up to 16 times. |

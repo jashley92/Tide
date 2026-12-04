@@ -252,7 +252,8 @@ it). A merge, a tag and a link each run in one serializable transaction, so a co
 profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page still
 showing a merged profile goes there too. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged
-names aren't saved away.
+names aren't saved away. A merge into a profile a colleague retired or merged since it was chosen is refused: the page
+says so, keeps what's typed, and Merge waits for another choice.
 
 **Live.** The list and a profile's page follow the `adversaries` topic (a profile changed, or an article tagged with
 one or untagged), and re-read in place. A profile's form keeps what's typed in it, and one not touched takes a
@@ -300,7 +301,8 @@ quiet but still counts until its token can't push again. An administrator can re
 articles showed it. *Raise action* (`DetectionService.RaiseAsync`) opens a Config change action titled "Detection gap:
 {technique}" for the chosen team, P2 when a watched adversary uses it and P3 otherwise, linked to the latest article that
 shows it, and remembers it on the row (`DetectionGap`) until it's closed. A second one is refused while the first is
-open. A team at its active limit that warns asks why first (`OverLimitDialog`, the reason going in the action's
+open; the gap is checked and remembered in the save that adds the action, one create at a time, so of two analysts
+raising it at once the second is refused and raises nothing. A team at its active limit that warns asks why first (`OverLimitDialog`, the reason going in the action's
 history), as raising any action does; one that refuses refuses. The editor's technique chips and a profile's techniques say "2 rules", "1 disabled" or "no rule". Rule names and
 counts never reach an edition, an export or a webhook.
 

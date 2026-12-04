@@ -108,7 +108,7 @@
                     <label class="tide-field-label mt-2" for="draft-answer">The tool's answer (JSON)</label>
                     <div class="tide-oi-field">
                         <textarea id="draft-answer" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="@ArticleService.MaxPaste" rows="4" placeholder='{ "bottomLine": "…", "bullets": [ … ] }'
-                                  @bind="_answer" @bind:event="oninput"></textarea>
+                                  @bind="_answer" @bind:event="oninput" @bind:after="ForgetCheck"></textarea>
                     </div>
                     <AnswerJsonProblem Fault="_answerFault" BoxId="draft-answer" OnFix="FixAnswer" />
                     @if (_answerFixed is { } fixedNote)
@@ -327,6 +327,7 @@
         {
             _loadedFor = ArticleId;
             (_open, _sourceText, _origin, _fetchProblem, _answer, _result, _pasting) = (string.IsNullOrWhiteSpace(Form.Bluf), null, null, null, null, null, false);
+            ForgetCheck();
             _done.Clear();
             (_accepted, _rejected) = (0, 0);
             // The text read in triage before promoting, when it's kept: no second fetch. The same for its other reports.
@@ -421,12 +422,16 @@
 
     internal void FixAnswer((string Answer, string Note) fix) => (_answer, _answerFault, _answerFixed) = (fix.Answer, null, fix.Note);
 
+    // Both are about the answer that was checked: once the box holds another (or the article changed), they go, so Fix
+    // can't put the old answer back over the new one.
+    private void ForgetCheck() => (_answerFault, _answerFixed) = (null, null);
+
     internal async Task CheckPasted()
     {
         Start("check", "Checking the answer…");
         try
         {
-            (_answerFault, _answerFixed) = (null, null);
+            ForgetCheck();
             var r = await Assist.FromPastedAsync(ArticleId, Form, Sources(), _answer);
             Show(r, "Pasted answer");
             _answer = null;

@@ -1695,6 +1695,23 @@ public class CveAndStoryTests : IDisposable
         await analyst.Should().ThrowAsync<ForbiddenException>();
     }
 
+    [Fact]
+    public async Task Enrich_MarksEveryCveKevChecked_WhenTheCatalogIsRead_AndNoneWhenItCantBe()
+    {
+        await ArticleWithCve("CVE-2026-0008");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0008","epss":"0.02","percentile":"0.4"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+
+        (await _db.Cves(o).EnrichNowAsync())!.Error.Should().StartWith("KEV:");
+        var r = (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"];
+        (r.IsKev, r.KevCheckedAtUtc).Should().Be((false, (DateTimeOffset?)null), "EPSS made the record, but KEV wasn't read for it");
+
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        await _db.Cves(o).EnrichNowAsync();
+        (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"].KevCheckedAtUtc.Should().NotBeNull("the whole catalog was read, and it isn't on it");
+    }
+
     // NVD's API is slow (8 to 15 seconds a request) and now and then answers 503: a timeout, a 5xx or a 429 is tried
     // again, twice, after 10 and then 30 seconds, before the NVD part stops for the run.
     private const string NvdAnswer = """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0007","descriptions":[{"lang":"en","value":"Slow."}]}}]}""";

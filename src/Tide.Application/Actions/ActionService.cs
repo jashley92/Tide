@@ -623,7 +623,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         size = Math.Clamp(size, 1, 500);
         page = Math.Clamp(page, 1, Words.Pages(total, size));
         var today = clock.Today;
-        var urgency = UrgencyOf(today, ActionSla.EndOfBusinessWeek(today, clock.Days));
+        var urgency = UrgencyOf(today, ActionSla.EndOfThisWeek(today, clock.Days));
         IReadOnlyDictionary<string, int> groups = new Dictionary<string, int>(), unowned = groups;
         if (group == ActionGrouping.Kind)
             groups = (await q.GroupBy(a => a.Kind).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).ToDictionary(g => KindName(g.Key), g => g.N);
@@ -965,7 +965,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 q = q.WhereOpen().Where(a => a.DueDate != null && a.DueDate < today);
                 break;
             case ActionDue.ThisWeek:
-                var weekEnd = ActionSla.EndOfBusinessWeek(today, clock.Days);
+                var weekEnd = ActionSla.EndOfThisWeek(today, clock.Days);
                 q = q.Where(a => a.DueDate != null && a.DueDate >= today && a.DueDate <= weekEnd);
                 break;
             case ActionDue.None:
@@ -1614,7 +1614,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     // With linking, it's run on the new action and the context that saves it: a check of what it's raised from, and a
     // link to it saved with it, one create at a time (AddActionsAsync), so two raises at once can't both pass the check.
-    private async Task<int> CreateAsync(ActionForm form, Func<IAppDbContext, ActionItem, Task>? linking, CancellationToken ct)
+    internal async Task<int> CreateAsync(ActionForm form, Func<IAppDbContext, ActionItem, Task>? linking, CancellationToken ct)
     {
         if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only analysts can create actions.");
         var made = await AddActionsAsync(dbs, user, async db =>
@@ -1937,7 +1937,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // history line and the same edit version, so an edit opened before still saves (as a move to its own column).
         if (a.Status == status && (!ActionItem.IsClosedStatus(status) || a.Outcome == outcome)
             && ArticleService.CleanOrNull(note, 2000, multiline: true) is null) return;
-        await RequireNoHitsOnRecordAsync(db, a, outcome, ct);
+        await RequireNoHitsOnRecordAsync(db, a, status, outcome, ct);
         var over = await OverLimit(db, a, status, overLimitReason, ct);
         var was = a.Status;
         var line = ApplyStatus(db, a, status, outcome, note);
@@ -2003,7 +2003,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     {
         RequireAt(a, from);
         if (from == to) return false;
-        await RequireNoHitsOnRecordAsync(db, a, outcome, ct);
+        await RequireNoHitsOnRecordAsync(db, a, to, outcome, ct);
         var over = await OverLimit(db, a, to, overLimitReason, ct);
         var line = ApplyStatus(db, a, to, outcome, note, lead);
         line.Text = ClipEvent(line.Text + over + await KeepLineOrLetGoAsync(db, a, from, ct));
@@ -2021,7 +2021,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
         RequireAt(a, at);
-        await RequireNoHitsOnRecordAsync(db, a, outcome, ct);
+        await RequireNoHitsOnRecordAsync(db, a, at, outcome, ct);
         ApplyStatus(db, a, at, outcome, note);
         await SaveEditAsync(db, ct);
     }
@@ -2154,11 +2154,12 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// A sweep or hunt says it found nothing only with a query on record that was run and found nothing, as its Hunt
     /// queries card's "No hits, close" (<see cref="CloseWithNoHitsAsync"/>) holds it: at least one query, every one run,
     /// none with hits. Asked whichever way no hits is newly said (Change status, the board, a team's update, a changed
-    /// outcome); not of an external team's action, whose queries run where that team works, outside TIDE.
+    /// outcome); not of an external team's action, whose queries run where that team works, outside TIDE; nor of a move to
+    /// an open <paramref name="status"/>, which drops the outcome it was given.
     /// </summary>
-    private static async Task RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionOutcome outcome, CancellationToken ct)
+    private static async Task RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionStatus status, ActionOutcome outcome, CancellationToken ct)
     {
-        if (outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return;
+        if (!ActionItem.IsClosedStatus(status) || outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return;
         if (await db.Teams.Where(t => t.Id == a.TeamId).Select(t => t.IsExternal).FirstOrDefaultAsync(ct)) return;
         var results = await db.HuntQueries.Where(h => h.ActionId == a.Id).Select(h => h.Result).ToListAsync(ct);
         if (results.Contains(HuntResult.Hits)) throw new InvalidOperationException("A query on this action found hits, so it can't close as no hits.");
@@ -2196,7 +2197,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         var lead = TeamUpdates.Line(team, closing ? null : note, due, reply is not null);
         if (moves)
         {
-            await RequireNoHitsOnRecordAsync(db, a, update.Outcome, ct);
+            await RequireNoHitsOnRecordAsync(db, a, update.Status, update.Outcome, ct);
             var over = await OverLimit(db, a, update.Status, update.OverLimitReason, ct);
             var was = a.Status;
             var line = ApplyStatus(db, a, update.Status, update.Outcome, closing ? note : null, lead);

@@ -1,7 +1,9 @@
 using System.Globalization;
+using System.Linq.Expressions;
 using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Query;
 using Tide.Application.Abstractions;
 using Tide.Application.Content;
 using Tide.Application.Operations;
@@ -308,13 +310,21 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
             // The values are kept as JSON, so the words are looked for as JSON writes them (an apostrophe is '). A
             // secret setting's row is matched by its key only: its value is masked when it's written and shown, and a
             // match on it would tell what it is.
-            var pattern = "%" + Escape(JsonText(filter.Search.Trim())) + "%";
+            var words = filter.Search.Trim();
+            var pattern = "%" + Escape(JsonText(words)) + "%";
+            var (folds, folded) = Folds(words);
+            var changesPattern = "%" + Escape(folded) + "%";
             var settingType = nameof(AppSetting);
             var settingKeys = await db.AuditLog.AsNoTracking().Where(e => e.EntityType == settingType).Select(e => e.EntityKey).Distinct().ToListAsync(ct);
             var secret = settingKeys.Where(SettingsCatalog.IsSecret).ToList();
-            q = q.Where(e => EF.Functions.Like(e.EntityKey, pattern, LikeEscape)
-                             || (e.ChangesJson != null && EF.Functions.Like(e.ChangesJson, pattern, LikeEscape)
-                                 && !(e.EntityType == settingType && secret.Contains(e.EntityKey))));
+            Expression<Func<AuditLogEntry, string, bool>> match = (e, changes) => EF.Functions.Like(e.EntityKey, pattern, LikeEscape)
+                || (e.ChangesJson != null && EF.Functions.Like(changes, changesPattern, LikeEscape)
+                    && !(e.EntityType == settingType && secret.Contains(e.EntityKey)));
+            var row = match.Parameters[0];
+            Expression changesText = Expression.Property(row, nameof(AuditLogEntry.ChangesJson));
+            foreach (var (other, lower) in folds)
+                changesText = Expression.Call(changesText, StringReplace, Expression.Constant(other), Expression.Constant(lower));
+            q = q.Where(Expression.Lambda<Func<AuditLogEntry, bool>>(ReplacingExpressionVisitor.Replace(match.Parameters[1], changesText, match.Body), row));
         }
         return (q, since);
     }
@@ -339,6 +349,30 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
 
     // The words as the audit interceptor's JSON holds them, without the quotes.
     private static string JsonText(string text) => JsonSerializer.Serialize(text)[1..^1];
+
+    private static readonly System.Reflection.MethodInfo StringReplace = typeof(string).GetMethod(nameof(string.Replace), [typeof(string), typeof(string)])!;
+
+    /// <summary>
+    /// The words with every letter beyond ASCII in lower case, as JSON writes them, and the escapes of that letter's other
+    /// cases to turn into its lower one in the values before they're compared. JSON writes such a letter as an escape
+    /// (é is \u00e9, É is \u00c9), and LIKE ignores the case of the escape's hex digits, not of the letter it stands for,
+    /// so "SOCIÉTÉ" missed "Société". Accents still count, as elsewhere in search.
+    /// </summary>
+    private static (IReadOnlyList<(string From, string To)> Folds, string Folded) Folds(string words)
+    {
+        var folds = new List<(string, string)>();
+        var lowered = new StringBuilder(words.Length);
+        foreach (var r in words.EnumerateRunes())
+        {
+            if (r.IsAscii || !Rune.IsLetter(r)) { lowered.Append(r.ToString()); continue; }
+            var lower = Rune.ToLowerInvariant(r);
+            lowered.Append(lower.ToString());
+            var into = JsonText(lower.ToString());
+            foreach (var other in new[] { r, Rune.ToUpperInvariant(r) })
+                if (JsonText(other.ToString()) is var from && from != into && !folds.Contains((from, into))) folds.Add((from, into));
+        }
+        return (folds, JsonText(lowered.ToString()));
+    }
 
     /// <summary><paramref name="text"/> as a LIKE pattern's literal text, with <c>!</c> as the escape (SQL Server's
     /// brackets too).</summary>

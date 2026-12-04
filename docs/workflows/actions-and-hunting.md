@@ -280,7 +280,8 @@ rather than put back. Business days are the organization's working days: Monday 
 | Met / Missed | closed Done on or before / after its due date |
 
 "3 days late" counts calendar days (`ActionSla.LateText`). The "Mine" list groups by urgency (`ActionSla.UrgencyOf`):
-Overdue, Due today, This week (to the end of the business week), Later, and Blocked whatever the date.
+Overdue, Due today, This week (to the end of the business week, and the weekend or holidays straight after it, as an
+action due then must be done by the last business day before), Later, and Blocked whatever the date.
 
 Changing a saved action's priority offers the new SLA date; it never moves the date by itself. A due date already on
 an action is never re-checked, so an action overdue for over a year can still be edited.
@@ -624,8 +625,11 @@ TIDE holds no record of (enrichment off, or not yet run for it) has its number a
 *Insert placeholder* puts in gives each other fact text for when it's empty (`{{cve.maturity|not assessed}}`). A CVE it
 holds a record of says No for KEV (the catalog is read whole each run) and "No known exploitation" when nothing says it's
 exploited, or "Not seen in the wild yet; a proof of concept is public" when CISA's SSVC says PoC: a public PoC isn't
-exploitation, but isn't all clear either. EPSS never reads as certain, here or anywhere TIDE shows it (`Words.Epss`): above
-99.9% it's ">99.9%", and below 0.05% "<0.1%". `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
+exploitation, but isn't all clear either. Those Nos need KEV to have been read for the CVE (`CveRecord.KevCheckedAtUtc`,
+set on every record each run the catalog is read): a record made while cisa.gov's feed couldn't be fetched leaves
+`cve.kev` and `cve.exploited` empty, so their text for when it's empty applies, until a run reads the catalog. EPSS
+never reads as certain, here or anywhere TIDE shows it (`Words.Epss`): above 99.9% it's ">99.9%", and below 0.05%
+"<0.1%". `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
 exploited* scorecard tag (key `actively-exploited`). The CVEs carry the article's marking. A value is put in after the
 rest is filled, so a description quoting braces (`{{7*7}}`) is never read as a placeholder. `OutreachFill.Check` refuses
 a `cve.` placeholder outside the block, `{{cve}}` on its own, and a section on a `cve.` placeholder (sections don't nest).
@@ -1032,7 +1036,7 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   | Pill | Address | Notes |
   |---|---|---|
   | Overdue | `due=overdue` | Takes turns with Due this week: `due` holds one value. |
-  | Due this week | `due=week` | From today to the end of the business week, with its holidays (`ActionDue.ThisWeek`). |
+  | Due this week | `due=week` | From today to the end of the business week, with its holidays, and the days off straight after it (`ActionDue.ThisWeek`). |
   | P1–P2 | `priority=p1,p2` | On while the priority filter is exactly P1 and P2. |
   | Blocked | `status=blocked` | Takes turns with Tracking: `status` holds one value. |
   | Tracking | `status=tracking` | |

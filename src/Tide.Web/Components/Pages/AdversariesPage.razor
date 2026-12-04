@@ -339,6 +339,7 @@ else
     internal string? ChangedBy => _changedBy;
     internal AdversaryForm? Form => _form;
     internal AdversaryDetail? Detail => _detail;
+    internal Guid? MergeInto { get => _mergeInto; set => _mergeInto = value; }
 
     protected override void OnInitialized() =>
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere);
@@ -567,10 +568,16 @@ else
         await Load();
     });
 
-    private async Task Merge()
+    internal async Task Merge()
     {
         if (_mergeInto is not { } into || _detail is null) return;
-        var name = _others.First(o => o.Adversary.Id == into).Adversary.Name;
+        // A colleague retired or merged the one chosen since: it's gone from the list, and Merge waits for another choice.
+        if (_others.FirstOrDefault(o => o.Adversary.Id == into)?.Adversary.Name is not { } name)
+        {
+            _mergeInto = null;
+            Toasts.Error("The profile chosen has been retired or merged meanwhile. Choose another profile to merge into.");
+            return;
+        }
         if (!await _confirm.Ask($"Merge {_detail.Adversary.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge")) return;
         await Run(async () =>
         {
