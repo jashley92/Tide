@@ -200,8 +200,15 @@
         _requireSharePoint = DistributionOptions.CurrentValue.RequireSharePoint;
         _domains = string.Join("; ", Boundary.OrganizationDomains);
         _loaded = Shown();
+        _loadedCeilings = (_public, _team);
+        _loadedRecipients = (_teamRecipients, _publicRecipients);
         await Load();
     }
+
+    // The ceilings and recipient lists as the page showed them when it loaded (or last saved them): as with _loaded, only
+    // what was changed here is saved, and one someone else has changed since is refused rather than put back.
+    private (TlpLevel Public, TlpLevel Team) _loadedCeilings;
+    private (string? Team, string? Public) _loadedRecipients;
 
     private bool _requireSharePoint;
 
@@ -270,9 +277,10 @@
     {
         var ask = await RunAsking(async () =>
         {
-            await Distribution.SaveRecipientsAsync(_teamRecipients, _publicRecipients, confirmOutside);
+            await Distribution.SaveRecipientsAsync(_teamRecipients, _publicRecipients, confirmOutside, loaded: _loadedRecipients);
             _teamRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Team));
             _publicRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Public));
+            _loadedRecipients = (_teamRecipients, _publicRecipients);
             Toasts.Show("Recipients saved.");
         });
         if (await _confirm.AskOutside(ask, "Send the brief outside your organization?")) await SaveRecipients(true);
@@ -290,9 +298,10 @@
         return null;
     }
 
-    private Task SaveCeilings() => Run(async () =>
+    internal Task SaveCeilings() => Run(async () =>
     {
-        await Distribution.SaveAsync(_public, _team);
+        await Distribution.SaveAsync(_public, _team, loaded: _loadedCeilings);
+        (_public, _team) = _loadedCeilings = await Distribution.GetAsync();
         Toasts.Show("Edition ceilings saved.");
     });
 

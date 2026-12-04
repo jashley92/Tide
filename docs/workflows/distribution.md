@@ -41,7 +41,11 @@ The ceilings and recipient lists are server defaults an administrator overrides 
 (`DistributionSettings`). An address outside the organization (`Email:OrganizationDomains`, else the domain of
 `Email:From`, set on the same page) that a list didn't have is refused, naming it and what that edition carries up to
 its ceiling, until the administrator confirms (*Save anyway*): an outside address on the team edition's list gets
-AMBER. Both lists are checked together, so confirming covers every address named and no other. Both editions are cut by `BriefEditions.Build(brief, edition, ceiling, actions)`; anything
+AMBER. Both lists are checked together, so confirming covers every address named and no other. The page saves only
+the lists and ceilings changed on it, so another administrator's change to the others since it opened stands (an
+address they took off isn't put back, a ceiling they lowered isn't raised again); one changed here that someone else
+has changed since is refused ("Someone else changed a setting you changed here since you opened this page…") rather
+than put back. Both editions are cut by `BriefEditions.Build(brief, edition, ceiling, actions)`; anything
 above the ceiling (an article, a bullet, a screenshot, a caption) is left out, not hidden. See ADR
 [0005](../decisions/0005-editions-from-one-model.md).
 
