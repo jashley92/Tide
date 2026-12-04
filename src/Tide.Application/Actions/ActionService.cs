@@ -1614,7 +1614,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     // With linking, it's run on the new action and the context that saves it: a check of what it's raised from, and a
     // link to it saved with it, one create at a time (AddActionsAsync), so two raises at once can't both pass the check.
-    private async Task<int> CreateAsync(ActionForm form, Func<IAppDbContext, ActionItem, Task>? linking, CancellationToken ct)
+    internal async Task<int> CreateAsync(ActionForm form, Func<IAppDbContext, ActionItem, Task>? linking, CancellationToken ct)
     {
         if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only analysts can create actions.");
         var made = await AddActionsAsync(dbs, user, async db =>
