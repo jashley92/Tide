@@ -379,7 +379,8 @@ AMBER; the "based on" line says when they stayed behind.
   the tool wrote `"` where it meant `\"`; *Fix the quotes*), line breaks, tabs or backslashes written raw (a Windows
   path such as `C:\temp\x.dll` is escaped whole; *Fix the escaping*), and curly quote marks round a name or text
   (*Straighten the quotes*). More after the object ends (a brace too many, or two answers pasted) is named as such,
-  for the analyst to delete. Comments and trailing commas, which some tools add anyway, are let pass. The copied prompt asks for `\"` and `\n` inside strings, and for the JSON alone. Reports'
+  for the analyst to delete. The error, and its fix button, go as soon as the box's text changes or the editor moves
+  to another article, so a fix never puts an old answer back over a new one. Comments and trailing commas, which some tools add anyway, are let pass. The copied prompt asks for `\"` and `\n` inside strings, and for the JSON alone. Reports'
   *Draft an assessment* and the title slide line's paste box do the same.
 
 The `[1] [3]` citation markers are for the editor only; they never reach the emails. Each suggestion goes into the form
