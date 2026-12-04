@@ -694,7 +694,7 @@
 
     private Task SaveText(HuntQuery h) => Run(async () =>
     {
-        await ActionSvc.SaveHuntTextAsync(h.Id, _huntText ?? "", _huntOpened ?? h.Text);
+        await ActionSvc.SaveHuntTextAsync(h.Id, _huntText ?? "", _huntOpened!);
         _editingHunt = null;
     });
 

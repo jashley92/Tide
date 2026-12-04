@@ -23,7 +23,7 @@
 @if (_editing is not null)
 {
     <div class="tide-card-form tide-card">
-        <h2>@(_isNew ? "New rule" : "Edit " + _editing.Name)</h2>
+        <h2>@(IsNew ? "New rule" : "Edit " + _editing.Name)</h2>
         <div class="row g-2">
             <div class="col-md-5">
                 <label class="tide-field-label" for="cr-name">Label</label>
@@ -145,7 +145,8 @@ else
     // The rule as the list showed it when its editor opened: a save changes only what was changed here, and one someone
     // else has changed or deleted since is refused rather than put back.
     private ActionCardRule? _loaded;
-    private bool _busy, _isNew;
+    private bool _busy;
+    private bool IsNew => _loaded is null;
     internal IReadOnlyList<ActionCardRule> Rules => _rules;
     internal ActionCardRule? Editing => _editing;
 
@@ -161,7 +162,6 @@ else
     {
         _editing = new ActionCardRule();
         _loaded = null;
-        _isNew = true;
     }
 
     // A detached copy, so Cancel leaves the list as it was.
@@ -174,7 +174,6 @@ else
             HasChecklist = r.HasChecklist, IsPart = r.IsPart,
         };
         _loaded = r;
-        _isNew = false;
     }
 
     internal Task Save() => Run(async () =>

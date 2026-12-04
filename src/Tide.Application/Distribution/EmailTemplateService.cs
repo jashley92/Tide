@@ -7,6 +7,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Actions;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using static Tide.Application.Distribution.EmailComposer;
@@ -76,44 +77,38 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
             throw new ArgumentException($"“{t.Title}” goes to people outside TIDE: use Blind copy (BCC), so they don't see who else gets it.");
         string ccKey = EmailCopyRules.Key(t.Id, bcc: false), bccKey = EmailCopyRules.Key(t.Id, bcc: true), confirmedKey = EmailCopyRules.ConfirmedKey(t.Id);
         string ccValue = EmailCopyRules.Join(ccList), bccValue = EmailCopyRules.Join(bccList);
-        bool ccChanged = loaded is null || ccValue != EmailCopyRules.Join(loaded.Cc);
-        bool bccChanged = loaded is null || bccValue != EmailCopyRules.Join(loaded.Bcc);
+        string? ccWas = loaded is null ? null : EmailCopyRules.Join(loaded.Cc), bccWas = loaded is null ? null : EmailCopyRules.Join(loaded.Bcc);
+        bool ccChanged = ccValue != ccWas, bccChanged = bccValue != bccWas;
         if (!ccChanged && !bccChanged) return;
         var inside = Boundary;
+        var stale = StaleCopies(t);
         // The check and the save it guards in one serializable transaction, read from the rows rather than the copies in
         // force, so a colleague's save in between is seen.
-        try
+        await StaleSave.SerializedAsync(dbs, stale, async db =>
         {
-            await dbs.SerializedAsync(async db =>
-            {
-                var keys = new List<string> { ccKey, bccKey, confirmedKey };
-                var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
-                AppSetting? Row(string key) => rows.FirstOrDefault(r => string.Equals(r.Key, key, StringComparison.OrdinalIgnoreCase));
-                string Now(string key) => Row(key)?.Value ?? "";
-                // A list changed on the page that someone else has changed since it loaded is refused, not put back.
-                if (loaded is not null && ((ccChanged && Now(ccKey) != EmailCopyRules.Join(loaded.Cc) && Now(ccKey) != ccValue)
-                                           || (bccChanged && Now(bccKey) != EmailCopyRules.Join(loaded.Bcc) && Now(bccKey) != bccValue)))
-                    throw StaleCopies(t);
-                // A list left alone here stays as it is now, which someone else may have changed.
-                var finalCc = ccChanged ? ccValue : Now(ccKey);
-                var finalBcc = bccChanged ? bccValue : Now(bccKey);
-                var outside = inside.Outside(Split(finalCc).Concat(Split(finalBcc)));
-                // One confirmed when saved before isn't asked about again.
-                var asked = outside.Except(Split(Now(confirmedKey)), StringComparer.OrdinalIgnoreCase).ToList();
-                if (asked.Count > 0 && !confirmOutside) throw new OutsideCopiesException(asked, inside);
-                // The ones confirmed are kept as such: each is checked again as an email goes (CopyingEmailSender), and only
-                // these may be outside then.
-                var values = new Dictionary<string, string> { [confirmedKey] = EmailCopyRules.Join(outside) };
-                if (ccChanged) values[ccKey] = ccValue;
-                if (bccChanged) values[bccKey] = bccValue;
-                WriteCopyRows(db, rows, values);
-            }, ct);
-        }
-        catch (DbUpdateException e) when (Settings.OperationalSettingsService.KeyTaken(e)) { throw StaleCopies(t); }
+            var keys = new List<string> { ccKey, bccKey, confirmedKey };
+            var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
+            var saved = rows.ToDictionary(r => r.Key, r => r.Value ?? "", StringComparer.OrdinalIgnoreCase);
+            string ccNow = saved.GetValueOrDefault(ccKey, ""), bccNow = saved.GetValueOrDefault(bccKey, ""), confirmedNow = saved.GetValueOrDefault(confirmedKey, "");
+            // A list left alone here stays as it is now, which someone else may have changed; one changed here that someone
+            // else has changed since it loaded is refused, not put back.
+            var isStale = false;
+            var finalCc = ccWas is null ? ccValue : StaleMerge.Pick(ccValue, ccWas, ccNow, ref isStale);
+            var finalBcc = bccWas is null ? bccValue : StaleMerge.Pick(bccValue, bccWas, bccNow, ref isStale);
+            if (isStale) throw stale;
+            var outside = inside.Outside(EmailCopyRules.Split(finalCc).Concat(EmailCopyRules.Split(finalBcc)));
+            // One confirmed when saved before isn't asked about again.
+            var asked = outside.Except(EmailCopyRules.Split(confirmedNow), StringComparer.OrdinalIgnoreCase).ToList();
+            if (asked.Count > 0 && !confirmOutside) throw new OutsideCopiesException(asked, inside);
+            // The ones confirmed are kept as such: each is checked again as an email goes (CopyingEmailSender), and only
+            // these may be outside then.
+            var values = new Dictionary<string, string> { [confirmedKey] = EmailCopyRules.Join(outside) };
+            if (ccChanged) values[ccKey] = ccValue;
+            if (bccChanged) values[bccKey] = bccValue;
+            WriteCopyRows(db, rows, values);
+        }, ct);
         await _copies.RefreshAsync(dbs, ct);
     }
-
-    private static string[] Split(string list) => list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
 
     private static Articles.StaleEditException StaleCopies(EmailTemplate t) =>
         new($"Someone changed “{t.Title}”'s copies since you opened it, so nothing was saved: it would have undone their change. " +

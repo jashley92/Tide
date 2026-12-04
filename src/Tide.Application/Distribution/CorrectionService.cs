@@ -144,7 +144,7 @@ public sealed class CorrectionService(
         var content = new CorrectionContent(clock.TeamName, app.Value.BaseUrl, send.Edition, send.BriefDate, marking, request.IsTlpSlip, note, diffs);
         var rendered = CorrectionRenderer.Render(content);
         var subject = CorrectionRenderer.Subject(send.Subject, send.Marking, marking);
-        var recipients = Split(send.Recipients);
+        var recipients = EmailCopyRules.Split(send.Recipients);
         var list = await settings.GetRecipientsAsync(send.Edition, ct);
         var had = recipients.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var now = list.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -395,9 +395,6 @@ public sealed class CorrectionService(
         foreach (var c in went) c.Status = SendOutcome.Seen(c.Status, c.SentAtUtc);
         return went.Where(c => c.Status != SendStatus.Sending).MaxBy(c => c.SentAtUtc);   // DateTimeOffset doesn't order on SQLite
     }
-
-    private static List<string> Split(string recipients) =>
-        recipients.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     private void RequireRead()
     {

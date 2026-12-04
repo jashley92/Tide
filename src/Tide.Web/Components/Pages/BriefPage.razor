@@ -443,7 +443,7 @@ else
     // Everything the page draws from. Adopted, the prerendered page stays drawn while it's read.
     private async Task Read(bool adopted)
     {
-        _reads++;   // a step to another day drops what is still loading for the last (Load)
+        _reads.Drop();   // a step to another day drops what is still loading for the last (Load)
         (_publicMax, _teamMax) = await Distribution.GetAsync();
         if (_canWrite) _people = await Users.ListAsync();
         if (AsToday)
@@ -772,21 +772,20 @@ else
     // to another day, or a newer read, while it was still loading) stops at its next await and keeps nothing more.
     private async Task Load(bool keepDetails, bool keepNote)
     {
-        var read = ++_reads;
-        bool Gone() => read != _reads;
+        var gone = _reads.Begin();
         _loading = true;
         (_changedBy, _noteChangedBy) = (null, null);
         _justReady = false;   // a stamp is for marking it ready here (MarkReady), not for any status a reload brings
         var date = _date;
         var brief = await BriefSvc.GetAsync(date);
-        if (Gone()) return;
+        if (gone()) return;
         _brief = brief;
         _follow = Followed();
         var rotaDay = (await Rotation.CalendarAsync(date, date)).FirstOrDefault();
-        if (Gone()) return;
+        if (gone()) return;
         _rotaDay = rotaDay;
         if (ShowsActions) await LoadActions();
-        if (Gone()) return;
+        if (gone()) return;
         if (brief is not null)
         {
             _readiness = BriefService.Readiness(brief, _publicMax);
@@ -795,39 +794,39 @@ else
             if (_canWrite)
             {
                 var candidates = await BriefSvc.CandidatesAsync(brief.Id);
-                if (Gone()) return;
+                if (gone()) return;
                 _candidates = candidates;
                 var shortlist = await Intake.InboxAsync(new InboxFilter(FeedItemStatus.Shortlisted, Take: AddArticlesDialog.MaxShortlist));
-                if (Gone()) return;
+                if (gone()) return;
                 _shortlist = shortlist;
             }
             var actions = await BriefSvc.EditionActionsAsync(brief);
-            if (Gone()) return;
+            if (gone()) return;
             _actions = actions;
             var meeting = await MeetingSvc.GetAsync(brief.Id);
-            if (Gone()) return;
+            if (gone()) return;
             _meeting = meeting;
             var carried = BriefService.MeetingHeld(brief) ? await BriefSvc.CarriedAsync(brief.Id) : [];
-            if (Gone()) return;
+            if (gone()) return;
             _carried = carried;
             int? newInFeed = _canWrite ? await Intake.NewCountAsync() : null;
-            if (Gone()) return;
+            if (gone()) return;
             _newInFeed = newInFeed;
             // Another day's brief keeps the feed's count, as it had; what is on KEV is today's work.
             var newOnKev = AsToday && newInFeed > 0 ? await Intake.NewKevCountAsync() : 0;
-            if (Gone()) return;
+            if (gone()) return;
             _newOnKev = newOnKev;
             // The send log, for the Send step; the latest real send of each edition, for the "as sent" links on a sent brief.
             var sends = await Sends.SendsAsync(date);
-            if (Gone()) return;
+            if (gone()) return;
             _sends = sends;
             _nothingToSend = BriefSteps.NothingToSend(brief, _teamMax, _publicMax);
             var sendBoth = CurrentUser.Has(Permission.PresentBriefs)
                 && await DistributePanel.BothCanGoAsync(Sends, Distribution, Reviews, Clock, brief, sends, _teamMax, _publicMax);
-            if (Gone()) return;
+            if (gone()) return;
             _sendBoth = sendBoth;
             if (_tab == 1) await LoadNumbers();
-            if (Gone()) return;
+            if (gone()) return;
             _asSent = brief.Status == BriefStatus.Sent
                 ? sends.Where(x => !x.IsTest && x.Status == SendStatus.Sent)
                     .GroupBy(x => x.Edition).Select(g => g.First()).OrderBy(x => x.Edition).ToList()
@@ -837,14 +836,14 @@ else
         else if (AsToday && _canWrite)
         {
             var candidates = await BriefSvc.CandidatesAsync(Guid.Empty);
-            if (Gone()) return;
+            if (gone()) return;
             _candidates = candidates;
         }
         _loading = false;
     }
 
     // The page's reads, counted, so one it has moved on from (Load) is dropped.
-    private int _reads;
+    private readonly ReadSequence _reads = new();
 
     private Task Start() => Run(async () => { await BriefSvc.GetOrStartAsync(_date); }, "Brief started.");
 

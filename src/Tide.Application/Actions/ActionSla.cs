@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -161,18 +162,20 @@ public sealed class SlaOptions
 /// <summary>The SLA targets in force: the administered value when one is saved, else the configured default.</summary>
 public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOptions<SlaOptions> defaults)
 {
-    private const string PriorityPrefix = "Actions:Sla:Priority:";
-    private const string KindPrefix = "Actions:Sla:Kind:";
+    private const string Prefix = "Actions:Sla:";
+    private const string PriorityPrefix = Prefix + "Priority:";
+    private const string KindPrefix = Prefix + "Kind:";
 
     public async Task<SlaTargets> GetAsync(CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        return await TargetsIn(db, ct);
+        return Targets(await db.Settings.AsNoTracking().Where(s => s.Key.StartsWith(Prefix)).ToListAsync(ct));
     }
 
-    private async Task<SlaTargets> TargetsIn(IAppDbContext db, CancellationToken ct)
+    // The targets in force from the saved rows, a target without one the server's default.
+    private SlaTargets Targets(IEnumerable<AppSetting> rows)
     {
-        var saved = await db.Settings.AsNoTracking().Where(s => s.Key.StartsWith("Actions:Sla:")).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
+        var saved = rows.ToDictionary(s => s.Key, s => s.Value);
         var byPriority = new Dictionary<Priority, int>();
         foreach (var p in Enum.GetValues<Priority>())
         {
@@ -188,53 +191,58 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
         return new SlaTargets(byPriority, byKind);
     }
 
-    /// <summary>Saves the targets; zero or blank means none (for a kind: use the priority's). A page passes the targets it
-    /// showed when it loaded as <paramref name="loaded"/>: then only a target changed on it is saved, so another
-    /// administrator's change to another stands and one left alone still follows the server's default, and a target
-    /// changed here that someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than
-    /// put back.</summary>
-    public async Task SaveAsync(IReadOnlyDictionary<Priority, int?> byPriority, IReadOnlyDictionary<ActionKind, int?> byKind, SlaTargets? loaded = null, CancellationToken ct = default)
+    /// <summary>Saves the targets; zero or blank means none (for a kind: use the priority's). Returns the targets in force
+    /// after the save. A page passes the targets it showed when it loaded as <paramref name="loaded"/>: then only a target
+    /// changed on it is saved, so another administrator's change to another stands and one left alone still follows the
+    /// server's default, and a target changed here that someone else has changed since is refused
+    /// (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task<SlaTargets> SaveAsync(IReadOnlyDictionary<Priority, int?> byPriority, IReadOnlyDictionary<ActionKind, int?> byKind,
+        SlaTargets? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the SLA targets.");
         if (byPriority.Values.Concat(byKind.Values).Any(v => v is < 0 or > ActionSla.MaxDays))
             throw new ArgumentException($"A target is 0 to {ActionSla.MaxDays} business days.");
-        List<(string Key, int? Days, Func<SlaTargets, int?> In)> targets =
-        [
-            .. byPriority.Select(kv => (PriorityPrefix + kv.Key, Days(kv.Value), (Func<SlaTargets, int?>)(t => DaysIn(t.ByPriority, kv.Key)))),
-            .. byKind.Select(kv => (KindPrefix + kv.Key, Days(kv.Value), (Func<SlaTargets, int?>)(t => DaysIn(t.ByKind, kv.Key)))),
-        ];
-        if (loaded is not { } was)
+        // Each target by its key; zero or blank is no target, as the targets in force leave it out.
+        var mine = new Dictionary<string, int?>();
+        foreach (var (p, v) in byPriority) mine[PriorityPrefix + p] = v is > 0 ? v : null;
+        foreach (var (k, v) in byKind) mine[KindPrefix + k] = v is > 0 ? v : null;
+        var was = loaded is null ? null : Flat(loaded);
+        if (was is not null)
+            foreach (var key in mine.Keys.Where(key => mine[key] == was.GetValueOrDefault(key)).ToList()) mine.Remove(key);
+        if (mine.Count == 0) return await GetAsync(ct);
+        var stale = Stale();
+        return await StaleSave.SerializedAsync(dbs, stale, async db =>
         {
-            await using var db = await dbs.CreateAsync(ct);
-            foreach (var (key, days, _) in targets) await Upsert(db, key, Stored(days), ct);
-            await db.SaveChangesAsync(ct);
-            return;
-        }
-        targets.RemoveAll(t => t.Days == t.In(was));
-        if (targets.Count == 0) return;
-        try
-        {
-            await dbs.SerializedAsync(async db =>
+            var rows = await db.Settings.Where(s => s.Key.StartsWith(Prefix)).ToListAsync(ct);
+            if (was is not null)
             {
-                var now = await TargetsIn(db, ct);
-                foreach (var (key, days, inForce) in targets)
+                var now = Flat(Targets(rows));
+                if (mine.Any(m => StaleMerge.Conflicts(was.GetValueOrDefault(m.Key), m.Value, now.GetValueOrDefault(m.Key)))) throw stale;
+            }
+            foreach (var (key, days) in mine)
+            {
+                var row = rows.FirstOrDefault(r => r.Key == key);
+                if (row is null)
                 {
-                    var current = inForce(now);
-                    if (current != inForce(was) && current != days) throw Stale();
-                    await Upsert(db, key, Stored(days), ct);
+                    db.Settings.Add(row = new AppSetting { Key = key });
+                    rows.Add(row);
                 }
-            }, ct);
-        }
-        catch (DbUpdateException e) when (Settings.OperationalSettingsService.KeyTaken(e)) { throw Stale(); }
+                row.Value = (days ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                row.UpdatedAtUtc = DateTimeOffset.UtcNow;
+                row.UpdatedBy = user.UserId;
+            }
+            return Targets(rows);
+        }, ct);
     }
 
-    // Zero or blank is no target, as the targets in force leave it out.
-    private static int? Days(int? v) => v is > 0 ? v : null;
-
-    private static int? DaysIn<TKey>(IReadOnlyDictionary<TKey, int> d, TKey key) where TKey : notnull =>
-        d.TryGetValue(key, out var v) ? v : null;
-
-    private static string Stored(int? days) => (days ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+    // The targets as days by key, every priority and kind, null for none.
+    private static Dictionary<string, int?> Flat(SlaTargets t)
+    {
+        var d = new Dictionary<string, int?>();
+        foreach (var p in Enum.GetValues<Priority>()) d[PriorityPrefix + p] = t.ByPriority.TryGetValue(p, out var v) ? v : null;
+        foreach (var k in Enum.GetValues<ActionKind>()) d[KindPrefix + k] = t.ByKind.TryGetValue(k, out var v) ? v : null;
+        return d;
+    }
 
     private static Articles.StaleEditException Stale() => new("Someone else changed an SLA target you changed here since you " +
         "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
@@ -248,13 +256,4 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
     }
 
     private static int Parse(string s) => int.TryParse(s, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
-
-    private async Task Upsert(IAppDbContext db, string key, string value, CancellationToken ct)
-    {
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == key, ct);
-        if (row is null) db.Settings.Add(row = new AppSetting { Key = key });
-        row.Value = value;
-        row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        row.UpdatedBy = user.UserId;
-    }
 }

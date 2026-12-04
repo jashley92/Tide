@@ -115,8 +115,7 @@ public sealed class OperationalSettingsService(IAppDbContextFactory dbs, ICurren
         if (changed.Count == 0) return;
         // The check and the save it guards in one serializable transaction: two administrators saving the same setting at
         // the same moment can't both pass it, the second reads what the first saved.
-        try { await dbs.SerializedAsync(db => Write(db, changed, loaded, confirmOutside, ct), ct); }
-        catch (DbUpdateException e) when (KeyTaken(e)) { throw Stale(); }
+        await StaleSave.SerializedAsync(dbs, Stale(), db => Write(db, changed, loaded, confirmOutside, ct), ct);
         await saved.RefreshAsync(dbs, ct);
     }
 
@@ -166,7 +165,7 @@ public sealed class OperationalSettingsService(IAppDbContextFactory dbs, ICurren
     {
         if (changed.Any(c => loaded.TryGetValue(c.Key, out var was) && rows.TryGetValue(c.Key, out var row)
                 && OperationalSettings.Problem(c.Key, row.Value) is null && OperationalSettings.Normalize(c.Key, row.Value) is var now
-                && now != AsStored(c.Key, was) && now != c.Value))
+                && StaleMerge.Conflicts(AsStored(c.Key, was), c.Value, now)))
             throw Stale();
     }
 }

@@ -92,21 +92,18 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         await Serialized(async db =>
         {
             var now = await CeilingsIn(db, ct);
-            if ((pubChanged && now.Public != was.Public && now.Public != publicMax)
-                || (teamChanged && now.Team != was.Team && now.Team != teamMax)) throw Stale();
+            var stale = false;
+            var pub = StaleMerge.Pick(publicMax, was.Public, now.Public, ref stale);
+            var team = StaleMerge.Pick(teamMax, was.Team, now.Team, ref stale);
             // The one left alone here stays as it is now, which someone else may have changed: the pair must still hold.
-            if ((pubChanged ? publicMax : now.Public) > (teamChanged ? teamMax : now.Team)) throw Stale();
+            if (stale || pub > team) throw Stale();
             if (pubChanged) await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
             if (teamChanged) await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
         }, ct);
     }
 
     // The check and the save it guards in one serializable transaction, as the other settings on the Access page are saved.
-    private async Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct)
-    {
-        try { await dbs.SerializedAsync(change, ct); }
-        catch (DbUpdateException e) when (OperationalSettingsService.KeyTaken(e)) { throw Stale(); }
-    }
+    private Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct) => StaleSave.SerializedAsync(dbs, Stale(), change, ct);
 
     private static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
         "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
@@ -165,7 +162,7 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
             foreach (var (edition, key, value, was) in lists)
             {
                 var now = string.Join("; ", await RecipientsIn(db, edition, ct));
-                if (loaded is not null && now != Stored(was) && now != value) throw Stale();
+                if (loaded is not null && StaleMerge.Conflicts(Stored(was), value, now)) throw Stale();
                 await Upsert(db, key, value, ct);
             }
         }, ct);

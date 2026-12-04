@@ -3,6 +3,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -234,24 +235,18 @@ public sealed class CardRuleService(IAppDbContextFactory dbs, ICurrentUser user)
             // Without what the editor loaded, the form is the whole rule. With it, a field left alone keeps what's saved now.
             var was = loaded ?? rule;
             var stale = false;
-            T Pick<T>(T mine, T before, T now)
-            {
-                if (EqualityComparer<T>.Default.Equals(mine, before)) return now;
-                if (!EqualityComparer<T>.Default.Equals(now, before) && !EqualityComparer<T>.Default.Equals(now, mine)) stale = true;
-                return mine;
-            }
-            rule.Name = Pick(name, was.Name, rule.Name);
-            rule.Colour = Pick(form.Colour, was.Colour, rule.Colour);
-            rule.IsActive = Pick(form.IsActive, was.IsActive, rule.IsActive);
-            rule.ShowAsFilter = Pick(form.ShowAsFilter, was.ShowAsFilter, rule.ShowAsFilter);
-            rule.Kind = Pick(form.Kind, was.Kind, rule.Kind);
-            rule.PriorityAtLeast = Pick(form.PriorityAtLeast, was.PriorityAtLeast, rule.PriorityAtLeast);
-            rule.TeamId = Pick(form.TeamId, was.TeamId, rule.TeamId);
-            rule.Status = Pick(form.Status, was.Status, rule.Status);
-            rule.Sla = Pick(form.Sla, was.Sla, rule.Sla);
-            rule.Unassigned = Pick(form.Unassigned, was.Unassigned, rule.Unassigned);
-            rule.HasChecklist = Pick(form.HasChecklist, was.HasChecklist, rule.HasChecklist);
-            rule.IsPart = Pick(form.IsPart, was.IsPart, rule.IsPart);
+            rule.Name = StaleMerge.Pick(name, was.Name, rule.Name, ref stale);
+            rule.Colour = StaleMerge.Pick(form.Colour, was.Colour, rule.Colour, ref stale);
+            rule.IsActive = StaleMerge.Pick(form.IsActive, was.IsActive, rule.IsActive, ref stale);
+            rule.ShowAsFilter = StaleMerge.Pick(form.ShowAsFilter, was.ShowAsFilter, rule.ShowAsFilter, ref stale);
+            rule.Kind = StaleMerge.Pick(form.Kind, was.Kind, rule.Kind, ref stale);
+            rule.PriorityAtLeast = StaleMerge.Pick(form.PriorityAtLeast, was.PriorityAtLeast, rule.PriorityAtLeast, ref stale);
+            rule.TeamId = StaleMerge.Pick(form.TeamId, was.TeamId, rule.TeamId, ref stale);
+            rule.Status = StaleMerge.Pick(form.Status, was.Status, rule.Status, ref stale);
+            rule.Sla = StaleMerge.Pick(form.Sla, was.Sla, rule.Sla, ref stale);
+            rule.Unassigned = StaleMerge.Pick(form.Unassigned, was.Unassigned, rule.Unassigned, ref stale);
+            rule.HasChecklist = StaleMerge.Pick(form.HasChecklist, was.HasChecklist, rule.HasChecklist, ref stale);
+            rule.IsPart = StaleMerge.Pick(form.IsPart, was.IsPart, rule.IsPart, ref stale);
             // A condition someone else took off since, with the rest left as they were here, would leave none.
             if (stale || NoConditions(rule)) throw new StaleEditException("Someone else changed this rule since you opened it, so it wasn't saved. Reload to see their change, then make yours again.");
             return rule.Id;

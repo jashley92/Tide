@@ -743,8 +743,7 @@
         _busy = true;
         try
         {
-            await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded);
-            SlaLoaded(await Sla.GetAsync());
+            SlaLoaded(await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded));
             Toasts.Show("SLA targets saved.");
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
