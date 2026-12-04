@@ -893,7 +893,9 @@ sequenceDiagram
 - **Failure.** A post fails on any status outside 200 to 299, a timeout (15 seconds), a connection error, or a
   redirect (redirects aren't followed; a 3xx is reported). The webhook's run stops at its first failure; the next run,
   a minute later, tries again from the same event with the **same `id`**, and posts nothing that already went before it. There's no back-off and no limit: it retries
-  every minute until it succeeds, the webhook is turned off, or it's removed. The last error is on the page.
+  every minute until it succeeds, the webhook is turned off, or it's removed. The last error is on the page. A run in
+  which any webhook's post failed is recorded as a **failed run** of the job, naming each failing address and its
+  error, so Diagnostics and `/health/jobs` show it; a run's "N sent" counts only posts that got a 2xx.
 - **At least once.** A run that stopped between posting and saving its watermark posts the event again. Deduplicate
   on `id`.
 - **What isn't posted.** Test sends of a brief; corrections; actions above the team edition's ceiling; anything that

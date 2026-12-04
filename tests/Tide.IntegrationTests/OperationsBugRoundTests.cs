@@ -4,11 +4,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Tide.Application.Actions;
+using Tide.Application.Api;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Domain.Enums;
 using Tide.Infrastructure;
 using Tide.TestSupport;
+using Tide.Web.Api;
 using Tide.Web.Services;
 
 namespace Tide.IntegrationTests;
@@ -56,6 +58,34 @@ public class OperationsBugRoundTests : IDisposable
 
         await hosted.PassAsync(CancellationToken.None);
         jobs.Get(JobMonitor.Reminders).Should().Match<JobState>(s => s.LastSucceeded == true && s.LastDetail == null, "a pass that sends nothing says nothing");
+    }
+
+    // A webhook whose receiver answered 500 (or whose secret couldn't be read) was counted as sent: the run was recorded
+    // as a success, "1 sent", every minute, so Diagnostics and /health/jobs stayed green while nothing was delivered.
+    [Fact]
+    public async Task AWebhookPostThatFails_MakesTheJobsRunAFailure_AndIsntCountedAsSent()
+    {
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team });
+        var services = new ServiceCollection();
+        services.AddScoped(_ => _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay)));
+        await using var provider = services.BuildServiceProvider();
+        var jobs = new JobMonitor(TimeProvider.System);
+        var hosted = new WebhookHostedService(provider.GetRequiredService<IServiceScopeFactory>(), jobs, new HeldLease(),
+            NullLogger<WebhookHostedService>.Instance);
+
+        _db.Posts.Status = 500;
+        await hosted.PassAsync(CancellationToken.None);
+
+        var state = jobs.Get(JobMonitor.Webhooks);
+        state.LastSucceeded.Should().BeFalse("nothing was delivered");
+        state.LastError.Should().Contain("xsoar.example.org").And.Contain("500");
+        state.NextDueUtc.Should().NotBeNull("it's tried again at the next run");
+
+        _db.Posts.Status = 200;
+        await hosted.PassAsync(CancellationToken.None);
+        jobs.Get(JobMonitor.Webhooks).Should().Match<JobState>(s => s.LastSucceeded == true && s.LastDetail == "1 sent");
     }
 
     // A mistyped provider ("SQL Server", "MSSQL") was taken for SQLite: start-up then failed reading the SQL Server

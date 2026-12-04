@@ -58,6 +58,9 @@ public static class EmailCopyRules
 
     public static string Join(IEnumerable<string> addresses) => string.Join("; ", addresses);
 
+    /// <summary>The addresses in a list as <see cref="Join"/> keeps it.</summary>
+    public static string[] Split(string list) => list.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
     /// <summary>The row naming a template's copies an administrator confirmed outside the organization: kept when it's
     /// sent. Any other copy outside it (one that was inside when saved, before the domains changed) is dropped then.</summary>
     public static string ConfirmedKey(string templateId) => $"{KeyPrefix}{templateId}:Outside";
@@ -95,7 +98,7 @@ public sealed class EmailCopyStore
         EmailTemplateCatalog.ById(templateId) is { } t ? List(EmailCopyRules.ConfirmedKey(t.Id)) : [];
 
     private IReadOnlyList<string> List(string key) =>
-        _values.TryGetValue(key, out var v) ? v.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries) : [];
+        _values.TryGetValue(key, out var v) ? EmailCopyRules.Split(v) : [];
 
     public async Task RefreshAsync(IAppDbContextFactory dbs, CancellationToken ct = default)
     {

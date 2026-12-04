@@ -282,7 +282,8 @@ ring, so restoring without `dp-keys` means re-adding each webhook.
 otherwise, and Standing by on a server that doesn't hold the job lease). It posts events at least 30 seconds old,
 oldest first, at most 100 per hook per run (a few more only to finish events stamped at the same moment), and overdue
 actions once a day. A hook stops at its first failure and tries again next
-run; the page shows each hook's last status and error. **Ping** sends a test now.
+run; the page shows each hook's last status and error. A run in which a hook's post failed shows on Diagnostics as a
+failed run, naming the address and the error. **Ping** sends a test now.
 
 ## The REST API
 

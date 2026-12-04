@@ -144,7 +144,7 @@ public sealed class CorrectionService(
         var content = new CorrectionContent(clock.TeamName, app.Value.BaseUrl, send.Edition, send.BriefDate, marking, request.IsTlpSlip, note, diffs);
         var rendered = CorrectionRenderer.Render(content);
         var subject = CorrectionRenderer.Subject(send.Subject, send.Marking, marking);
-        var recipients = Split(send.Recipients);
+        var recipients = EmailCopyRules.Split(send.Recipients);
         var list = await settings.GetRecipientsAsync(send.Edition, ct);
         var had = recipients.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var now = list.ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -317,16 +317,19 @@ public sealed class CorrectionService(
 
     // --- the log ------------------------------------------------------------------------------------------------
 
-    /// <summary>Every correction of the sends of <paramref name="date"/>, newest first (without their frozen copies).</summary>
+    /// <summary>Every correction of the sends of <paramref name="date"/>, newest first (without their frozen copies). As with
+    /// the sends, who each went to is left out for anyone but an analyst: the others get the count only.</summary>
     public async Task<IReadOnlyList<BriefCorrection>> CorrectionsAsync(DateOnly date, CancellationToken ct = default)
     {
         RequireRead();
+        var showTo = user.Has(Permission.PresentBriefs);
         await using var db = await dbs.CreateAsync(ct);
         var rows = await db.BriefCorrections.AsNoTracking().Where(c => c.BriefDate == date)
             .Select(c => new BriefCorrection
             {
                 Id = c.Id, CorrectsSendId = c.CorrectsSendId, BriefId = c.BriefId, BriefDate = c.BriefDate, Edition = c.Edition, IsTlpSlip = c.IsTlpSlip,
-                Note = c.Note, ArticleIds = c.ArticleIds, Ceiling = c.Ceiling, Marking = c.Marking, Subject = c.Subject, Recipients = c.Recipients,
+                Note = c.Note, ArticleIds = c.ArticleIds, Ceiling = c.Ceiling, Marking = c.Marking, Subject = c.Subject,
+                Recipients = showTo ? c.Recipients : string.Empty,
                 RecipientCount = c.RecipientCount, SentAtUtc = c.SentAtUtc, SentById = c.SentById, SentByName = c.SentByName, Status = c.Status, Error = c.Error,
             })
             .ToListAsync(ct);
@@ -392,9 +395,6 @@ public sealed class CorrectionService(
         foreach (var c in went) c.Status = SendOutcome.Seen(c.Status, c.SentAtUtc);
         return went.Where(c => c.Status != SendStatus.Sending).MaxBy(c => c.SentAtUtc);   // DateTimeOffset doesn't order on SQLite
     }
-
-    private static List<string> Split(string recipients) =>
-        recipients.Split(';', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
 
     private void RequireRead()
     {

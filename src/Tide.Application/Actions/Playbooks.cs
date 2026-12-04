@@ -3,6 +3,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -206,8 +207,11 @@ public sealed class CardRuleService(IAppDbContextFactory dbs, ICurrentUser user)
     public static bool Matches(ActionCardRule rule, IReadOnlyList<string> words) => words.All(w =>
         rule.Name.Contains(w, StringComparison.OrdinalIgnoreCase) || rule.Colour.ToString().Contains(w, StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>Adds (a new id) or changes a rule from <paramref name="form"/>, a detached copy. Returns its id.</summary>
-    public async Task<Guid> SaveAsync(ActionCardRule form, CancellationToken ct = default)
+    /// <summary>Adds (a new id) or changes a rule from <paramref name="form"/>, a detached copy. Returns its id. An editor
+    /// passes the rule as it showed it when it opened as <paramref name="loaded"/>: then only what was changed in it is
+    /// saved, so another administrator's change to the rest stands; a field changed here that someone else has changed
+    /// since is refused (<see cref="Articles.StaleEditException"/>), and so is a rule they deleted, rather than added back.</summary>
+    public async Task<Guid> SaveAsync(ActionCardRule form, ActionCardRule? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
         var name = ArticleService.Clean(form.Name, 60);
@@ -215,33 +219,42 @@ public sealed class CardRuleService(IAppDbContextFactory dbs, ICurrentUser user)
         if (!Enum.IsDefined(form.Colour) || !Enum.IsDefined(form.Sla) || (form.Kind is { } k && !Enum.IsDefined(k))
             || (form.PriorityAtLeast is { } p && !Enum.IsDefined(p)) || (form.Status is { } s && !Enum.IsDefined(s)))
             throw new ArgumentException("Choose from the lists.");
-        if (form.Kind is null && form.PriorityAtLeast is null && form.TeamId is null && form.Status is null && form.Sla == CardRuleSla.Any
-            && !form.Unassigned && !form.HasChecklist && !form.IsPart)
-            throw new ArgumentException("Set at least one condition, or the rule would match every action.");
+        if (NoConditions(form)) throw new ArgumentException("Set at least one condition, or the rule would match every action.");
 
-        await using var db = await dbs.CreateAsync(ct);
-        if (form.TeamId is { } team && !await db.Teams.AnyAsync(t => t.Id == team, ct)) throw new ArgumentException("That team no longer exists.");
-        var rule = await db.ActionCardRules.FirstOrDefaultAsync(r => r.Id == form.Id, ct);
-        if (rule is null)
+        // The check and the save it guards in one serializable transaction, so a colleague's change can't land between them.
+        return await dbs.SerializedAsync(async db =>
         {
-            rule = new ActionCardRule { SortOrder = (await db.ActionCardRules.Select(r => (int?)r.SortOrder).MaxAsync(ct) ?? -1) + 1 };
-            db.ActionCardRules.Add(rule);
-        }
-        rule.Name = name;
-        rule.Colour = form.Colour;
-        rule.IsActive = form.IsActive;
-        rule.ShowAsFilter = form.ShowAsFilter;
-        rule.Kind = form.Kind;
-        rule.PriorityAtLeast = form.PriorityAtLeast;
-        rule.TeamId = form.TeamId;
-        rule.Status = form.Status;
-        rule.Sla = form.Sla;
-        rule.Unassigned = form.Unassigned;
-        rule.HasChecklist = form.HasChecklist;
-        rule.IsPart = form.IsPart;
-        await db.SaveChangesAsync(ct);
-        return rule.Id;
+            if (form.TeamId is { } team && !await db.Teams.AnyAsync(t => t.Id == team, ct)) throw new ArgumentException("That team no longer exists.");
+            var rule = await db.ActionCardRules.FirstOrDefaultAsync(r => r.Id == (loaded ?? form).Id, ct);
+            if (rule is null)
+            {
+                if (loaded is not null) throw new StaleEditException("Someone else deleted this rule since you opened it, so it wasn't saved.");
+                rule = new ActionCardRule { SortOrder = (await db.ActionCardRules.Select(r => (int?)r.SortOrder).MaxAsync(ct) ?? -1) + 1 };
+                db.ActionCardRules.Add(rule);
+            }
+            // Without what the editor loaded, the form is the whole rule. With it, a field left alone keeps what's saved now.
+            var was = loaded ?? rule;
+            var stale = false;
+            rule.Name = StaleMerge.Pick(name, was.Name, rule.Name, ref stale);
+            rule.Colour = StaleMerge.Pick(form.Colour, was.Colour, rule.Colour, ref stale);
+            rule.IsActive = StaleMerge.Pick(form.IsActive, was.IsActive, rule.IsActive, ref stale);
+            rule.ShowAsFilter = StaleMerge.Pick(form.ShowAsFilter, was.ShowAsFilter, rule.ShowAsFilter, ref stale);
+            rule.Kind = StaleMerge.Pick(form.Kind, was.Kind, rule.Kind, ref stale);
+            rule.PriorityAtLeast = StaleMerge.Pick(form.PriorityAtLeast, was.PriorityAtLeast, rule.PriorityAtLeast, ref stale);
+            rule.TeamId = StaleMerge.Pick(form.TeamId, was.TeamId, rule.TeamId, ref stale);
+            rule.Status = StaleMerge.Pick(form.Status, was.Status, rule.Status, ref stale);
+            rule.Sla = StaleMerge.Pick(form.Sla, was.Sla, rule.Sla, ref stale);
+            rule.Unassigned = StaleMerge.Pick(form.Unassigned, was.Unassigned, rule.Unassigned, ref stale);
+            rule.HasChecklist = StaleMerge.Pick(form.HasChecklist, was.HasChecklist, rule.HasChecklist, ref stale);
+            rule.IsPart = StaleMerge.Pick(form.IsPart, was.IsPart, rule.IsPart, ref stale);
+            // A condition someone else took off since, with the rest left as they were here, would leave none.
+            if (stale || NoConditions(rule)) throw new StaleEditException("Someone else changed this rule since you opened it, so it wasn't saved. Reload to see their change, then make yours again.");
+            return rule.Id;
+        }, ct);
     }
+
+    private static bool NoConditions(ActionCardRule r) => r.Kind is null && r.PriorityAtLeast is null && r.TeamId is null
+        && r.Status is null && r.Sla == CardRuleSla.Any && !r.Unassigned && !r.HasChecklist && !r.IsPart;
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {

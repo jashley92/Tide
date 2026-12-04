@@ -641,7 +641,7 @@
     }
     private Guid? _editingHunt, _recording;
     private ConfirmDialog _record = default!;
-    private string? _huntText, _notes;
+    private string? _huntText, _huntOpened, _notes;
     private HuntResult _result;
     private int? _count;
     private ScreenshotUpload? _evidence;
@@ -649,7 +649,8 @@
     private void EditText(HuntQuery h)
     {
         _editingHunt = h.Id;
-        _huntText = h.Text;
+        // What the edit started from: a colleague's save since is refused as stale rather than written over.
+        _huntText = _huntOpened = h.Text;
     }
 
     private async Task StartRecord(HuntQuery h)
@@ -693,7 +694,7 @@
 
     private Task SaveText(HuntQuery h) => Run(async () =>
     {
-        await ActionSvc.SaveHuntTextAsync(h.Id, _huntText ?? "");
+        await ActionSvc.SaveHuntTextAsync(h.Id, _huntText ?? "", _huntOpened!);
         _editingHunt = null;
     });
 
@@ -839,7 +840,8 @@
         {
             Toasts.Error(UserFacingError.For(ex));
             // Closed meanwhile (this card hadn't heard): the action is read again, so the card says so and offers no more.
-            if (ex is ActionClosedException) await Changed.InvokeAsync();
+            // Changed by someone else meanwhile: read again too, so Edit next starts from their text, not the one refused.
+            if (ex is ActionClosedException or StaleEditException) await Changed.InvokeAsync();
             return false;
         }
         finally { _busy = false; }

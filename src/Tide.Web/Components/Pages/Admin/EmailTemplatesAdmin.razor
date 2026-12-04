@@ -173,6 +173,7 @@ else
         ShowCopies();
     }
     private string? _cc, _bcc, _archive, _copyError, _archiveError;
+    private TemplateCopies? _copiesLoaded;   // the copies as shown when loaded: a save changes only the list changed here, and refuses one changed since
 
     /// <summary>The standing copies every email from <paramref name="v"/> carries, as saved: "CC a@x; BCC b@x (archive)".</summary>
     internal string? AlsoSentTo(EmailTemplateView v)
@@ -189,7 +190,7 @@ else
     private void ShowCopies()
     {
         var c = Templates.Copies(_id);
-        (_cc, _bcc, _copyError) = (string.Join(Environment.NewLine, c.Cc), string.Join(Environment.NewLine, c.Bcc), null);
+        (_cc, _bcc, _copyError, _copiesLoaded) = (string.Join(Environment.NewLine, c.Cc), string.Join(Environment.NewLine, c.Bcc), null, c);
     }
 
     // Saved as typed; an address outside the organization's domain is asked about first.
@@ -201,7 +202,7 @@ else
         var ask = (string?)null;
         try
         {
-            await Templates.SaveCopiesAsync(_id, _cc, _bcc, confirmed);
+            await Templates.SaveCopiesAsync(_id, _cc, _bcc, confirmed, _copiesLoaded);
             ShowCopies();
             Toasts.Show("Copies saved. They go with the next email from this template.");
         }

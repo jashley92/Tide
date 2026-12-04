@@ -724,3 +724,45 @@ public class ReviewPageTests(TideApp app) : IClassFixture<TideApp>
         }
     }
 }
+
+/// <summary>Moving between reviews while one is still loading: the review the page moved on from is dropped.</summary>
+public class ReviewPageStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
+{
+    [Fact]
+    public async Task GoingBack_WhileTheNextArticleIsStillLoading_ShowsTheArticleInTheAddress_WithItsOwnReview()
+    {
+        Guid first, second;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            first = await articles.CreateAsync("review-step first", "Vendor", null);
+            second = await articles.CreateAsync("review-step second", "Vendor", null);
+        }
+
+        await using var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.ReviewPage>(app, $"/articles/{first}/review", new() { ["Id"] = first });
+
+        // On to the second article's review, held once it has read the article, while it reads the editions' ceilings.
+        app.Held.Arm("FROM \"Settings\"");
+        Task forward = Task.CompletedTask;
+        await page.Renderer.Dispatcher.InvokeAsync(() => { forward = page.Pressed(p => p.SetParametersAsync(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = second }))); });
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+
+        // Back before it has loaded: the first article's review loads in full.
+        try
+        {
+            await page.Click(p => p.SetParametersAsync(
+                ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = first }))).WaitAsync(TimeSpan.FromSeconds(30));
+        }
+        finally { app.Held.Release(); }
+        await forward.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var html = await page.Html();
+        html.Should().Contain("Review: review-step first").And.NotContain("review-step second",
+            "the page shows the article in the address, not the one it moved on from");
+        ((Article)Field(page.Component, "_article")!).Id.Should().Be(first);
+        Field(page.Component, "_failed").Should().Be(false, "the read the page moved on from is dropped, not read on for the first article's review");
+    }
+
+    private static object? Field(object o, string name) => o.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(o);
+}

@@ -263,7 +263,10 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
 A new action's due date is a number of business days from today: the kind's target when one is set, else the
 priority's (`SlaTargets.DaysFor`). The defaults are in `Actions:Sla` (P1 1, P2 3, P3 10, P4 20 business days; no kind
 overrides) and an administrator overrides them on Teams & SLA (`SlaSettings`, a `Settings` row per value, 260 business
-days at most). Business days are the organization's working days: Monday to Friday less the holidays
+days at most). The page saves only the targets changed on it, so another administrator's change to another target
+since it opened stands, and a target left alone still follows the server's default; one changed here that someone else
+has changed since is refused ("Someone else changed an SLA target you changed here since you opened this page…")
+rather than put back. Business days are the organization's working days: Monday to Friday less the holidays
 (`OrgClock.Days`, [ADR 0018](../decisions/0018-holidays-are-days-off-like-weekends.md)).
 
 | State (`SlaState`) | Rule (`ActionSla.StateOf`) |
@@ -449,6 +452,8 @@ Someone who can't is told so (`ActionService.OnTheArticle`). An action with no a
 optionally an evidence screenshot (`RecordHuntResultAsync`). A result, once recorded, stands: a second recording is
 refused, and recording moves the action's `EditVersion` so two at once can't both land. Editing a query after its
 result marks it "edited after the result" in its row and the history. A query with a result can't be removed.
+Saving an edit carries the text the editor opened with (`SaveHuntTextAsync`): if a colleague saved another text since,
+the save is refused as stale, the card reads the query again, and their lines aren't written over.
 
 **How long a query is.** A person writes at most 20,000 characters (`HuntQuery.MaxWritten`): all of a hand-written
 query, or added to one TIDE wrote. A query TIDE fills (generated, or a saved one with the action's indicators) grows
@@ -560,7 +565,9 @@ The steps are copied, so a later edit doesn't change actions already started.
 The administrators' card rules, read-only, for everyone with `ReadActions` (`BoardRulesPage`, the Library's Board rules tab at
 `/library/board-rules`, linked from the Actions page): each rule turned on, in order, with its label in its colour,
 what it matches (`ActionRules.Describe`), the colour's name and whether it's offered as a filter. Administrators keep
-them on Administration › Card rules.
+them on Administration › Card rules. Saving a rule there changes only what was changed in its editor, so another
+administrator's change to the rest of it stands; a save that would undo a change they made since the editor opened, or
+that edits a rule they've deleted since, is refused (`CardRuleService.SaveAsync`) rather than putting it back.
 
 ## Trying a library entry on an action
 

@@ -23,7 +23,7 @@
 @if (_editing is not null)
 {
     <div class="tide-card-form tide-card">
-        <h2>@(_isNew ? "New rule" : "Edit " + _editing.Name)</h2>
+        <h2>@(IsNew ? "New rule" : "Edit " + _editing.Name)</h2>
         <div class="row g-2">
             <div class="col-md-5">
                 <label class="tide-field-label" for="cr-name">Label</label>
@@ -142,7 +142,13 @@ else
     private IReadOnlyList<ActionCardRule> _rules = [];
     private IReadOnlyList<Team> _teams = [];
     private ActionCardRule? _editing;
-    private bool _busy, _isNew;
+    // The rule as the list showed it when its editor opened: a save changes only what was changed here, and one someone
+    // else has changed or deleted since is refused rather than put back.
+    private ActionCardRule? _loaded;
+    private bool _busy;
+    private bool IsNew => _loaded is null;
+    internal IReadOnlyList<ActionCardRule> Rules => _rules;
+    internal ActionCardRule? Editing => _editing;
 
     protected override async Task OnInitializedAsync()
     {
@@ -155,11 +161,11 @@ else
     private void New()
     {
         _editing = new ActionCardRule();
-        _isNew = true;
+        _loaded = null;
     }
 
     // A detached copy, so Cancel leaves the list as it was.
-    private void Edit(ActionCardRule r)
+    internal void Edit(ActionCardRule r)
     {
         _editing = new ActionCardRule
         {
@@ -167,12 +173,12 @@ else
             PriorityAtLeast = r.PriorityAtLeast, TeamId = r.TeamId, Status = r.Status, Sla = r.Sla, Unassigned = r.Unassigned,
             HasChecklist = r.HasChecklist, IsPart = r.IsPart,
         };
-        _isNew = false;
+        _loaded = r;
     }
 
-    private Task Save() => Run(async () =>
+    internal Task Save() => Run(async () =>
     {
-        await RuleSvc.SaveAsync(_editing!);
+        await RuleSvc.SaveAsync(_editing!, _loaded);
         Toasts.Show($"{_editing!.Name.Trim()} saved.");
         _editing = null;
     });

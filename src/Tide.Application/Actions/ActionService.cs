@@ -2791,14 +2791,18 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>
     /// Saves the query as the analyst edited it. After its result is recorded it can still be edited, but is marked as
-    /// edited since (the result was for the earlier text), and the action's history says so.
+    /// edited since (the result was for the earlier text), and the action's history says so. <paramref name="opened"/> is
+    /// the text the editor started from: if a colleague has saved another since, the save is refused as stale rather than
+    /// writing over their lines.
     /// </summary>
-    public async Task SaveHuntTextAsync(Guid huntId, string text, CancellationToken ct = default)
+    public async Task SaveHuntTextAsync(Guid huntId, string text, string opened, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
         var (hunt, a) = await WorkableHuntAsync(db, huntId, ct);
         var clean = HuntText(text, hunt.GeneratedText.Length);
         if (hunt.Text == clean) return;
+        if (hunt.Text != opened)
+            throw new StaleEditException("Someone else changed this query since you opened it. Copy your change, then cancel and edit their version.");
         hunt.Text = clean;
         if (hunt.Result != HuntResult.NotRun)
         {

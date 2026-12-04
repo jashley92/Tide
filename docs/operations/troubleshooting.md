@@ -482,7 +482,7 @@ jobs. Run it there." on such a server.
   signing secret can't be read (the server's keys changed). Add the webhook again.": the key ring changed (a lost
   `dp-keys`, or a restore to another server). A hook stops at its first
   failure each run and tries again next minute.
-- **Where to look:** **API access** shows each hook's last status and error; **Ping** tests it. The log's "Sending
-  webhooks failed".
+- **Where to look:** **API access** shows each hook's last status and error; **Ping** tests it. Diagnostics shows the
+  Webhooks job's last run failed, naming the address and the error. The log's "Sending webhooks failed".
 - **Fix:** fix the receiver; for a lost key ring, remove and re-add the webhook and give the receiver the new secret.
   Webhooks don't use `Intake:Proxy`: allow the server out to the receiver directly.

@@ -68,16 +68,18 @@ public sealed class WebhookHostedService(IServiceScopeFactory scopes, JobMonitor
         }
     }
 
-    /// <summary>One poll: a run of the job when this process holds the lease and a webhook is on. A failure is recorded
-    /// and logged, never thrown (except for shutting down).</summary>
+    /// <summary>One poll: a run of the job when this process holds the lease and a webhook is on. A post a receiver didn't
+    /// take (an error status, no answer, a secret that can't be read) makes the run a failure on Diagnostics, naming the
+    /// address, though the other hooks still ran. A failure is recorded and logged, never thrown (except for shutting down).</summary>
     internal async Task PassAsync(CancellationToken stoppingToken)
     {
         await using var scope = scopes.CreateAsyncScope();
         var webhooks = scope.ServiceProvider.GetRequiredService<WebhookService>();
         await jobs.PassAsync(JobMonitor.Webhooks, lease, PollInterval, () => webhooks.AnyEnabledAsync(stoppingToken), async () =>
         {
-            var posted = await webhooks.DeliverDueAsync(stoppingToken);
-            return posted == 0 ? null : $"{posted} sent";
+            var run = await webhooks.DeliverDueAsync(stoppingToken);
+            if (run.Failed.Count > 0) throw new JobProblemException(string.Join("; ", run.Failed));
+            return run.Sent == 0 ? null : $"{run.Sent} sent";
         }, log, "Sending webhooks failed; it's tried again at the next run.", stoppingToken);
     }
 }

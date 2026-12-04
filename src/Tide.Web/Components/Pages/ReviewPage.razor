@@ -195,11 +195,17 @@ else
     private void Adopt(ReviewPage p) =>
         (_loadedFor, _article, _read, _team, _company, _state) = (p._loadedFor, p._article, p._read, p._team, p._company, p._state);
 
+    // Reads the article, its two editions and its review, all for the one Id it started with. A read the page has moved on
+    // from (Back or Forward to another article's review while it was still loading) stops at its next await and keeps
+    // nothing more, so the article shown and the review acted on are always the same article's.
     private async Task Load(bool readAgain = false)
     {
+        var gone = _reads.Begin();
+        var id = Id;
         try
         {
-            var article = await Articles.GetAsync(Id);
+            var article = await Articles.GetAsync(id);
+            if (gone()) return;
             _missing = article is null;
             if (article is null) { _article = null; return; }
             var content = ReviewService.ContentVersion(article);
@@ -207,19 +213,25 @@ else
             else
             {
                 var (publicMax, teamMax) = await Distribution.GetAsync();
+                if (gone()) return;
                 var form = ArticleForm.From(article);
                 (_team, _company) = (ArticlePreview.Build(form, Edition.Team, teamMax), ArticlePreview.Build(form, Edition.Public, publicMax));
                 (_article, _read, _changed) = (article, content, false);
             }
-            _state = await Reviews.ForArticleAsync(Id);
-            _failed = false;
+            var state = await Reviews.ForArticleAsync(id);
+            if (gone()) return;
+            (_state, _failed) = (state, false);
         }
         catch (Exception ex)
         {
+            if (gone()) return;
             _failed = true;
             Toasts.Error(UserFacingError.For(ex));
         }
     }
+
+    // The page's reads, counted, so one it has moved on from (Load) is dropped.
+    private readonly ReadSequence _reads = new();
 
     private Task ReadAgain() => Load(readAgain: true);
 

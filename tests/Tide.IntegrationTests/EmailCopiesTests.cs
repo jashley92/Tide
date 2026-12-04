@@ -52,6 +52,27 @@ public class EmailCopiesTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingATemplatesCc_KeepsAColleaguesNewerBcc_AndABccTheyChangedSinceIsRefused()
+    {
+        var admin = _db.EmailTemplateAdmin();
+        await admin.SaveCopiesAsync(DueSoon, "lead@example.org", null);
+        var opened = admin.Copies(DueSoon);   // one administrator opens the template's copies
+
+        // Meanwhile a colleague adds a compliance mailbox, outside the organization and confirmed, to its BCC.
+        await admin.SaveCopiesAsync(DueSoon, "lead@example.org", "compliance@isac.example", confirmOutside: true, loaded: admin.Copies(DueSoon));
+
+        // The first changes only the CC: the colleague's BCC, and its confirmation, stand.
+        await admin.SaveCopiesAsync(DueSoon, "lead@example.org; deputy@example.org", "", loaded: opened);
+        admin.Copies(DueSoon).Should().BeEquivalentTo(new TemplateCopies(["lead@example.org", "deputy@example.org"], ["compliance@isac.example"]));
+        _db.EmailCopies.ConfirmedOutside(DueSoon).Should().Equal("compliance@isac.example");
+
+        // A BCC changed on the page that the colleague has changed since is refused, not written over theirs.
+        await FluentActions.Invoking(() => admin.SaveCopiesAsync(DueSoon, "lead@example.org; deputy@example.org", "records@example.org", loaded: opened))
+            .Should().ThrowAsync<Tide.Application.Articles.StaleEditException>();
+        admin.Copies(DueSoon).Bcc.Should().Equal("compliance@isac.example");
+    }
+
+    [Fact]
     public async Task TheArchiveCopy_IsOneAddressInsideTheOrganization_Only()
     {
         var admin = _db.EmailTemplateAdmin();
