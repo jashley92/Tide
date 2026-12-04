@@ -444,7 +444,7 @@ date once `ScreenshotsChangedAtUtc` is after its decision.
 | See it | The reviewer | Today (`AskedOfMeAsync`), `/articles/{id}/review` | The article as each edition will carry it. |
 | Comment | The reviewer and the writer | `CommentAsync` | On a part: title, bottom line, a bullet, why it matters, recommended actions, or general, optionally quoting the words selected. |
 | Resolve | The reviewer and the writer | `ResolveAsync` | The writer sees comments in the editor and resolves them. |
-| Decide | The reviewer only | `DecideAsync` | With the checklist: TLP right for every part, every claim sourced, nothing internal in the company-wide edition, the bottom line stands alone. **Approving is refused when the article changed since the reviewer opened it.** |
+| Decide | The reviewer only, and not while it is handed to them | `DecideAsync` | With the checklist: TLP right for every part, every claim sourced, nothing internal in the company-wide edition, the bottom line stands alone. **Approving is refused when the article changed since the reviewer opened it.** |
 | Withdraw | The writer, or whoever asked | `WithdrawAsync` | Only an open request. |
 
 **The rule** (`ReviewRule`): Off (default), AMBER and above, Threats, or AMBER or threats. "AMBER and above" looks at the
