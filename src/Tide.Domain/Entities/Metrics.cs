@@ -58,6 +58,9 @@ public class MetricValue : AuditableEntity
     public decimal Value { get; set; }
     public string? Note { get; set; }
 
+    /// <summary>Set when a person wrote <see cref="Note"/> on an imported value. Later imports leave the note alone.</summary>
+    public bool NoteByPerson { get; set; }
+
     /// <summary>Who typed it (user id and name), or for an imported value "import" and "Import: file name".</summary>
     public string EnteredById { get; set; } = string.Empty;
     public string EnteredByName { get; set; } = string.Empty;

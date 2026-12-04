@@ -114,6 +114,44 @@ public class MetricImportTests : IDisposable
     }
 
     [Fact]
+    public async Task ANoteAnAnalystAddedToAnImportedValue_IsKeptWhenAFileIsReadAgain()
+    {
+        var (open, _) = await Metrics();
+        var first = await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-22,open,42,"));
+        await _db.Metrics().SaveValueAsync(open, Thu, 42, "relay outage");
+
+        var again = await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-22,open,42,"));
+        again.Should().BeEquivalentTo(new { Applied = 0, Unchanged = 1 }, "reading the same file twice changes nothing");
+        var v = (await Value(open, Thu))!;
+        v.Note.Should().Be("relay outage", "a blank note cell doesn't clear what a person wrote");
+        v.ImportId.Should().Be(first.Id);
+
+        var noted = await _db.MetricImports().UploadAsync("queue-2.csv", Csv("2026-10-22,open,42,from the export"));
+        noted.Unchanged.Should().Be(1, "a note in the file doesn't replace the analyst's either");
+        (await Value(open, Thu))!.Note.Should().Be("relay outage");
+
+        var corrected = await _db.MetricImports().UploadAsync("queue-3.csv", Csv("2026-10-22,open,40,from the export"));
+        corrected.Applied.Should().Be(1, "a later file still corrects the number");
+        v = (await Value(open, Thu))!;
+        v.Value.Should().Be(40);
+        v.Note.Should().Be("relay outage");
+    }
+
+    [Fact]
+    public async Task ANoteAFileWrote_IsReplacedByALaterFile()
+    {
+        var (open, _) = await Metrics();
+        await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-22,open,42,first note"));
+
+        var later = await _db.MetricImports().UploadAsync("queue-2.csv", Csv("2026-10-22,open,42,second note"));
+        later.Applied.Should().Be(1);
+        (await Value(open, Thu))!.Note.Should().Be("second note");
+
+        await _db.MetricImports().UploadAsync("queue-3.csv", Csv("2026-10-22,open,42,"));
+        (await Value(open, Thu))!.Note.Should().BeNull("a file's own note follows the file");
+    }
+
+    [Fact]
     public async Task BadRowsAreSkippedAndExplained_TheRestApply()
     {
         var (open, _) = await Metrics();

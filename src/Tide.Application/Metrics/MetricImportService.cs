@@ -126,8 +126,9 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
             if (note is { Length: > 300 }) { Skip($"{label} has a note longer than 300 characters."); continue; }
             if (existing.TryGetValue((metric.Id, day), out var current))
             {
-                var sameNote = !file.HasNotes || current.Note == note;
-                if (current.Value == value && sameNote) { record.Unchanged++; continue; }
+                // A note a person wrote on an imported value stays; the file's note only replaces one a file wrote.
+                if (!file.HasNotes || current.NoteByPerson) note = current.Note;
+                if (current.Value == value && current.Note == note) { record.Unchanged++; continue; }
                 if (current.Source == MetricSource.Manual)
                 {
                     Skip($"{label} was entered by {current.EnteredByName} ({MetricMath.Format(metric.Format, current.Value)}), so it was kept.");
@@ -136,7 +137,7 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
             }
             else db.MetricValues.Add(current = new MetricValue { DefinitionId = metric.Id, BriefDate = day });
             current.Value = value;
-            if (file.HasNotes) current.Note = note;
+            current.Note = note;
             current.Source = MetricSource.Imported;
             current.ImportId = record.Id;
             current.EnteredById = "import";

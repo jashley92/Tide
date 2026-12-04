@@ -2549,6 +2549,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(300)
                         .HasColumnType("nvarchar(300)");
 
+                    b.Property<bool>("NoteByPerson")
+                        .HasColumnType("bit");
+
                     b.Property<int>("Source")
                         .HasColumnType("int");
 

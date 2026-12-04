@@ -330,7 +330,8 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     /// The reviewer's decision, with the checklist as they left it (keys that passed). <paramref name="read"/> is the
     /// <see cref="ContentVersion"/> of the article as the reviewer read it, and is recorded, so a later change shows the
     /// approval is out of date. Approving is refused when the article has changed since it was read: the reviewer would
-    /// be approving words they haven't seen. Only the reviewer decides.
+    /// be approving words they haven't seen. Only the reviewer decides, and not while the article is handed to them:
+    /// whoever is writing it can't review it (W3).
     /// </summary>
     public async Task DecideAsync(Guid reviewId, bool approve, IReadOnlyCollection<string> passed, Guid read, CancellationToken ct = default)
     {
@@ -340,6 +341,8 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         if (review.ReviewerId != user.UserId) throw new ForbiddenException($"Only {review.ReviewerName}, who was asked, can decide this review.");
         if (review.Status == ReviewStatus.Withdrawn) throw new InvalidOperationException("That review was withdrawn.");
         var article = await WithContent(db).FirstOrDefaultAsync(a => a.Id == review.ArticleId, ct) ?? throw new KeyNotFoundException("That article no longer exists.");
+        if ((article.WriterId ?? article.AuthorId) == user.UserId)
+            throw new ForbiddenException("You're writing this article now, so you can't review it. Ask someone else to review it.");
         if (approve && read != ContentVersion(article))
             throw new InvalidOperationException("The article has changed since you opened it. Reload the page and read it again before approving.");
         review.Status = approve ? ReviewStatus.Approved : ReviewStatus.ChangesAsked;

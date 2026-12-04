@@ -1305,6 +1305,7 @@ Written by `MetricsService` (typed values) and `MetricImportService` (imported v
 | `BriefDate` | date | no | Indexed. |
 | `Value` | decimal(18,4) | no | |
 | `Note` | nvarchar(300) | yes | |
+| `NoteByPerson` | bit | no | A person wrote the note on an imported value. Later imports leave the note alone. |
 | `EnteredById`, `EnteredByName` | nvarchar(256) | no | For an imported value, `import` and `Import: <file name>`. |
 | `IsOverride` | bit | no | An analyst replaced an imported value. Later imports leave it alone. |
 | `Source` | int | no | `MetricSource`. An import only ever replaces an imported value. |

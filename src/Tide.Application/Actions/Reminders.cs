@@ -283,6 +283,16 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     public static string RefusedCopiesNote(int n) =>
         $"{Words.Plural(n, "copy", "copies")} refused by the relay (the emails still went): check the copy addresses on Email templates";
 
+    // This scan's emails the relay clearly didn't take (it's down, unreachable, refused the sign-in or the email, or no
+    // relay is set), and the last one's reason. The sender returns these rather than throwing them.
+    private int _failed;
+    private string? _failedWhy;
+
+    /// <summary>A run's error when the relay clearly didn't take some of its emails: they aren't marked, so they're tried
+    /// again at the next scan.</summary>
+    public static string FailedError(int n, string? why) =>
+        $"{Words.Plural(n, "email")} not sent" + (string.IsNullOrWhiteSpace(why) ? "" : ": " + why);
+
     /// <summary>What a run's note says of emails that may not have arrived.</summary>
     public static string UnsureNote(int n) =>
         $"{Words.Plural(n, "email")} may not have arrived (the relay didn't answer in time or dropped the connection): check with the recipients before sending again";
@@ -293,6 +303,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     {
         var result = await email.SendAsync(message, ct);
         if (result.Status == EmailSendStatus.Unknown) _unsure++;
+        if (result.Status == EmailSendStatus.Failed) (_failed, _failedWhy) = (_failed + 1, result.Error);
         _refusedCopies += result.RefusedCopies;
         return result;
     }
@@ -302,7 +313,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     private async Task<int> RunAsync(ReminderKind kind, bool rethrow, bool scheduled, CancellationToken ct)
     {
         await Running.WaitAsync(ct);
-        (_unsure, _refusedCopies) = (0, 0);
+        (_unsure, _refusedCopies, _failed, _failedWhy) = (0, 0, 0, null);
         _inactive.Clear();
         try
         {
@@ -321,7 +332,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
             // The poll comes round every few minutes after the scan's time, and most find nothing new to send (or only
             // people who opted out). That mustn't overwrite what the day's real run sent.
             var last = log.Last(kind);
-            var quiet = scheduled && scan.Sent == 0 && scan.Problem is null && _unsure == 0 && _refusedCopies == 0 && last is { Error: null, Sent: > 0 }
+            var quiet = scheduled && scan.Sent == 0 && scan.Problem is null && _unsure == 0 && _refusedCopies == 0 && _failed == 0 && last is { Error: null, Sent: > 0 }
                         && clock.ToLocal(last.AtUtc).Date == clock.Now.Date;
             var notes = new[]
             {
@@ -329,7 +340,10 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
                 _unsure == 0 ? null : UnsureNote(_unsure), _refusedCopies == 0 ? null : RefusedCopiesNote(_refusedCopies),
             }.OfType<string>().ToList();
             var note = notes.Count == 0 ? null : string.Join("; ", notes);
-            if (!quiet) log.Record(new ReminderRun(kind, clock.Now.ToUniversalTime(), scan.Sent, null, note, Unsure: _unsure));
+            // Emails the relay refused or couldn't be reached for make the run a failure (Diagnostics names the scan),
+            // though any others went.
+            var error = _failed == 0 ? null : FailedError(_failed, _failedWhy);
+            if (!quiet) log.Record(new ReminderRun(kind, clock.Now.ToUniversalTime(), scan.Sent, error, note, Unsure: _unsure));
             return scan.Sent;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

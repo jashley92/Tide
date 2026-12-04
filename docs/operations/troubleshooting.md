@@ -311,7 +311,9 @@ jobs. Run it there." on such a server.
   4. People opted out on **My notifications**. `ReminderRun.Note` says "N opted out" or "all recipients opted out".
   5. The person has no email address. TIDE reads `mail` from AD at sign-in; someone who never signed in, or has no
      `mail`, has none. An unassigned action goes to its team's mailbox, else its members.
-  6. Email is off or failing (previous section). A recipient whose email failed is tried again at the next scan.
+  6. Email is off or failing (previous section). A recipient whose email failed is tried again at the next scan, and
+     the run is a failure: its error says "N emails not sent: …" with the relay's reason, and Diagnostics' *Reminder
+     and digest emails* job shows failing, naming the scan.
      One whose email may have gone (the relay timed out or dropped the connection) isn't: it's marked as sent, and the
      run's note (and Diagnostics' *Reminder and digest emails* job) says "N emails may not have arrived … check with
      the recipients before sending again".

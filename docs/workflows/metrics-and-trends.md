@@ -40,7 +40,7 @@ erDiagram
 |---|---|
 | `MetricGroup` | `Key` (stable), `Name`, `SortOrder`, `IsRetired`, `Chart` (the slide's chart) |
 | `MetricDefinition` | `Key` (stable, what a CSV names), `Name`, `Format`, `Direction`, `WarnThreshold`, `CriticalThreshold`, `FlagMissing`, `IsRetired` |
-| `MetricValue` | `DefinitionId`, `BriefDate` (unique together), `Value` (decimal 18,4), `Note` (300), `EnteredById`/`Name`, `Source` (Manual or Imported), `ImportId`, `IsOverride` |
+| `MetricValue` | `DefinitionId`, `BriefDate` (unique together), `Value` (decimal 18,4), `Note` (300), `NoteByPerson`, `EnteredById`/`Name`, `Source` (Manual or Imported), `ImportId`, `IsOverride` |
 | `MetricImport` | `FileName`, `Origin` (DropFolder or Upload), `ReadAtUtc`, `Rows`, `Applied`, `Unchanged`, `Skipped`, `Rejected`, `Problems` |
 
 ### Defining them
@@ -123,7 +123,9 @@ and date, so reading a file twice changes nothing.
 - the value there was typed by a person (Manual), and differs.
 
 A row equal to what's stored counts as unchanged. Otherwise the value is written with `Source = Imported`, the import's
-id, and "Import: {file}" as who entered it. The import's record keeps the counts and the first 50 problems.
+id, and "Import: {file}" as who entered it. The file's note replaces a note an earlier file wrote, and a blank cell clears
+it; a note a person added to an imported value (`NoteByPerson`) stays, whatever the file says. The import's record
+keeps the counts and the first 50 problems.
 
 **The drop folder** (`MetricDropFolder`): `metrics-inbox` under `Files:RootPath`. When
 `Metrics:Import:DropFolderEnabled` is on (an in-app setting on Metric imports), `MetricImportHostedService` reads it every

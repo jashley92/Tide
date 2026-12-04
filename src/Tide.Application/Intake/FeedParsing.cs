@@ -316,13 +316,16 @@ public static partial class FeedParser
         }
     }
 
-    /// <summary>KEV entries as triage items, newest first: one per CVE, linked to its NVD page.</summary>
+    /// <summary>KEV entries as triage items, newest first: one per CVE, linked to its NVD page. The catalog gives only
+    /// the day an entry was added, so the item is dated at the end of that day (UTC), which intake brings back to when it
+    /// was fetched if that is sooner. Dated at the day's start, an entry listed after a meeting held that day read as
+    /// older than the meeting and never counted as "since the last brief" (the filter and the KEV round-up).</summary>
     public static IReadOnlyList<ParsedItem> KevItems(IEnumerable<KevEntry> entries) => entries
         .OrderByDescending(e => e.Added).Take(MaxItems)
         .Select(e => new ParsedItem(
             PlainText($"{e.CveId}: {e.Vendor} {e.Product}: {e.Name}", 500),
             "https://nvd.nist.gov/vuln/detail/" + e.CveId,
-            e.Added is { } a ? new DateTimeOffset(a.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero) : null,
+            e.Added is { } a ? new DateTimeOffset(a.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(1).AddSeconds(-1) : null,
             PlainText($"Added to CISA KEV{(e.Due is { } due ? $"; federal due date {due:yyyy-MM-dd}" : "")}.{(e.Ransomware ? " Known ransomware use." : "")} {e.Description}",
                 Domain.Entities.FeedItem.MaxExcerpt),
             [e.CveId]))

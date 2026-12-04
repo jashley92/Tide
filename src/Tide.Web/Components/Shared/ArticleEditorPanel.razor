@@ -762,7 +762,8 @@ else
         return Touch();
     }
 
-    // A colleague's save: re-read when nothing here is unsaved; otherwise keep the draft and say so (ChangedElsewhere).
+    // A colleague's save: re-read when nothing here is unsaved; otherwise keep the draft and, if their save made it stale
+    // (moved the edit version), say so (ChangedElsewhere).
     private LiveChanges? _live;
     private volatile string _topic = "";
     private string? _changedBy;
@@ -801,7 +802,11 @@ else
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
         var who = LiveChanges.Who(changes);
-        if (_dirty || _busy || _uploading)
+        // Only a save that moved the edit version makes these edits stale. A screenshot added, a report attached, a
+        // hand-off or Keep it leaves it alone: what they changed is shown, the edits stay, and autosave carries on.
+        if ((_dirty || _busy || _uploading) && _form is not null && (await ArticleSvc.GetAsync(Id))?.EditVersion == _form.EditVersion)
+            await Reload(keepEdits: true);
+        else if (_dirty || _busy || _uploading)
         {
             _changedBy = who;
             _changedByMe = changes.All(c => c.ActorId == CurrentUser.UserId);
@@ -882,6 +887,7 @@ else
         if (keepEdits && (_dirty || _busy || _uploading))
         {
             if (article.EditVersion != _form!.EditVersion) _changedBy ??= "Someone else";
+            else if (!_uploading) KeepScreenshotsAsSaved(article);
         }
         else
         {
@@ -897,6 +903,18 @@ else
         _links = await ArticleSvc.LinksAsync(Id);
         await LoadRules();
         await OnFormChanged.InvokeAsync(_form);
+    }
+
+    // Screenshots are saved as they're added or removed, without moving the edit version: the form takes on a colleague's
+    // (added at the end, captions blank) and lets go of those they removed, keeping the captions typed here for the rest.
+    // Not mid-upload, when the form is about to add this person's own.
+    private void KeepScreenshotsAsSaved(Article article)
+    {
+        var saved = article.Screenshots.Select(s => s.Id).ToHashSet();
+        _form!.Screenshots.RemoveAll(s => !saved.Contains(s.Id));
+        var shown = _form.Screenshots.Select(s => s.Id).ToHashSet();
+        foreach (var s in article.Screenshots.Where(s => !shown.Contains(s.Id)).OrderBy(s => s.SortOrder))
+            _form.Screenshots.Add(new ScreenshotForm { Id = s.Id, FileId = s.FileId, Caption = s.Caption, Tlp = s.Tlp });
     }
 
     protected override async Task OnAfterRenderAsync(bool firstRender)

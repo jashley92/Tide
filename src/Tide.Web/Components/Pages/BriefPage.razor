@@ -443,6 +443,7 @@ else
     // Everything the page draws from. Adopted, the prerendered page stays drawn while it's read.
     private async Task Read(bool adopted)
     {
+        _reads++;   // a step to another day drops what is still loading for the last (Load)
         (_publicMax, _teamMax) = await Distribution.GetAsync();
         if (_canWrite) _people = await Users.ListAsync();
         if (AsToday)
@@ -767,47 +768,83 @@ else
     private Task Load() => Load(keepDetails: false, keepNote: false);
 
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
-    // opening note, as typed (a colleague's save heard while they're unsaved).
+    // opening note, as typed (a colleague's save heard while they're unsaved). A read the page has moved on from (a step
+    // to another day, or a newer read, while it was still loading) stops at its next await and keeps nothing more.
     private async Task Load(bool keepDetails, bool keepNote)
     {
+        var read = ++_reads;
+        bool Gone() => read != _reads;
         _loading = true;
         (_changedBy, _noteChangedBy) = (null, null);
         _justReady = false;   // a stamp is for marking it ready here (MarkReady), not for any status a reload brings
-        _brief = await BriefSvc.GetAsync(_date);
+        var date = _date;
+        var brief = await BriefSvc.GetAsync(date);
+        if (Gone()) return;
+        _brief = brief;
         _follow = Followed();
-        _rotaDay = (await Rotation.CalendarAsync(_date, _date)).FirstOrDefault();
+        var rotaDay = (await Rotation.CalendarAsync(date, date)).FirstOrDefault();
+        if (Gone()) return;
+        _rotaDay = rotaDay;
         if (ShowsActions) await LoadActions();
-        if (_brief is not null)
+        if (Gone()) return;
+        if (brief is not null)
         {
-            _readiness = BriefService.Readiness(_brief, _publicMax);
-            if (!keepDetails) (_analystId, _intro, _introTlp) = (_brief.AnalystId, _brief.Intro, _brief.IntroTlp);
-            if (!keepNote) _teamNote = _brief.TeamNote;
+            _readiness = BriefService.Readiness(brief, _publicMax);
+            if (!keepDetails) (_analystId, _intro, _introTlp) = (brief.AnalystId, brief.Intro, brief.IntroTlp);
+            if (!keepNote) _teamNote = brief.TeamNote;
             if (_canWrite)
             {
-                _candidates = await BriefSvc.CandidatesAsync(_brief.Id);
-                _shortlist = await Intake.InboxAsync(new InboxFilter(FeedItemStatus.Shortlisted, Take: AddArticlesDialog.MaxShortlist));
+                var candidates = await BriefSvc.CandidatesAsync(brief.Id);
+                if (Gone()) return;
+                _candidates = candidates;
+                var shortlist = await Intake.InboxAsync(new InboxFilter(FeedItemStatus.Shortlisted, Take: AddArticlesDialog.MaxShortlist));
+                if (Gone()) return;
+                _shortlist = shortlist;
             }
-            _actions = await BriefSvc.EditionActionsAsync(_brief);
-            _meeting = await MeetingSvc.GetAsync(_brief.Id);
-            _carried = BriefService.MeetingHeld(_brief) ? await BriefSvc.CarriedAsync(_brief.Id) : [];
-            _newInFeed = _canWrite ? await Intake.NewCountAsync() : null;
+            var actions = await BriefSvc.EditionActionsAsync(brief);
+            if (Gone()) return;
+            _actions = actions;
+            var meeting = await MeetingSvc.GetAsync(brief.Id);
+            if (Gone()) return;
+            _meeting = meeting;
+            var carried = BriefService.MeetingHeld(brief) ? await BriefSvc.CarriedAsync(brief.Id) : [];
+            if (Gone()) return;
+            _carried = carried;
+            int? newInFeed = _canWrite ? await Intake.NewCountAsync() : null;
+            if (Gone()) return;
+            _newInFeed = newInFeed;
             // Another day's brief keeps the feed's count, as it had; what is on KEV is today's work.
-            _newOnKev = AsToday && _newInFeed > 0 ? await Intake.NewKevCountAsync() : 0;
+            var newOnKev = AsToday && newInFeed > 0 ? await Intake.NewKevCountAsync() : 0;
+            if (Gone()) return;
+            _newOnKev = newOnKev;
             // The send log, for the Send step; the latest real send of each edition, for the "as sent" links on a sent brief.
-            _sends = await Sends.SendsAsync(_date);
-            _nothingToSend = BriefSteps.NothingToSend(_brief, _teamMax, _publicMax);
-            _sendBoth = CurrentUser.Has(Permission.PresentBriefs)
-                && await DistributePanel.BothCanGoAsync(Sends, Distribution, Reviews, Clock, _brief, _sends, _teamMax, _publicMax);
+            var sends = await Sends.SendsAsync(date);
+            if (Gone()) return;
+            _sends = sends;
+            _nothingToSend = BriefSteps.NothingToSend(brief, _teamMax, _publicMax);
+            var sendBoth = CurrentUser.Has(Permission.PresentBriefs)
+                && await DistributePanel.BothCanGoAsync(Sends, Distribution, Reviews, Clock, brief, sends, _teamMax, _publicMax);
+            if (Gone()) return;
+            _sendBoth = sendBoth;
             if (_tab == 1) await LoadNumbers();
-            _asSent = _brief.Status == BriefStatus.Sent
-                ? _sends.Where(x => !x.IsTest && x.Status == SendStatus.Sent)
+            if (Gone()) return;
+            _asSent = brief.Status == BriefStatus.Sent
+                ? sends.Where(x => !x.IsTest && x.Status == SendStatus.Sent)
                     .GroupBy(x => x.Edition).Select(g => g.First()).OrderBy(x => x.Edition).ToList()
                 : [];
         }
         // No brief yet on Today: Not on a brief yet lists what's ready all the same, and Add starts the brief.
-        else if (AsToday && _canWrite) _candidates = await BriefSvc.CandidatesAsync(Guid.Empty);
+        else if (AsToday && _canWrite)
+        {
+            var candidates = await BriefSvc.CandidatesAsync(Guid.Empty);
+            if (Gone()) return;
+            _candidates = candidates;
+        }
         _loading = false;
     }
+
+    // The page's reads, counted, so one it has moved on from (Load) is dropped.
+    private int _reads;
 
     private Task Start() => Run(async () => { await BriefSvc.GetOrStartAsync(_date); }, "Brief started.");
 
