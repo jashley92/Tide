@@ -241,6 +241,26 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task MergingIntoAProfileAColleagueRetiredMeanwhile_SaysItsGone_AndKeepsWhatsTyped()
+    {
+        var id = await NewProfile("R4c Merger");
+        var into = await NewProfile("R4c Target");
+        await using var page = await RenderAsync<AdversariesPage>(app, $"/adversaries/{id}", new() { ["Id"] = id });
+        await page.Click(p => { p.Form!.Notes = "Typed, not saved"; p.MergeInto = into; return Task.CompletedTask; });
+
+        await using (var robin = SignedIn(app, Colleague))
+            await Unheard(robin, page).SetRetiredAsync(into, true);
+        await page.Click(p => p.OnChangedElsewhere(ByRobin()));
+
+        var merge = () => page.Click(p => p.Merge());
+        await merge.Should().NotThrowAsync("the page stays, and what's typed in it");
+        Toasts(page).Select(t => t.Message).Should().Contain(m => m.Contains("retired or merged meanwhile"));
+        page.Component.MergeInto.Should().BeNull("Merge waits for another choice");
+        page.Component.Form!.Notes.Should().Be("Typed, not saved");
+        page.Component.Detail!.Adversary.IsRetired.Should().BeFalse("nothing was merged");
+    }
+
+    [Fact]
     public async Task AnUntouchedProfile_TakesAColleaguesChange_AndAnotherProfilesChangeIsQuiet()
     {
         var id = await NewProfile("R4c Libra");
