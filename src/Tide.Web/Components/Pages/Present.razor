@@ -1841,15 +1841,21 @@ else
         StateHasChanged();
     }
 
+    // An article whose tick is still saving: D again meanwhile (a held key's repeat, a quick second press) does nothing, as
+    // it would read the flag before the first save flips it, save the same value, and flip it back on screen.
+    private readonly HashSet<Guid> _ticking = [];
+
     internal async Task ToggleDiscussed(BriefItem item)
     {
-        if (!InCharge) return;
+        if (!InCharge || !_ticking.Add(item.Id)) return;
         try
         {
-            await BriefSvc.SetDiscussedAsync(item.Id, !item.Discussed);
-            item.Discussed = !item.Discussed;
+            var discussed = !item.Discussed;
+            await BriefSvc.SetDiscussedAsync(item.Id, discussed);
+            item.Discussed = discussed;
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _ticking.Remove(item.Id); }
     }
 
     // A colleague's save to this brief or an article on it (a late edit, a discussed tick, an action), or to the day's
