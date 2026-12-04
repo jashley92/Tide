@@ -104,6 +104,28 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOutcomeOfNoHits_IsIgnoredForAnOpenStatus_ThoughTheSweepsQueriesAreUnrunOrFoundHits()
+    {
+        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
+        var unrun = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the loader's hashes", TeamId = team, Kind = ActionKind.IocSweep });
+        var hits = await _db.Actions().CreateAsync(new ActionForm { Title = "Hunt for the beacon", TeamId = team, Kind = ActionKind.ThreatHunt });
+        await using (var ctx = _db.Context())
+        {
+            var ids = await ctx.Actions.Where(a => a.Number == unrun || a.Number == hits).ToDictionaryAsync(a => a.Number, a => a.Id);
+            ctx.HuntQueries.AddRange(Hunt(ids[unrun], HuntResult.NotRun), Hunt(ids[hits], HuntResult.Hits));
+            await ctx.SaveChangesAsync();
+        }
+
+        (await _db.Api().UpdateActionAsync(unrun, new ApiActionUpdate("InProgress", "NoHits", "started sweep"), null))!
+            .Status.Should().Be("InProgress", "the outcome is ignored for an open status");
+        (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Blocked", "NoHits", null), null))!.Status.Should().Be("Blocked");
+        (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Open", "NoHits", null), null))!.Outcome.Should().BeNull();
+    }
+
+    private static HuntQuery Hunt(Guid action, HuntResult result) =>
+        new() { ActionId = action, Dialect = "xql", Text = "dataset = x", GeneratedText = "dataset = x", CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = "x", Result = result };
+
+    [Fact]
     public async Task AStatusTheActionAlreadyHas_WithNoNote_ChangesNothing_AndAnOpenEditStillSaves()
     {
         var team = await _db.Teams().AddAsync("Network", null, null);
