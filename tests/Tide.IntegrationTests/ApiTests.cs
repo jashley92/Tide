@@ -1246,4 +1246,30 @@ public class WebhookDeliveryTests : IDisposable
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(2);
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
     }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnActionThatBecameOverdueYesterday_LongPastItsDueDate_IsPostedOnce_ButOneLongOverdueAndUntouchedIsnt(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var reopened = await _db.Actions().CreateAsync(new ActionForm { Title = "Reopened yesterday", TeamId = team, DueDate = today.AddDays(-20) });
+        var untouched = await _db.Actions().CreateAsync(new ActionForm { Title = "Overdue for weeks", TeamId = team, DueDate = today.AddDays(-20) });
+        // The last pass covered the day before yesterday. One action was reopened (or had its due date moved back) yesterday,
+        // weeks past its due date; the other has sat overdue, unchanged, since long before.
+        var yesterday = _db.Clock.StartOfDay(today.AddDays(-1)).AddHours(9);
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
+            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+            await ctx.Actions.Where(a => a.Number == untouched).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo));
+        }
+
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(1);
+        JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32().Should().Be(reopened);
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+    }
 }

@@ -243,18 +243,24 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             }
             if (ok && !outOfTime && take == ordered.Count && complete > hook.SentUpToUtc) (hook.SentUpToUtc, hook.MomentCursor) = (complete, null);
 
-            // Then the newly overdue, a due date at a time and by number within one, so a backlog of those drains too. A
-            // day's done once all of it went; inside one, the overdue cursor says how far a run got, and the next goes on from
-            // the action after it. At most MaxPerRun a run, and never past the hook's share of the budget.
+            // Then the newly overdue, a day at a time and by number within one, so a backlog of those drains too. An action
+            // is newly overdue on its due date, or, when it was already past that date, on the day it was last changed
+            // (reopened, its due date moved back, raised with a past one): of the days before today not yet sent. One
+            // changed again while overdue is posted again, under the same id. A day's done once all of it went; inside one,
+            // the overdue cursor says how far a run got, and the next goes on from the action after it. At most MaxPerRun a
+            // run, and never past the hook's share of the budget.
             if (ok && events.Contains(ActionOverdue) && hook.OverdueSentFor != today.AddDays(-1) && !Spent())
             {
                 var overdueFrom = hook.OverdueSentFor?.AddDays(1) ?? today.AddDays(-1);
+                var (changedFrom, changedBefore) = (clock.StartOfDay(overdueFrom), clock.StartOfDay(today));
                 var within = OverdueCursorOf(hook.OverdueCursor);
                 var days = (await Rows(db.Actions.WhereOpen())
-                    .Where(a => a.DueDate >= overdueFrom && a.DueDate < today && (a.Tlp == null || a.Tlp <= ceiling))
+                    .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.ChangedAtUtc >= changedFrom && a.ChangedAtUtc < changedBefore))
+                        && (a.Tlp == null || a.Tlp <= ceiling))
                     .ToListAsync(ct))
-                    .Where(a => within is not (var day, var number) || a.DueDate != day || a.Number > number)
-                    .OrderBy(a => a.DueDate).ThenBy(a => a.Number).GroupBy(a => a.DueDate!.Value).ToList();
+                    .Select(a => (Day: a.DueDate >= overdueFrom ? a.DueDate!.Value : clock.DayOf(a.ChangedAtUtc), Action: a))
+                    .Where(d => within is not (var day, var number) || d.Day != day || d.Action.Number > number)
+                    .OrderBy(d => d.Day).ThenBy(d => d.Action.Number).GroupBy(d => d.Day, d => d.Action).ToList();
                 var left = MaxPerRun;
                 var stopped = false;
                 foreach (var day in days)
@@ -293,12 +299,16 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         public DateOnly? DueDate { get; init; }
         public TlpLevel? Tlp { get; init; }
         public DateTimeOffset CreatedAtUtc { get; init; }
+
+        /// <summary>When it was last changed, or raised when it never has been.</summary>
+        public DateTimeOffset ChangedAtUtc { get; init; }
     }
 
     private static IQueryable<ActionRow> Rows(IQueryable<ActionItem> actions) => actions.Select(a => new ActionRow
     {
         Id = a.Id, Number = a.Number, Title = a.Title, Priority = a.Priority, Status = a.Status, Team = a.Team == null ? null : a.Team.Name,
         DueDate = a.DueDate, Tlp = a.Article == null ? null : a.Article.Tlp, CreatedAtUtc = a.CreatedAtUtc,
+        ChangedAtUtc = a.ModifiedAtUtc ?? a.CreatedAtUtc,
     });
 
     // The sends a hook that posts brief.sent may post or wait for: sent or still going after its watermark, or marked Sent
