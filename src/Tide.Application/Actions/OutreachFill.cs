@@ -836,7 +836,8 @@ public static partial class OutreachFill
 
     // A CVE's value for one of the block's placeholders, or null when TIDE has nothing for it. A CVE TIDE holds no record
     // of (enrichment off, or not yet run for it) has its number and link only; one it holds says No for KEV and
-    // exploitation rather than nothing, as the KEV catalog is read whole each run.
+    // exploitation rather than nothing once KEV has been read for it (the catalog is read whole each run), and nothing
+    // before then (KEV couldn't be fetched when the record was made), so the template's fallback applies.
     private static string? CveValue(string name, string id, OutreachFacts f)
     {
         f.Cves.TryGetValue(id, out var r);
@@ -847,7 +848,7 @@ public static partial class OutreachFill
             "cve.cvss" => CvssText(r),
             "cve.epss" => r?.EpssScore is { } epss ? Words.Epss(epss) : null,
             "cve.epss-percentile" => r is { EpssScore: not null, EpssPercentile: { } p } ? Words.EpssPercentile(p) : null,
-            "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : "No",
+            "cve.kev" => r is null ? null : r.IsKev ? "Yes" + KevDetails(r, ", since ") : r.KevCheckedAtUtc is null ? null : "No",
             "cve.exploited" => Exploited(r, f.ArticleSaysExploited),
             "cve.maturity" => Maturity(r?.SsvcExploitation),
             "cve.product" => Made(r),
@@ -858,7 +859,7 @@ public static partial class OutreachFill
 
     // "Yes, per CISA's KEV list and the article"; when TIDE has checked and nothing says so, "No known exploitation", or
     // that it's not been seen but could be when CISA says a proof of concept is public (a PoC isn't exploitation, nor
-    // nothing to worry about); null when TIDE hasn't checked (and the article doesn't say so).
+    // nothing to worry about); null when TIDE hasn't checked, or hasn't read KEV for it (and the article doesn't say so).
     private static string? Exploited(CveRecord? r, bool articleSays)
     {
         var per = new List<string>();
@@ -866,7 +867,7 @@ public static partial class OutreachFill
         if (r?.SsvcExploitation == CveParsers.SsvcActive) per.Add("CISA's SSVC assessment");
         if (articleSays) per.Add("the article");
         if (per.Count > 0) return "Yes, per " + Words.List(per);
-        if (r is null) return null;
+        if (r?.KevCheckedAtUtc is null) return null;
         return r.SsvcExploitation == CveParsers.SsvcPoc ? "Not seen in the wild yet; a proof of concept is public" : "No known exploitation";
     }
 

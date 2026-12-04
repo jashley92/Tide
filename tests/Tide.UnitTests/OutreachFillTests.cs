@@ -150,7 +150,10 @@ public class OutreachFillTests
     [Fact]
     public void TheCveBlock_SaysNo_ForACveTideHasCheckedAndNothingSaysIsExploited_AndCountsTheArticlesTag()
     {
-        var quiet = new CveRecord { CveId = "CVE-2026-0002", EpssScore = 0.012m, EpssPercentile = 0.41m, SsvcExploitation = "poc" };
+        var quiet = new CveRecord
+        {
+            CveId = "CVE-2026-0002", EpssScore = 0.012m, EpssPercentile = 0.41m, SsvcExploitation = "poc", KevCheckedAtUtc = DateTimeOffset.UnixEpoch,
+        };
         var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [quiet.CveId] = quiet } };
         const string body = "{{#cve}}{{cve.id}}\n{{cve.kev?}}\n{{cve.exploited?}}\n{{cve.maturity?}}\n{{cve.epss-percentile?}}\n{{/cve}}";
 
@@ -161,6 +164,20 @@ public class OutreachFillTests
             "\n\nCVE-2026-0002\nNo\nYes, per the article\nProof of concept public (CISA SSVC)\n41st percentile\nCVE-2026-1234\nYes, per the article\n");
         quiet.SsvcExploitation = "none";
         OutreachFill.Fill("x", body, facts).Body.Should().Contain("\nNo known exploitation\nNone known (CISA SSVC)\n");
+    }
+
+    [Fact]
+    public void TheCveBlock_SaysNotYetChecked_ForKevAndExploitation_WhenTideHoldsARecordButHasntReadKevForIt()
+    {
+        // The KEV feed failed while EPSS made the record: TIDE doesn't know whether it's on KEV, so it mustn't say No.
+        var unread = new CveRecord { CveId = "CVE-2026-0002", EpssScore = 0.012m, EpssPercentile = 0.41m, SsvcExploitation = "none" };
+        var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [unread.CveId] = unread } };
+        const string body = "{{#cve}}{{cve.id}}\nKEV: {{cve.kev|not yet checked}}\nExploited: {{cve.exploited|not yet checked}}\n{{/cve}}";
+
+        OutreachFill.Fill("x", body, facts).Body.Should().Contain(
+            "CVE-2026-0002\nKEV: not yet checked\nExploited: not yet checked\n", "KEV wasn't read for it, so neither No is known");
+        OutreachFill.Fill("x", body, facts with { ArticleSaysExploited = true }).Body.Should().Contain(
+            "CVE-2026-0002\nKEV: not yet checked\nExploited: Yes, per the article\n");
     }
 
     [Fact]
