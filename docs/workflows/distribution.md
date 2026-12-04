@@ -41,7 +41,8 @@ The ceilings and recipient lists are server defaults an administrator overrides 
 (`DistributionSettings`). An address outside the organization (`Email:OrganizationDomains`, else the domain of
 `Email:From`, set on the same page) that a list didn't have is refused, naming it and what that edition carries up to
 its ceiling, until the administrator confirms (*Save anyway*): an outside address on the team edition's list gets
-AMBER. Both lists are checked together, so confirming covers every address named and no other. The page saves only
+AMBER. Both lists are checked together, so confirming covers every address named and no other. Raising a ceiling while that
+edition's list has an outside address asks again, naming it and the new marking: it was confirmed at the old one. The page saves only
 the lists and ceilings changed on it, so another administrator's change to the others since it opened stands (an
 address they took off isn't put back, a ceiling they lowered isn't raised again); one changed here that someone else
 has changed since is refused ("Someone else changed a setting you changed here since you opened this page…") rather

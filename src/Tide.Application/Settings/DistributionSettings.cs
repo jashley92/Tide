@@ -73,12 +73,15 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     /// <summary>Saves the edition ceilings. A page passes the ceilings it showed when it loaded as <paramref name="loaded"/>:
     /// then only one changed on it is saved, so another administrator's change to the other stands, and one changed here
     /// that someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
-    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, (TlpLevel Public, TlpLevel Team)? loaded = null, CancellationToken ct = default)
+    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, (TlpLevel Public, TlpLevel Team)? loaded = null,
+        bool confirmOutside = false, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the edition ceilings.");
         Tlp.Checked(publicMax);
         Tlp.Checked(teamMax);
         if (publicMax > teamMax) throw new ArgumentException("The public edition can't carry more than the team edition.");
+        if (!confirmOutside)
+            await CheckRaisedAsync(loaded is { } l && publicMax == l.Public ? null : publicMax, loaded is { } m && teamMax == m.Team ? null : teamMax, ct);
         if (loaded is not { } was)
         {
             await using var db = await dbs.CreateAsync(ct);
@@ -189,6 +192,22 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
             ? $"The company-wide edition goes there with everything marked up to {Tlp.Label(pub)}."
             : $"The team edition goes there with everything marked up to {Tlp.Label(team)}.";
         inside.Check(added.Select(a => ((string?)a.Address, Says(a.Edition))), confirmed: false);
+    }
+
+    // An address outside was confirmed at the marking its edition carried then: a ceiling raised (a null one isn't being
+    // saved) sends it more, so each one on that edition's list is confirmed again, naming the new marking.
+    private async Task CheckRaisedAsync(TlpLevel? publicMax, TlpLevel? teamMax, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        var (pub, team) = await CeilingsIn(db, ct);
+        var raised = new List<(string? Address, string Consequence)>();
+        if (publicMax > pub)
+            raised.AddRange((await RecipientsIn(db, Edition.Public, ct)).Select(a => ((string?)a,
+                $"The company-wide edition will go there with everything marked up to {Tlp.Label(publicMax.Value)}.")));
+        if (teamMax > team)
+            raised.AddRange((await RecipientsIn(db, Edition.Team, ct)).Select(a => ((string?)a,
+                $"The team edition will go there with everything marked up to {Tlp.Label(teamMax.Value)}.")));
+        boundary.CurrentOrUnknown().Check(raised, confirmed: false);
     }
 
     // A recipient list as it's stored, or an ArgumentException saying what's wrong.
