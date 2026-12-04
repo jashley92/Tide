@@ -647,8 +647,9 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     }
 
     // Adds the items not seen before (by canonical address), flagging ones whose title matches a recent item's. An item
-    // published before the retention cutoff (or the last prune's, see StoreCutoffAsync) isn't added: pruning forgets old items, and a feed still listing one (the KEV
-    // catalog lists a year or more) would otherwise bring it back as new, dismissals and all. An item dated after the
+    // published before the retention cutoff (or the last prune's, see StoreCutoffAsync) isn't added: pruning forgets old
+    // items, and a feed still listing one (the KEV catalog lists a year or more) would otherwise bring it back as new,
+    // dismissals and all. An item dated after the
     // fetch (a wrong year, a time zone read the wrong way, a post scheduled ahead) is dated when it was fetched: the inbox
     // is newest first, so a date in the future held it at the top of New until it was pruned, above everything that came
     // in after it, and the article promoted from it said it was published on a day still to come.
@@ -1898,7 +1899,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));
 
     /// <summary>The latest cutoff any prune has used: an item published before it may have been pruned already.</summary>
-    public const string PrunedBeforeKey = "Intake:PrunedBefore";
+    private const string PrunedBeforeKey = "Intake:PrunedBefore";
 
     // What StoreAsync takes in: published since the retention cutoff and since the latest prune's. Raising the retention
     // doesn't bring back what a prune already forgot (a feed like the KEV catalog still lists a year of it): it applies
@@ -1907,13 +1908,16 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         var cutoff = RetentionCutoff(now);
         var saved = await db.Settings.AsNoTracking().Where(s => s.Key == PrunedBeforeKey).Select(s => s.Value).FirstOrDefaultAsync(ct);
-        return DateTimeOffset.TryParse(saved, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var pruned) && pruned > cutoff ? pruned : cutoff;
+        return ParsePrunedBefore(saved) is { } pruned && pruned > cutoff ? pruned : cutoff;
     }
+
+    private static DateTimeOffset? ParsePrunedBefore(string? value) =>
+        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
 
     private static async Task RecordPrunedBeforeAsync(IAppDbContext db, DateTimeOffset cutoff, DateTimeOffset now, CancellationToken ct)
     {
         var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == PrunedBeforeKey, ct);
-        if (row is not null && DateTimeOffset.TryParse(row.Value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var saved) && saved >= cutoff) return;
+        if (ParsePrunedBefore(row?.Value) >= cutoff) return;
         if (row is null) db.Settings.Add(row = new AppSetting { Key = PrunedBeforeKey });
         row.Value = cutoff.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
         row.UpdatedAtUtc = now;
