@@ -112,13 +112,22 @@ else
         Nav.NavigateTo(Nav.GetUriWithQueryParameters(new Dictionary<string, object?> { ["q"] = _said, ["page"] = null, ["row"] = null }), replace: true);
     }
 
-    // What matches the words in each tab, for its count; none without words.
+    // What matches the words in each tab, for its count; none without words. A search the words have moved on from (more
+    // typed, or the box cleared, while it was still reading) is dropped, so the counts are always for the words in the box.
     private async Task Searched()
     {
+        var gone = _searches.Begin();
         _searched = Q;
-        try { _found = string.IsNullOrWhiteSpace(Q) ? null : (await Search.FindAsync(Q)).ToDictionary(h => h.Tab.Key, h => h.Ids.Count); }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        try
+        {
+            var found = string.IsNullOrWhiteSpace(Q) ? null : (await Search.FindAsync(Q)).ToDictionary(h => h.Tab.Key, h => h.Ids.Count);
+            if (!gone()) _found = found;
+        }
+        catch (Exception ex) { if (!gone()) Toasts.Error(UserFacingError.For(ex)); }
     }
+
+    // The searches, counted, so one the words have moved on from (Searched) is dropped.
+    private readonly ReadSequence _searches = new();
 
     // A step on the open tab changed its entries: its count, and what matches the words.
     private Task Changed(string key) => Task.WhenAll(Count(key), _found is not null ? Searched() : Task.CompletedTask);
