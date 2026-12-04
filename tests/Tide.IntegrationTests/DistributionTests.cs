@@ -554,6 +554,23 @@ public class DistributionTests : IDisposable
     }
 
     [Fact]
+    public async Task SendLog_ShowsWhoTheBriefWentTo_OnlyToAnalysts_OthersGetTheCount()
+    {
+        await Brief();
+        var svc = _db.Distribution();
+        await svc.SendAsync(await svc.PlanAsync(Day, Edition.Team));
+        (await svc.SendsAsync(Day)).Single().Recipients.Should().NotBeEmpty("an analyst sees who it went to");
+
+        foreach (var role in new[] { AppRole.ActionOwner, AppRole.Viewer, AppRole.Manager })
+        {
+            _db.User.Roles = new HashSet<AppRole> { role };
+            var send = (await _db.Distribution().SendsAsync(Day)).Single();
+            send.Recipients.Should().BeEmpty($"{role} can't see who the brief is sent to");
+            send.RecipientCount.Should().BeGreaterThan(0, "the count still shows");
+        }
+    }
+
+    [Fact]
     public async Task Recipients_AreValidated()
     {
         var bad = () => _db.Settings().SaveRecipientsAsync(Edition.Team, "ok@example.org, not-an-address");

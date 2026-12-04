@@ -528,6 +528,9 @@ else if (_canSend)
     // Email is on, someone is on the list and there's something to send.
     private static bool CanGo(SendPlan p) => CanGo(p.EmailEnabled, p.Recipients.Count, p.Articles);
 
+    // The log's addresses come only to an analyst (the others get the count): no empty tooltip for the rest.
+    private static string? NullIfEmpty(string s) => s.Length == 0 ? null : s;
+
     private static bool CanGo(bool emailEnabled, int recipients, int articles) => emailEnabled && recipients > 0 && articles > 0;
 
     // Both editions, each as its own send of the plan shown (DistributionService.SendAsync checks each again as it goes),
@@ -779,7 +782,7 @@ else if (_canSend)
                                 <tr>
                                     <td class="text-nowrap">@Ui.When(Clock, s.SentAtUtc)<div class="small tide-muted">@s.SentByName</div></td>
                                     <td>@(s.Edition == Edition.Public ? "Company-wide" : "Team")@if (s.IsTest) { @(" ")<Badge>test</Badge> }<div><TlpBadge Level="s.Marking" /></div></td>
-                                    <td class="small" title="@s.Recipients">@s.RecipientCount</td>
+                                    <td class="small" title="@NullIfEmpty(s.Recipients)">@s.RecipientCount</td>
                                     <td class="small">
                                         <StatusBadge Status="@s.Status.ToString()" />
                                         @if (!s.IsTest && s.Status != SendStatus.Failed) { <div><a href="@($"sends/{s.Id}/email")" target="_blank" rel="noopener">View as sent</a></div> }
@@ -809,7 +812,7 @@ else if (_canSend)
                                     <tr class="tide-log-correction">
                                         <td class="text-nowrap"><span class="bi bi-arrow-return-right tide-muted" aria-hidden="true"></span> @Ui.When(Clock, c.SentAtUtc)<div class="small tide-muted">@c.SentByName</div></td>
                                         <td>@if (c.IsTlpSlip) { <Badge Tone="BadgeTone.Danger">TLP slip</Badge> } else { <Badge Tone="BadgeTone.Warn">Correction</Badge> }<div><TlpBadge Level="c.Marking" /></div></td>
-                                        <td class="small" title="@c.Recipients">@c.RecipientCount</td>
+                                        <td class="small" title="@NullIfEmpty(c.Recipients)">@c.RecipientCount</td>
                                         <td class="small">
                                             <StatusBadge Status="@c.Status.ToString()" />
                                             <div><a href="@($"corrections/{c.Id}/email")" target="_blank" rel="noopener">View as sent</a></div>
