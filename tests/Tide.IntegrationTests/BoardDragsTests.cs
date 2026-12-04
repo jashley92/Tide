@@ -156,6 +156,44 @@ public class BoardClosedStripTests(TideApp app) : IClassFixture<TideApp>
         (await Lane(ActionStatus.Open)).Should().Equal([open[2], open[1]]);
     }
 
+    // A drop under the last card a long lane shows goes there, before the cards "Show more" still hides, not after them:
+    // from another lane, and from its own.
+    [Fact]
+    public async Task InTheTeamsOwnOrder_ADropUnderTheLastCardShown_GoesBeforeTheHiddenCards()
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var sp = scope.ServiceProvider;
+        var team = await sp.GetRequiredService<Tide.Application.Actions.TeamService>().AddAsync($"Board long {Guid.NewGuid():N}", null, null);
+        var actions = sp.GetRequiredService<ActionService>();
+        for (var i = 0; i < ActionKanban.FirstCards + 3; i++) await actions.CreateAsync(new ActionForm { Title = $"Long lane {i}", TeamId = team });
+        var filter = new ActionFilter(ActionView.Open, TeamId: team);
+        async Task<ActionBoard> Board()
+        {
+            await using var read = SignedIn(app, SignIn.Analyst);
+            return await read.ServiceProvider.GetRequiredService<ActionService>().BoardAsync(filter, ActionBoardSort.Manual);
+        }
+        async Task<Guid[]> Lane(ActionStatus s) => [.. (await Board()).In(s).Select(c => c.Id)];
+        async Task Drop(Guid id, ActionStatus from, ActionStatus to)
+        {
+            await using var r = await Render(await Board());
+            await r.Click(k => k.OnCardDropped(id.ToString(), from.ToString(), to.ToString(), null));
+        }
+        var open = await Lane(ActionStatus.Open);
+        await Drop(open[^1], ActionStatus.Open, ActionStatus.InProgress);
+        open = await Lane(ActionStatus.Open);
+        open.Should().HaveCount(ActionKanban.FirstCards + 2);
+        var doing = (await Lane(ActionStatus.InProgress)).Single();
+
+        await Drop(doing, ActionStatus.InProgress, ActionStatus.Open);
+        (await Lane(ActionStatus.Open)).Should().Equal([.. open[..ActionKanban.FirstCards], doing, .. open[ActionKanban.FirstCards..]],
+            "it went where the slot was, under the 20th card");
+
+        var lane = await Lane(ActionStatus.Open);
+        await Drop(lane[0], ActionStatus.Open, ActionStatus.Open);
+        (await Lane(ActionStatus.Open)).Should().Equal([.. lane[1..ActionKanban.FirstCards], lane[0], .. lane[ActionKanban.FirstCards..]],
+            "dropped at the bottom of its own long lane, it goes under the last card shown");
+    }
+
     private Task<Rendered<ActionKanban>> Render(ActionBoard board, int closedDays = ActionService.BoardClosedDays, ActionBoardSort sort = ActionBoardSort.Manual) =>
         RenderAsync<ActionKanban>(app, "/actions?layout=board", new()
         {
