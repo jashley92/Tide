@@ -1050,6 +1050,27 @@ public class IntakeServiceTests : IDisposable
         (await _db.Intake().InboxAsync(new InboxFilter())).Should().BeEmpty();
     }
 
+    [Fact]
+    public async Task Prune_ThenRetentionRaised_APrunedItemTheFeedStillLists_DoesntComeBackAsNew()
+    {
+        const string url = "https://kev.example.gov/kev.json";
+        var source = await Source(SourceKind.CisaKev, url);
+        _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""");
+        var added = new DateTimeOffset(2026, 3, 3, 12, 0, 0, TimeSpan.Zero);
+        var later = added.AddDays(100);   // past the 90-day retention
+
+        (await _db.Intake(time: new TestClock(added)).PollNowAsync(source)).New.Should().Be(1);
+        var item = (await _db.Intake(time: new TestClock(added)).InboxAsync(new InboxFilter())).Single().Item;
+        await _db.Intake().DismissAsync(item.Id, null);
+        (await _db.Intake(time: new TestClock(later)).PruneAsync()).Should().Be(1);
+
+        // An administrator raises Feed items kept to a year: the item is inside it now, but it was already forgotten.
+        _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""", etag: "\"changed\"");
+        (await _db.Intake(new IntakeOptions { RetentionDays = 365 }, time: new TestClock(later.AddDays(1))).PollNowAsync(source))
+            .New.Should().Be(0, "it was pruned, and raising the retention doesn't bring it back");
+        (await _db.Intake().InboxAsync(new InboxFilter())).Should().BeEmpty();
+    }
+
     [Theory]
     [InlineData("")]
     [InlineData("<pubDate>Thu, 01 Jan 1970 00:00:00 GMT</pubDate>")]

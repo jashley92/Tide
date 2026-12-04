@@ -203,7 +203,7 @@ can't be reached to record the failure leaves it unrecorded; the source is tried
 | Parse | `FeedParser.ParseFeed`, `ParseKev`, `KevItems` | At most 200 items a fetch (`FeedParser.MaxItems`). DOCTYPE skipped unread, so a declared entity stays undeclared. A control character XML forbids becomes a space. Summaries are reduced to plain text: feed HTML is never rendered anywhere. The WordPress "The post … appeared first on …" footer is stripped. Each item keeps its own tags. A date whose day name isn't its weekday ("Mon, 07 Nov 2026") is read without the day name; a date before 1995 (the epoch a feed writes for an undated item) is no date. A KEV entry, which gives only the day it was added, is dated at the end of that day (UTC), or when it was fetched if sooner, so one listed after a meeting held that day counts as since the last brief. |
 | Feed filter | `FeedFilter.For(source).Keeps` | Feeds only. With an "only" list, an item passes with an only-tag or an only-word in its title. A skip-tag or skip-word leaves it out. Tags match ignoring case; title words match as whole words. The tags the last read carried are kept in `SeenCategories` to choose from. |
 | Sponsored filter | `SponsoredFilter.For(options).Match` | While `Intake:SkipSponsored` is on (the default). See below. |
-| Retention cut | `IntakeService.StoreAsync` | An item published before the retention cutoff isn't taken in, so a feed that still lists a pruned item (the KEV catalog lists a year or more) doesn't bring it back as new. An item dated after the fetch is dated when it was fetched, so a wrong year can't hold it at the top of New. |
+| Retention cut | `IntakeService.StoreAsync` | An item published before the retention cutoff isn't taken in, so a feed that still lists a pruned item (the KEV catalog lists a year or more) doesn't bring it back as new. Nor is one published before the last prune's cutoff, so raising `RetentionDays` doesn't bring back what was already pruned: it applies to items fetched from then on. An item dated after the fetch is dated when it was fetched, so a wrong year can't hold it at the top of New. |
 | Canonical address | `UrlCanonicalizer.Canonicalize`, `Hash` | Tracking parameters (`utm_*`, `fbclid`, `gclid` and others) removed, the remaining query sorted, a trailing slash dropped. The SHA-256 of that is `FeedItem.UrlHash`, unique (and `Article.SourceUrlHash` and `ArticleLink.UrlHash`, for past coverage). The same story from two feeds, or polled twice, is one item. |
 | Repeat check | `TitleMatch.Key`, `Similarity` | The title reduced to its significant words (`TitleKey`), compared with items fetched in the last 7 days (`IntakeService.SimilarWindow`). A Jaccard similarity of 0.75 or more sets `SimilarToId` to the first match. Set once, at intake. |
 | CVEs | `FeedParser.CvesIn` | CVE ids in the title and summary, comma-separated in `FeedItem.Cves` (at most 40 when the list is long). |
@@ -695,7 +695,8 @@ to readers. It goes with its item.
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
 are still New, Dismissed or Duplicate. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
-shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade).
+shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
+its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.
 `ReadingService.PruneAsync` drops kept texts older than `ReadingDays`.
 
 ## Permissions
@@ -722,7 +723,8 @@ shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows g
 | A feed with a hostile DOCTYPE or bad characters | Parsed without the DTD; bad control characters become spaces. |
 | A redirect to an internal address | `AddressPolicy` is checked on every hop and connection. |
 | A long-dead feed | Interval doubles per failure, up to 16 times. |
-| A feed that still lists pruned items | Items published before the retention cutoff aren't taken in. |
+| A feed that still lists pruned items | Items published before the retention cutoff, or before the last prune's cutoff, aren't taken in. |
+| Feed items kept raised after a prune | The last prune's cutoff still holds, so pruned items don't come back as New. |
 | A feed with impossible dates | A wrong day name is ignored, a date before 1995 is no date (so the item isn't dropped as old), and a date after the fetch becomes the fetch time. |
 | Two first proposals from one API caller at once | The unique source name; the loser reads the winner's source. |
 | The same address proposed twice at once | The unique `UrlHash`; the second returns null. |
