@@ -457,7 +457,7 @@
         }
         // In the team's own order, the card goes where it was let go (before the card the slot was above): a drop in its
         // own lane only places it; in another, it moves there and is placed in the same save. Sorted, only the lane changes.
-        var place = Sort == ActionBoardSort.Manual ? new LanePlace(Guid.TryParse(before, out var b) ? b : null) : null;
+        var place = Sort == ActionBoardSort.Manual ? new LanePlace(Guid.TryParse(before, out var b) ? b : UnderShown(card, status)) : null;
         if (status != card.Status) await Move(card, status, place);
         else if (place is not null)
         {
@@ -465,6 +465,17 @@
             await _mover.PlaceAsync(card, place, refused: () => _mine.Remove(card.Id));
         }
         StateHasChanged();
+    }
+
+    // A drop under a lane's cards goes under the last one it shows: before the first card "Show more" still hides after
+    // it, if any, not at the very end behind them.
+    private Guid? UnderShown(ActionRow card, ActionStatus status)
+    {
+        var lane = Board.In(status);
+        var shown = Shown(status, lane).Where(c => c.Id != card.Id).ToList();
+        if (shown.Count == 0) return null;
+        var last = lane.ToList().FindIndex(c => c.Id == shown[^1].Id);
+        return lane.Skip(last + 1).FirstOrDefault(c => c.Id != card.Id)?.Id;
     }
 
     /// <summary>This tab is moving the card itself (a move, or taking it on, which starts it): the reload that follows
