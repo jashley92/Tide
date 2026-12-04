@@ -930,8 +930,8 @@ others. An administrator can run any scan now from Teams & SLA.
 |---|---|---|---|
 | Due soon | reminder time on business days | assignee; unassigned: the team mailbox, else its members | `due-soon` per action per due date and recipient |
 | Overdue | reminder time | as due soon | `overdue` |
-| Weekly team digest | the digest's day and time | team mailbox, else members | `digest` |
-| Personal digest | daily at reminder time, or weekly at the digest's day and time | each person who chose one | `personal-digest`, `digest-seen` |
+| Weekly team digest | the digest's day and time, or the next poll that week (Monday to Sunday) if it was missed | team mailbox, else members | `digest` |
+| Personal digest | daily at reminder time, or weekly as the team digest | each person who chose one | `personal-digest`, `digest-seen` |
 | Brief not ready | its time on business days, before the meeting | the presenting analyst, else the fallback recipients | per day |
 | Presenting next | reminder time, the business day before a stretch | the analyst presenting next | per stretch |
 | Outreach follow-up | reminder time, N business days after an email was marked sent (1 to 30, default 5) | whoever marked it sent | `outreach-follow-up` per email |
