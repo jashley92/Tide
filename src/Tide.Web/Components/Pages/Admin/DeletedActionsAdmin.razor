@@ -101,9 +101,8 @@ else
         try
         {
             var restored = await ActionSvc.RestoreAsync(r.Id);
-            Toasts.Show(restored.PurgedFiles == 0
-                ? $"Restored {Ui.ActionLabel(restored.Number)}."
-                : $"Restored {Ui.ActionLabel(restored.Number)}. {ActionService.PurgedOnRestore(restored.PurgedFiles)}");
+            Toasts.Show($"Restored {Ui.ActionLabel(restored.Number)}."
+                + (restored.PurgedFiles == 0 ? "" : " " + ActionService.PurgedOnRestore(restored.PurgedFiles)));
             await Load();
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
