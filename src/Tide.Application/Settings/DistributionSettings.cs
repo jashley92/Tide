@@ -56,6 +56,11 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     internal async Task<(TlpLevel Public, TlpLevel Team)> ReadAsync(CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
+        return await CeilingsIn(db, ct);
+    }
+
+    private async Task<(TlpLevel Public, TlpLevel Team)> CeilingsIn(IAppDbContext db, CancellationToken ct)
+    {
         var saved = await db.Settings.AsNoTracking()
             .Where(s => s.Key == PublicMaxTlpKey || s.Key == TeamMaxTlpKey)
             .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
@@ -65,25 +70,59 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         return (pub > team ? team : pub, team);
     }
 
-    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, CancellationToken ct = default)
+    /// <summary>Saves the edition ceilings. A page passes the ceilings it showed when it loaded as <paramref name="loaded"/>:
+    /// then only one changed on it is saved, so another administrator's change to the other stands, and one changed here
+    /// that someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, (TlpLevel Public, TlpLevel Team)? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the edition ceilings.");
         Tlp.Checked(publicMax);
         Tlp.Checked(teamMax);
         if (publicMax > teamMax) throw new ArgumentException("The public edition can't carry more than the team edition.");
-        await using var db = await dbs.CreateAsync(ct);
-        await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
-        await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
-        await db.SaveChangesAsync(ct);
+        if (loaded is not { } was)
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
+            await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        bool pubChanged = publicMax != was.Public, teamChanged = teamMax != was.Team;
+        if (!pubChanged && !teamChanged) return;
+        await Serialized(async db =>
+        {
+            var now = await CeilingsIn(db, ct);
+            if ((pubChanged && now.Public != was.Public && now.Public != publicMax)
+                || (teamChanged && now.Team != was.Team && now.Team != teamMax)) throw Stale();
+            // The one left alone here stays as it is now, which someone else may have changed: the pair must still hold.
+            if ((pubChanged ? publicMax : now.Public) > (teamChanged ? teamMax : now.Team)) throw Stale();
+            if (pubChanged) await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
+            if (teamChanged) await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
+        }, ct);
     }
+
+    // The check and the save it guards in one serializable transaction, as the other settings on the Access page are saved.
+    private async Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct)
+    {
+        try { await dbs.SerializedAsync(change, ct); }
+        catch (DbUpdateException e) when (OperationalSettingsService.KeyTaken(e)) { throw Stale(); }
+    }
+
+    private static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
+        "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     /// <summary>The addresses an edition is emailed to: read by whoever may send it (the plan, the send, the send dialog)
     /// and by administrators (who hold every permission).</summary>
     public async Task<IReadOnlyList<string>> GetRecipientsAsync(Edition edition, CancellationToken ct = default)
     {
         if (!user.Has(Permission.PresentBriefs)) throw new ForbiddenException("Only analysts can see who the brief is sent to.");
-        var key = edition == Edition.Public ? PublicRecipientsKey : TeamRecipientsKey;
         await using var db = await dbs.CreateAsync(ct);
+        return await RecipientsIn(db, edition, ct);
+    }
+
+    private async Task<IReadOnlyList<string>> RecipientsIn(IAppDbContext db, Edition edition, CancellationToken ct)
+    {
+        var key = edition == Edition.Public ? PublicRecipientsKey : TeamRecipientsKey;
         var saved = await db.Settings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct);
         if (saved is not null) return Split(saved);
         var configured = edition == Edition.Public ? defaults.Value.PublicRecipients : defaults.Value.TeamRecipients;
@@ -105,18 +144,35 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     }
 
     /// <summary>Saves both editions' recipient lists, both or neither: each is checked before either is saved, so a bad
-    /// address in one list, or an outside one not confirmed, leaves the other as it was too.</summary>
-    public async Task SaveRecipientsAsync(string? teamAddresses, string? publicAddresses, bool confirmOutside = false, CancellationToken ct = default)
+    /// address in one list, or an outside one not confirmed, leaves the other as it was too. A page passes the lists it
+    /// showed when it loaded as <paramref name="loaded"/>: then only a list changed on it is saved, so another
+    /// administrator's change to the other stands (an address they took off isn't put back), and a list changed here that
+    /// someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task SaveRecipientsAsync(string? teamAddresses, string? publicAddresses, bool confirmOutside = false,
+        (string? Team, string? Public)? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change who the brief is sent to.");
-        var team = CheckedRecipients(teamAddresses);
-        var pub = CheckedRecipients(publicAddresses);
-        await using var db = await dbs.CreateAsync(ct);
-        if (!confirmOutside) await CheckOutsideAsync([(Edition.Team, team), (Edition.Public, pub)], ct);
-        await Upsert(db, TeamRecipientsKey, team, ct);
-        await Upsert(db, PublicRecipientsKey, pub, ct);
-        await db.SaveChangesAsync(ct);
+        List<(Edition Edition, string Key, string Value, string? Was)> lists =
+        [
+            (Edition.Team, TeamRecipientsKey, CheckedRecipients(teamAddresses), loaded?.Team),
+            (Edition.Public, PublicRecipientsKey, CheckedRecipients(publicAddresses), loaded?.Public),
+        ];
+        if (loaded is not null) lists.RemoveAll(l => l.Value == Stored(l.Was));
+        if (lists.Count == 0) return;
+        if (!confirmOutside) await CheckOutsideAsync(lists.Select(l => (l.Edition, l.Value)).ToList(), ct);
+        await Serialized(async db =>
+        {
+            foreach (var (edition, key, value, was) in lists)
+            {
+                var now = string.Join("; ", await RecipientsIn(db, edition, ct));
+                if (loaded is not null && now != Stored(was) && now != value) throw Stale();
+                await Upsert(db, key, value, ct);
+            }
+        }, ct);
     }
+
+    // A list as a page showed it, as it would be stored, to compare with what it sends and with what's in force now.
+    private static string Stored(string? addresses) => string.Join("; ", Split(addresses ?? ""));
 
     // An edition goes to everyone on its list with all it carries: the team edition up to its ceiling (AMBER by default),
     // so an address outside the organization is one more way for it to leave. Each one the list didn't already have is
