@@ -280,7 +280,8 @@ rather than put back. Business days are the organization's working days: Monday 
 | Met / Missed | closed Done on or before / after its due date |
 
 "3 days late" counts calendar days (`ActionSla.LateText`). The "Mine" list groups by urgency (`ActionSla.UrgencyOf`):
-Overdue, Due today, This week (to the end of the business week), Later, and Blocked whatever the date.
+Overdue, Due today, This week (to the end of the business week, and the weekend or holidays straight after it, as an
+action due then must be done by the last business day before), Later, and Blocked whatever the date.
 
 Changing a saved action's priority offers the new SLA date; it never moves the date by itself. A due date already on
 an action is never re-checked, so an action overdue for over a year can still be edited.
@@ -1032,7 +1033,7 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   | Pill | Address | Notes |
   |---|---|---|
   | Overdue | `due=overdue` | Takes turns with Due this week: `due` holds one value. |
-  | Due this week | `due=week` | From today to the end of the business week, with its holidays (`ActionDue.ThisWeek`). |
+  | Due this week | `due=week` | From today to the end of the business week, with its holidays, and the days off straight after it (`ActionDue.ThisWeek`). |
   | P1–P2 | `priority=p1,p2` | On while the priority filter is exactly P1 and P2. |
   | Blocked | `status=blocked` | Takes turns with Tracking: `status` holds one value. |
   | Tracking | `status=tracking` | |

@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Tide.Application.Actions;
+using Tide.Application.Org;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -64,7 +65,7 @@ public class ActionSlaTests
     [InlineData(ActionStatus.InProgress, "2026-10-28", ActionUrgency.DueToday)]
     [InlineData(ActionStatus.Open, "2026-10-29", ActionUrgency.ThisWeek)]     // tomorrow
     [InlineData(ActionStatus.Open, "2026-10-30", ActionUrgency.ThisWeek)]     // Friday, the end of the week
-    [InlineData(ActionStatus.Open, "2026-10-31", ActionUrgency.Later)]        // Saturday
+    [InlineData(ActionStatus.Open, "2026-10-31", ActionUrgency.ThisWeek)]     // Saturday: due before Monday
     [InlineData(ActionStatus.Open, "2026-11-02", ActionUrgency.Later)]        // next week
     [InlineData(ActionStatus.Open, null, ActionUrgency.Later)]                // no due date
     [InlineData(ActionStatus.Blocked, "2026-10-20", ActionUrgency.Blocked)]   // blocked and overdue: blocked wins
@@ -81,6 +82,20 @@ public class ActionSlaTests
         var sat = Fri.AddDays(1);
         ActionSla.UrgencyOf(ActionStatus.Open, Fri, sat).Should().Be(ActionUrgency.Overdue);
         ActionSla.UrgencyOf(ActionStatus.Open, Mon, sat).Should().Be(ActionUrgency.ThisWeek);
+    }
+
+    [Fact]
+    public void UrgencyOf_ADueDateOnAWeekendOrHoliday_IsThisWeek_OnTheLastBusinessDayBeforeIt()
+    {
+        var sat = Fri.AddDays(1);
+        ActionSla.UrgencyOf(ActionStatus.Open, sat, Fri).Should().Be(ActionUrgency.ThisWeek, "it's due before Monday");
+        ActionSla.UrgencyOf(ActionStatus.Open, sat.AddDays(1), Fri).Should().Be(ActionUrgency.ThisWeek);
+        ActionSla.UrgencyOf(ActionStatus.Open, sat, Fri.AddDays(-2)).Should().Be(ActionUrgency.ThisWeek, "the week ends on Friday");
+
+        // Friday off: on Thursday, an action due that Friday is due before the next working day.
+        var off = new WorkingDays(new Dictionary<DateOnly, string> { [Fri] = "Holiday" });
+        ActionSla.UrgencyOf(ActionStatus.Open, Fri, Thu, off).Should().Be(ActionUrgency.ThisWeek);
+        ActionSla.UrgencyOf(ActionStatus.Open, Mon, Thu, off).Should().Be(ActionUrgency.Later, "Monday is next week");
     }
 
     [Fact]

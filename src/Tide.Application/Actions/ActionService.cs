@@ -623,7 +623,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         size = Math.Clamp(size, 1, 500);
         page = Math.Clamp(page, 1, Words.Pages(total, size));
         var today = clock.Today;
-        var urgency = UrgencyOf(today, ActionSla.EndOfBusinessWeek(today, clock.Days));
+        var urgency = UrgencyOf(today, ActionSla.EndOfThisWeek(today, clock.Days));
         IReadOnlyDictionary<string, int> groups = new Dictionary<string, int>(), unowned = groups;
         if (group == ActionGrouping.Kind)
             groups = (await q.GroupBy(a => a.Kind).Select(g => new { g.Key, N = g.Count() }).ToListAsync(ct)).ToDictionary(g => KindName(g.Key), g => g.N);
@@ -965,7 +965,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 q = q.WhereOpen().Where(a => a.DueDate != null && a.DueDate < today);
                 break;
             case ActionDue.ThisWeek:
-                var weekEnd = ActionSla.EndOfBusinessWeek(today, clock.Days);
+                var weekEnd = ActionSla.EndOfThisWeek(today, clock.Days);
                 q = q.Where(a => a.DueDate != null && a.DueDate >= today && a.DueDate <= weekEnd);
                 break;
             case ActionDue.None:
