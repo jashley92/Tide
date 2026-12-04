@@ -94,6 +94,8 @@ else
     var slideMatch = slideArticle is null ? default : RecommendedActions.Match(slideArticle.Article.RecommendedActions, slideArticle.Actions, r => r.Recommendation);
     var notRaised = _slide == last && TeamEdition ? edition.Articles.Select(x => (x.Article, Lines: Unraised(x))).Where(x => x.Lines.Count > 0).ToList() : null;
     List<BriefItem> undiscussed = _slide == last && !Presented ? Undiscussed(edition) : [];
+    @* The rail's carry choices are the team edition's, whichever edition the room sees. *@
+    List<BriefItem> carryable = _slide == last && !Presented ? Carryable() : [];
     <div id="present-root" class="tide-present @(RailDocked ? "has-rail" : "") @(ActionBeside ? "has-beside" : "")">
         @* Who's here and the hands come and go live: the dots glide aside for one arriving (and one leaving fades out), and
            the header's groups glide as the hands button comes and goes, rather than the controls jumping under the pointer. *@
@@ -1088,9 +1090,9 @@ else
                         }
                         @if (!Presented)
                         {
-                            <div class="tide-present-rail-sub">Not discussed (@undiscussed.Count)</div>
-                            @if (undiscussed.Count == 0) { <p class="tide-present-help">Every article was discussed.</p> }
-                            @foreach (var item in undiscussed)
+                            <div class="tide-present-rail-sub">Not discussed (@carryable.Count)</div>
+                            @if (carryable.Count == 0) { <p class="tide-present-help">Every article was discussed.</p> }
+                            @foreach (var item in carryable)
                             {
                                 var id = item.ArticleId;
                                 <div class="form-check">
@@ -1098,7 +1100,7 @@ else
                                     <label class="form-check-label" for="carry-@id">@item.Article!.Title</label>
                                 </div>
                             }
-                            @if (undiscussed.Count > 0)
+                            @if (carryable.Count > 0)
                             {
                                 <p class="tide-present-help">Tick to carry it to @Ui.Day(Clock.Days.Next(_date))'s brief instead of marking it presented.</p>
                             }
@@ -1563,6 +1565,11 @@ else
     // The edition's articles nobody ticked off, in running order.
     private List<BriefItem> Undiscussed(BriefEdition edition) =>
         edition.Articles.Select(x => ItemFor(x.Article.Id)).OfType<BriefItem>().Where(i => !i.Discussed).ToList();
+
+    // The team edition's articles nobody ticked off: what ending the meeting may carry or marks presented, whichever
+    // edition is on screen (the company-wide cut leaves out articles the meeting still covers).
+    private List<BriefItem> Carryable() =>
+        Undiscussed(TeamEdition ? Cut(_brief!) : BriefEditions.Build(_brief!, Edition.Team, _teamMax));
 
     internal void Carry(Guid articleId, bool on)
     {
@@ -2183,7 +2190,7 @@ else
     internal async Task EndFromTop()
     {
         if (RehearsalAsked) return;   // nothing ends in a rehearsal
-        var needsWrapUp = _past || Undiscussed(Cut(_brief!)).Count > 0;
+        var needsWrapUp = _past || Carryable().Count > 0;
         if (needsWrapUp && _slide == LastSlide && RailOpen)
         {
             await EndMeeting();
@@ -2205,7 +2212,7 @@ else
         // A past day's meeting is recorded at the time chosen (that day's meeting time unless changed); today's, now, even
         // once it has run past midnight (left to the service, a day gone by then would be put at that day's meeting time).
         DateTimeOffset? held = !_past ? Clock.Now : _heldAt is { } h ? new DateTimeOffset(h, Clock.Zone.GetUtcOffset(h)) : null;
-        var carry = Undiscussed(Cut(_brief!)).Select(i => i.ArticleId).Where(_carry.Contains).ToList();
+        var carry = Carryable().Select(i => i.ArticleId).Where(_carry.Contains).ToList();
         // Not this page's to end any more (the presenter came back from a drop): nothing is marked.
         Refresh();
         if (!CanEnd)
