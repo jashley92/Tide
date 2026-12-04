@@ -376,9 +376,7 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await Editor(id);
         await r.Click(p => p.MentionAsync("My paragraph."));
         await As(sp => sp.GetRequiredService<Tide.Application.Files.ScreenshotService>().AddAsync(id, [new("shot.png", Samples.Png)]), Colleague);
-        await Task.Delay(Web.Services.LiveChanges.Pause * 2);   // heard by now
-
-        var html = await r.Html();
+        var html = await r.HtmlOnce("(1 of ");   // heard once their screenshot is shown
         html.Should().NotContain("while you were editing").And.NotContain("Saving now would be refused");
         Bar(html).Should().NotContain("Not saved automatically");
         html.Should().Contain("(1 of ", "their screenshot is shown");
