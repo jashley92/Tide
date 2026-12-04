@@ -281,6 +281,37 @@ public sealed class LiveMeetingsTests : IDisposable
     }
 
     [Fact]
+    public void SomeoneWhoLosesTheRightToPresent_CantStartBeHandedOrKeepPresenting_AndAnotherTakesOverAtOnce()
+    {
+        var (patMay, robinMay) = (true, true);
+        FluentActions.Invoking(() => _meetings.Start(Day, BriefId, "pat", "Pat", "c-pat", PatsPage, 0, () => false))
+            .Should().Throw<Tide.Application.Security.ForbiddenException>("no PresentBriefs, no meeting");
+        _meetings.Get(Day).Should().BeNull();
+
+        var pat = _meetings.Start(Day, BriefId, "pat", "Pat", "c-pat", PatsPage, 0, () => patMay);
+        var robin = _meetings.Join(Day, "robin", "Robin", () => robinMay, "c-robin", Guid.NewGuid(), 0)!;
+        var lee = Join("lee", "Lee", canPresent: true);
+        _meetings.Lock(pat, true).Should().BeTrue();
+
+        robinMay = false;   // Robin's Analyst mapping removed since they joined
+        _meetings.HandTo(pat, "robin").Should().BeFalse("Robin can't present any more");
+        View.People.Single(p => p.UserId == "robin").CanPresent.Should().BeFalse();
+
+        patMay = false;   // and now Pat's, mid-meeting
+        _meetings.Open(pat, 7).Should().BeFalse("Pat opens nothing for the room");
+        pat.At(3);
+        View.Slide.Should().Be(0, "nor moves the meeting");
+        _meetings.HandTo(pat, "lee").Should().BeFalse("nor hands it on");
+        _meetings.End(pat).Should().BeNull("nor ends it");
+        View.Should().Match<LiveMeetingView>(v => !v.PresenterHere && v.CanTakeOver && !v.HeldOn("lee"), "the others needn't wait out the grace");
+        _meetings.TakeOver(robin).Should().BeFalse();
+        _meetings.TakeOver(lee).Should().BeTrue();
+        View.PresenterId.Should().Be("lee");
+        _meetings.TakeOver(pat).Should().BeFalse();
+        _meetings.SeatedIn("pat").Should().ContainSingle(s => !s.Presenting);
+    }
+
+    [Fact]
     public void ThePresenterOpensAnAction_ForTheMeeting_AndMovingOnOrHandingOffClosesIt()
     {
         var pat = Start();

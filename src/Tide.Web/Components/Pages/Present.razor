@@ -17,6 +17,7 @@
 @inject CveService CveSvc
 @inject TeamService TeamSvc
 @inject ICurrentUser CurrentUser
+@inject AuthenticationStateProvider AuthState
 @inject ChangeFeed Feed
 @inject ChangeOrigin Origin
 @inject TimeProvider Time
@@ -2400,10 +2401,27 @@ else
 
     private bool NoteDirty => !string.IsNullOrWhiteSpace(_noteText);
 
+    /// <summary>
+    /// Whether I may present now, as the meeting asks each time my seat would present (LiveMeetings): the circuit's own
+    /// auth state, which the session's permission re-check refreshes, so an analyst demoted mid-meeting stops presenting
+    /// within minutes. Read from it, not the current request's user, as another circuit or the meeting's sweep may ask.
+    /// Outside a circuit (a test's render) it's what the page read at load.
+    /// </summary>
+    private bool MayPresent()
+    {
+        try
+        {
+            if (AuthState.GetAuthenticationStateAsync() is { IsCompletedSuccessfully: true } state && state.Result.User.Identity?.IsAuthenticated == true)
+                return state.Result.User.HasClaim(AppClaimTypes.Permission, nameof(Permission.PresentBriefs));
+        }
+        catch (InvalidOperationException) { }   // no auth state set: not in a circuit
+        return _canPresent;
+    }
+
     internal Task StartMeeting() => Run(async () =>
     {
         if (_disposed || !_canPresent || BeforeItsDay) return;
-        try { _seat = Meetings.Start(_date, _brief!.Id, _me, _meName, Circuit.CircuitId, Origin.Id, _slide); }
+        try { _seat = Meetings.Start(_date, _brief!.Id, _me, _meName, Circuit.CircuitId, Origin.Id, _slide, MayPresent); }
         catch (InvalidOperationException)
         {
             await JoinIfLive();   // someone else started it a moment ago: join theirs
@@ -2428,7 +2446,7 @@ else
         if (_disposed || RehearsalAsked || _seat is not null && !_seatTaken || _brief is null || _view is not { } live || live.BriefId != _brief.Id) return;
         // A Visitor's seat was taken before the brief was read (TakeVisitorSeat): it's settled into here.
         _seatTaken = false;
-        _seat ??= Meetings.Join(_date, _me, _meName, _canPresent, Circuit.CircuitId, Origin.Id, live.Slide);
+        _seat ??= Meetings.Join(_date, _me, _meName, MayPresent, Circuit.CircuitId, Origin.Id, live.Slide);
         if (_seat is null) return;
         _edition = Edition.Team;   // first, so the slide is found among the team edition's
         _slide = SlideFor(live);
