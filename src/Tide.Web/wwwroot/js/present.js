@@ -275,7 +275,11 @@ window.tidePresent = (function () {
         // Its own height, as it was drawn: the slide no longer keeps the More pill's strip for it (30-present.css).
         page.style.height = last.height + 'px';
         page.style.alignSelf = 'start';
-        if (last.top) page.scrollTop = last.top;   // (setting it lays the page out at once: only when it's needed)
+        // Where it was scrolled to, by moving its content up rather than scrolling it: a page that scrolls is drawn late
+        // in a 3D turn, and the edge fades it wore (a mask, which the copy can't keep: see 30-present.css) are drawn
+        // over it instead, at the edges they were at.
+        const inner = content(page);
+        if (last.top && inner) inner.style.marginTop = -last.top + 'px';
         const at = function (deg) { return 'perspective(4000px) rotateY(' + (still ? 0 : deg) + 'deg)'; };
         // The page is solid paper while it turns, uncovering the next one by turning over until it's nearly edge on, and
         // only fades in its last tenth: any earlier, the two slides show through each other, which reads as a dissolve.

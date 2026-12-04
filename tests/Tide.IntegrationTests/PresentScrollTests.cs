@@ -212,10 +212,12 @@ public class PresentScrollTests(MeetingClockApp app) : IClassFixture<MeetingCloc
 
         var css = await app.StylesheetAsync();
         css.Should().Contain(".tide-scrollfade.is-more-above").And.Contain(".tide-scrollfade.is-more-below")
-            .And.Contain(".tide-slide:has(> .tide-slide-body:not(.tide-page-turning).is-more-below) .tide-slide-more")
+            .And.Contain(".tide-slide:not(:has(> .tide-page-turning)):has(> .tide-slide-body.is-more-below) .tide-slide-more")
+            .And.Contain(":is(.tide-page-turning, .tide-page-over).is-more-above::before", "a page turning keeps its fades, drawn over it")
             .And.Contain("container-type: size").And.Contain("var(--tide-fit, 1)").And.Contain("scrollbar-width: thin");
         var js = await app.CreateClient().GetStringAsync("/js/present.js");
         js.Should().Contain("const FLOOR = 0.8").And.Contain("'OnSlideScrolled'").And.Contain("new ResizeObserver(")
+            .And.Contain("inner.style.marginTop = -last.top", "a page scrolled down turns with its content moved up, not scrolled")
             .And.NotContain("'OnPageKey'", "Space pages the body or moves on in the browser, without asking .NET first");
     }
 
