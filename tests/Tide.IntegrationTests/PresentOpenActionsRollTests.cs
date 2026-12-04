@@ -201,6 +201,31 @@ public partial class PresentActionsReviewTests
     }
 
     [Fact]
+    public async Task SkippedBeforeTheMeetingStarts_StaysSkipped_ForThePresenterAndThoseWhoJoin()
+    {
+        var (day, _, team) = await Brief(86, "Roll skip early");
+        try
+        {
+            await Action(team, "Roll skip early item", ActionStatus.Open, day, due: day.AddDays(2));
+            await SetRoll(OpenActionsRoll.EveryValue);
+            await using var pat = await Open(app, day);
+            await Do(pat, p => p.ToggleRollSkip());
+            await Do(pat, p => p.StartMeeting());
+
+            app.Services.GetRequiredService<Tide.Web.Services.LiveMeetings>().Get(day)!.RollSkipped.Should().BeTrue("the skip goes to the room at Start");
+            foreach (var html in await LeadSlides(pat)) html.Should().NotContain(RollTable);
+            await using var owner = await Open(app, day, Owner);
+            await Do(owner, p => p.JoinIfLive());
+            foreach (var html in await LeadSlides(owner)) html.Should().NotContain(RollTable, "skipped for everyone who joins");
+        }
+        finally
+        {
+            await SetRoll(OpenActionsRoll.OffValue);
+            await Retire();
+        }
+    }
+
+    [Fact]
     public async Task AnAdministrator_ChoosesTheDays_InOrganizationSettings()
     {
         try
