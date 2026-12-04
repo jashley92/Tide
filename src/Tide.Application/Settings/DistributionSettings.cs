@@ -80,8 +80,10 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         Tlp.Checked(publicMax);
         Tlp.Checked(teamMax);
         if (publicMax > teamMax) throw new ArgumentException("The public edition can't carry more than the team edition.");
-        if (!confirmOutside)
-            await CheckRaisedAsync(loaded is { } l && publicMax == l.Public ? null : publicMax, loaded is { } m && teamMax == m.Team ? null : teamMax, ct);
+        // Without loaded, both are saved.
+        bool pubChanged = loaded?.Public != publicMax, teamChanged = loaded?.Team != teamMax;
+        if (!pubChanged && !teamChanged) return;
+        if (!confirmOutside) await CheckRaisedAsync(pubChanged ? publicMax : null, teamChanged ? teamMax : null, ct);
         if (loaded is not { } was)
         {
             await using var db = await dbs.CreateAsync(ct);
@@ -90,8 +92,6 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
             await db.SaveChangesAsync(ct);
             return;
         }
-        bool pubChanged = publicMax != was.Public, teamChanged = teamMax != was.Team;
-        if (!pubChanged && !teamChanged) return;
         await Serialized(async db =>
         {
             var now = await CeilingsIn(db, ct);
@@ -188,10 +188,7 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         }
         if (added.Count == 0) return;
         var (pub, team) = await ReadAsync(ct);
-        string Says(Edition e) => e == Edition.Public
-            ? $"The company-wide edition goes there with everything marked up to {Tlp.Label(pub)}."
-            : $"The team edition goes there with everything marked up to {Tlp.Label(team)}.";
-        inside.Check(added.Select(a => ((string?)a.Address, Says(a.Edition))), confirmed: false);
+        inside.Check(added.Select(a => ((string?)a.Address, GoesThere(a.Edition, a.Edition == Edition.Public ? pub : team))), confirmed: false);
     }
 
     // An address outside was confirmed at the marking its edition carried then: a ceiling raised (a null one isn't being
@@ -201,14 +198,15 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         await using var db = await dbs.CreateAsync(ct);
         var (pub, team) = await CeilingsIn(db, ct);
         var raised = new List<(string? Address, string Consequence)>();
-        if (publicMax > pub)
-            raised.AddRange((await RecipientsIn(db, Edition.Public, ct)).Select(a => ((string?)a,
-                $"The company-wide edition will go there with everything marked up to {Tlp.Label(publicMax.Value)}.")));
-        if (teamMax > team)
-            raised.AddRange((await RecipientsIn(db, Edition.Team, ct)).Select(a => ((string?)a,
-                $"The team edition will go there with everything marked up to {Tlp.Label(teamMax.Value)}.")));
+        foreach (var (edition, max, now) in new[] { (Edition.Public, publicMax, pub), (Edition.Team, teamMax, team) })
+            if (max > now)
+                raised.AddRange((await RecipientsIn(db, edition, ct)).Select(a => ((string?)a, GoesThere(edition, max.Value, "will go"))));
         boundary.CurrentOrUnknown().Check(raised, confirmed: false);
     }
+
+    // What an edition sends an address on its list, for the question that confirms one outside the organization.
+    private static string GoesThere(Edition edition, TlpLevel max, string goes = "goes") =>
+        $"The {(edition == Edition.Public ? "company-wide" : "team")} edition {goes} there with everything marked up to {Tlp.Label(max)}.";
 
     // A recipient list as it's stored, or an ArgumentException saying what's wrong.
     private static string CheckedRecipients(string? addresses) => CheckedAddresses(addresses,
