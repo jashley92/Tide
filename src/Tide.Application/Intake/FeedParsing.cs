@@ -296,7 +296,7 @@ public static partial class FeedParser
         try
         {
             using var doc = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 16 });
-            if (!doc.RootElement.TryGetProperty("vulnerabilities", out var list) || list.ValueKind != JsonValueKind.Array)
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("vulnerabilities", out var list) || list.ValueKind != JsonValueKind.Array)
                 throw new FormatException("That isn't the KEV catalog: there's no vulnerabilities list.");
             var entries = new List<KevEntry>();
             foreach (var v in list.EnumerateArray())

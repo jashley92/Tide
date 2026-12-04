@@ -206,7 +206,10 @@ requests without a key and 0.7 with one.
 
 **Failure behaviour.** Each source fails on its own. The run keeps the first error ("KEV: …", "EPSS: …", "NVD
 (CVE-…): …"), stops that source, and saves what it got. An NVD answer that can't be read is skipped once; two in a row,
-or one that isn't JSON (a proxy's page, a rate limit), stop the NVD part. Sources and Diagnostics show the last run.
+or one that isn't JSON (a proxy's page, a rate limit), stop the NVD part. A KEV or EPSS answer that isn't the expected
+JSON object (`[]`) is an error like any other, and the other parts still run. A run with an error is tried again 15
+minutes later, not `RefreshHours` later; a refresh by hand doesn't move the next scheduled run. An item polled from the
+CISA KEV source marks its CVE as KEV-listed at once, without waiting for the refresh. Sources and Diagnostics show the last run.
 One run at a time (`CveRunLog.TryStart`). Pages read what's stored and never wait on these services.
 
 ## MITRE ATT&CK over TAXII

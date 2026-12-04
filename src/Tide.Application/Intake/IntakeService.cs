@@ -582,6 +582,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         source.LastPolledAtUtc = now;
         var fetch = await http.GetAsync(source.Url, new OutboundRequest(source.ETag, source.LastModified, UserAgent: UserAgents.For(source)), ct);
         PollResult result;
+        IReadOnlyList<FeedParser.KevEntry>? kevListed = null;
         if (fetch.Status == FetchStatus.NotModified)
         {
             result = new PollResult(0, 0, null);
@@ -595,7 +596,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             try
             {
                 using var ms = new MemoryStream(fetch.Content, writable: false);
-                var parsed = source.Kind == SourceKind.CisaKev ? FeedParser.KevItems(FeedParser.ParseKev(ms)) : FeedParser.ParseFeed(ms, source.Url);
+                if (source.Kind == SourceKind.CisaKev) kevListed = FeedParser.ParseKev(ms);
+                var parsed = kevListed is not null ? FeedParser.KevItems(kevListed) : FeedParser.ParseFeed(ms, source.Url);
                 var kept = parsed;
                 var sponsored = new List<SponsoredSkip>();
                 if (source.Kind == SourceKind.Feed)
@@ -642,7 +644,31 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                 u.SetProperty(s => s.LastFilteredOut, source.LastFilteredOut).SetProperty(s => s.ETag, source.ETag)
                     .SetProperty(s => s.LastModified, source.LastModified).SetProperty(s => s.SeenCategories, source.SeenCategories);
         }, ct);
+        if (ok && kevListed is not null) await MarkKevAsync(kevListed, ct);
         return result;
+    }
+
+    // The CVEs of the items the KEV catalog sends are KEV-listed from the poll that brings them in: the chip, the KEV
+    // filter, the round-up and the P1 suggestion read the CVE records, which waited for the next CVE refresh (up to a
+    // day, or never with Cve:Enabled off). Only the listing is written; the refresh fills the rest, and checks the whole
+    // catalog. A record the refresh adds at the same moment wins: it says the same.
+    private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
+    {
+        var entries = listed.OrderByDescending(e => e.Added).Take(FeedParser.MaxItems).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
+        if (entries.Count == 0) return;
+        await using var db = await dbs.CreateAsync(ct);
+        var ids = entries.Keys.ToList();
+        var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
+        foreach (var e in entries.Values)
+        {
+            if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
+            r.IsKev = true;
+            r.KevAddedDate = e.Added;
+            r.KevDueDate = e.Due;
+            r.KevRansomware = e.Ransomware;
+        }
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { /* added by the CVE refresh meanwhile */ }
     }
 
     // Adds the items not seen before (by canonical address), flagging ones whose title matches a recent item's. An item
