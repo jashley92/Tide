@@ -29,7 +29,7 @@ else
                 <label class="tide-field-label mt-2" for="@($"{Id}-answer")">The tool's answer (JSON)</label>
                 <div class="tide-oi-field">
                     <textarea id="@($"{Id}-answer")" class="form-control form-control-sm tide-data tide-autogrow" rows="2" maxlength="@ArticleService.MaxPaste"
-                              placeholder="@Placeholder" @bind="_answer" @bind:event="oninput" @bind:after="AnswerEdited"></textarea>
+                              placeholder="@Placeholder" @bind="_answer" @bind:event="oninput" @bind:after="ForgetCheck"></textarea>
                 </div>
                 <AnswerJsonProblem Fault="_answerFault" BoxId="@($"{Id}-answer")" OnFix="FixAnswer" />
                 @if (_answerFixed is { } fixedNote)
@@ -104,11 +104,11 @@ else
     internal void FixAnswer((string Answer, string Note) fix) => (_answer, _answerFault, _answerFixed) = (fix.Answer, null, fix.Note);
 
     // Both are about the answer that was checked: once the box holds another, they go, so Fix can't put the old one back.
-    private void AnswerEdited() => (_answerFault, _answerFixed) = (null, null);
+    private void ForgetCheck() => (_answerFault, _answerFixed) = (null, null);
 
     internal async Task CheckPasted() => await Run(async () =>
     {
-        (_answerFault, _answerFixed) = (null, null);
+        ForgetCheck();
         try { _draft = await Pasted(_answer); }
         catch (AnswerJsonException ex) { _answerFault = ex.Fault; return; }
         (_pasting, _answer) = (false, null);
