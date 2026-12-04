@@ -291,7 +291,7 @@ except the personal digest's offer. What each sends is in [INSTALL.md](../INSTAL
 | `Intake:MinPollMinutes` | `15` | 5 to 1440. The shortest interval any source may have. | In app: **Sources** | At once |
 | `Intake:PullNowMinutes` | `15` | 1 to 1440. The analyst pull-now window on Triage's Sources tab. | In app: **Sources** | At once |
 | `Intake:PulledBy` | `08:00` | A 24-hour time (`HH:mm`), in `Org:TimeZone`. From then on each working day (not weekends or holidays), while `Intake:Enabled` is on, Today's Triage step tells analysts how many polled feeds haven't been pulled since, and how many of them are failing, with **Pull all**. Before it, nothing is said. An empty or impossible time is refused on the field, and nothing is saved. | In app: **Sources** | At once |
-| `Intake:RetentionDays` | `90` | 7 to 3650. Feed items nobody kept are pruned after this; an item published longer ago isn't taken in. | In app: **Sources** | At once |
+| `Intake:RetentionDays` | `90` | 7 to 3650. Feed items nobody kept are pruned after this; an item published longer ago isn't taken in. Raising it doesn't bring back items already pruned. | In app: **Sources** | At once |
 | `Intake:SkipSponsored` | `true` | `true`/`false` | In app: **Sources** | At once |
 | `Intake:SponsoredMarkers` | `Sponsored; Sponsored by; …; Advertorial` | Phrases separated by `;`, matched as whole words ignoring case. Required when set. | In app: **Sources** | At once |
 | `Intake:SponsoredExceptions` | `state-sponsored; nation-state sponsored; government-sponsored` | Phrases that contain a marker but aren't sponsorship. | In app: **Sources** | At once |
@@ -422,7 +422,7 @@ These rows live in the `Settings` table with no server default.
 | `Rotation:ManagerEmails` | Addresses told about rotation swaps and cover. One outside the organization, newly added, is asked about first. | **Brief rotation** | Yes |
 | `EmailCopy:{id}:Cc`, `EmailCopy:{id}:Bcc`, `EmailCopy:{id}:Outside`, `EmailCopy:Archive` | A template's standing copies, the ones an administrator confirmed outside the organization, and the archive copy. | **Email templates** | No |
 | `EmailTemplate:{id}:{Subject\|Heading\|Body}` | A reworded notification email part. | **Email templates** | Yes |
-| `Cve:LastRun` | When CVE enrichment last ran (ISO 8601). | Written by `CveService` | No (bookkeeping) |
+| `Cve:LastRun` | When the last scheduled CVE enrichment that worked ran (ISO 8601). A failed run and a refresh by hand don't write it. | Written by `CveService` | No (bookkeeping) |
 | `Data:IndicatorsCanonical` | Marks a one-time pass over stored indicators as done (`DatabaseInitializer.CanonicalizeIndicatorsAsync`). | Written at start-up | No |
 | `Data:UrlHashesToFill` | Says older articles and links may still be without their address hash (`UrlHashFill`, filled by the "Hashing stored addresses" job); while it's there, triage's past coverage reads every recent address. | Written by the migration that added the hashes when there were addresses to fill; deleted by the job when it's done | No |
 | `Data:StarterSavedQueries`, `Data:StarterOutreachTemplates`, `Data:StarterPlaybooks` | Mark each library's starter set as offered, so it's added once, only to an empty library, and starters the team removes don't return (`DatabaseInitializer.SeedStarterLibrariesAsync`). | Written at start-up | No |

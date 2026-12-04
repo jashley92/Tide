@@ -275,7 +275,8 @@ focus back on **Rail**. It holds, for the slide on screen:
 
 A bar is pinned at the top of the rail, under its head, and never scrolls away: **Mark discussed** with its `D` and
 the slide's state ("Discussed" once it is) on an article's slide, and in a meeting **Lock to me** (on or off) and the
-count of hands up, which opens the list of hands. The rest of the rail scrolls under it.
+count of hands up, which opens the list of hands. The rest of the rail scrolls under it. One press of `D` is one tick:
+holding it down doesn't tick and untick the article, and a press while the last one is still saving does nothing.
 
 ![An article's slide with the presenter's rail docked beside it](../screenshots/doc-present-rail.png)
 
@@ -415,6 +416,10 @@ the meeting ends or they leave, their reads are refused. See [architecture/secur
 
 **End the meeting** (`Present.EndMeeting`, after an "End the meeting now?" confirmation in a `ConfirmDialog`) calls `BriefService.MarkPresentedAsync(briefId, heldAtUtc, carry)`. The brief page's Send step also has an End
 the meeting for a meeting held outside present mode (`DistributePanel.EndMeeting`, with the time it was held).
+
+The rail's *Not discussed* list, and what End carries, are the team edition's articles not ticked discussed, whichever
+edition is on screen (`Present.Carryable`). With the company-wide edition shown, an AMBER article that edition leaves
+out is still offered to carry, and End brings the wrap-up forward for it; the slide itself lists only what the room sees.
 
 What `MarkPresentedAsync` does, in one save:
 

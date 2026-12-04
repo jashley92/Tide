@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Data.Common;
 using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
@@ -9,6 +10,7 @@ using Tide.Application.Briefs;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Common;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -582,6 +584,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         source.LastPolledAtUtc = now;
         var fetch = await http.GetAsync(source.Url, new OutboundRequest(source.ETag, source.LastModified, UserAgent: UserAgents.For(source)), ct);
         PollResult result;
+        IReadOnlyList<FeedParser.KevEntry>? kevListed = null;
         if (fetch.Status == FetchStatus.NotModified)
         {
             result = new PollResult(0, 0, null);
@@ -595,7 +598,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             try
             {
                 using var ms = new MemoryStream(fetch.Content, writable: false);
-                var parsed = source.Kind == SourceKind.CisaKev ? FeedParser.KevItems(FeedParser.ParseKev(ms)) : FeedParser.ParseFeed(ms, source.Url);
+                if (source.Kind == SourceKind.CisaKev) kevListed = FeedParser.ParseKev(ms);
+                var parsed = kevListed is not null ? FeedParser.KevItems(kevListed) : FeedParser.ParseFeed(ms, source.Url);
                 var kept = parsed;
                 var sponsored = new List<SponsoredSkip>();
                 if (source.Kind == SourceKind.Feed)
@@ -611,7 +615,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                     })];
                     sponsoredLog?.Record(source.Id, sponsored);
                 }
-                var added = await StoreAsync(db, source.Id, kept, now, RetentionCutoff(now), ct);
+                var added = await StoreAsync(db, source.Id, kept, now, await StoreCutoffAsync(db, now, ct), ct);
                 source.ETag = fetch.ETag is { Length: <= MaxETag } etag ? etag : null;
                 source.LastModified = fetch.LastModified is { Length: <= MaxLastModified } since ? since : null;
                 result = new PollResult(added, parsed.Count, null) { FilteredOut = parsed.Count - kept.Count, Sponsored = sponsored.Count };
@@ -621,6 +625,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                 result = new PollResult(0, 0, ex.Message);
             }
         }
+        if (await SaveNewItemsAsync(db, ct) is var repeats and > 0) result = result with { New = result.New - repeats };
         if (result.Error is null)
         {
             source.LastSuccessAtUtc = now;
@@ -630,7 +635,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (fetch.Status != FetchStatus.NotModified) source.LastFilteredOut = result.FilteredOut;
         }
         else source.LastError = StoredError(SecretMask.Scrub(result.Error));
-        await db.SaveChangesAsync(ct);   // the new items
         var ok = result.Error is null;
         var fetched = ok && fetch.Status != FetchStatus.NotModified;
         await db.Sources.Where(s => s.Id == source.Id).ExecuteUpdateAsync(u =>
@@ -642,12 +646,61 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
                 u.SetProperty(s => s.LastFilteredOut, source.LastFilteredOut).SetProperty(s => s.ETag, source.ETag)
                     .SetProperty(s => s.LastModified, source.LastModified).SetProperty(s => s.SeenCategories, source.SeenCategories);
         }, ct);
+        if (ok && kevListed is not null) await MarkKevAsync(kevListed, ct);
         return result;
     }
 
+    // The CVEs of the items the KEV catalog sends are KEV-listed from the poll that brings them in: the chip, the KEV
+    // filter, the round-up and the P1 suggestion read the CVE records, which waited for the next CVE refresh (up to a
+    // day, or never with Cve:Enabled off). Only the listing is written; the refresh fills the rest, and checks the whole
+    // catalog. A record the refresh adds at the same moment wins: it says the same.
+    private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
+    {
+        var entries = FeedParser.NewestKev(listed).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
+        if (entries.Count == 0) return;
+        await using var db = await dbs.CreateAsync(ct);
+        var ids = entries.Keys.ToList();
+        var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
+        foreach (var e in entries.Values)
+        {
+            if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
+            CveService.MarkKev(r, e);
+        }
+        try { await db.SaveChangesAsync(ct); }
+        catch (DbUpdateException) { /* added by the CVE refresh meanwhile */ }
+    }
+
+    // Saves the new items. Another source polled at the same moment can store one of the same links between StoreAsync's
+    // read and this save, and the address hash is unique: that item is the other poll's, skipped here as a repeat, and
+    // the rest are saved rather than the whole poll failing. Returns how many were skipped.
+    private static async Task<int> SaveNewItemsAsync(IAppDbContext db, CancellationToken ct)
+    {
+        for (var repeats = 0; ; )
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return repeats;
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                var added = db.ChangeTracker.Entries<FeedItem>().Where(e => e.State == EntityState.Added).ToList();
+                var taken = await StoredHashesAsync(db, added.Select(e => e.Entity.UrlHash).ToList(), ct);
+                if (taken.Count == 0) throw;
+                var skipped = added.Where(e => taken.Contains(e.Entity.UrlHash)).ToList();
+                var skippedIds = skipped.Select(e => e.Entity.Id).ToHashSet();
+                foreach (var e in skipped) e.State = EntityState.Detached;
+                // An item flagged as like one skipped would point at a row that was never saved.
+                foreach (var e in added.Where(e => e.Entity.SimilarToId is { } like && skippedIds.Contains(like))) e.Entity.SimilarToId = null;
+                repeats += skipped.Count;
+            }
+        }
+    }
+
     // Adds the items not seen before (by canonical address), flagging ones whose title matches a recent item's. An item
-    // published before the retention cutoff isn't added: pruning forgets old items, and a feed still listing one (the KEV
-    // catalog lists a year or more) would otherwise bring it back as new, dismissals and all. An item dated after the
+    // published before the retention cutoff (or the last prune's, see StoreCutoffAsync) isn't added: pruning forgets old
+    // items, and a feed still listing one (the KEV catalog lists a year or more) would otherwise bring it back as new,
+    // dismissals and all. An item dated after the
     // fetch (a wrong year, a time zone read the wrong way, a post scheduled ahead) is dated when it was fetched: the inbox
     // is newest first, so a date in the future held it at the top of New until it was pruned, above everything that came
     // in after it, and the article promoted from it said it was published on a day still to come.
@@ -663,8 +716,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             .DistinctBy(x => x.Hash)
             .ToList();
         if (candidates.Count == 0) return 0;
-        var hashes = candidates.Select(c => c.Hash).ToList();
-        var seen = (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
+        var seen = await StoredHashesAsync(db, candidates.Select(c => c.Hash).ToList(), ct);
         var since = now - SimilarWindow;
         var recent = await db.FeedItems.AsNoTracking().Where(i => i.FetchedAtUtc >= since).Select(i => new { i.Id, i.TitleKey }).ToListAsync(ct);
         var keys = recent.Select(r => (r.Id, r.TitleKey)).ToList();
@@ -686,6 +738,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         }
         return added;
     }
+
+    // Which of these address hashes an item is already stored under.
+    private static async Task<HashSet<string>> StoredHashesAsync(IAppDbContext db, List<string> hashes, CancellationToken ct) =>
+        (await db.FeedItems.AsNoTracking().Where(i => hashes.Contains(i.UrlHash)).Select(i => i.UrlHash).ToListAsync(ct)).ToHashSet();
 
     // --- the inbox ------------------------------------------------------------------------------------------------
 
@@ -1854,8 +1910,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// database's limit on statement parameters and finishes.</summary>
     public async Task<int> PruneAsync(CancellationToken ct = default)
     {
-        var cutoff = RetentionCutoff(time.GetUtcNow());
+        var now = time.GetUtcNow();
+        var cutoff = RetentionCutoff(now);
         await using var db = await dbs.CreateAsync(ct);
+        await RecordPrunedBeforeAsync(db, cutoff, now, ct);
         var total = 0;
         var after = Guid.Empty;
         while (true)
@@ -1893,6 +1951,25 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
     private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));
+
+    /// <summary>The latest cutoff any prune has used: an item published before it may have been pruned already.</summary>
+    private const string PrunedBeforeKey = "Intake:PrunedBefore";
+
+    // What StoreAsync takes in: published since the retention cutoff and since the latest prune's. Raising the retention
+    // doesn't bring back what a prune already forgot (a feed like the KEV catalog still lists a year of it): it applies
+    // to items fetched from then on, as the cutoff moves past the last prune's.
+    private async Task<DateTimeOffset> StoreCutoffAsync(IAppDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var cutoff = RetentionCutoff(now);
+        return await SystemStamps.ReadAsync(db, PrunedBeforeKey, ct) is { } pruned && pruned > cutoff ? pruned : cutoff;
+    }
+
+    private static async Task RecordPrunedBeforeAsync(IAppDbContext db, DateTimeOffset cutoff, DateTimeOffset now, CancellationToken ct)
+    {
+        if (!await SystemStamps.WriteAsync(db, PrunedBeforeKey, cutoff, now, ct, onlyLater: true)) return;
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
+    }
 
     private void RequireAdmin()
     {

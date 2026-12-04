@@ -390,11 +390,13 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     }
 
     // The reminders' time on a business day (a daily digest's too), and the digest's day and time (a weekly one's).
+    // A weekly one stays due for the rest of its week (Monday to Sunday, the week its mark is kept for), so a digest
+    // day the server was down or standing by for sends it at the next poll.
     private bool IsDailyTime() =>
         clock.Days.IsWorkingDay(clock.Today) && TimeOnly.FromDateTime(clock.Now.DateTime) >= Parse(Options.ReminderTime, 8);
 
     private bool IsWeeklyTime() =>
-        clock.Now.DayOfWeek == Options.Digest.Day && TimeOnly.FromDateTime(clock.Now.DateTime) >= Parse(Options.Digest.Time, 8);
+        clock.Now.DateTime >= Rotation.RotationService.WeekStart(clock.Today).AddDays(Rotation.RotationService.DaysFromMonday(Options.Digest.Day)).ToDateTime(Parse(Options.Digest.Time, 8));
 
     private static TimeOnly Parse(string? text, int fallbackHour) =>
         TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(fallbackHour, 0);

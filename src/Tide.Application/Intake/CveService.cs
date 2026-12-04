@@ -6,6 +6,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -64,6 +65,10 @@ public sealed class CveRunLog
 
     /// <summary>When the run under way started; null when none is.</summary>
     public DateTimeOffset? StartedAtUtc { get; private set; }
+
+    /// <summary>When a scheduled run that failed is tried again (<see cref="CveService.RetryAfterFailure"/> on); null
+    /// when the last one worked. A restart forgets it, and the run is then due at once.</summary>
+    public DateTimeOffset? RetryAtUtc { get; set; }
 
     /// <summary>Starts a run unless one is under way: a refresh by hand and the scheduled one at the same moment each
     /// added the same new CVEs, and the second save failed on their keys. One process (ADR 0001), so held in memory.</summary>
@@ -186,16 +191,21 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     /// <summary>The longest one CVE.org lookup is counted as taking, for <see cref="LongestRun"/>.</summary>
     public static readonly TimeSpan SsvcLookup = TimeSpan.FromSeconds(30);
 
-    /// <summary>Runs enrichment if it's on and due. Returns the run, or null when nothing ran. <paramref name="started"/>
-    /// is told when a run starts.</summary>
+    /// <summary>How long after a scheduled run that failed (KEV, EPSS, NVD or CVE.org unreachable or unreadable) it's
+    /// tried again, rather than a whole <see cref="CveOptions.RefreshHours"/> later.</summary>
+    public static readonly TimeSpan RetryAfterFailure = TimeSpan.FromMinutes(15);
+
+    /// <summary>Runs enrichment if it's on and due: <see cref="CveOptions.RefreshHours"/> after the last full run that
+    /// worked, or <see cref="RetryAfterFailure"/> after one that failed. Returns the run, or null when nothing ran.
+    /// <paramref name="started"/> is told when a run starts.</summary>
     public async Task<CveRun?> EnrichDueAsync(Action<DateTimeOffset>? started = null, CancellationToken ct = default)
     {
         var o = options.CurrentValue;
         if (!o.Enabled) return null;
+        if (log.RetryAtUtc is { } retry && time.GetUtcNow() < retry) return null;
         await using (var db = await dbs.CreateAsync(ct))
         {
-            var last = await db.Settings.AsNoTracking().Where(s => s.Key == LastRunKey).Select(s => s.Value).FirstOrDefaultAsync(ct);
-            if (DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            if (await SystemStamps.ReadAsync(db, LastRunKey, ct) is { } at
                 && time.GetUtcNow() - at < TimeSpan.FromHours(Math.Max(1, o.RefreshHours)))
                 return null;
         }
@@ -206,8 +216,8 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     public const int ManualLookups = 5;
 
     /// <summary>An administrator refreshes the CVE data now (whether or not the schedule is on). NVD is limited to a few
-    /// lookups; the scheduled run does the rest. Null when a refresh is already running. Refused on a process standing
-    /// by under the job lease.</summary>
+    /// lookups; the scheduled run does the rest, and isn't put back by this one. Null when a refresh is already running.
+    /// Refused on a process standing by under the job lease.</summary>
     public async Task<CveRun?> EnrichNowAsync(CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can refresh the CVE data.");
@@ -221,8 +231,29 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         var at = time.GetUtcNow();
         if (!log.TryStart(at)) return null;
         started?.Invoke(at);
-        try { return await RunAsync(lookupCap, ct); }
+        // Only a full run sets when the next try is: one that failed or threw is tried again shortly, not every minute or
+        // a whole interval later; a capped refresh by hand leaves it as it was.
+        try
+        {
+            var run = await RunAsync(lookupCap, ct);
+            if (lookupCap is null) log.RetryAtUtc = run.Error is null ? null : run.AtUtc + RetryAfterFailure;
+            return run;
+        }
+        catch (Exception) when (lookupCap is null && !ct.IsCancellationRequested)
+        {
+            log.RetryAtUtc = time.GetUtcNow() + RetryAfterFailure;
+            throw;
+        }
         finally { log.Finished(); }
+    }
+
+    /// <summary>Marks a CVE record as on the KEV catalog, as that entry lists it: the refresh and a KEV poll both do.</summary>
+    internal static void MarkKev(CveRecord r, FeedParser.KevEntry e)
+    {
+        r.IsKev = true;
+        r.KevAddedDate = e.Added;
+        r.KevDueDate = e.Due;
+        r.KevRansomware = e.Ransomware;
     }
 
     private async Task<CveRun> RunAsync(int? lookupCap, CancellationToken ct)
@@ -246,7 +277,9 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             return r;
         }
 
-        // 1. KEV: the whole catalog, so any CVE that's on it says so.
+        // 1. KEV: the whole catalog, so any CVE that's on it says so, and every record, the run's new ones too, is marked
+        // checked once it's read. A record made while KEV can't be read isn't, so the outreach templates don't say "No".
+        var kevRead = false;
         var kevFetch = await http.GetAsync(o.KevUrl, null, ct);
         if (kevFetch is { Status: FetchStatus.Ok, Content: { } kevBytes })
         {
@@ -257,17 +290,14 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 foreach (var e in entries.Values)
                 {
                     var r = Record(e.CveId);
-                    r.IsKev = true;
-                    r.KevAddedDate = e.Added;
-                    r.KevDueDate = e.Due;
-                    r.KevRansomware = e.Ransomware;
+                    MarkKev(r, e);
                     r.Vendor ??= Trim(e.Vendor, 200);
                     r.Product ??= Trim(e.Product, 200);
                     r.Description ??= Trim(e.Description, 2000);
-                    r.KevCheckedAtUtc = now;
                     kev++;
                 }
                 foreach (var r in records.Values.Where(r => r.IsKev && !entries.ContainsKey(r.CveId))) r.IsKev = false;
+                kevRead = true;
             }
             catch (FormatException ex) { error ??= "KEV: " + ex.Message; }
         }
@@ -378,11 +408,11 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             catch (FormatException ex) { error ??= $"CVE.org ({id}): " + ex.Message; break; }
         }
 
-        var key = await db.Settings.FirstOrDefaultAsync(s => s.Key == LastRunKey, ct);
-        if (key is null) db.Settings.Add(key = new AppSetting { Key = LastRunKey });
-        key.Value = now.ToString("o", CultureInfo.InvariantCulture);
-        key.UpdatedAtUtc = now;
-        key.UpdatedBy = "system";
+        if (kevRead) foreach (var r in records.Values) r.KevCheckedAtUtc = now;
+
+        // Only a full run that worked sets when the next is due (EnrichAsync sets a failed one's retry). A capped refresh
+        // by hand leaves the schedule as it was, or doing one each morning kept the full run from ever coming round.
+        if (lookupCap is null && error is null) await SystemStamps.WriteAsync(db, LastRunKey, now, now, ct);
         await db.SaveChangesAsync(ct);
         return log.Last = new CveRun(now, kev, epss, nvd, error is null ? null : Trim(error, 300), ssvc);
     }
@@ -429,7 +459,7 @@ public static class CveParsers
         try
         {
             using var doc = JsonDocument.Parse(content, new JsonDocumentOptions { MaxDepth = 16 });
-            if (!doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new FormatException("There's no data list.");
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("data", out var data) || data.ValueKind != JsonValueKind.Array) throw new FormatException("There's no data list.");
             return data.EnumerateArray()
                 .Select(d => (Cve: Str(d, "cve"), Epss: Dec(d, "epss"), Pct: Dec(d, "percentile")))
                 .Where(x => x.Cve is not null && x.Epss is not null)

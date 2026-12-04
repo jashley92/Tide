@@ -269,6 +269,32 @@ public class DetectionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoAnalystsRaisingTheSameGapAtOnce_MakeOneAction_AndTheSecondRaiseIsRefused()
+    {
+        _db.Dispose();
+        _db = new TestDb(connectionPerContext: true);
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var team = await _db.Teams().AddAsync("Detection engineering", null, null);
+        await Briefed("Help desk calls", "T1621");
+
+        // The second analyst's raise starts as the first saves its action, and has a second to get as far as it can meanwhile.
+        Task<int>? second = null;
+        _db.BeforeSave = _ =>
+        {
+            _db.BeforeSave = null;
+            second = Task.Run(() => Detections().RaiseAsync("T1621", team));
+            second.Wait(TimeSpan.FromSeconds(1));
+        };
+        var first = await Detections().RaiseAsync("T1621", team);
+
+        await FluentActions.Awaiting(() => second!).Should().ThrowAsync<InvalidOperationException>().WithMessage($"A-{first} is already open for T1621.");
+        await using var ctx = _db.Context();
+        (await ctx.Actions.CountAsync()).Should().Be(1, "one open action per gap");
+        var raised = await ctx.Actions.SingleAsync();
+        (await ctx.DetectionGaps.SingleAsync()).ActionId.Should().Be(raised.Id, "the gap remembers the one it raised");
+    }
+
+    [Fact]
     public async Task RaisingAGap_ForATeamThatWarnsAtItsLimit_AsksWhy_AndGoesAheadWithTheReason()
     {
         var team = await _db.Teams().AddAsync("Detection engineering", null, null);

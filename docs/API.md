@@ -670,7 +670,7 @@ still open, if it takes `action.overdue`.
 | Event | When | `id` (also `X-Tide-Event-Id`) | `data` |
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
-| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day | `action.overdue:<action id>:<due date>` | An action |
+| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; one changed again while overdue is posted again, with the same `id` | `action.overdue:<action id>:<due date>` | An action |
 | `brief.sent` | One edition of a brief has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 

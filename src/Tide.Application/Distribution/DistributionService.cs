@@ -237,14 +237,19 @@ public sealed class DistributionService(
         send.EmailHtml = rendered.EmailHtml;
         send.WebHtml = rendered.WebHtml;
         var written = new List<Guid>();
-        var retry = false;
+        Task<BriefSend> Again() => retried
+            ? throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.")
+            : SendAsync(confirmed, withoutMeeting, retried: true, ct);
         await using (var db = await dbs.CreateAsync(ct))
         {
             // One real send of an edition at a time: refused while another is with the relay, and the brief's edit version
-            // moves in the same save, so of two analysts confirming at once only the first freezes; the second is refused.
-            var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == cut.Brief.Id, ct);
-            if (brief is null || brief.EditVersion != cut.Brief.EditVersion)
-                throw new InvalidOperationException("The brief changed since you confirmed. Check it again and confirm.");
+            // moves in the same save, so of two analysts confirming at once only the first freezes. When the brief moved
+            // since the cut was read, or moves as this freezes (another edition's send froze or finished, or a send or edit
+            // of this one), every check runs again once, so only a real conflict (this edition already going, or its
+            // content changed) refuses it.
+            var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == cut.Brief.Id, ct)
+                        ?? throw new InvalidOperationException("The brief changed since you confirmed. Check it again and confirm.");
+            if (brief.EditVersion != cut.Brief.EditVersion) return await Again();
             var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
             var sending = await db.BriefSends.AsNoTracking()
                 .Where(s => s.BriefId == brief.Id && s.Edition == confirmed.Edition && !s.IsTest && s.Status == SendStatus.Sending)
@@ -271,17 +276,12 @@ public sealed class DistributionService(
             }
             catch (Exception e)
             {
-                // Nothing was frozen, so the image copies are deleted. When the brief moved as this froze (another
-                // edition's send, or a send or edit of this one), every check runs again once, so only a real conflict
-                // (this edition already going, or its content changed) refuses it.
+                // Nothing was frozen, so the image copies are deleted.
                 foreach (var id in written) store.Delete(id);
                 if (e is not DbUpdateConcurrencyException) throw;
-                if (retried)
-                    throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.");
-                retry = true;
+                return await Again();
             }
         }
-        if (retry) return await SendAsync(confirmed, withoutMeeting, retried: true, ct);
 
         // Then send, and keep the outcome whatever happens (SendOutcome).
         var (status, error) = await SendOutcome.DeliverAsync(email, new OutgoingEmail(recipients, rendered.Subject, rendered.EmailHtml,

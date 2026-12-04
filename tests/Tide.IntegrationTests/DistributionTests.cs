@@ -298,6 +298,30 @@ public class DistributionTests : IDisposable
     }
 
     [Fact]
+    public async Task Send_WhenTheOtherEditionsSendLandsWhileThisOneIsChecked_StillGoes()
+    {
+        await Brief();
+        var svc = _db.Distribution();
+        var plan = await svc.PlanAsync(Day, Edition.Public);
+        // After this send read the edition and before it freezes, the team edition's send (or its recorded outcome)
+        // moves the brief's edit version: here, as this send reads its recipient list.
+        var raced = false;
+        _db.Commands.Before(sql => sql.Contains("\"Settings\"", StringComparison.Ordinal), () =>
+        {
+            raced = true;
+            using var other = _db.Context();
+            other.Briefs.Single().EditVersion = Guid.NewGuid();
+            other.SaveChanges();
+        });
+
+        var send = await svc.SendAsync(plan);
+
+        raced.Should().BeTrue();
+        send.Status.Should().Be(SendStatus.Sent, "nothing this confirmation showed changed, so it goes after checking again");
+        _db.Email.Sent.Should().ContainSingle();
+    }
+
+    [Fact]
     public async Task Send_WhenRecordingItsOutcomeFailsOnce_IsStillRecordedSent()
     {
         await Brief();

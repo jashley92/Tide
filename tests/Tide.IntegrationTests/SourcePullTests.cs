@@ -253,6 +253,28 @@ public class SourcePullTests : IDisposable
         _db.Polls.IsRunning(id).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task PullNow_AnotherSourcePolledAtOnce_StoringTheSameLink_SkipsItAsARepeat_AndKeepsTheRest()
+    {
+        var a = await Source("First news", "https://first.example.com/feed");
+        var b = await Source("Second news", "https://second.example.com/feed");
+        _db.Http.Set("https://first.example.com/feed", Rss("Shared", "Own"));
+        _db.Http.Set("https://second.example.com/feed", Rss("Shared"));
+        As(AppRole.Analyst);
+        // The first pull has read which links it has seen; before it saves, the second source's pull stores the shared one.
+        _db.Commands.Before(sql => sql.Contains("FROM \"FeedItems\"", StringComparison.Ordinal) && sql.Contains("\"TitleKey\"", StringComparison.Ordinal),
+            () => Task.Run(() => Intake().PullNowAsync(b)).GetAwaiter().GetResult().New.Should().Be(1));
+
+        var result = await Intake().PullNowAsync(a);
+
+        result.Should().Match<PollResult>(r => r.Error == null && r.New == 1);
+        (await Intake().PolledSourcesAsync()).Single(s => s.Id == a).Should().Match<PolledSource>(s => !s.Failing && s.LastError == null && s.LastNewItems == 1);
+        await using var ctx = _db.Context();
+        (await ctx.FeedItems.AsNoTracking().Select(i => new { i.SourceId, i.Title }).ToListAsync()).Should().BeEquivalentTo(
+            [new { SourceId = b, Title = "Shared" }, new { SourceId = a, Title = "Own" }]);
+        (await ctx.Sources.AsNoTracking().SingleAsync(s => s.Id == a)).ConsecutiveFailures.Should().Be(0);
+    }
+
     // --- the list and the tab's count ----------------------------------------------------------------------------
 
     [Fact]

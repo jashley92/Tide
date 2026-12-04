@@ -97,12 +97,21 @@ else
     private bool _parts, _failed, _missing;
     private TeamPeople? _people;
 
+    // The page's reads, counted, so one for a team or window it has moved on from is dropped.
+    private readonly ReadSequence _reads = new();
+
     protected override async Task OnParametersSetAsync()
     {
         _days = TeamScorecardService.WindowOrDefault(FilterValues.Number(DaysParam));
         _parts = FilterValues.Flag(PartsParam);
         (_people, _failed, _missing) = (null, false, false);
-        try { _people = await ScorecardSvc.PeopleAsync(TeamId, _days, _parts); }
+        var gone = _reads.Begin();
+        try
+        {
+            var people = await ScorecardSvc.PeopleAsync(TeamId, _days, _parts);
+            if (!gone()) _people = people;
+        }
+        catch (Exception) when (gone()) { }
         catch (KeyNotFoundException) { _missing = true; }
         catch (Exception ex)
         {

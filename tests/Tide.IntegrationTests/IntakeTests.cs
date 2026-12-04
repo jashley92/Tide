@@ -710,6 +710,33 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KevSource_AnItemFromTheCatalog_CountsAsKevListed_BeforeAnyCveRefresh()
+    {
+        var source = await Source(SourceKind.CisaKev, "https://kev.example.gov/kev.json");
+        _db.Http.Set("https://kev.example.gov/kev.json", """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0019","vendorProject":"Acme","product":"Router","vulnerabilityName":"Command injection","dateAdded":"2026-10-25","dueDate":"2026-11-15","knownRansomwareCampaignUse":"Known"},
+              {"cveID":"CVE-2026-0017","vendorProject":"Acme","product":"Switch","vulnerabilityName":"Auth bypass","dateAdded":"2026-10-24"}]}
+            """);
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0019", Description = "Known already, not yet as listed." });
+            await ctx.SaveChangesAsync();
+        }
+        var intake = _db.Intake();
+
+        (await intake.PollNowAsync(source)).New.Should().Be(2);
+
+        await using var db = _db.Context();
+        var records = await db.CveRecords.ToDictionaryAsync(c => c.CveId);
+        var known = records["CVE-2026-0019"];
+        (known.IsKev, known.KevAddedDate, known.KevDueDate, known.KevRansomware).Should().Be((true, new DateOnly(2026, 10, 25), new DateOnly(2026, 11, 15), true));
+        known.Description.Should().Be("Known already, not yet as listed.");
+        records["CVE-2026-0017"].IsKev.Should().BeTrue("a CVE nothing knew of yet is listed too");
+        (await intake.KevRoundupAsync(null)).Cves.Should().Equal("CVE-2026-0019", "CVE-2026-0017");
+    }
+
+    [Fact]
     public async Task KevSource_AnEntryListedTheDayOfAMeeting_AndFetchedAfterIt_CountsAsSinceTheLastBrief()
     {
         // The catalog gives only the day an entry was added. The meeting was held at 14:30Z; CISA listed CVE-2026-0021
@@ -1047,6 +1074,27 @@ public class IntakeServiceTests : IDisposable
 
         _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""", etag: "\"changed\"");
         (await _db.Intake(time: new TestClock(later)).PollNowAsync(source)).New.Should().Be(0, "it's older than the retention period");
+        (await _db.Intake().InboxAsync(new InboxFilter())).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Prune_ThenRetentionRaised_APrunedItemTheFeedStillLists_DoesntComeBackAsNew()
+    {
+        const string url = "https://kev.example.gov/kev.json";
+        var source = await Source(SourceKind.CisaKev, url);
+        _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""");
+        var added = new DateTimeOffset(2026, 3, 3, 12, 0, 0, TimeSpan.Zero);
+        var later = added.AddDays(100);   // past the 90-day retention
+
+        (await _db.Intake(time: new TestClock(added)).PollNowAsync(source)).New.Should().Be(1);
+        var item = (await _db.Intake(time: new TestClock(added)).InboxAsync(new InboxFilter())).Single().Item;
+        await _db.Intake().DismissAsync(item.Id, null);
+        (await _db.Intake(time: new TestClock(later)).PruneAsync()).Should().Be(1);
+
+        // An administrator raises Feed items kept to a year: the item is inside it now, but it was already forgotten.
+        _db.Http.Set(url, """{"vulnerabilities":[{"cveID":"CVE-2026-0007","dateAdded":"2026-03-02"}]}""", etag: "\"changed\"");
+        (await _db.Intake(new IntakeOptions { RetentionDays = 365 }, time: new TestClock(later.AddDays(1))).PollNowAsync(source))
+            .New.Should().Be(0, "it was pruned, and raising the retention doesn't bring it back");
         (await _db.Intake().InboxAsync(new InboxFilter())).Should().BeEmpty();
     }
 
@@ -1668,6 +1716,23 @@ public class CveAndStoryTests : IDisposable
         await analyst.Should().ThrowAsync<ForbiddenException>();
     }
 
+    [Fact]
+    public async Task Enrich_MarksEveryCveKevChecked_WhenTheCatalogIsRead_AndNoneWhenItCantBe()
+    {
+        await ArticleWithCve("CVE-2026-0008");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0008","epss":"0.02","percentile":"0.4"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+
+        (await _db.Cves(o).EnrichNowAsync())!.Error.Should().StartWith("KEV:");
+        var r = (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"];
+        (r.IsKev, r.KevCheckedAtUtc).Should().Be((false, (DateTimeOffset?)null), "EPSS made the record, but KEV wasn't read for it");
+
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        await _db.Cves(o).EnrichNowAsync();
+        (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"].KevCheckedAtUtc.Should().NotBeNull("the whole catalog was read, and it isn't on it");
+    }
+
     // NVD's API is slow (8 to 15 seconds a request) and now and then answers 503: a timeout, a 5xx or a 429 is tried
     // again, twice, after 10 and then 30 seconds, before the NVD part stops for the run.
     private const string NvdAnswer = """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0007","descriptions":[{"lang":"en","value":"Slow."}]}}]}""";
@@ -1835,6 +1900,62 @@ public class CveAndStoryTests : IDisposable
         o.MaxSsvcPerRun = 100;
         (await _db.Cves(o).EnrichNowAsync())!.Ssvc.Should().Be(CveService.ManualLookups, "of the six still to read");
         CveOrgRequests(o).Should().Be(CveService.ManualLookups);
+    }
+
+    [Fact]
+    public async Task Enrich_ARunThatFailed_IsTriedAgainAfterAShortWait_NotADayLater()
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };   // KEV isn't answering
+        _db.Http.Set(o.EpssUrl, """{"data":[]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying(null));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+
+        (await _db.Cves(o, clock).EnrichDueAsync())!.Error.Should().StartWith("KEV:");
+        clock.Now += TimeSpan.FromMinutes(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().BeNull("it isn't tried every minute");
+
+        clock.Now += TimeSpan.FromHours(1);
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        var retried = await _db.Cves(o, clock).EnrichDueAsync();
+        retried.Should().NotBeNull("a failed run is tried again within the hour");
+        retried!.Error.Should().BeNull();
+        clock.Now += TimeSpan.FromHours(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().BeNull("once it worked, the next waits RefreshHours");
+    }
+
+    [Fact]
+    public async Task Enrich_ARefreshByHand_LeavesTheScheduledRunWhenItWasDue()
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().NotBeNull();
+
+        clock.Now += TimeSpan.FromHours(23);
+        (await _db.Cves(o, clock).EnrichNowAsync()).Should().NotBeNull();
+
+        clock.Now += TimeSpan.FromHours(1) + TimeSpan.FromMinutes(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().NotBeNull("the capped refresh by hand isn't the full run");
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"catalog\"")]
+    public async Task Enrich_AKevAnswerThatIsntAnObject_IsReported_AndTheOthersStillRun(string kev)
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, kev);
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0003","epss":"0.6","percentile":"0.97"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().StartWith("KEV:");
+        run.Epss.Should().Be(1);
     }
 
     [Fact]

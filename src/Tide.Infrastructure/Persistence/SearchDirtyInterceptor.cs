@@ -90,6 +90,9 @@ public sealed class SearchDirtyInterceptor : SaveChangesInterceptor
             {
                 row.Dirty = true;
                 row.Stamp = Guid.NewGuid();
+                // Written even when it was already marked as read: the rebuild may clear the mark between that read and
+                // this save, and a save that wrote only the stamp would leave the row unmarked with the old text.
+                ctx.Entry(row).Property(r => r.Dirty).IsModified = true;
             }
             else rows.Add(new ArticleSearchRow { ArticleId = id, Dirty = true, Stamp = Guid.NewGuid() });
         }

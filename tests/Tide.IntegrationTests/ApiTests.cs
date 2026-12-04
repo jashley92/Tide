@@ -104,6 +104,28 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnOutcomeOfNoHits_IsIgnoredForAnOpenStatus_ThoughTheSweepsQueriesAreUnrunOrFoundHits()
+    {
+        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
+        var unrun = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the loader's hashes", TeamId = team, Kind = ActionKind.IocSweep });
+        var hits = await _db.Actions().CreateAsync(new ActionForm { Title = "Hunt for the beacon", TeamId = team, Kind = ActionKind.ThreatHunt });
+        await using (var ctx = _db.Context())
+        {
+            var ids = await ctx.Actions.Where(a => a.Number == unrun || a.Number == hits).ToDictionaryAsync(a => a.Number, a => a.Id);
+            ctx.HuntQueries.AddRange(Hunt(ids[unrun], HuntResult.NotRun), Hunt(ids[hits], HuntResult.Hits));
+            await ctx.SaveChangesAsync();
+        }
+
+        (await _db.Api().UpdateActionAsync(unrun, new ApiActionUpdate("InProgress", "NoHits", "started sweep"), null))!
+            .Status.Should().Be("InProgress", "the outcome is ignored for an open status");
+        (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Blocked", "NoHits", null), null))!.Status.Should().Be("Blocked");
+        (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Open", "NoHits", null), null))!.Outcome.Should().BeNull();
+    }
+
+    private static HuntQuery Hunt(Guid action, HuntResult result) =>
+        new() { ActionId = action, Dialect = "xql", Text = "dataset = x", GeneratedText = "dataset = x", CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = "x", Result = result };
+
+    [Fact]
     public async Task AStatusTheActionAlreadyHas_WithNoNote_ChangesNothing_AndAnOpenEditStillSaves()
     {
         var team = await _db.Teams().AddAsync("Network", null, null);
@@ -1222,6 +1244,32 @@ public class WebhookDeliveryTests : IDisposable
         await _db.Actions().CreateAsync(new ActionForm { Title = "Later", TeamId = team, DueDate = _db.Clock.Today.AddDays(-1) });
 
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(2);
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnActionThatBecameOverdueYesterday_LongPastItsDueDate_IsPostedOnce_ButOneLongOverdueAndUntouchedIsnt(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var reopened = await _db.Actions().CreateAsync(new ActionForm { Title = "Reopened yesterday", TeamId = team, DueDate = today.AddDays(-20) });
+        var untouched = await _db.Actions().CreateAsync(new ActionForm { Title = "Overdue for weeks", TeamId = team, DueDate = today.AddDays(-20) });
+        // The last pass covered the day before yesterday. One action was reopened (or had its due date moved back) yesterday,
+        // weeks past its due date; the other has sat overdue, unchanged, since long before.
+        var yesterday = _db.Clock.StartOfDay(today.AddDays(-1)).AddHours(9);
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
+            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+            await ctx.Actions.Where(a => a.Number == untouched).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo));
+        }
+
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(1);
+        JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32().Should().Be(reopened);
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
     }
 }

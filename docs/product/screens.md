@@ -1190,7 +1190,7 @@ their tabs. The command palette (`Ctrl+K`) still finds each tab by its name and 
 "checklist", "card colour"). Everyone who reads actions opens the Library.
 
 One **Search the whole library** box sits on the tab row (kept in the address, `?q=`), and each tab shows how many
-entries match; it searches only the tabs you may open. Each tab's New button is in the page's header.
+entries match the words in the box, as you type and once it's cleared; it searches only the tabs you may open. Each tab's New button is in the page's header.
 
 The first three tabs work the same way. On the left is the list, 20 entries to a page with the page in the address:
 each entry's name, what it's for in one line, its kind (a query's language, a template's TLP ceiling, the kind of

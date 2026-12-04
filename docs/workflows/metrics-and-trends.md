@@ -115,7 +115,8 @@ and date, so reading a file twice changes nothing.
 
 **Per row** (`MetricImportService.ApplyAsync`), a row is skipped, with its reason recorded, when:
 
-- the date isn't `yyyy-MM-dd`, is a weekend, or hasn't happened yet;
+- the date isn't `yyyy-MM-dd`, is a weekend, or is after the current brief day (on a weekend or holiday, the next
+  working day's numbers are taken, as on the Metrics page);
 - no metric has the key, or it's retired;
 - the value is blank or isn't a number TIDE can keep, or the note is longer than 300 characters;
 - the day's brief has been sent;
@@ -263,7 +264,9 @@ changed most (`PeriodReport.Highlights`); it isn't printed or exported.
 Each section has the team's **assessment**: what the numbers mean, in words. It's saved with its period and section
 (`ReportService.SaveAssessmentAsync`, the `ReportAssessments` table), so next quarter's report can look back at this
 one's, with a TLP of its own (a judgement may name the team's own gaps; AMBER unless changed) and an "Edited by Pat,
-Nov 3" line under it. Opening a period loads its assessments; each is saved with its own **Save assessment** button, as
+Nov 3" line under it. Opening a period loads its numbers and assessments; when *Earlier* or *Later* is clicked again
+before they arrive, the page drops the period it moved on from (`ReadSequence`), so it never shows one period's numbers
+or assessments under another's heading. Each assessment is saved with its own **Save assessment** button, as
 the brief's opening note is, and clearing the text and saving removes it. Leaving with an unsaved assessment asks first.
 
 - **Stale edits.** A save is checked against the assessment the box was filled from (`EditVersion`): if a colleague

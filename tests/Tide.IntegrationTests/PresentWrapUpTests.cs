@@ -147,6 +147,48 @@ public class PresentWrapUpTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task EndingFromTheCompanyWideEdition_OffersToCarryTheTeamOnlyArticles_AndCarriesTheOneTicked()
+    {
+        var day = DaysBack(37);
+        Guid clear, amber, ticked;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            var briefs = scope.ServiceProvider.GetRequiredService<BriefService>();
+            var brief = await briefs.GetOrStartAsync(day);
+            clear = await articles.CreateAsync("Wrap shown to all 37", "Vendor", null, TlpLevel.Clear);
+            amber = await articles.CreateAsync("Wrap team only 37", "Vendor", null, TlpLevel.Amber);
+            ticked = await articles.CreateAsync("Wrap team only, ticked 37", "Vendor", null, TlpLevel.Amber);
+            foreach (var id in new[] { clear, amber, ticked }) await briefs.AddArticleAsync(brief.Id, id);
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            await db.BriefItems.Where(i => i.BriefId == brief.Id && i.ArticleId == clear).ExecuteUpdateAsync(u => u.SetProperty(i => i.Discussed, true));
+        }
+        await using var pat = await Open(app, day);
+        // Ticked to carry on the team edition, then the company-wide one put on screen.
+        await pat.Click(p => p.OnPresentKey("last"));
+        await Do(pat, p => p.Carry(ticked, true));
+        await Do(pat, p => p.SetEdition(new ChangeEventArgs { Value = Edition.Public.ToString() }));
+        await pat.Click(p => p.OnPresentKey("last"));
+
+        var html = await pat.Html();
+        var at = html.IndexOf("<aside id=\"present-rail\"", StringComparison.Ordinal);
+        at.Should().BeGreaterThan(0);
+        var rail = System.Net.WebUtility.HtmlDecode(html[at..html.IndexOf("</aside>", at, StringComparison.Ordinal)]);
+        rail.Should().Contain("Not discussed (2)").And.Contain("Wrap team only 37").And.Contain($"id=\"carry-{amber}\"")
+            .And.Contain($"id=\"carry-{ticked}\"", "every article on the brief can be carried, whichever edition is on screen");
+        Lists(html).Should().NotContain("Wrap team only", "the room's slide stays the company-wide cut");
+
+        await Do(pat, p => p.EndMeeting());
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            (await articles.GetAsync(ticked))!.Status.Should().NotBe(ArticleStatus.Presented, "it was ticked to carry on");
+            (await articles.GetAsync(amber))!.Status.Should().Be(ArticleStatus.Presented);
+            (await articles.GetAsync(clear))!.Status.Should().Be(ArticleStatus.Presented);
+        }
+    }
+
+    [Fact]
     public async Task TheOpenActionsSlide_SaysHowLongEachHasWaited_AndOneThingToDo()
     {
         var day = DaysBack(35);

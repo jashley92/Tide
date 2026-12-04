@@ -121,7 +121,7 @@ public sealed class SystemDiagnostics(
         var history = database.Reachable ? await HistoryAsync(ct) : JobRunHistory.None;
         var connection = new ConnectionInfo(presenceCircuit.Transport, transportCounts.Snapshot());
         var signIn = new SignInInfo(signIns.For(user.UserId), signIns.Snapshot(), signIns.NtlmHosts(),
-            $"{System.Environment.UserDomainName}\\{System.Environment.MachineName}$");
+            ComputerAccount(System.Environment.MachineName, JoinedDomain()));
         var checks = Checks(database, mail, storage, sources);
         var connectionChecks = ConnectionChecks(connection).ToList();
         checks.InsertRange(1, connectionChecks);
@@ -159,6 +159,39 @@ public sealed class SystemDiagnostics(
         var hosts = signIn.NtlmHosts.Count == 0 ? "" : $" (opened at {string.Join(", ", signIn.NtlmHosts.Take(3))})";
         yield return new("Everyone's sign-ins", CheckLevel.Attention,
             $"{signIn.Ntlm} of {signIn.People} people since the app started signed in with NTLM{hosts}. {signIn.Fix(signIn.NtlmHosts.Count > 0 ? signIn.NtlmHosts[0] : yours?.Host)}");
+    }
+
+    /// <summary>
+    /// This server's computer account as setspn takes it (DOMAIN\NAME$), in the domain the server is joined to: not the
+    /// process's own, which is IIS APPPOOL under ApplicationPoolIdentity and NT AUTHORITY under NetworkService.
+    /// </summary>
+    internal static string ComputerAccount(string machine, string? joinedDomain) =>
+        string.IsNullOrWhiteSpace(joinedDomain) ? $"{machine}$" : $"{joinedDomain}\\{machine}$";
+
+    /// <summary>The NetBIOS name of the domain this server is joined to, or null in a workgroup or off Windows.</summary>
+    private static string? JoinedDomain()
+    {
+        if (!OperatingSystem.IsWindows()) return null;
+        try
+        {
+            if (NativeMethods.NetGetJoinInformation(null, out var name, out var status) != 0) return null;
+            try { return status == NativeMethods.NetSetupDomainName ? Marshal.PtrToStringUni(name) : null; }
+            finally { _ = NativeMethods.NetApiBufferFree(name); }
+        }
+        catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException) { return null; }
+    }
+
+    private static class NativeMethods
+    {
+        internal const int NetSetupDomainName = 3;
+
+        [DllImport("netapi32.dll", CharSet = CharSet.Unicode)]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int NetGetJoinInformation(string? server, out IntPtr name, out int status);
+
+        [DllImport("netapi32.dll")]
+        [DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
+        internal static extern int NetApiBufferFree(IntPtr buffer);
     }
 
     private static string At(string? host) => string.IsNullOrWhiteSpace(host) ? "" : $" at {host}";

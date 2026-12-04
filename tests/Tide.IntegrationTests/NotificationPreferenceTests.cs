@@ -421,6 +421,29 @@ public class NotificationPreferenceTests : IDisposable
     }
 
     [Fact]
+    public async Task WeeklyDigests_MissedOnTheDigestDay_GoLaterThatWeek_ButNotBeforeTheDayNextWeek()
+    {
+        await Person(Robin, "robin@example.org");
+        var team = await TeamWith("defense@example.org", Robin);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, DueDate = new DateOnly(2026, 10, 27), AssigneeId = Robin, AssigneeName = "robin" });
+        await Choose(Robin, NotifyDigest, Weekly);
+        var options = new ReminderOptions { Digest = { Enabled = true, Day = DayOfWeek.Monday, Time = "08:00" } };
+
+        // Down all Monday: Tuesday's first poll sends what Monday's would have.
+        await _db.Reminders(options, At(27)).RunDueAsync();
+        _db.Email.Sent.Should().Contain(m => m.To.SequenceEqual(new[] { "defense@example.org" }) && m.Subject.Contains("week of"));
+        _db.Email.Sent.Should().Contain(m => m.Subject == "TIDE: your actions, the week of October 26");
+        _db.Email.Sent.Should().HaveCount(2);
+
+        await _db.Reminders(options, At(29)).RunDueAsync();
+        _db.Email.Sent.Should().HaveCount(2, "each went once this week");
+
+        // The next Monday at 06:00, before the digest's time.
+        await _db.Reminders(options, new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 11, 0, 0, TimeSpan.Zero)))).RunDueAsync();
+        _db.Email.Sent.Should().HaveCount(2, "next week's aren't due until Monday 08:00");
+    }
+
+    [Fact]
     public async Task PersonalDigest_NotOffered_GoesToNoOne_AndNotToSomeoneWhoLostSightOfActions()
     {
         await Person(Robin, "robin@example.org");

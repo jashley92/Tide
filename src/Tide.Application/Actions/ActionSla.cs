@@ -102,6 +102,13 @@ public static class ActionSla
         return d;
     }
 
+    /// <summary>
+    /// The last day an action due counts as due this week: the day before the next week's first business day, so a due
+    /// date on the weekend or a holiday after <see cref="EndOfBusinessWeek"/> is this week's, as it must be done by then.
+    /// </summary>
+    public static DateOnly EndOfThisWeek(DateOnly today, WorkingDays? workingDays = null) =>
+        (workingDays ?? WorkingDays.Weekdays).Next(EndOfBusinessWeek(today, workingDays)).AddDays(-1);
+
     /// <summary>How many days past <paramref name="due"/> <paramref name="today"/> is (calendar days, as people say "3 days
     /// late"); 0 when it isn't past, or either is unknown.</summary>
     public static int DaysLate(DateOnly? due, DateOnly? today) =>
@@ -122,7 +129,7 @@ public static class ActionSla
     public static ActionUrgency UrgencyOf(ActionStatus status, DateOnly? due, DateOnly today, WorkingDays? workingDays = null)
     {
         if (status == ActionStatus.Blocked) return ActionUrgency.Blocked;
-        if (due is not { } d || d > EndOfBusinessWeek(today, workingDays)) return ActionUrgency.Later;
+        if (due is not { } d || d > EndOfThisWeek(today, workingDays)) return ActionUrgency.Later;
         if (d < today) return ActionUrgency.Overdue;
         return d == today ? ActionUrgency.DueToday : ActionUrgency.ThisWeek;
     }

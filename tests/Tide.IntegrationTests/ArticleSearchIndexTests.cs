@@ -182,6 +182,36 @@ public class ArticleSearchIndexTests
         await using (var ctx = db.Context()) (await ArticleSearchIndex.LeftAsync(ctx)).Should().Be(0, "the rebuild did land mid-search");
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task An_edit_saved_while_the_rebuild_clears_its_mark_stays_marked(string provider)
+    {
+        using var db = new TestDb(provider: provider);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        var article = new Article { Title = "Wombat sighting", Bluf = "Summary.", AuthorId = "x", AuthorName = "X" };
+        await using (var ctx = db.Context())
+        {
+            ctx.Articles.Add(article);
+            await ctx.SaveChangesAsync();
+        }
+        // The row is still marked from the first save (an autosave the rebuild hasn't reached). The next autosave reads it
+        // marked, and the rebuild clears the mark, with the old text, between that read and the save's write.
+        db.Commands.Before(sql => sql.Contains("UPDATE", StringComparison.Ordinal) && sql.Contains("ArticleSearch", StringComparison.Ordinal), () =>
+        {
+            using var ctx = db.PlainContext();
+            ArticleSearchIndex.RebuildAsync(ctx).GetAwaiter().GetResult();
+        });
+        await using (var ctx = db.Context())
+        {
+            (await ctx.Articles.SingleAsync(a => a.Id == article.Id)).Title = "Wombat sighting numbat";
+            await ctx.SaveChangesAsync();
+        }
+
+        await using (var ctx = db.Context())
+            (await ctx.ArticleSearch.AsNoTracking().SingleAsync(r => r.ArticleId == article.Id)).Dirty.Should().BeTrue("the save came after the text was built");
+        (await new SearchService(db, db.User).SearchAsync("numbat")).Articles.Items.Should().ContainSingle(h => h.Id == article.Id);
+    }
+
     private static async Task BuildAllAsync(TestDb db)
     {
         while (true)

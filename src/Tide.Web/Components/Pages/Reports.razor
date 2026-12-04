@@ -151,6 +151,7 @@ else
     // The period's topic, read on the publisher's thread by the live filter.
     private volatile string _topic = "";
     private LiveChanges? _live;
+    private readonly ReadSequence _reads = new();
 
     protected override void OnInitialized()
     {
@@ -176,12 +177,19 @@ else
         _period = period;
         _topic = ChangeFeed.Report(period.Key);
         (_report, _failed) = (null, false);
+        // Earlier clicked twice quickly: the period it moved on from may finish reading last, and is dropped.
+        var gone = _reads.Begin();
         try
         {
-            _report = await ReportSvc.BuildAsync(_period);
-            Absorb(await ReportSvc.AssessmentsAsync(_period), who: null);
+            var report = await ReportSvc.BuildAsync(period);
+            if (gone()) return;
+            _report = report;
+            var assessments = await ReportSvc.AssessmentsAsync(period);
+            if (gone()) return;
+            Absorb(assessments, who: null);
             if (_canAssess) _draftBlocked = await Drafts.ReportBlockedAsync();
         }
+        catch (Exception) when (gone()) { }
         catch (Exception ex)
         {
             _failed = true;
@@ -226,7 +234,10 @@ else
     {
         if (_busy || _report is null) return;   // this page's own save is under way, and reads theirs with it
         var who = LiveChanges.Who(changes);
-        if (Absorb(await ReportSvc.AssessmentsAsync(_period), who)) Toasts.Tell($"{who} updated this report's assessments.");
+        var period = _period;
+        var fresh = await ReportSvc.AssessmentsAsync(period);
+        if (period != _period) return;   // the page moved to another period meanwhile, which reads its own
+        if (Absorb(fresh, who)) Toasts.Tell($"{who} updated this report's assessments.");
         StateHasChanged();
     }
 

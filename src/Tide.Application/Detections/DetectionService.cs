@@ -379,22 +379,23 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
         about.Append("\n\n");
         foreach (var (_, title) in articles.Take(5)) about.Append("- ").Append(title).Append('\n');
         about.Append("\nAdd or tag a rule for it, then close this action. Coverage shows it as covered after the next rule import.");
-        var number = await actions.CreateAsync(new ActionForm
+        // The gap is checked again and linked in the save that adds the action, one create at a time: of two raises of it
+        // at once, the second sees the first's open action and is refused, so it raises no second action.
+        return await actions.CreateAsync(new ActionForm
         {
             Title = Clip($"Detection gap: {name}", ActionItem.MaxTitle), Description = about.ToString(), Kind = ActionKind.ConfigChange,
             Priority = row.Watched.Count > 0 ? Priority.P2 : Priority.P3, TeamId = teamId, ArticleId = articles.Count > 0 ? articles[0].Id : null,
             OverLimitReason = overLimitReason,
-        }, ct);
-        await using (var db = await dbs.CreateAsync(ct))
+        }, async (db, action) =>
         {
-            var actionId = await db.Actions.Where(a => a.Number == number).Select(a => a.Id).FirstAsync(ct);
             // The technique's gap row, even one whose action was deleted (its key is the technique): it takes the new action.
             var gap = await db.DetectionGaps.IgnoreQueryFilters([ActionItem.DeletedFilter]).FirstOrDefaultAsync(g => g.TechniqueId == row.TechniqueId, ct);
             if (gap is null) db.DetectionGaps.Add(gap = new DetectionGap { TechniqueId = row.TechniqueId });
-            (gap.ActionId, gap.RaisedAtUtc) = (actionId, time.GetUtcNow());
-            await db.SaveChangesAsync(ct);
-        }
-        return number;
+            else if (await db.Actions.AsNoTracking().Where(a => a.Id == gap.ActionId).Select(a => new { a.Number, a.Status }).FirstOrDefaultAsync(ct) is { } open
+                     && !ActionItem.IsClosedStatus(open.Status))
+                throw new InvalidOperationException($"A-{open.Number} is already open for {id}.");
+            (gap.ActionId, gap.RaisedAtUtc) = (action.Id, time.GetUtcNow());
+        }, ct);
     }
 
     // --- helpers ------------------------------------------------------------------------------------------------

@@ -221,15 +221,21 @@ else
         await Load();
     }
 
+    // The page's reads, counted, so one it has moved on from (another analyst, Everyone, Week or Month) is dropped.
+    private readonly ReadSequence _reads = new();
+
     // Reads the report. After an excuse or its undo the one on screen stays until the new one is in, so nothing jumps.
     private async Task Load()
     {
+        var gone = _reads.Begin();
         (_refused, _failed) = (null, false);
         try
         {
-            _report = await TimelinessSvc.BuildAsync(_by, _who);
-            _posting = _report.Days.Any(d => d.PostBy is not null);
+            var report = await TimelinessSvc.BuildAsync(_by, _who);
+            if (gone()) return;
+            (_report, _posting) = (report, report.Days.Any(d => d.PostBy is not null));
         }
+        catch (Exception) when (gone()) { }
         catch (ForbiddenException ex) { _refused = ex.Message; }
         catch (Exception ex)
         {
