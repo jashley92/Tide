@@ -138,13 +138,22 @@ else
         _filters = [_partsFilter with { Values = FilterValues.Of(_parts) }, _externalFilter with { Values = FilterValues.Of(_external) }];
         _card = null;
         _failed = false;
-        try { _card = await ScorecardSvc.BuildAsync(_days, _parts, _external); }
+        var gone = _reads.Begin();
+        try
+        {
+            var card = await ScorecardSvc.BuildAsync(_days, _parts, _external);
+            if (!gone()) _card = card;
+        }
+        catch (Exception) when (gone()) { }
         catch (Exception ex)
         {
             _failed = true;
             Toasts.Error(UserFacingError.For(ex));
         }
     }
+
+    // The page's builds, counted, so one for a window or filters it has moved on from is dropped.
+    private readonly ReadSequence _reads = new();
 
     /// <summary>This page's address for a window and filters: only what isn't the default is in it.</summary>
     internal static string Href(int days, bool parts, bool external) =>
