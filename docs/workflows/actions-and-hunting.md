@@ -565,7 +565,9 @@ The steps are copied, so a later edit doesn't change actions already started.
 The administrators' card rules, read-only, for everyone with `ReadActions` (`BoardRulesPage`, the Library's Board rules tab at
 `/library/board-rules`, linked from the Actions page): each rule turned on, in order, with its label in its colour,
 what it matches (`ActionRules.Describe`), the colour's name and whether it's offered as a filter. Administrators keep
-them on Administration › Card rules.
+them on Administration › Card rules. Saving a rule there changes only what was changed in its editor, so another
+administrator's change to the rest of it stands; a save that would undo a change they made since the editor opened, or
+that edits a rule they've deleted since, is refused (`CardRuleService.SaveAsync`) rather than putting it back.
 
 ## Trying a library entry on an action
 
