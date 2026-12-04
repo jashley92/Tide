@@ -202,7 +202,9 @@ so each is checked as it's saved:
 - **A template's copies** (`SaveCopiesAsync`): *Always copy (CC)*, seen by every recipient, and *Always blind-copy
   (BCC)*, seen by none, up to 5 addresses each, each a real address and each once. Every email made from the template
   carries them, one copy per email (a reminder run sends one per person or team, so a copy gets one each). An address
-  already on the email isn't added again.
+  already on the email isn't added again. Saving saves only the list changed on the page, so a colleague's change to
+  the other stands; a list changed here that someone else has changed since the page loaded is refused
+  (`StaleEditException`) rather than written over theirs.
 - **Blind only to people outside TIDE.** The *External team reminder* and *Escalation contact* templates go to
   addresses outside TIDE's users: a CC is refused there, and anything saved as one is sent blind, so an outside
   contact never sees an internal address.
