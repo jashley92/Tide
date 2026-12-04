@@ -388,6 +388,20 @@ public class ViewerVisitorRoleTests : IDisposable
     }
 
     [Fact]
+    public async Task AVisitorPresenting_ReadsNothingThroughTheirOwnSeat_NotEvenTheActionTheyOpened()
+    {
+        var s = await Seed();
+        As(AppRole.Visitor);
+        // An analyst demoted to Visitor mid-meeting, whose page still presents: their seat says they're presenting.
+        var seat = _meetings.Start(Day, s.Brief, _db.User.UserId, _db.User.DisplayName, "c-visitor", Guid.NewGuid(), 0);
+        _meetings.Open(seat, s.Action);
+
+        MeetingAccess.Seats(_db.User, _meetings).Should().BeEmpty("a seat they present from lets them read nothing");
+        await Refused(() => _db.Actions().GetAsync(s.Action));
+        await Refused(() => _db.Briefs().GetAsync(Day));
+    }
+
+    [Fact]
     public void MeetingAccess_IsNothingForTheTeam_OrForAnyoneWithoutASeat()
     {
         var analyst = new FakeUser(AppRole.Analyst);

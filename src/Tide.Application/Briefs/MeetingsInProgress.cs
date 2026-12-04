@@ -88,9 +88,13 @@ public static class MeetingAccess
     /// <summary>Whether <paramref name="user"/> sees the team's content only from a seat in a live meeting.</summary>
     public static bool MeetingOnly(ICurrentUser user) => user.Has(Permission.JoinMeetings) && !user.Has(Permission.ReadTeamEdition);
 
-    /// <summary>The live meetings a meeting-only user is seated in now; none for anyone else.</summary>
+    /// <summary>
+    /// The live meetings a meeting-only user is seated in now; none for anyone else. A seat they present from isn't one:
+    /// someone whose access went down to Visitor mid-meeting, with the meeting still theirs, would otherwise read any
+    /// action by opening it for the room.
+    /// </summary>
     public static IReadOnlyList<SeatedMeeting> Seats(ICurrentUser user, IMeetingsInProgress? meetings) =>
-        meetings is null || !MeetingOnly(user) || !user.IsAuthenticated ? [] : meetings.SeatedIn(user.UserId);
+        meetings is null || !MeetingOnly(user) || !user.IsAuthenticated ? [] : [.. meetings.SeatedIn(user.UserId).Where(s => !s.Presenting)];
 
     /// <summary><paramref name="user"/>'s seat in the live meeting of brief <paramref name="briefId"/>, whatever their
     /// role, or null. Callers decide what a seat lets them do.</summary>
