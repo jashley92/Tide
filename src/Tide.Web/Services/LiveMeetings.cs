@@ -557,8 +557,24 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
 
     // The presenter has been gone for the grace period, or is there but may no longer present (no grace: they aren't
     // coming back to it).
-    private bool CanTakeOver(Meeting m) => !PresenterHere(m)
-        && (m.PresenterGoneAtUtc is { } gone && _time.GetUtcNow() - gone >= Grace || Here(m).Any(s => s.UserId == m.PresenterId));
+    private bool CanTakeOver(Meeting m) => CanTakeOver(m, Presence(m));
+
+    private bool CanTakeOver(Meeting m, (bool Presents, bool Seated) presenter) => !presenter.Presents
+        && (m.PresenterGoneAtUtc is { } gone && _time.GetUtcNow() - gone >= Grace || presenter.Seated);
+
+    // In one pass over the seats here: whether the presenter is there and may still present (PresenterHere), and whether
+    // they're there at all. Each seat's CanPresent is asked at most once.
+    private static (bool Presents, bool Seated) Presence(Meeting m)
+    {
+        var seated = false;
+        foreach (var s in Here(m))
+        {
+            if (s.UserId != m.PresenterId) continue;
+            seated = true;
+            if (s.CanPresent) return (true, true);
+        }
+        return (false, seated);
+    }
 
     private LiveMeetingView View(Meeting m)
     {
@@ -571,8 +587,9 @@ public sealed class LiveMeetings : IDisposable, Tide.Application.Briefs.IMeeting
             })
             .OrderBy(p => p.UserId != m.PresenterId).ThenBy(p => p.Name, StringComparer.CurrentCulture)
             .ToList();
+        var presenter = Presence(m);
         return new LiveMeetingView(m.Day, m.BriefId, m.PresenterId, m.PresenterName, m.Slide, m.Summons,
-            PresenterHere(m), CanTakeOver(m), people, m.Hands.Values.OrderBy(h => h.AtUtc).ToList(), m.StartedAtUtc,
+            presenter.Presents, CanTakeOver(m, presenter), people, m.Hands.Values.OrderBy(h => h.AtUtc).ToList(), m.StartedAtUtc,
             m.Locked, m.SlideKey, m.Action, m.Card, m.Scroll, m.RollSkipped);
     }
 

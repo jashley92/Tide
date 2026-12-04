@@ -411,12 +411,16 @@ else
     // it's false, when the page moved on (gone) before it was done.
     private async Task<bool> Read(Guid id, Func<bool> gone)
     {
-        var detail = await Adversaries.GetAsync(id);
+        // The profiles it could merge into don't depend on it: read alongside it, each read with its own context.
+        var (reading, listing) = (Adversaries.GetAsync(id), _canWrite ? Adversaries.ListAsync() : null);
+        await Task.WhenAll(reading, listing ?? Task.CompletedTask);
+        if (gone()) return false;   // the rest isn't read for a page that moved on
+        var detail = await reading;
         var runs = detail is null ? null : await Stack.RunByArticlesAsync(detail.Articles.Select(a => a.Id).ToList());
         // EP-79: each technique's rules, for analysts, once rules are imported.
         var rules = detail is { Techniques.Count: > 0 } d && CurrentUser.Has(Permission.WriteArticles)
             ? await Detections.ForTechniquesAsync(d.Techniques.Select(t => t.Id)) : null;
-        var others = _canWrite ? (await Adversaries.ListAsync()).Where(r => r.Adversary.Id != id).OrderBy(r => r.Adversary.Name).ToList() : _others;
+        var others = listing is null ? _others : (await listing).Where(r => r.Adversary.Id != id).OrderBy(r => r.Adversary.Name).ToList();
         if (gone()) return false;
         (_detail, _runs, _rules, _others) = (detail, runs, rules, others);
         return true;
