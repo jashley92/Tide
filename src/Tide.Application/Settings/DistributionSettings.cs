@@ -83,10 +83,13 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         // Without loaded, both are saved.
         bool pubChanged = loaded?.Public != publicMax, teamChanged = loaded?.Team != teamMax;
         if (!pubChanged && !teamChanged) return;
-        if (!confirmOutside) await CheckRaisedAsync(pubChanged ? publicMax : null, teamChanged ? teamMax : null, ct);
+        // Checked against the ceilings in force, read in the context that saves, before anything changes.
+        Task CheckRaised(IAppDbContext db, (TlpLevel Public, TlpLevel Team) now) => confirmOutside ? Task.CompletedTask
+            : CheckRaisedAsync(db, now, pubChanged ? publicMax : null, teamChanged ? teamMax : null, ct);
         if (loaded is not { } was)
         {
             await using var db = await dbs.CreateAsync(ct);
+            await CheckRaised(db, await CeilingsIn(db, ct));
             await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
             await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
             await db.SaveChangesAsync(ct);
@@ -95,6 +98,7 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         await Serialized(async db =>
         {
             var now = await CeilingsIn(db, ct);
+            await CheckRaised(db, now);
             var stale = false;
             var pub = StaleMerge.Pick(publicMax, was.Public, now.Public, ref stale);
             var team = StaleMerge.Pick(teamMax, was.Team, now.Team, ref stale);
@@ -193,10 +197,10 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
 
     // An address outside was confirmed at the marking its edition carried then: a ceiling raised (a null one isn't being
     // saved) sends it more, so each one on that edition's list is confirmed again, naming the new marking.
-    private async Task CheckRaisedAsync(TlpLevel? publicMax, TlpLevel? teamMax, CancellationToken ct)
+    private async Task CheckRaisedAsync(IAppDbContext db, (TlpLevel Public, TlpLevel Team) inForce, TlpLevel? publicMax, TlpLevel? teamMax,
+        CancellationToken ct)
     {
-        await using var db = await dbs.CreateAsync(ct);
-        var (pub, team) = await CeilingsIn(db, ct);
+        var (pub, team) = inForce;
         var raised = new List<(string? Address, string Consequence)>();
         foreach (var (edition, max, now) in new[] { (Edition.Public, publicMax, pub), (Edition.Team, teamMax, team) })
             if (max > now)

@@ -902,15 +902,11 @@ else
             _changedBy = null;
             (_autosaveNote, _autosavedAt) = (null, null);
         }
-        var briefDates = (await ArticleSvc.BriefDatesAsync(Id)).ToList();
+        // Each read has its own context, so the three go together.
+        var (briefDates, excerpt, links) = (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id));
+        await Task.WhenAll(briefDates, excerpt, links);
         if (gone()) return;
-        _briefDates = briefDates;
-        var excerpt = await ArticleSvc.SourceExcerptAsync(Id);
-        if (gone()) return;
-        _excerpt = excerpt;
-        var links = await ArticleSvc.LinksAsync(Id);
-        if (gone()) return;
-        _links = links;
+        (_briefDates, _excerpt, _links) = ((await briefDates).ToList(), await excerpt, await links);
         await LoadRules();
         if (gone()) return;
         await OnFormChanged.InvokeAsync(_form);
