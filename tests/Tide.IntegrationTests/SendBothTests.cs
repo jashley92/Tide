@@ -168,3 +168,29 @@ public class SendBothRelayFailureTests(RefusingRelayApp app) : IClassFixture<Ref
         r.Component.TickedForBoth(Edition.Public).Should().BeFalse();
     }
 }
+
+/// <summary>The page redrawing the dialog for something else (a colleague's article saved anywhere, a feed poll) keeps
+/// the ticks; a fresh read of the brief reads the plans again, and those go.</summary>
+public class SendTicksKeptTests(TideApp app) : IClassFixture<TideApp>
+{
+    [Fact]
+    public async Task ThePageRedrawingForAnUnrelatedChange_KeepsTheTicks_ButAFreshReadOfTheBriefClearsThem()
+    {
+        var day = await SendBoth.DayAsync(app);
+        await using var r = await ComponentHarness.RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = day });
+        await r.Click(d => { d.Tick(Edition.Team, true); d.TickBoth(Edition.Public, true); return Task.CompletedTask; });
+
+        // As BriefPage redraws it: the same day, its callbacks passed again (which always count as changed).
+        Task Redraw(Brief? brief) => r.Click(d => d.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.FromDictionary(
+            new Dictionary<string, object?> { ["Date"] = day, ["Sent"] = Microsoft.AspNetCore.Components.EventCallback.Empty, ["Brief"] = brief })));
+        await Redraw(null);
+        r.Component.Ticked(Edition.Team).Should().BeTrue("nothing the plan shows changed");
+        r.Component.TickedForBoth(Edition.Public).Should().BeTrue();
+
+        SendFromTodayTests.SignedIn(r);   // as the page reads it, signed in
+        var brief = await r.Scope.ServiceProvider.GetRequiredService<Tide.Application.Briefs.BriefService>().GetAsync(day);
+        await Redraw(brief);
+        r.Component.Ticked(Edition.Team).Should().BeFalse("the brief was read again, so its plans were too");
+        r.Component.TickedForBoth(Edition.Public).Should().BeFalse();
+    }
+}

@@ -176,7 +176,9 @@ Send both shows the two plans side by side: each edition's marking, subject and 
 ("Team edition checked", "Company-wide checked"), apart from the edition's own tick below, and the button, named for
 both lists ("Send both (12 + 840)"), stays disabled until both are ticked. It's also disabled for the same reasons an
 edition's own button is: before the brief's day, before the meeting ends (unless "Sent without a meeting"), or while
-either edition holds an article that needs review. Reading the plans again clears both ticks.
+either edition holds an article that needs review. Reading the plans again clears both ticks, and an edition's own tick
+with them. The dialog reads them again for another day or a fresh read of the brief, not when the page redraws for
+something beside it, such as a colleague saving an unrelated article or a feed poll landing.
 
 `Ctrl+K` on the brief offers *Send both editions* while that button could be pressed once both are ticked (the same
 rule, `DistributePanel.BothCanGoAsync`, read with the page's send log). It only opens the Send dialog: the two ticks
