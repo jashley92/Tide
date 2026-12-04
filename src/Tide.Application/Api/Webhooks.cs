@@ -24,6 +24,10 @@ public interface IWebhookPoster
 /// <summary>A webhook as the API page lists it: never its secret.</summary>
 public sealed record WebhookRow(Guid Id, string Url, IReadOnlyList<string> Events, bool Enabled, DateTimeOffset? LastAtUtc, int? LastStatus, string? LastError);
 
+/// <summary>A run of the webhook job: the posts the receivers took (a 2xx), and for each hook whose post failed, its
+/// address and why.</summary>
+public sealed record WebhookRun(int Sent, IReadOnlyList<string> Failed);
+
 /// <summary>A webhook just added: the only time its signing secret is shown.</summary>
 public sealed record AddedWebhook(Guid Id, string Secret);
 
@@ -132,9 +136,10 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     /// The run keeps to <see cref="RunBudget"/>, each hook in turn getting an even share of what's left, so a slow receiver
     /// can't hold up the others: a hook whose share is spent stops before its next post, wherever it is, and the next run
     /// goes on from the post after the last that went (<see cref="Webhook.MomentCursor"/>, <see cref="Webhook.OverdueCursor"/>).
-    /// Returns how many posts were made.
+    /// Returns how many posts the receivers took (a 2xx), and the hooks whose post failed: the job records such a run as a
+    /// failure, so a receiver that keeps refusing shows on Diagnostics rather than as a run that sent.
     /// </summary>
-    public async Task<int> DeliverDueAsync(CancellationToken ct = default)
+    public async Task<WebhookRun> DeliverDueAsync(CancellationToken ct = default)
     {
         // The budget is timed on the monotonic clock, so a step in the wall clock (an NTP correction) can't stretch a run.
         var runStarted = time.GetTimestamp();
@@ -144,7 +149,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         // The hook that posted longest ago goes first, so one cut short by the hooks before it (a share is only checked
         // before a post, so a slow one can overrun by a post) is first in line next run.
         var hooks = (await db.Webhooks.AsNoTracking().Where(w => w.Enabled).ToListAsync(ct)).OrderBy(w => w.LastAtUtc).ThenBy(w => w.Id).ToList();
-        if (hooks.Count == 0) return 0;
+        if (hooks.Count == 0) return new WebhookRun(0, []);
         // A receiver is at least as wide as the team edition's list (a SOAR, a ticket queue), so it gets what that edition
         // would: an action raised from an article above its ceiling is left out, as the brief leaves the article out with
         // its actions. Left out of the query, it's passed by the watermark like anything already sent.
@@ -152,6 +157,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         // Brief sends are a few a day: read once for every hook, from the oldest watermark of those that post them.
         var sends = await SendsAsync(db, hooks, ct);
         var posted = 0;
+        var failed = new List<string>();
         for (var h = 0; h < hooks.Count; h++)
         {
             var hook = hooks[h];
@@ -167,8 +173,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             {
                 var result = await PostAsync(hook, name, id, data, ct);
                 Record(hook, result);
+                if (result.Status is not (>= 200 and < 300)) return false;
                 posted++;
-                return result.Status is >= 200 and < 300;
+                return true;
             }
 
             // Only what's at least SettleDelay old: a save stamped just before the run may not have committed when it reads,
@@ -259,11 +266,12 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                 if (ok && !stopped) (hook.OverdueSentFor, hook.OverdueCursor) = (today.AddDays(-1), null);
             }
             await SaveAsync(db, hook, read, ct);
+            if (!ok) failed.Add($"{hook.Url}: {hook.LastError}");
             if (outOfTime)
                 log.LogInformation("Webhook {WebhookId} used its share of the run's {Budget} time budget; the rest is sent from where it stopped in the next run.",
                     hook.Id, RunBudget);
         }
-        return posted;
+        return new WebhookRun(posted, failed);
     }
 
     /// <summary>Just what a post of an action carries, and what it's chosen and ordered by: never the article's text. Set by name, not
