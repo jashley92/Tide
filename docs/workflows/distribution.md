@@ -301,7 +301,9 @@ earlier brief look unfinished.
 
 The brief page's Send step lists every send of the day, test sends included (`DistributionService.SendsAsync`), and
 every correction under the send it corrects (`CorrectionService.CorrectionsAsync`), with who, when, to how many, the
-marking and the outcome. Each opens its frozen email (`/sends/{id}/email`, `/corrections/{id}/email`). An `Unknown`
+marking and the outcome. An analyst sees the addresses on hovering the count; anyone else who reads the log (an
+Action owner, a Viewer, a Manager) gets the count only, as only analysts may see who the brief is sent to: the
+services leave the addresses out for them. Each opens its frozen email (`/sends/{id}/email`, `/corrections/{id}/email`). An `Unknown`
 row offers "It went: mark sent" and "It didn't: mark not sent" (`SettleAsync`). A send withdrawn by a TLP slip is marked and says to send the
 edition again (`WithdrawnSendsAsync`).
 
@@ -433,6 +435,7 @@ posts it once it's Sent. See [operations/integrations.md](../operations/integrat
 | Activity | Needs | Checked in |
 |---|---|---|
 | Preview an edition, read the send log, open a frozen email, read the SharePoint copy | `ReadTeamEdition` | `DistributionService.RequireRead`; `CorrectionService.RequireRead` |
+| See who a send or a correction went to in the send log (others get the count) | `PresentBriefs` | `DistributionService.SendsAsync`; `CorrectionService.CorrectionsAsync` |
 | Send, test send, settle, Distribute, Not sent, mark SharePoint posted, send or settle a correction | `PresentBriefs` (Analyst, Admin) | `DistributionService.RequireSend`; `CorrectionService.RequireSend` |
 | Read the published archive | `ReadPublished` (everyone) | `Published.razor` policy; `DistributionService.RequireReadPublished` |
 | Change ceilings, recipients, Require SharePoint, Require review | `Administer` | `DistributionSettings`; `ReviewService.SaveRuleAsync` |

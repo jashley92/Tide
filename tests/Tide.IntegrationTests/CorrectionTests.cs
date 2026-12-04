@@ -650,6 +650,25 @@ public class CorrectionTests : IDisposable
     }
 
     [Fact]
+    public async Task CorrectionLog_ShowsWhoTheCorrectionWentTo_OnlyToAnalysts_OthersGetTheCount()
+    {
+        var s = await Brief();
+        var send = await Send(Edition.Team);
+        await Edit(s.Amber, f => f.Bluf = "Shared by a partner, corrected.");
+        var corrections = _db.Corrections();
+        await corrections.SendAsync(await corrections.PlanAsync(new CorrectionRequest(send.Id, false, [new CorrectedSection(2, s.Amber)], "The partner's summary changed.")));
+        (await corrections.CorrectionsAsync(Day)).Single().Recipients.Should().NotBeEmpty("an analyst sees who it went to");
+
+        foreach (var role in new[] { AppRole.ActionOwner, AppRole.Viewer, AppRole.Manager })
+        {
+            _db.User.Roles = new HashSet<AppRole> { role };
+            var row = (await _db.Corrections().CorrectionsAsync(Day)).Single();
+            row.Recipients.Should().BeEmpty($"{role} can't see who the brief is sent to");
+            row.RecipientCount.Should().Be(2, "the count still shows");
+        }
+    }
+
+    [Fact]
     public async Task ATeamCorrection_IsCutAtTheTeamCeiling_AndListsTheSendsArticles()
     {
         var s = await Brief();

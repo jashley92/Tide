@@ -525,17 +525,19 @@ public sealed class DistributionService(
         return (await Withdrawn(db).Where(s => s.BriefDate == date).Select(s => s.Id).ToListAsync(ct)).ToHashSet();
     }
 
-    /// <summary>Every send of the brief for <paramref name="date"/> (tests too), newest first.</summary>
+    /// <summary>Every send of the brief for <paramref name="date"/> (tests too), newest first. Who each went to is left out
+    /// for anyone but an analyst, who alone may see who the brief is sent to: the others get the count only.</summary>
     public async Task<IReadOnlyList<BriefSend>> SendsAsync(DateOnly date, CancellationToken ct = default)
     {
         RequireRead();
+        var showTo = user.Has(Permission.PresentBriefs);
         await using var db = await dbs.CreateAsync(ct);
         var rows = await db.BriefSends.AsNoTracking().Where(s => s.BriefDate == date)
             .Select(s => new BriefSend
             {
                 Id = s.Id, BriefId = s.BriefId, BriefDate = s.BriefDate, Edition = s.Edition, IsTest = s.IsTest, Ceiling = s.Ceiling,
-                Marking = s.Marking, Subject = s.Subject, Recipients = s.Recipients, RecipientCount = s.RecipientCount, SentAtUtc = s.SentAtUtc,
-                SentById = s.SentById, SentByName = s.SentByName, Status = s.Status, Error = s.Error,
+                Marking = s.Marking, Subject = s.Subject, Recipients = showTo ? s.Recipients : string.Empty, RecipientCount = s.RecipientCount,
+                SentAtUtc = s.SentAtUtc, SentById = s.SentById, SentByName = s.SentByName, Status = s.Status, Error = s.Error,
             })
             .ToListAsync(ct);
         foreach (var s in rows.Where(s => !s.IsTest && SendOutcome.Seen(s.Status, s.SentAtUtc) != s.Status))
