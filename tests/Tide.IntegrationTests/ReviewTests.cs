@@ -83,6 +83,47 @@ public class ReviewTests : IDisposable
         (await Reviews().ForArticleAsync(article)).Review.Should().BeNull();
     }
 
+    // W3: whoever is writing an article can't review it, so a reviewer it is handed to can't decide the review, open or
+    // already decided, while they write it.
+    [Fact]
+    public async Task AReviewer_TheArticleIsHandedTo_CantDecideItsReview_WhileWritingIt()
+    {
+        await People();
+        var article = await Article();
+        var open = await Reviews().AskAsync(article, Sam, null);
+        await using (var ctx = _db.Context())
+        {
+            var a = ctx.Articles.Single(x => x.Id == article);
+            (a.WriterId, a.WriterName) = (Sam, "Sam");   // handed to the reviewer (ADR 0031)
+            await ctx.SaveChangesAsync();
+        }
+
+        As(Sam, "Sam");
+        var read = await Read(article);
+        await FluentActions.Invoking(() => Reviews().DecideAsync(open, true, [], read)).Should().ThrowAsync<ForbiddenException>("Sam is writing it now");
+        (await Reviews().ForArticleAsync(article)).Review!.Status.Should().Be(ReviewStatus.Asked);
+
+        await using (var ctx = _db.Context())
+        {
+            var a = ctx.Articles.Single(x => x.Id == article);
+            (a.WriterId, a.WriterName) = (null, null);   // back to the author
+            await ctx.SaveChangesAsync();
+        }
+        await Reviews().DecideAsync(open, true, [], read);
+        await using (var ctx = _db.Context())
+        {
+            var a = ctx.Articles.Single(x => x.Id == article);
+            (a.WriterId, a.WriterName) = (Sam, "Sam");   // handed to the approver
+            await ctx.SaveChangesAsync();
+        }
+        var form = ArticleForm.From((await _db.Articles().GetAsync(article))!);
+        form.Bluf = "Changed by Sam.";
+        await _db.Articles().SaveAsync(form);
+        await FluentActions.Invoking(async () => await Reviews().DecideAsync(open, true, [], await Read(article))).Should().ThrowAsync<ForbiddenException>(
+            "approving again would make Sam's own change look reviewed");
+        (await Reviews().ForArticleAsync(article)).Should().Match<ReviewState>(s => s.OutOfDate && !s.Approved);
+    }
+
     [Fact]
     public async Task AnAdmin_CanBeAskedToReview_AndReviews_ButAnActionOwnerCant()
     {
