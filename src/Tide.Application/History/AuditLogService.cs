@@ -355,10 +355,10 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
     /// <summary>
     /// The words with every letter beyond ASCII in lower case, as JSON writes them, and the escapes of that letter's other
     /// cases to turn into its lower one in the values before they're compared. JSON writes such a letter as an escape
-    /// (é is é, É is É), and LIKE ignores the case of the escape's hex digits, not of the letter it stands for,
+    /// (é is \u00e9, É is \u00c9), and LIKE ignores the case of the escape's hex digits, not of the letter it stands for,
     /// so "SOCIÉTÉ" missed "Société". Accents still count, as elsewhere in search.
     /// </summary>
-    internal static (IReadOnlyList<(string From, string To)> Folds, string Folded) Folds(string words)
+    private static (IReadOnlyList<(string From, string To)> Folds, string Folded) Folds(string words)
     {
         var folds = new List<(string, string)>();
         var lowered = new StringBuilder(words.Length);
@@ -369,7 +369,7 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
             lowered.Append(lower.ToString());
             var into = JsonText(lower.ToString());
             foreach (var other in new[] { r, Rune.ToUpperInvariant(r) })
-                if (other != lower && JsonText(other.ToString()) is var from && from != into && !folds.Contains((from, into))) folds.Add((from, into));
+                if (JsonText(other.ToString()) is var from && from != into && !folds.Contains((from, into))) folds.Add((from, into));
         }
         return (folds, JsonText(lowered.ToString()));
     }
