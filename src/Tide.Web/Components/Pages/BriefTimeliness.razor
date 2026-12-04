@@ -235,8 +235,9 @@ else
             if (gone()) return;
             (_report, _posting) = (report, report.Days.Any(d => d.PostBy is not null));
         }
-        catch (ForbiddenException ex) when (!gone()) { _refused = ex.Message; }
-        catch (Exception ex) when (!gone())
+        catch (Exception) when (gone()) { }
+        catch (ForbiddenException ex) { _refused = ex.Message; }
+        catch (Exception ex)
         {
             _failed = true;
             Toasts.Error(UserFacingError.For(ex));

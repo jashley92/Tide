@@ -123,7 +123,8 @@ else
             var found = string.IsNullOrWhiteSpace(Q) ? null : (await Search.FindAsync(Q)).ToDictionary(h => h.Tab.Key, h => h.Ids.Count);
             if (!gone()) _found = found;
         }
-        catch (Exception ex) { if (!gone()) Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception) when (gone()) { }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
     // The searches, counted, so one the words have moved on from (Searched) is dropped.

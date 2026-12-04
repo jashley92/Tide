@@ -189,9 +189,9 @@ else
             Absorb(assessments, who: null);
             if (_canAssess) _draftBlocked = await Drafts.ReportBlockedAsync();
         }
+        catch (Exception) when (gone()) { }
         catch (Exception ex)
         {
-            if (gone()) return;
             _failed = true;
             Toasts.Error(UserFacingError.For(ex));
         }

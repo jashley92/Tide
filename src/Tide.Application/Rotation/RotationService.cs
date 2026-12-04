@@ -72,7 +72,10 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     public DateOnly Today => clock.Today;
 
-    public static DateOnly WeekStart(DateOnly d) => d.AddDays(-(((int)d.DayOfWeek + 6) % 7));
+    public static DateOnly WeekStart(DateOnly d) => d.AddDays(-DaysFromMonday(d.DayOfWeek));
+
+    /// <summary>How many days <paramref name="day"/> falls after the Monday that starts its week.</summary>
+    public static int DaysFromMonday(DayOfWeek day) => ((int)day + 6) % 7;
 
     /// <summary>The working days from <paramref name="from"/> to <paramref name="to"/>: a holiday has no presenter.</summary>
     public static IEnumerable<DateOnly> BusinessDays(DateOnly from, DateOnly to, WorkingDays workingDays)
