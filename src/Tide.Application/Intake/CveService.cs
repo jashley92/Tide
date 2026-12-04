@@ -246,7 +246,9 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             return r;
         }
 
-        // 1. KEV: the whole catalog, so any CVE that's on it says so.
+        // 1. KEV: the whole catalog, so any CVE that's on it says so, and every record, the run's new ones too, is marked
+        // checked once it's read. A record made while KEV can't be read isn't, so the outreach templates don't say "No".
+        var kevRead = false;
         var kevFetch = await http.GetAsync(o.KevUrl, null, ct);
         if (kevFetch is { Status: FetchStatus.Ok, Content: { } kevBytes })
         {
@@ -264,10 +266,10 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                     r.Vendor ??= Trim(e.Vendor, 200);
                     r.Product ??= Trim(e.Product, 200);
                     r.Description ??= Trim(e.Description, 2000);
-                    r.KevCheckedAtUtc = now;
                     kev++;
                 }
                 foreach (var r in records.Values.Where(r => r.IsKev && !entries.ContainsKey(r.CveId))) r.IsKev = false;
+                kevRead = true;
             }
             catch (FormatException ex) { error ??= "KEV: " + ex.Message; }
         }
@@ -377,6 +379,8 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             }
             catch (FormatException ex) { error ??= $"CVE.org ({id}): " + ex.Message; break; }
         }
+
+        if (kevRead) foreach (var r in records.Values) r.KevCheckedAtUtc = now;
 
         var key = await db.Settings.FirstOrDefaultAsync(s => s.Key == LastRunKey, ct);
         if (key is null) db.Settings.Add(key = new AppSetting { Key = LastRunKey });

@@ -625,8 +625,11 @@ TIDE holds no record of (enrichment off, or not yet run for it) has its number a
 *Insert placeholder* puts in gives each other fact text for when it's empty (`{{cve.maturity|not assessed}}`). A CVE it
 holds a record of says No for KEV (the catalog is read whole each run) and "No known exploitation" when nothing says it's
 exploited, or "Not seen in the wild yet; a proof of concept is public" when CISA's SSVC says PoC: a public PoC isn't
-exploitation, but isn't all clear either. EPSS never reads as certain, here or anywhere TIDE shows it (`Words.Epss`): above
-99.9% it's ">99.9%", and below 0.05% "<0.1%". `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
+exploitation, but isn't all clear either. Those Nos need KEV to have been read for the CVE (`CveRecord.KevCheckedAtUtc`,
+set on every record each run the catalog is read): a record made while cisa.gov's feed couldn't be fetched leaves
+`cve.kev` and `cve.exploited` empty, so their text for when it's empty applies, until a run reads the catalog. EPSS
+never reads as certain, here or anywhere TIDE shows it (`Words.Epss`): above 99.9% it's ">99.9%", and below 0.05%
+"<0.1%". `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
 exploited* scorecard tag (key `actively-exploited`). The CVEs carry the article's marking. A value is put in after the
 rest is filled, so a description quoting braces (`{{7*7}}`) is never read as a placeholder. `OutreachFill.Check` refuses
 a `cve.` placeholder outside the block, `{{cve}}` on its own, and a section on a `cve.` placeholder (sections don't nest).
