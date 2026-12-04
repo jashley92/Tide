@@ -395,12 +395,8 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     private bool IsDailyTime() =>
         clock.Days.IsWorkingDay(clock.Today) && TimeOnly.FromDateTime(clock.Now.DateTime) >= Parse(Options.ReminderTime, 8);
 
-    private bool IsWeeklyTime()
-    {
-        static int FromMonday(DayOfWeek d) => ((int)d + 6) % 7;
-        var (today, day) = (FromMonday(clock.Now.DayOfWeek), FromMonday(Options.Digest.Day));
-        return today > day || (today == day && TimeOnly.FromDateTime(clock.Now.DateTime) >= Parse(Options.Digest.Time, 8));
-    }
+    private bool IsWeeklyTime() =>
+        clock.Now.DateTime >= Rotation.RotationService.WeekStart(clock.Today).AddDays(((int)Options.Digest.Day + 6) % 7).ToDateTime(Parse(Options.Digest.Time, 8));
 
     private static TimeOnly Parse(string? text, int fallbackHour) =>
         TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(fallbackHour, 0);
