@@ -279,7 +279,8 @@ jobs. Run it there." on such a server.
 
 - **Cause:** the relay accepted the message for some addresses and refused others; or an address wasn't valid and was
   skipped.
-- **Where to look:** the send log says "N addresses were refused by the relay"; the event log "An email reached X of Y
+- **Where to look:** the send log says "N addresses were refused by the relay", and so do the send's error toast and
+  the note beside its edition (a correction's or slip notice's toast too); the event log "An email reached X of Y
   recipient(s)…" and "Skipped N recipient address(es) that aren't valid".
 - **Fix:** correct the addresses on **Access & distribution**. Don't resend to everyone: the relay already delivered to
   the rest.

@@ -675,6 +675,7 @@ else
     internal ConfirmDialog Confirm => _confirm;
     private readonly Dictionary<ArticlePart, ElementReference> _heads = [];
     private Guid? _loadedId;
+    private readonly ReadSequence _reads = new();
 
     private Article? _article;
     private ArticleForm? _form;
@@ -876,10 +877,13 @@ else
 
     // keepEdits: the form on screen was the prerender's, and anything typed into it since stays, as a save in progress
     // does; its edit version stays too, so if someone saved in between, saving it is refused as stale (and the banner
-    // says so) rather than overwriting theirs.
+    // says so) rather than overwriting theirs. A reload overtaken by another (the stepper pressed again before this
+    // article came back) stops at its next read, so the editor never shows one article while acting on the next.
     private async Task Reload(bool keepEdits = false)
     {
+        var gone = _reads.Begin();
         var article = await ArticleSvc.GetAsync(Id);
+        if (gone()) return;
         // Set each time: the page stays open from one article to the next (Ctrl+K, the stepper), missing or not.
         _notFound = article is null;
         _article = article;
@@ -898,10 +902,17 @@ else
             _changedBy = null;
             (_autosaveNote, _autosavedAt) = (null, null);
         }
-        _briefDates = (await ArticleSvc.BriefDatesAsync(Id)).ToList();
-        _excerpt = await ArticleSvc.SourceExcerptAsync(Id);
-        _links = await ArticleSvc.LinksAsync(Id);
+        var briefDates = (await ArticleSvc.BriefDatesAsync(Id)).ToList();
+        if (gone()) return;
+        _briefDates = briefDates;
+        var excerpt = await ArticleSvc.SourceExcerptAsync(Id);
+        if (gone()) return;
+        _excerpt = excerpt;
+        var links = await ArticleSvc.LinksAsync(Id);
+        if (gone()) return;
+        _links = links;
         await LoadRules();
+        if (gone()) return;
         await OnFormChanged.InvokeAsync(_form);
     }
 

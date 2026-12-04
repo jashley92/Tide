@@ -380,6 +380,10 @@ public class ActionFile : Entity, IRemovableFile
     /// <summary>The reason a file is kept as removed when its comment is deleted.</summary>
     public const string CommentDeletedReason = "Its comment was deleted";
 
+    /// <summary>The reason a file is kept as removed when its action is restored after the removed-file purge deleted
+    /// its bytes (<c>Files:PurgeRemovedAfterDays</c>).</summary>
+    public const string PurgedWhileDeletedReason = "Its bytes were purged while its action was deleted";
+
     /// <summary>The most files an action holds (not counting removed ones, or those on its comments).</summary>
     public const int MaxPerAction = 100;
 

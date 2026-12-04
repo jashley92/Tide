@@ -100,8 +100,9 @@ else
         _busy = true;
         try
         {
-            var number = await ActionSvc.RestoreAsync(r.Id);
-            Toasts.Show($"Restored {Ui.ActionLabel(number)}.");
+            var restored = await ActionSvc.RestoreAsync(r.Id);
+            Toasts.Show($"Restored {Ui.ActionLabel(restored.Number)}."
+                + (restored.PurgedFiles == 0 ? "" : " " + ActionService.PurgedOnRestore(restored.PurgedFiles)));
             await Load();
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }

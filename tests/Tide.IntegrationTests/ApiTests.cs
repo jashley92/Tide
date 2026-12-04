@@ -964,6 +964,30 @@ public class WebhookDeliveryTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task TurningOnAWebhookThatIsAlreadyOn_ChangesNothing_SoItsBacklogIsStillSent()
+    {
+        var hook = await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised, WebhookService.ActionOverdue]);
+        var old = DateTimeOffset.UtcNow.AddHours(-1);
+        var overdueFor = DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-5);
+        await using (var ctx = _db.Context())
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.SentUpToUtc, old).SetProperty(w => w.OverdueSentFor, overdueFor)
+                .SetProperty(w => w.MomentCursor, "638000000000000000|A0000000007").SetProperty(w => w.OverdueCursor, "2026-11-18|7"));
+
+        // A stale page showed it off; a colleague had already turned it on, and its receiver has been down since.
+        await _db.Webhooks().SetEnabledAsync(hook.Id, true);
+
+        await using (var ctx = _db.Context())
+        {
+            var row = await ctx.Webhooks.AsNoTracking().SingleAsync();
+            row.Enabled.Should().BeTrue();
+            row.SentUpToUtc.Should().BeCloseTo(old, TimeSpan.FromSeconds(1), "the hour it missed is still to send");
+            row.OverdueSentFor.Should().Be(overdueFor);
+            row.MomentCursor.Should().Be("638000000000000000|A0000000007");
+            row.OverdueCursor.Should().Be("2026-11-18|7");
+        }
+    }
+
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task AMomentCursor_ThatDoesntRead_SendsTheMomentFromItsStart_SkippingNone(string provider)
@@ -1112,6 +1136,38 @@ public class WebhookDeliveryTests : IDisposable
         (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(1, "the watermark had passed its time, but not when it was marked");
         (await _db.Webhooks(later).DeliverDueAsync()).Sent.Should().Be(0);
         _db.Posts.Posted.Single().Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{send.Id}");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task ASendTheRelayTookAFewSecondsOver_IsPostedOnce(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.BriefSent]);
+        var frozen = DateTimeOffset.UtcNow;
+        var send = new BriefSend
+        {
+            Edition = Edition.Team, Status = SendStatus.Sent, Ceiling = TlpLevel.Green, Marking = TlpLevel.Green, Subject = "Daily brief",
+            Recipients = "soc@example.org", RecipientCount = 1, SentAtUtc = frozen, OutcomeAtUtc = frozen.AddSeconds(10),
+            SentById = "x", SentByName = "X", EmailHtml = "<p>brief</p>", WebHtml = "<p>brief</p>",
+        };
+        await using (var ctx = _db.Context())
+        {
+            var brief = new Brief { BriefDate = _db.Clock.Today, AnalystName = "Robin" };
+            ctx.Briefs.Add(brief);
+            send.BriefId = brief.Id;
+            send.BriefDate = brief.BriefDate;
+            ctx.BriefSends.Add(send);
+            await ctx.SaveChangesAsync();
+        }
+
+        // A run 35 seconds after it was frozen reads up to 5 seconds after: past its time, short of when the relay took it.
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromSeconds(5))).DeliverDueAsync();
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromMinutes(1))).DeliverDueAsync();
+        await _db.Webhooks(new ShiftedClock(WebhookService.SettleDelay + TimeSpan.FromMinutes(2))).DeliverDueAsync();
+
+        _db.Posts.Posted.Should().ContainSingle("each send the relay took is posted once")
+            .Which.Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{send.Id}");
     }
 
     [Theory]

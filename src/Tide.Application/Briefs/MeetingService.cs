@@ -234,11 +234,7 @@ public sealed class MeetingService(IAppDbContextFactory dbs, ICurrentUser user, 
         await using (var db = await dbs.CreateAsync(ct))
         {
             var note = await Mine(db, noteId, ct, notYours);
-            if (note.ActionId is { } already)
-            {
-                var number = await db.Actions.AsNoTracking().Where(a => a.Id == already).Select(a => a.Number).FirstOrDefaultAsync(ct);
-                throw new InvalidOperationException($"That note was raised already, as A-{number}.");
-            }
+            await NotRaised(db, note, ct);
             (articleId, title) = (note.ArticleId, ActionTitle(note.Text));
             briefDate = await db.Briefs.AsNoTracking().Where(b => b.Id == note.BriefId).Select(b => b.BriefDate).FirstAsync(ct);
             // The teams present mode offers to raise for: internal ones still in use, in their set order.
@@ -248,13 +244,21 @@ public sealed class MeetingService(IAppDbContextFactory dbs, ICurrentUser user, 
         if (teams.Count == 0) throw new InvalidOperationException("There's no team to raise it for yet: an administrator adds teams under Teams.");
         var kind = RecommendedActions.GuessKind(title);
         var team = (await actions.TeamsByKindAsync(ct)).TryGetValue(kind, out var last) && teams.Contains(last) ? last : teams[0];
-        var added = await actions.QuickAddAsync(articleId, title, kind, team, null, RaisedFor(briefDate), overLimitReason, ct: ct);
+        // The note is checked again and linked in the save that adds the action, one create at a time: of two raises of
+        // it at once (two tabs), the second sees the first's link and is refused, so it raises no second action.
+        return await actions.QuickAddAsync(articleId, title, kind, team, null, RaisedFor(briefDate), overLimitReason, linking: async (db, action) =>
+        {
+            var note = await Mine(db, noteId, ct, notYours);
+            await NotRaised(db, note, ct);
+            note.ActionId = action.Id;
+        }, ct: ct);
+    }
 
-        await using var save = await dbs.CreateAsync(ct);
-        var mine = await Mine(save, noteId, ct, notYours);
-        mine.ActionId = await save.Actions.Where(a => a.Number == added.Number).Select(a => a.Id).FirstAsync(ct);
-        await save.SaveChangesAsync(ct);
-        return added;
+    private static async Task NotRaised(IAppDbContext db, MeetingNote note, CancellationToken ct)
+    {
+        if (note.ActionId is not { } already) return;
+        var number = await db.Actions.AsNoTracking().Where(a => a.Id == already).Select(a => a.Number).FirstOrDefaultAsync(ct);
+        throw new InvalidOperationException($"That note was raised already, as A-{number}.");
     }
 
     // An action's title from a note: its text on one line, cut to the longest title an action takes.

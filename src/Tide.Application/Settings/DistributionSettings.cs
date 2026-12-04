@@ -73,12 +73,17 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     /// <summary>Saves the edition ceilings. A page passes the ceilings it showed when it loaded as <paramref name="loaded"/>:
     /// then only one changed on it is saved, so another administrator's change to the other stands, and one changed here
     /// that someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
-    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, (TlpLevel Public, TlpLevel Team)? loaded = null, CancellationToken ct = default)
+    public async Task SaveAsync(TlpLevel publicMax, TlpLevel teamMax, (TlpLevel Public, TlpLevel Team)? loaded = null,
+        bool confirmOutside = false, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the edition ceilings.");
         Tlp.Checked(publicMax);
         Tlp.Checked(teamMax);
         if (publicMax > teamMax) throw new ArgumentException("The public edition can't carry more than the team edition.");
+        // Without loaded, both are saved.
+        bool pubChanged = loaded?.Public != publicMax, teamChanged = loaded?.Team != teamMax;
+        if (!pubChanged && !teamChanged) return;
+        if (!confirmOutside) await CheckRaisedAsync(pubChanged ? publicMax : null, teamChanged ? teamMax : null, ct);
         if (loaded is not { } was)
         {
             await using var db = await dbs.CreateAsync(ct);
@@ -87,8 +92,6 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
             await db.SaveChangesAsync(ct);
             return;
         }
-        bool pubChanged = publicMax != was.Public, teamChanged = teamMax != was.Team;
-        if (!pubChanged && !teamChanged) return;
         await Serialized(async db =>
         {
             var now = await CeilingsIn(db, ct);
@@ -185,11 +188,25 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         }
         if (added.Count == 0) return;
         var (pub, team) = await ReadAsync(ct);
-        string Says(Edition e) => e == Edition.Public
-            ? $"The company-wide edition goes there with everything marked up to {Tlp.Label(pub)}."
-            : $"The team edition goes there with everything marked up to {Tlp.Label(team)}.";
-        inside.Check(added.Select(a => ((string?)a.Address, Says(a.Edition))), confirmed: false);
+        inside.Check(added.Select(a => ((string?)a.Address, GoesThere(a.Edition, a.Edition == Edition.Public ? pub : team))), confirmed: false);
     }
+
+    // An address outside was confirmed at the marking its edition carried then: a ceiling raised (a null one isn't being
+    // saved) sends it more, so each one on that edition's list is confirmed again, naming the new marking.
+    private async Task CheckRaisedAsync(TlpLevel? publicMax, TlpLevel? teamMax, CancellationToken ct)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        var (pub, team) = await CeilingsIn(db, ct);
+        var raised = new List<(string? Address, string Consequence)>();
+        foreach (var (edition, max, now) in new[] { (Edition.Public, publicMax, pub), (Edition.Team, teamMax, team) })
+            if (max > now)
+                raised.AddRange((await RecipientsIn(db, edition, ct)).Select(a => ((string?)a, GoesThere(edition, max.Value, "will go"))));
+        boundary.CurrentOrUnknown().Check(raised, confirmed: false);
+    }
+
+    // What an edition sends an address on its list, for the question that confirms one outside the organization.
+    private static string GoesThere(Edition edition, TlpLevel max, string goes = "goes") =>
+        $"The {(edition == Edition.Public ? "company-wide" : "team")} edition {goes} there with everything marked up to {Tlp.Label(max)}.";
 
     // A recipient list as it's stored, or an ArgumentException saying what's wrong.
     private static string CheckedRecipients(string? addresses) => CheckedAddresses(addresses,

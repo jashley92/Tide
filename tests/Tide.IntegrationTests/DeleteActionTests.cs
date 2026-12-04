@@ -175,7 +175,7 @@ public class DeleteActionTests : IDisposable
         deleted[1].Should().BeEquivalentTo(new { Title = "Part", TeamName = "Cyber Defense", Status = ActionStatus.Done, DeletedByName = _db.User.DisplayName });
 
         await Svc.Invoking(s => s.RestoreAsync(part)).Should().ThrowAsync<InvalidOperationException>().WithMessage($"*restore A-{parentNumber} first.");
-        (await Svc.RestoreAsync(parent)).Should().Be(parentNumber);
+        (await Svc.RestoreAsync(parent)).Should().Be(new RestoredAction(parentNumber, 0));
         await Svc.RestoreAsync(part);
 
         (await Svc.DeletedAsync()).Should().BeEmpty();
