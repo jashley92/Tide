@@ -325,7 +325,7 @@ public static partial class FeedParser
         .Select(e => new ParsedItem(
             PlainText($"{e.CveId}: {e.Vendor} {e.Product}: {e.Name}", 500),
             "https://nvd.nist.gov/vuln/detail/" + e.CveId,
-            e.Added is { } a ? new DateTimeOffset(a.ToDateTime(TimeOnly.MinValue), TimeSpan.Zero).AddDays(1).AddSeconds(-1) : null,
+            e.Added is { } a ? new DateTimeOffset(a.ToDateTime(new TimeOnly(23, 59, 59)), TimeSpan.Zero) : null,
             PlainText($"Added to CISA KEV{(e.Due is { } due ? $"; federal due date {due:yyyy-MM-dd}" : "")}.{(e.Ransomware ? " Known ransomware use." : "")} {e.Description}",
                 Domain.Entities.FeedItem.MaxExcerpt),
             [e.CveId]))

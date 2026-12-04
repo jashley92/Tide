@@ -341,7 +341,7 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         if (review.ReviewerId != user.UserId) throw new ForbiddenException($"Only {review.ReviewerName}, who was asked, can decide this review.");
         if (review.Status == ReviewStatus.Withdrawn) throw new InvalidOperationException("That review was withdrawn.");
         var article = await WithContent(db).FirstOrDefaultAsync(a => a.Id == review.ArticleId, ct) ?? throw new KeyNotFoundException("That article no longer exists.");
-        if ((article.WriterId ?? article.AuthorId) == user.UserId)
+        if (article.CurrentWriterId == user.UserId)
             throw new ForbiddenException("You're writing this article now, so you can't review it. Ask someone else to review it.");
         if (approve && read != ContentVersion(article))
             throw new InvalidOperationException("The article has changed since you opened it. Reload the page and read it again before approving.");
