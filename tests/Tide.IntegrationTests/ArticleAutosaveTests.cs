@@ -357,12 +357,33 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         var id = await NewArticle();
         await using var r = await Editor(id);
         await r.Click(p => p.MentionAsync("My paragraph."));
-        app.Services.GetRequiredService<ChangeFeed>().Publish(new Change(ChangeFeed.Article(id), Colleague.UserId, Colleague.Name, Guid.NewGuid()));
+        var theirs = await Form(id);
+        theirs.Bluf = "Sam's bottom line.";
+        await As(sp => sp.GetRequiredService<ArticleService>().SaveAsync(theirs), Colleague);
 
         Bar(await r.HtmlOnce("Not saved automatically: Sam Colleague saved this article.")).Should().Contain("What you typed is still here.");
         var version = (await Saved(id)).EditVersion;
         await r.Click(p => p.AutosaveNowAsync());
         (await Saved(id)).EditVersion.Should().Be(version, "stopped: nothing is saved over theirs");
+    }
+
+    // A colleague's change that leaves the edit version alone (a screenshot pasted in, as a report attached, a hand-off or
+    // Keep it do) is heard, but doesn't make the form stale: no banner saying saving would be refused, and autosave goes on.
+    [Fact]
+    public async Task AColleaguesScreenshot_HeardWhileTyping_DoesntStopAutosave_OrSaySavingWouldBeRefused()
+    {
+        var id = await NewArticle();
+        await using var r = await Editor(id);
+        await r.Click(p => p.MentionAsync("My paragraph."));
+        await As(sp => sp.GetRequiredService<Tide.Application.Files.ScreenshotService>().AddAsync(id, [new("shot.png", Samples.Png)]), Colleague);
+        await Task.Delay(Web.Services.LiveChanges.Pause * 2);   // heard by now
+
+        var html = await r.Html();
+        html.Should().NotContain("while you were editing").And.NotContain("Saving now would be refused");
+        Bar(html).Should().NotContain("Not saved automatically");
+        html.Should().Contain("(1 of ", "their screenshot is shown");
+        await r.Click(p => p.AutosaveNowAsync());
+        (await Saved(id)).WhyItMatters.Should().Be("My paragraph.", "autosave carries on: the form wasn't made stale");
     }
 
     // The same person in another tab: the bar says it was them, there, not their name as if a colleague's.
@@ -372,7 +393,9 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         var id = await NewArticle();
         await using var r = await Editor(id);
         await r.Click(p => p.MentionAsync("Typed in this tab."));
-        app.Services.GetRequiredService<ChangeFeed>().Publish(new Change(ChangeFeed.Article(id), SignIn.Analyst.UserId, SignIn.Analyst.Name, Guid.NewGuid()));
+        var other = await Form(id);
+        other.Bluf = "Saved in the other tab.";
+        await As(sp => sp.GetRequiredService<ArticleService>().SaveAsync(other));
 
         var bar = Bar(await r.HtmlOnce("in another tab"));
         bar.Should().Contain("Not saved automatically: you saved this article in another tab. What you typed here is still here.")

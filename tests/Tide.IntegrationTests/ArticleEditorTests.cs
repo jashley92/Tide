@@ -152,10 +152,10 @@ public partial class ArticleEditorTests(TideApp app) : IClassFixture<TideApp>
     }
 
     // UI4-1: Sam tags the article Robin is editing with unsaved changes. A tag doesn't make Robin's save stale, so the
-    // editor doesn't say saving would be refused (the Related tab's card still shows the tag). And once the editor has
-    // said so for a change that left the version alone, a save that goes through takes the warning down.
+    // editor doesn't say saving would be refused (the Related tab's card still shows the tag). Nor does any other change
+    // heard on the article that left the version alone, and Robin's save goes through.
     [Fact]
-    public async Task AColleaguesTag_DoesntWarnTheEditor_AndASaveThatWorksClearsAWarning()
+    public async Task AColleaguesTag_OrAnyChangeThatLeavesTheVersionAlone_DoesntWarnTheEditor_AndItsSaveWorks()
     {
         var id = await NewArticle(a => a.WhyItMattersTlp = Domain.Enums.TlpLevel.Clear);
         await using var robin = await ComponentHarness.RenderAsync<Web.Components.Shared.ArticleEditorPanel>(app, $"/articles/{id}", new() { ["Id"] = id });
@@ -173,9 +173,11 @@ public partial class ArticleEditorTests(TideApp app) : IClassFixture<TideApp>
         await Task.Delay(Web.Services.LiveChanges.Pause);   // the editor would have heard by now, had it been told
         (await robin.Html()).Should().NotContain("while you were editing");
 
+        // Nor does any notice on the article's topic that left the version alone (a screenshot, a hand-off, Keep it).
         app.Services.GetRequiredService<Application.Abstractions.ChangeFeed>().Publish(
             new Application.Abstractions.Change(Application.Abstractions.ChangeFeed.Article(id), "dev:sam", "Sam", Guid.NewGuid()));
-        (await robin.HtmlOnce("Sam saved this article while you were editing")).Should().Contain("Saving now would be refused");
+        await Task.Delay(Web.Services.LiveChanges.Pause * 2);
+        (await robin.Html()).Should().NotContain("while you were editing");
         var ok = false;
         await robin.Click(async p => ok = await p.Save());
         ok.Should().BeTrue("nothing moved the article's version");
