@@ -88,7 +88,7 @@ Detail in [metrics-and-trends.md](../workflows/metrics-and-trends.md).
 | # | Rule | Why | Where enforced | Test |
 |---|---|---|---|---|
 | M1 | **Once a day's brief is Sent, its numbers are fixed for everyone but administrators.** | What went out is the record. | `MetricsService.IsLockedAsync` | `Tide.IntegrationTests/MetricsTests.cs` `OnceTheBriefIsSent_TheDaysNumbersAreFixed_ExceptForAnAdministrator` |
-| M2 | **An import never overwrites a value a person typed, or a sent day.** | People win over files. ADR [0014](../decisions/0014-metric-values-from-csv.md) | `MetricImportService` | `Tide.IntegrationTests/MetricImportTests.cs` `AnImport_NeverOverwritesWhatAPersonDecided` |
+| M2 | **An import never overwrites a value a person typed, a note a person added, or a sent day.** | People win over files. ADR [0014](../decisions/0014-metric-values-from-csv.md) | `MetricImportService` | `Tide.IntegrationTests/MetricImportTests.cs` `AnImport_NeverOverwritesWhatAPersonDecided`, `ANoteAnAnalystAddedToAnImportedValue_IsKeptWhenAFileIsReadAgain` |
 | M3 | **Reading the same file again changes nothing.** | Imports must be safe to repeat. | `MetricImportService` | `MetricImportTests.cs` `AnImport_SetsValuesWithProvenance_AndReadingItAgainChangesNothing` |
 | M4 | **Values only on business days; a weekend's is refused, a holiday's kept if entered.** | Comparisons run between working days. ADR [0018](../decisions/0018-holidays-are-days-off-like-weekends.md) | `MetricsService.SaveValueAsync` | `MetricsTests.cs` `SaveValue_NullClears_AndOnlyBusinessDays` |
 | M5 | **A metric's key never changes; renaming or retiring keeps its values.** | Imports and history match by key. | `MetricsService` | `MetricsTests.cs` `RenameAndRetire_KeepHistory_RetiredDropsOffTheDay` |
