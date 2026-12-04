@@ -167,6 +167,11 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
     public async Task<SlaTargets> GetAsync(CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
+        return await TargetsIn(db, ct);
+    }
+
+    private async Task<SlaTargets> TargetsIn(IAppDbContext db, CancellationToken ct)
+    {
         var saved = await db.Settings.AsNoTracking().Where(s => s.Key.StartsWith("Actions:Sla:")).ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         var byPriority = new Dictionary<Priority, int>();
         foreach (var p in Enum.GetValues<Priority>())
@@ -183,17 +188,56 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
         return new SlaTargets(byPriority, byKind);
     }
 
-    /// <summary>Saves the targets; zero or blank means none (for a kind: use the priority's).</summary>
-    public async Task SaveAsync(IReadOnlyDictionary<Priority, int?> byPriority, IReadOnlyDictionary<ActionKind, int?> byKind, CancellationToken ct = default)
+    /// <summary>Saves the targets; zero or blank means none (for a kind: use the priority's). A page passes the targets it
+    /// showed when it loaded as <paramref name="loaded"/>: then only a target changed on it is saved, so another
+    /// administrator's change to another stands and one left alone still follows the server's default, and a target
+    /// changed here that someone else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than
+    /// put back.</summary>
+    public async Task SaveAsync(IReadOnlyDictionary<Priority, int?> byPriority, IReadOnlyDictionary<ActionKind, int?> byKind, SlaTargets? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the SLA targets.");
         if (byPriority.Values.Concat(byKind.Values).Any(v => v is < 0 or > ActionSla.MaxDays))
             throw new ArgumentException($"A target is 0 to {ActionSla.MaxDays} business days.");
-        await using var db = await dbs.CreateAsync(ct);
-        foreach (var (p, v) in byPriority) await Upsert(db, PriorityPrefix + p, (v ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
-        foreach (var (k, v) in byKind) await Upsert(db, KindPrefix + k, (v ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture), ct);
-        await db.SaveChangesAsync(ct);
+        List<(string Key, int? Days, Func<SlaTargets, int?> In)> targets =
+        [
+            .. byPriority.Select(kv => (PriorityPrefix + kv.Key, Days(kv.Value), (Func<SlaTargets, int?>)(t => DaysIn(t.ByPriority, kv.Key)))),
+            .. byKind.Select(kv => (KindPrefix + kv.Key, Days(kv.Value), (Func<SlaTargets, int?>)(t => DaysIn(t.ByKind, kv.Key)))),
+        ];
+        if (loaded is not { } was)
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            foreach (var (key, days, _) in targets) await Upsert(db, key, Stored(days), ct);
+            await db.SaveChangesAsync(ct);
+            return;
+        }
+        targets.RemoveAll(t => t.Days == t.In(was));
+        if (targets.Count == 0) return;
+        try
+        {
+            await dbs.SerializedAsync(async db =>
+            {
+                var now = await TargetsIn(db, ct);
+                foreach (var (key, days, inForce) in targets)
+                {
+                    var current = inForce(now);
+                    if (current != inForce(was) && current != days) throw Stale();
+                    await Upsert(db, key, Stored(days), ct);
+                }
+            }, ct);
+        }
+        catch (DbUpdateException e) when (Settings.OperationalSettingsService.KeyTaken(e)) { throw Stale(); }
     }
+
+    // Zero or blank is no target, as the targets in force leave it out.
+    private static int? Days(int? v) => v is > 0 ? v : null;
+
+    private static int? DaysIn<TKey>(IReadOnlyDictionary<TKey, int> d, TKey key) where TKey : notnull =>
+        d.TryGetValue(key, out var v) ? v : null;
+
+    private static string Stored(int? days) => (days ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static Articles.StaleEditException Stale() => new("Someone else changed an SLA target you changed here since you " +
+        "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     // The server's value for a kind, by its name; Outreach's also under its name before the rename, so an appsettings file that
     // still says "VendorInquiry" keeps its target.
