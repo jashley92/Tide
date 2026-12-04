@@ -210,7 +210,10 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             }
             if (events.Contains(BriefSent))
             {
-                due.AddRange(sends.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete)
+                // One marked Sent after complete (the relay took a few seconds) waits: the watermark passes its time, so the
+                // next run posts it as marked, and only then. Posted now too, it would go twice.
+                due.AddRange(sends.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete
+                        && (s.OutcomeAtUtc == null || s.OutcomeAtUtc <= complete))
                     .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s), s.SentAtUtc, SendPlace(s.Id))));
                 due.AddRange(MarkedSent(sends, after, complete));
             }

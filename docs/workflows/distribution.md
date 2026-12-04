@@ -428,7 +428,8 @@ A brief marked distributed or finished as not sent has nothing frozen, so it isn
 
 An administrator's webhook subscribed to `brief.sent` is posted each real send the relay took, including one settled as
 sent later (posted as of when it was marked). The webhook job stops its watermark short of a send still `Sending`, so it
-posts it once it's Sent. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md).
+posts it once it's Sent. A send the relay took after the point a run reads up to (it took a few seconds) is posted by
+the next run, as of when it was marked, and not by both. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md).
 
 ## Permissions
 
