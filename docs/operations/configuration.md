@@ -422,7 +422,7 @@ These rows live in the `Settings` table with no server default.
 | `Rotation:ManagerEmails` | Addresses told about rotation swaps and cover. One outside the organization, newly added, is asked about first. | **Brief rotation** | Yes |
 | `EmailCopy:{id}:Cc`, `EmailCopy:{id}:Bcc`, `EmailCopy:{id}:Outside`, `EmailCopy:Archive` | A template's standing copies, the ones an administrator confirmed outside the organization, and the archive copy. | **Email templates** | No |
 | `EmailTemplate:{id}:{Subject\|Heading\|Body}` | A reworded notification email part. | **Email templates** | Yes |
-| `Cve:LastRun` | When CVE enrichment last ran (ISO 8601). | Written by `CveService` | No (bookkeeping) |
+| `Cve:LastRun` | When the last scheduled CVE enrichment that worked ran (ISO 8601). A failed run and a refresh by hand don't write it. | Written by `CveService` | No (bookkeeping) |
 | `Data:IndicatorsCanonical` | Marks a one-time pass over stored indicators as done (`DatabaseInitializer.CanonicalizeIndicatorsAsync`). | Written at start-up | No |
 | `Data:UrlHashesToFill` | Says older articles and links may still be without their address hash (`UrlHashFill`, filled by the "Hashing stored addresses" job); while it's there, triage's past coverage reads every recent address. | Written by the migration that added the hashes when there were addresses to fill; deleted by the job when it's done | No |
 | `Data:StarterSavedQueries`, `Data:StarterOutreachTemplates`, `Data:StarterPlaybooks` | Mark each library's starter set as offered, so it's added once, only to an empty library, and starters the team removes don't return (`DatabaseInitializer.SeedStarterLibrariesAsync`). | Written at start-up | No |

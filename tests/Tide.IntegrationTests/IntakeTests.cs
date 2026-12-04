@@ -710,6 +710,33 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KevSource_AnItemFromTheCatalog_CountsAsKevListed_BeforeAnyCveRefresh()
+    {
+        var source = await Source(SourceKind.CisaKev, "https://kev.example.gov/kev.json");
+        _db.Http.Set("https://kev.example.gov/kev.json", """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0019","vendorProject":"Acme","product":"Router","vulnerabilityName":"Command injection","dateAdded":"2026-10-25","dueDate":"2026-11-15","knownRansomwareCampaignUse":"Known"},
+              {"cveID":"CVE-2026-0017","vendorProject":"Acme","product":"Switch","vulnerabilityName":"Auth bypass","dateAdded":"2026-10-24"}]}
+            """);
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0019", Description = "Known already, not yet as listed." });
+            await ctx.SaveChangesAsync();
+        }
+        var intake = _db.Intake();
+
+        (await intake.PollNowAsync(source)).New.Should().Be(2);
+
+        await using var db = _db.Context();
+        var records = await db.CveRecords.ToDictionaryAsync(c => c.CveId);
+        var known = records["CVE-2026-0019"];
+        (known.IsKev, known.KevAddedDate, known.KevDueDate, known.KevRansomware).Should().Be((true, new DateOnly(2026, 10, 25), new DateOnly(2026, 11, 15), true));
+        known.Description.Should().Be("Known already, not yet as listed.");
+        records["CVE-2026-0017"].IsKev.Should().BeTrue("a CVE nothing knew of yet is listed too");
+        (await intake.KevRoundupAsync(null)).Cves.Should().Equal("CVE-2026-0019", "CVE-2026-0017");
+    }
+
+    [Fact]
     public async Task KevSource_AnEntryListedTheDayOfAMeeting_AndFetchedAfterIt_CountsAsSinceTheLastBrief()
     {
         // The catalog gives only the day an entry was added. The meeting was held at 14:30Z; CISA listed CVE-2026-0021
@@ -1873,6 +1900,62 @@ public class CveAndStoryTests : IDisposable
         o.MaxSsvcPerRun = 100;
         (await _db.Cves(o).EnrichNowAsync())!.Ssvc.Should().Be(CveService.ManualLookups, "of the six still to read");
         CveOrgRequests(o).Should().Be(CveService.ManualLookups);
+    }
+
+    [Fact]
+    public async Task Enrich_ARunThatFailed_IsTriedAgainAfterAShortWait_NotADayLater()
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };   // KEV isn't answering
+        _db.Http.Set(o.EpssUrl, """{"data":[]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying(null));
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+
+        (await _db.Cves(o, clock).EnrichDueAsync())!.Error.Should().StartWith("KEV:");
+        clock.Now += TimeSpan.FromMinutes(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().BeNull("it isn't tried every minute");
+
+        clock.Now += TimeSpan.FromHours(1);
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        var retried = await _db.Cves(o, clock).EnrichDueAsync();
+        retried.Should().NotBeNull("a failed run is tried again within the hour");
+        retried!.Error.Should().BeNull();
+        clock.Now += TimeSpan.FromHours(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().BeNull("once it worked, the next waits RefreshHours");
+    }
+
+    [Fact]
+    public async Task Enrich_ARefreshByHand_LeavesTheScheduledRunWhenItWasDue()
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().NotBeNull();
+
+        clock.Now += TimeSpan.FromHours(23);
+        (await _db.Cves(o, clock).EnrichNowAsync()).Should().NotBeNull();
+
+        clock.Now += TimeSpan.FromHours(1) + TimeSpan.FromMinutes(1);
+        (await _db.Cves(o, clock).EnrichDueAsync()).Should().NotBeNull("the capped refresh by hand isn't the full run");
+    }
+
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("\"catalog\"")]
+    public async Task Enrich_AKevAnswerThatIsntAnObject_IsReported_AndTheOthersStillRun(string kev)
+    {
+        await ArticleWithCve("CVE-2026-0003");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, kev);
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0003","epss":"0.6","percentile":"0.97"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[]}""");
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().StartWith("KEV:");
+        run.Epss.Should().Be(1);
     }
 
     [Fact]

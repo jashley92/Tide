@@ -78,7 +78,9 @@ enrichment on or off takes effect at the next pass without a restart. A pass doe
 to `JobMonitor` for Diagnostics, and each failing on its own without stopping the others:
 
 1. `IntakeService.PollDueAsync`: polls the sources that are due, when `Intake:Enabled`.
-2. `CveService.EnrichDueAsync`: refreshes CVE data when `Cve:Enabled` and `Cve:RefreshHours` have passed.
+2. `CveService.EnrichDueAsync`: refreshes CVE data when `Cve:Enabled` and `Cve:RefreshHours` have passed since the
+   last full run that worked. A run that failed is tried again 15 minutes later (`CveService.RetryAfterFailure`). An
+   administrator's **Refresh CVE data now** (a few lookups) doesn't move the schedule.
 3. Once a day, `IntakeService.PruneAsync` and `ReadingService.PruneAsync`.
 
 A source is due when it has never been polled or when `now - LastPolledAtUtc >= Interval(source)`. The interval is

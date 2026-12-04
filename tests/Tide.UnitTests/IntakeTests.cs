@@ -275,6 +275,16 @@ public class FeedParserTests
             .Select(e => e.CveId).Should().Equal("CVE-2026-0002");
     }
 
+    [Theory]
+    [InlineData("[]")]
+    [InlineData("42")]
+    [InlineData("null")]
+    public void Kev_AndEpss_AnAnswerThatIsntAnObject_IsAFormatException(string json)
+    {
+        FluentActions.Invoking(() => FeedParser.ParseKev(Text(json))).Should().Throw<FormatException>();
+        FluentActions.Invoking(() => CveParsers.ParseEpss(Text(json))).Should().Throw<FormatException>();
+    }
+
     [Fact]
     public void Epss_AndNvd_AreRead()
     {

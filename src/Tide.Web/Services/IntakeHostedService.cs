@@ -91,8 +91,10 @@ public sealed class IntakeHostedService(IServiceScopeFactory scopes, ChangeFeed 
             }, ct);
             if (run is { Error: { } error }) jobs.Failed(JobMonitor.CveRefresh, started, error);
             else if (run is not null) jobs.Succeeded(JobMonitor.CveRefresh, started, $"KEV {run.Kev}, EPSS {run.Epss}, NVD {run.Nvd}, CVE.org {run.Ssvc}");
-            var last = jobs.Get(JobMonitor.CveRefresh).LastFinishedUtc;
-            jobs.Scheduled(JobMonitor.CveRefresh, o.Enabled, o.Enabled ? (last ?? started) + CveInterval(o) : null, CveInterval(o));
+            // A run that failed is tried again after CveService.RetryAfterFailure, not a whole interval later.
+            var status = jobs.Get(JobMonitor.CveRefresh);
+            var wait = status.LastSucceeded == false ? CveService.RetryAfterFailure : CveInterval(o);
+            jobs.Scheduled(JobMonitor.CveRefresh, o.Enabled, o.Enabled ? (status.LastFinishedUtc ?? started) + wait : null, CveInterval(o));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { /* shutting down */ }
         catch (Exception ex)
