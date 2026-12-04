@@ -710,6 +710,35 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KevSource_AnEntryListedTheDayOfAMeeting_AndFetchedAfterIt_CountsAsSinceTheLastBrief()
+    {
+        // The catalog gives only the day an entry was added. The meeting was held at 14:30Z; CISA listed CVE-2026-0021
+        // that afternoon, and the poll after the meeting brought it in. CVE-2026-0020 was listed the day before.
+        var meeting = new DateTimeOffset(2026, 12, 2, 14, 30, 0, TimeSpan.Zero);
+        var clock = new TestClock(new DateTimeOffset(2026, 12, 2, 18, 0, 0, TimeSpan.Zero));
+        var source = await Source(SourceKind.CisaKev, "https://kev.example.gov/kev.json");
+        _db.Http.Set("https://kev.example.gov/kev.json", """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0021","vendorProject":"Acme","product":"Router","vulnerabilityName":"Command injection","dateAdded":"2026-12-02"},
+              {"cveID":"CVE-2026-0020","vendorProject":"Acme","product":"Switch","vulnerabilityName":"Auth bypass","dateAdded":"2026-12-01"}]}
+            """);
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.AddRange(new CveRecord { CveId = "CVE-2026-0021", IsKev = true }, new CveRecord { CveId = "CVE-2026-0020", IsKev = true });
+            await ctx.SaveChangesAsync();
+        }
+        var intake = _db.Intake(time: clock);
+        (await intake.PollNowAsync(source)).New.Should().Be(2);
+
+        var since = await intake.InboxAsync(new InboxFilter(Since: meeting));
+        since.Select(r => r.Item.Title).Should().ContainSingle().Which.Should().StartWith("CVE-2026-0021",
+            "it was listed after the meeting; the day before's entry was not");
+        var roundup = await intake.KevRoundupAsync(meeting);
+        roundup.Total.Should().Be(1);
+        roundup.Cves.Should().Equal("CVE-2026-0021");
+    }
+
+    [Fact]
     public async Task Inbox_SaysWhenACveWasAlreadyBriefed()
     {
         var articles = _db.Articles();
