@@ -6,6 +6,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -204,8 +205,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         if (log.RetryAtUtc is { } retry && time.GetUtcNow() < retry) return null;
         await using (var db = await dbs.CreateAsync(ct))
         {
-            var last = await db.Settings.AsNoTracking().Where(s => s.Key == LastRunKey).Select(s => s.Value).FirstOrDefaultAsync(ct);
-            if (DateTimeOffset.TryParse(last, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at)
+            if (await SystemStamps.ReadAsync(db, LastRunKey, ct) is { } at
                 && time.GetUtcNow() - at < TimeSpan.FromHours(Math.Max(1, o.RefreshHours)))
                 return null;
         }
@@ -231,10 +231,17 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         var at = time.GetUtcNow();
         if (!log.TryStart(at)) return null;
         started?.Invoke(at);
-        try { return await RunAsync(lookupCap, ct); }
+        // Only a full run sets when the next try is: one that failed or threw is tried again shortly, not every minute or
+        // a whole interval later; a capped refresh by hand leaves it as it was.
+        try
+        {
+            var run = await RunAsync(lookupCap, ct);
+            if (lookupCap is null) log.RetryAtUtc = run.Error is null ? null : run.AtUtc + RetryAfterFailure;
+            return run;
+        }
         catch (Exception) when (lookupCap is null && !ct.IsCancellationRequested)
         {
-            log.RetryAtUtc = time.GetUtcNow() + RetryAfterFailure;   // a run that threw isn't tried again every minute
+            log.RetryAtUtc = time.GetUtcNow() + RetryAfterFailure;
             throw;
         }
         finally { log.Finished(); }
@@ -403,20 +410,9 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
 
         if (kevRead) foreach (var r in records.Values) r.KevCheckedAtUtc = now;
 
-        // Only a full run that worked sets when the next is due. One that failed is tried again shortly; a capped refresh
+        // Only a full run that worked sets when the next is due (EnrichAsync sets a failed one's retry). A capped refresh
         // by hand leaves the schedule as it was, or doing one each morning kept the full run from ever coming round.
-        if (lookupCap is null)
-        {
-            if (error is null)
-            {
-                var key = await db.Settings.FirstOrDefaultAsync(s => s.Key == LastRunKey, ct);
-                if (key is null) db.Settings.Add(key = new AppSetting { Key = LastRunKey });
-                key.Value = now.ToString("o", CultureInfo.InvariantCulture);
-                key.UpdatedAtUtc = now;
-                key.UpdatedBy = "system";
-            }
-            log.RetryAtUtc = error is null ? null : now + RetryAfterFailure;
-        }
+        if (lookupCap is null && error is null) await SystemStamps.WriteAsync(db, LastRunKey, now, now, ct);
         await db.SaveChangesAsync(ct);
         return log.Last = new CveRun(now, kev, epss, nvd, error is null ? null : Trim(error, 300), ssvc);
     }

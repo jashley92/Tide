@@ -213,11 +213,11 @@ else
                                 and this one is retired, pointing at it.</p>
                             <div class="d-flex gap-2 flex-wrap">
                                 <label class="visually-hidden" for="merge-into">Merge into</label>
-                                <select id="merge-into" class="form-select form-select-sm w-auto mw-100" @bind="_mergeInto">
+                                <select id="merge-into" class="form-select form-select-sm w-auto mw-100" @bind="MergeInto">
                                     <option value="">Choose a profile…</option>
                                     @foreach (var o in _others) { <option value="@o.Adversary.Id">@o.Adversary.Name</option> }
                                 </select>
-                                <button class="btn btn-outline-danger btn-sm" disabled="@(_busy || _mergeInto is null)" @onclick="Merge">Merge</button>
+                                <button class="btn btn-outline-danger btn-sm" disabled="@(_busy || MergeInto is null)" @onclick="Merge">Merge</button>
                             </div>
                         </details>
                     }
@@ -307,7 +307,6 @@ else
     private AdversaryForm? _form;
     private bool _canWrite, _busy, _loaded, _showAll;
     private string? _newName, _newAliases;
-    private Guid? _mergeInto;
 
     protected override async Task OnParametersSetAsync()
     {
@@ -339,7 +338,7 @@ else
     internal string? ChangedBy => _changedBy;
     internal AdversaryForm? Form => _form;
     internal AdversaryDetail? Detail => _detail;
-    internal Guid? MergeInto { get => _mergeInto; set => _mergeInto = value; }
+    internal Guid? MergeInto { get; set; }
 
     protected override void OnInitialized() =>
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere);
@@ -570,11 +569,11 @@ else
 
     internal async Task Merge()
     {
-        if (_mergeInto is not { } into || _detail is null) return;
+        if (MergeInto is not { } into || _detail is null) return;
         // A colleague retired or merged the one chosen since: it's gone from the list, and Merge waits for another choice.
         if (_others.FirstOrDefault(o => o.Adversary.Id == into)?.Adversary.Name is not { } name)
         {
-            _mergeInto = null;
+            MergeInto = null;
             Toasts.Error("The profile chosen has been retired or merged meanwhile. Choose another profile to merge into.");
             return;
         }

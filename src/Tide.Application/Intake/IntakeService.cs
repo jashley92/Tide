@@ -10,6 +10,7 @@ using Tide.Application.Briefs;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Common;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -1960,21 +1961,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     private async Task<DateTimeOffset> StoreCutoffAsync(IAppDbContext db, DateTimeOffset now, CancellationToken ct)
     {
         var cutoff = RetentionCutoff(now);
-        var saved = await db.Settings.AsNoTracking().Where(s => s.Key == PrunedBeforeKey).Select(s => s.Value).FirstOrDefaultAsync(ct);
-        return ParsePrunedBefore(saved) is { } pruned && pruned > cutoff ? pruned : cutoff;
+        return await SystemStamps.ReadAsync(db, PrunedBeforeKey, ct) is { } pruned && pruned > cutoff ? pruned : cutoff;
     }
-
-    private static DateTimeOffset? ParsePrunedBefore(string? value) =>
-        DateTimeOffset.TryParse(value, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var parsed) ? parsed : null;
 
     private static async Task RecordPrunedBeforeAsync(IAppDbContext db, DateTimeOffset cutoff, DateTimeOffset now, CancellationToken ct)
     {
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == PrunedBeforeKey, ct);
-        if (ParsePrunedBefore(row?.Value) >= cutoff) return;
-        if (row is null) db.Settings.Add(row = new AppSetting { Key = PrunedBeforeKey });
-        row.Value = cutoff.ToUniversalTime().ToString("o", CultureInfo.InvariantCulture);
-        row.UpdatedAtUtc = now;
-        row.UpdatedBy = "system";
+        if (!await SystemStamps.WriteAsync(db, PrunedBeforeKey, cutoff, now, ct, onlyLater: true)) return;
         await db.SaveChangesAsync(ct);
         db.ChangeTracker.Clear();
     }
