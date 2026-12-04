@@ -241,54 +241,52 @@ public sealed class DistributionService(
         await using (var db = await dbs.CreateAsync(ct))
         {
             // One real send of an edition at a time: refused while another is with the relay, and the brief's edit version
-            // moves in the same save, so of two analysts confirming at once only the first freezes; the second is checked again.
-            // When it moved since the cut was read (another edition's send froze or finished meanwhile), every check runs
-            // again once, as when it moves during the save below.
+            // moves in the same save, so of two analysts confirming at once only the first freezes. When the brief moved
+            // since the cut was read, or moves as this freezes (another edition's send froze or finished, or a send or edit
+            // of this one), every check runs again once, so only a real conflict (this edition already going, or its
+            // content changed) refuses it.
             var brief = await db.Briefs.FirstOrDefaultAsync(b => b.Id == cut.Brief.Id, ct)
                         ?? throw new InvalidOperationException("The brief changed since you confirmed. Check it again and confirm.");
-            if (brief.EditVersion != cut.Brief.EditVersion)
+            if (brief.EditVersion != cut.Brief.EditVersion) retry = true;
+            else
             {
-                if (retried)
-                    throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.");
-                return await SendAsync(confirmed, withoutMeeting, retried: true, ct);
-            }
-            var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
-            var sending = await db.BriefSends.AsNoTracking()
-                .Where(s => s.BriefId == brief.Id && s.Edition == confirmed.Edition && !s.IsTest && s.Status == SendStatus.Sending)
-                .Select(s => new { s.SentAtUtc, s.SentByName })
-                .ToListAsync(ct);
-            if (sending.FirstOrDefault(s => s.SentAtUtc > since) is { } other)
-                throw new InvalidOperationException($"{other.SentByName} is sending this edition now. Wait for it to finish, then check the send log.");
-            brief.EditVersion = Guid.NewGuid();
-            try
-            {
-                foreach (var img in rendered.Images)
+                var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
+                var sending = await db.BriefSends.AsNoTracking()
+                    .Where(s => s.BriefId == brief.Id && s.Edition == confirmed.Edition && !s.IsTest && s.Status == SendStatus.Sending)
+                    .Select(s => new { s.SentAtUtc, s.SentByName })
+                    .ToListAsync(ct);
+                if (sending.FirstOrDefault(s => s.SentAtUtc > since) is { } other)
+                    throw new InvalidOperationException($"{other.SentByName} is sending this edition now. Wait for it to finish, then check the send log.");
+                brief.EditVersion = Guid.NewGuid();
+                try
                 {
-                    if (!files.TryGetValue(img.Shot.FileId, out var f)) continue;
-                    var copy = await ScreenshotService.WriteAsync(store, img.Shot.File?.FileName ?? img.FileName, f.ContentType, f.Bytes, ct);
-                    written.Add(copy.Id);
-                    db.Files.Add(copy);
-                    send.Images.Add(new BriefSendImage
+                    foreach (var img in rendered.Images)
                     {
-                        ContentId = img.ContentId, FileId = copy.Id, SourceFileId = img.Shot.FileId, Caption = img.Shot.Caption, SortOrder = img.Number,
-                    });
+                        if (!files.TryGetValue(img.Shot.FileId, out var f)) continue;
+                        var copy = await ScreenshotService.WriteAsync(store, img.Shot.File?.FileName ?? img.FileName, f.ContentType, f.Bytes, ct);
+                        written.Add(copy.Id);
+                        db.Files.Add(copy);
+                        send.Images.Add(new BriefSendImage
+                        {
+                            ContentId = img.ContentId, FileId = copy.Id, SourceFileId = img.Shot.FileId, Caption = img.Shot.Caption, SortOrder = img.Number,
+                        });
+                    }
+                    db.BriefSends.Add(send);
+                    await db.SaveChangesAsync(ct);
                 }
-                db.BriefSends.Add(send);
-                await db.SaveChangesAsync(ct);
-            }
-            catch (Exception e)
-            {
-                // Nothing was frozen, so the image copies are deleted. When the brief moved as this froze (another
-                // edition's send, or a send or edit of this one), every check runs again once, so only a real conflict
-                // (this edition already going, or its content changed) refuses it.
-                foreach (var id in written) store.Delete(id);
-                if (e is not DbUpdateConcurrencyException) throw;
-                if (retried)
-                    throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.");
-                retry = true;
+                catch (Exception e)
+                {
+                    // Nothing was frozen, so the image copies are deleted.
+                    foreach (var id in written) store.Delete(id);
+                    if (e is not DbUpdateConcurrencyException) throw;
+                    retry = true;
+                }
             }
         }
-        if (retry) return await SendAsync(confirmed, withoutMeeting, retried: true, ct);
+        if (retry)
+            return retried
+                ? throw new InvalidOperationException("Someone else sent or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.")
+                : await SendAsync(confirmed, withoutMeeting, retried: true, ct);
 
         // Then send, and keep the outcome whatever happens (SendOutcome).
         var (status, error) = await SendOutcome.DeliverAsync(email, new OutgoingEmail(recipients, rendered.Subject, rendered.EmailHtml,
