@@ -209,6 +209,28 @@ public class AuditLogServiceTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task TheWords_IgnoreCase_ForAccentedAndNonLatinLetters_ToTheirEscapes(string provider)
+    {
+        _db = _db.On(provider);
+        var svc = _db.Articles();
+        var societe = await svc.CreateAsync("Société Générale phished");
+        var angstrom = await svc.CreateAsync("Ångström labs breached");
+        var greek = await svc.CreateAsync("Ελλάδα ministry defaced");
+        var audit = Audit();
+
+        foreach (var words in new[] { "SOCIÉTÉ", "société", "Société" })
+            (await audit.PageAsync(new AuditFilter { Search = words })).Rows.Should().ContainSingle(words)
+                .Which.EntityKey.Should().Be(societe.ToString());
+        foreach (var words in new[] { "ÅNGSTRÖM", "ångström" })
+            (await audit.PageAsync(new AuditFilter { Search = words })).Rows.Should().ContainSingle(words + ": an upper and a lower letter in one word")
+                .Which.EntityKey.Should().Be(angstrom.ToString());
+        (await audit.PageAsync(new AuditFilter { Search = "ελλάδα" })).Rows.Should().ContainSingle()
+            .Which.EntityKey.Should().Be(greek.ToString());
+        (await audit.PageAsync(new AuditFilter { Search = "SOCIETE" })).Rows.Should().BeEmpty("accents still count");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task AFilterWithoutAnIndex_IsReadOverABoundedWindowOfDays(string provider)
     {
         _db = _db.On(provider);
