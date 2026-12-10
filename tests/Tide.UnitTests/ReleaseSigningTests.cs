@@ -291,9 +291,10 @@ public partial class DeployScriptPowerShellTests
                     try { $lines = @(& $test @A 6>&1 | ForEach-Object { "$_" }); [pscustomobject]@{ Ok = $true; Text = $lines -join "`n" } }
                     catch { [pscustomobject]@{ Ok = $false; Text = $_.Exception.Message } }
                 }
-                function New-TestSbom([string] $Zip) {
+                # As the Release workflow writes it: --set-version stamps the tag, without its v, into metadata.component.
+                function New-TestSbom([string] $Zip, [string] $Version = '9.9.9') {
                     $sbom = ($Zip -replace '\.zip$', '') + '.sbom.cdx.json'
-                    Set-Content -LiteralPath $sbom -Encoding ascii -Value '{"bomFormat":"CycloneDX","components":[]}'
+                    Set-Content -LiteralPath $sbom -Encoding ascii -Value ('{"bomFormat":"CycloneDX","metadata":{"component":{"name":"Tide","version":"' + $Version + '"}},"components":[]}')
                     return $sbom
                 }
                 try {
@@ -304,6 +305,9 @@ public partial class DeployScriptPowerShellTests
                     $out.changed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
                     $z = New-TestBundle; Write-TestSig $z $rsa; $s = New-TestSbom $z; Write-TestSig $s $other
                     $out.otherKey = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                    # Another release's SBOM, validly signed, renamed to sit beside this bundle.
+                    $z = New-TestBundle; Write-TestSig $z $rsa; $s = New-TestSbom $z '9.9.8'; Write-TestSig $s $rsa
+                    $out.renamed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
                     $z = New-TestBundle; Write-TestSig $z $rsa; $null = New-TestSbom $z
                     $out.unsigned = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
                     $out.allowed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true; AllowUnsigned = $true }
@@ -317,6 +321,7 @@ public partial class DeployScriptPowerShellTests
             Go("signed").Text.Should().Contain("SBOM tide-v9.9.9.sbom.cdx.json is signed by TIDE's release key 0123456789abcdef");
             Go("changed").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("tide-v9.9.9.sbom.cdx.json.sig isn't a valid signature"), shell);
             Go("otherKey").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("isn't a valid signature"), shell);
+            Go("renamed").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("names version 9.9.8, not the bundle's 9.9.9"), shell);
             Go("unsigned").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("The SBOM isn't signed"), shell);
             Go("allowed").Should().Match<(bool Ok, string Text)>(g => g.Ok && g.Text.Contains("The SBOM isn't signed"), shell);
             Go("none").Should().Match<(bool Ok, string Text)>(g => g.Ok && g.Text.Contains("No SBOM beside it"), shell);

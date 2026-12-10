@@ -92,7 +92,7 @@ foreach ($w in $check.Warnings) { Write-Host "    $w" -ForegroundColor Yellow }
 if (-not $check.KeyId -and -not $check.HashSource) {
     throw "Not verified: the bundle has no signature this script can check and no SHA-256 to compare with. Put the release's .sig or .sha256 beside it, or pass -ExpectedSha256."
 }
-$sbom = Invoke-TideSbomCheck -ZipPath $BundleZip -Keys $keys -AllowUnsigned:$AllowUnsigned
+$sbom = Invoke-TideSbomCheck -ZipPath $BundleZip -Keys $keys -AllowUnsigned:$AllowUnsigned -Tag $check.Tag
 foreach ($n in $sbom.Notes) { Write-Host "    $n" -ForegroundColor Gray }
 foreach ($w in $sbom.Warnings) { Write-Host "    $w" -ForegroundColor Yellow }
 $release = if ($check.Tag) { "the $($check.Tag) bundle" } else { 'the bundle' }

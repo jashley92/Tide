@@ -710,7 +710,8 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
   against the release's `.sha256` on github.com when the host can reach it, or warned about when it can't.
 - **What's in it, and where it was built.** Each release also publishes a CycloneDX SBOM,
   `tide-<v>.sbom.cdx.json` (every NuGet package the app carries, with version, licence and hash), signed with the same
-  key; `Test-TideBundle.ps1` refuses one whose `.sig` doesn't verify (`Invoke-TideSbomCheck`). A GitHub
+  key; `Test-TideBundle.ps1` refuses one whose `.sig` doesn't verify, or whose version isn't the bundle's
+  (`Invoke-TideSbomCheck`). A GitHub
   build-provenance attestation (`actions/attest`) ties the zip and the SBOM to the commit and workflow run that built
   them: `gh attestation verify tide-<v>.zip -R jashley92/Tide`. Package versions are exact and locked
   ([testing.md](../development/testing.md#package-versions-and-lock-files)), so the SBOM lists what CI tested.

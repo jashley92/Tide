@@ -42,7 +42,8 @@ Nothing is changed when a check fails.
 
 **What's in it.** Releases also publish `tide-<v>.sbom.cdx.json`, a CycloneDX SBOM listing every NuGet package the app
 carries (name, version, licence, hash), and `tide-<v>.sbom.cdx.json.sig`, signed with the same release key.
-`Test-TideBundle.ps1` checks that signature when the SBOM is beside the zip: one that doesn't verify is refused, and
+`Test-TideBundle.ps1` checks that signature when the SBOM is beside the zip: one that doesn't verify is refused, as is
+a signed one that names another version than the bundle's (another release's SBOM, renamed), and
 while keys are pinned an SBOM with no `.sig` is refused unless `-AllowUnsigned`. Releases from before the SBOM have
 none, which is only noted. `Upgrade-Tide.ps1` doesn't download or need it. Each zip and SBOM also has a GitHub
 build-provenance attestation, which shows the commit and workflow run that built it:

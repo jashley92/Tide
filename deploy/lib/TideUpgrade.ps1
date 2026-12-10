@@ -266,14 +266,16 @@ function Invoke-TideBundleCheck {
 }
 
 # Checks the CycloneDX SBOM a release publishes beside its bundle, tide-<v>.sbom.cdx.json, against the pinned keys as the
-# bundle is checked, and throws when it's refused: its .sig doesn't verify, or it has none while keys are pinned (unless
-# -AllowUnsigned). Releases from before the SBOM have none beside them, which is only a note. Returns KeyId (or $null),
-# Notes and Warnings.
+# bundle is checked, and throws when it's refused: its .sig doesn't verify, it names another version than the bundle's
+# tag (a signed SBOM from another release, renamed), or it has none while keys are pinned (unless -AllowUnsigned).
+# Releases from before the SBOM have none beside them, which is only a note. $Tag is the bundle's (read from its
+# VERSION.txt when not given). Returns KeyId (or $null), Notes and Warnings.
 function Invoke-TideSbomCheck {
     param(
         [Parameter(Mandatory = $true)] [string] $ZipPath,
         $Keys = @(),
-        [switch] $AllowUnsigned
+        [switch] $AllowUnsigned,
+        [string] $Tag
     )
     $Keys = @($Keys)
     $sbom = ((Resolve-Path -LiteralPath $ZipPath).Path -replace '\.zip$', '') + '.sbom.cdx.json'
@@ -292,6 +294,20 @@ function Invoke-TideSbomCheck {
         if (-not $r.KeyId) {
             throw ("$name.sig isn't a valid signature of the SBOM by TIDE's release key: the SBOM was changed after it was " +
                    "signed, or isn't TIDE's. Download the SBOM and its .sig from the release again.")
+        }
+        # The signature says TIDE made it, not for which release: the Release workflow stamps the version
+        # (--set-version, the tag without its v) into metadata.component.version, so it must be the bundle's.
+        if (-not $Tag) { try { $Tag = Get-TideBundleTag $ZipPath } catch { $Tag = $null } }
+        if (-not $Tag) {
+            $r.Warnings = @("Couldn't read the bundle's version, so the SBOM's version isn't checked against it.")
+        } else {
+            $bom = [IO.File]::ReadAllText($sbom) | ConvertFrom-Json
+            $version = if ($bom.metadata -and $bom.metadata.component) { [string]$bom.metadata.component.version } else { '' }
+            if ($version -ne ($Tag -replace '^v', '')) {
+                $says = if ($version) { "version $version" } else { 'no version' }
+                throw ("$name is signed by TIDE's release key but names $says, not the bundle's $($Tag -replace '^v', ''): " +
+                       "it's another release's SBOM. Download the SBOM and its .sig from the $Tag release.")
+            }
         }
         $r.Notes = @("SBOM $name is signed by TIDE's release key $($r.KeyId).")
     } elseif ($Keys.Count -gt 0) {

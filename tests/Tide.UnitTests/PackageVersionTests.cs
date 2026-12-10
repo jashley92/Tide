@@ -74,6 +74,18 @@ public partial class PackageVersionTests
         unpinned.Should().BeEmpty("run dotnet restore after changing Directory.Packages.props, and commit the lock files");
     }
 
+    [Fact]
+    public void TheSdkAddedAssetsPackage_MovesWithTheAspNetCorePackages()
+    {
+        // TideAspNetCoreAssetsVersion is an MSBuild property, which Dependabot doesn't move: when it bumps the ASP.NET Core
+        // packages, this fails until the property is moved with them.
+        var props = XDocument.Load(Path.Combine(Root, "Directory.Packages.props"));
+        var negotiate = props.Descendants("PackageVersion")
+            .Single(v => (string?)v.Attribute("Include") == "Microsoft.AspNetCore.Authentication.Negotiate");
+        props.Descendants("TideAspNetCoreAssetsVersion").Single().Value
+            .Should().Be((string)negotiate.Attribute("Version")!, "Microsoft.AspNetCore.App.Internal.Assets ships with ASP.NET Core");
+    }
+
     [Theory]
     [InlineData("ci.yml")]
     [InlineData("release.yml")]

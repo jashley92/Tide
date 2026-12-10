@@ -10,7 +10,7 @@ predictable access model that an open-source user can map onto their own groups.
 
 ## Decision
 
-- There are four built-in roles: Analyst, Action owner, Reader and Admin (seven since: see the amendment below). Each is a fixed set of `Permission` atoms
+- There are four built-in roles: Analyst, Action owner, Reader and Admin. Each is a fixed set of `Permission` atoms
   defined in `RoleDefinitions`.
 - Authorization policies require a permission claim, never a role.
 - Administrators map AD groups to roles in the app. On first run the mappings are seeded from the `RoleMapping`
