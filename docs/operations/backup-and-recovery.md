@@ -87,7 +87,7 @@ The restore drill. It takes the newest set of this install (or `-BackupSet`) and
 - checks the set holds the key ring and the site's settings file. With `DataProtection:KeyPath` not set there's no key
   ring to back up, so that check is skipped and marked `[SKIP]` with why, not failed.
 
-It writes `restore-check-<time>.json` into the set, drops the scratch database (unless `-KeepRestored`), and exits with
+It writes `restore-check-<time>.json` into the set, with how long the database restore took (`restoreSeconds`), drops the scratch database (unless `-KeepRestored`), and exits with
 code 2 on a failed check. `-Register` schedules it every fourth Sunday. It refuses a scratch name that's the live
 database's on any instance, since `.`, `localhost` and the server's full name all reach the live one. It marks each
 scratch database it restores (a `TideRestoreDrill` extended property) and replaces an existing database of the scratch

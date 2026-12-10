@@ -23,6 +23,20 @@ public class SecurityPolicyTests
         policy.Should().Contain("security advisory").And.Contain("Security fix", "a fix is marked in the release notes");
     }
 
+    [Fact]
+    public void TheInstallGuide_SaysWhatAnUpgradePromises_EachPromiseLinkedToWhatMakesItTrue()
+    {
+        var install = Read("docs", "INSTALL.md");
+        var from = install.IndexOf("\n## What an upgrade promises\n", StringComparison.Ordinal);
+        from.Should().BeGreaterThan(0);
+        var to = install.IndexOf("\n## ", from + 1, StringComparison.Ordinal);
+        var bullets = install[from..to].Split("\n- ").Skip(1).ToList();
+        bullets.Should().HaveCount(4, "signed bundles, a verified backup, the rollback and the restore drill");
+        bullets.Should().AllSatisfy(b => b.Should().Contain("]("), "every promise links to the script or ADR that keeps it");
+        install[from..to].Should().Contain("recovery point is 15 minutes").And.Contain("restoreSeconds");
+        Read("deploy", "Test-TideRestore.ps1").Should().Contain("restoreSeconds = $restoreSeconds", "the drill records what the guide says it does");
+    }
+
     [Theory]
     [InlineData("README.md", "SECURITY.md")]
     [InlineData("docs/INSTALL.md", "../SECURITY.md")]

@@ -18,8 +18,8 @@
         there's none to back up) and the site's appsettings.Production.json.
     It refuses a -ScratchDatabase named like the live database, on any instance, and replaces an existing database of
     the scratch name only when an earlier drill restored it (it marks each with a TideRestoreDrill extended property).
-    The findings are written as restore-check-<time>.json in the set. A failed check exits with code 2, which a scheduled
-    task reports. The scratch database is dropped afterwards unless -KeepRestored.
+    The findings are written as restore-check-<time>.json in the set, with how long the database restore took
+    (restoreSeconds). A failed check exits with code 2, which a scheduled task reports. The scratch database is dropped afterwards unless -KeepRestored.
 
     Run it as an account that can restore databases on -SqlInstance (dbcreator, or sysadmin) and read the backup.
 
@@ -85,6 +85,8 @@ $from = Split-Path -Leaf $BackupSet
 $stamp = Get-TideStamp -Format 'yyyyMMdd-HHmm'
 $checks = @()
 $restoredHere = $false
+# How long the database restore took, the larger part of getting TIDE back (docs/INSTALL.md, "What an upgrade promises").
+$restoreSeconds = $null
 function Open-Master { New-TideSqlConnection -SqlInstance $SqlInstance -DbName 'master' -SqlCredential $SqlCredential -ValidateServerCertificate:$live.ValidateServerCertificate -ApplicationName 'TIDE restore drill' }
 function Add-Check([string] $Name, [bool] $Passed, [string] $Detail, [switch] $Skipped) {
     # A check skipped because there's nothing to check counts as passed, and says why.
@@ -125,6 +127,7 @@ try {
             $params["@p$i"] = $dir.TrimEnd('\', '/') + $sep + "$ScratchDatabase-$($f.LogicalName)$ext"
             $moves += "MOVE @l$i TO @p$i"; $i++
         }
+        $timer = [System.Diagnostics.Stopwatch]::StartNew()
         try {
             $null = Invoke-TideSqlQuery -Connection $conn -Parameters $params -Sql (
                 "RESTORE DATABASE $(Get-SqlName $ScratchDatabase) FROM DISK = @bak WITH CHECKSUM, RECOVERY, " + ($moves -join ', '))
@@ -134,10 +137,11 @@ try {
             try { $null = Invoke-TideSqlQuery -Connection $conn -Sql "IF DB_ID(N'$($ScratchDatabase.Replace("'", "''"))') IS NOT NULL DROP DATABASE $(Get-SqlName $ScratchDatabase);" } catch { }
             throw
         }
+        $restoreSeconds = [int][Math]::Ceiling($timer.Elapsed.TotalSeconds)
         $restoredHere = $true
         # Marked as the drill's at once, so a later drill may replace it and nothing else ever is.
         $null = Invoke-TideSqlQuery -Connection $conn -Sql (Get-TideDrillMarkerSql $ScratchDatabase)
-        Add-Check 'restore' $true "restored $bak"
+        Add-Check 'restore' $true "restored $bak in $restoreSeconds s"
 
         Write-Host "  DBCC CHECKDB" -ForegroundColor Gray
         try {
@@ -215,7 +219,7 @@ finally {
 }
 
 $passed = @($checks | Where-Object { -not $_.passed }).Count -eq 0
-$report = [ordered]@{ set = $from; checkedUtc = Get-TideUtcStamp; server = $env:COMPUTERNAME; passed = $passed; checks = $checks }
+$report = [ordered]@{ set = $from; checkedUtc = Get-TideUtcStamp; server = $env:COMPUTERNAME; passed = $passed; restoreSeconds = $restoreSeconds; checks = $checks }
 $reportPath = Join-Path $BackupSet "restore-check-$stamp.json"
 try { $report | ConvertTo-Json -Depth 5 | Set-Content -Path $reportPath -Encoding UTF8; Write-Host "  Findings: $reportPath" -ForegroundColor Gray }
 catch { Write-Warning "The findings couldn't be written to $reportPath ($($_.Exception.Message))." }
