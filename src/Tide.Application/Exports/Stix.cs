@@ -156,6 +156,7 @@ public static class Stix
                 w.WriteString("published", Time(a.PublishedAtUtc ?? a.CreatedAtUtc));
                 Strings(w, "report_types", ["threat-report"]);
                 Strings(w, "labels", a.Priority is { } p ? [a.Classification.ToString().ToLowerInvariant(), p.ToString().ToLowerInvariant()] : [a.Classification.ToString().ToLowerInvariant()]);
+                if (a.Confidence is { } confidence) w.WriteNumber("confidence", Confidences.Stix(confidence));
                 Strings(w, "object_refs", refs.Select(r => r.Id));
                 if (!string.IsNullOrWhiteSpace(a.SourceUrl))
                     ExternalReference(w, string.IsNullOrWhiteSpace(a.SourceName) ? "source" : a.SourceName, url: a.SourceUrl);

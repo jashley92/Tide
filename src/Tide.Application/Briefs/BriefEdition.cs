@@ -20,7 +20,9 @@ public sealed record EditionAction(int Number, string Title, string TeamName, Da
 
 /// <summary>
 /// An article as an edition shows it: the parts the edition's ceiling lets through. <see cref="ShowWhy"/> is false when
-/// "why it matters" is above the ceiling (or empty). Indicators and actions are on the team edition only.
+/// "why it matters" is above the ceiling (or empty), <see cref="ShowBasis"/> when the confidence's "based on" line is.
+/// The confidence itself counts at the article's TLP, so it shows wherever the article does. Indicators and actions are
+/// on the team edition only.
 /// </summary>
 public sealed record EditionArticle(
     Article Article,
@@ -34,8 +36,19 @@ public sealed record EditionArticle(
     public IReadOnlyList<ArticleIndicator> Indicators { get; init; } = Indicators ?? [];
     public IReadOnlyList<EditionAction> Actions { get; init; } = Actions ?? [];
 
+    /// <summary>Whether the edition carries the confidence's "based on" line: it's written, and its effective marking is
+    /// within the ceiling. When false the line is left out, and named nowhere.</summary>
+    public bool ShowBasis { get; init; }
+
+    /// <summary>The "based on" line when the edition carries it, otherwise null: every rendering reads it through this.</summary>
+    public string? Basis => ShowBasis ? Article.ConfidenceBasis : null;
+
     /// <summary>The highest marking of what this edition shows of the article.</summary>
-    public TlpLevel Marking => new[] { Article.Tlp, ShowWhy ? Article.Effective(Article.WhyItMattersTlp) : Article.Tlp }
+    public TlpLevel Marking => new[]
+        {
+            Article.Tlp, ShowWhy ? Article.Effective(Article.WhyItMattersTlp) : Article.Tlp,
+            ShowBasis ? Article.Effective(Article.ConfidenceBasisTlp) : Article.Tlp,
+        }
         .Concat(Bullets.Select(b => Article.Effective(b.Tlp)))
         .Concat(Screenshots.Select(s => Article.Effective(s.Tlp)))
         .Max();
@@ -129,9 +142,11 @@ public static class BriefEditions
         var keptShots = shots.Where(s => article.Effective(s.Tlp).Within(ceiling)).ToList();
         var hasWhy = !string.IsNullOrWhiteSpace(article.WhyItMatters);
         var showWhy = hasWhy && article.Effective(article.WhyItMattersTlp).Within(ceiling);
+        var hasBasis = !string.IsNullOrWhiteSpace(article.ConfidenceBasis);
+        var showBasis = hasBasis && article.Effective(article.ConfidenceBasisTlp).Within(ceiling);
         return new EditionArticle(article, keptBullets, keptShots,
-            bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0), showWhy,
+            bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0) + (hasBasis && !showBasis ? 1 : 0), showWhy,
             team ? article.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase).ToList() : null,
-            team ? actions : null);
+            team ? actions : null) { ShowBasis = showBasis };
     }
 }

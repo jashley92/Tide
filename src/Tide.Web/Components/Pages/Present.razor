@@ -504,6 +504,17 @@ else
                             </div>
                         }
                         <div class="tide-slide-bluf">@a.Bluf</div>
+                        @* How sure we are, beside the bottom line; the "based on" line only where this edition's ceiling allows. *@
+                        @if (a.Confidence is not null || ea.Basis is not null)
+                        {
+                            <div class="tide-slide-confidence">
+                                @if (a.Confidence is { } confidence) { <strong>@Confidences.Line(confidence)</strong> }
+                                @if (ea.Basis is { } basis)
+                                {
+                                    <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }
+                                }
+                            </div>
+                        }
                         <div class="tide-slide-cols @(ea.Screenshots.Count == 0 ? "no-shots" : "")">
                             <div>
                                 @if (ea.Bullets.Count > 0)

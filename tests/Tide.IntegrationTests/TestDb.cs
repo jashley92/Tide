@@ -583,7 +583,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public ScreenshotService Screenshots() => new(this, User, Store, Options.Create(new FileStoreOptions { MaxImageMB = 1 }), Settings(), Live);
 
-    public ArticleService Articles() => new(this, User, Screenshots(), Clock, Settings());
+    public ArticleService Articles(IntakeOptions? intake = null) =>
+        new(this, User, Screenshots(), Clock, Settings(), new StaticOptionsMonitor<IntakeOptions>(intake ?? new IntakeOptions()));
 
     public Tide.Application.Notices.NoticeService ForYou(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System);
 

@@ -120,7 +120,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task WhetherItsReady_IsAboveTheTabs_SeenFromAny_AndShowGoesToTheGaps()
     {
-        var gaps = await Save(NewArticle(fill: a => { a.Bluf = ""; a.Classification = Classification.Threat; a.Priority = Priority.P2; }));
+        var gaps = await Save(NewArticle(fill: a => { a.Bluf = ""; a.Classification = Classification.Threat; a.Priority = Priority.P2; a.Confidence = Confidence.Moderate; }));
         var (html, at, line) = await Readiness(gaps, "?side=actions");
         at.Should().BeLessThan(html.IndexOf("role=\"tablist\" aria-label=\"Beside the article\"", StringComparison.Ordinal), "above the tabs, so it's seen on Actions too");
         line.Should().Contain("2 things missing").And.Contain(">Show</button>", "Show goes to the first gap");
@@ -138,6 +138,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
             a.Bluf = "";
             a.Classification = Classification.Threat;
             a.Priority = Priority.P2;
+            a.Confidence = Confidence.Moderate;   // not what these tests are about
         })));
 
         body.Should().Contain("2 things missing")
@@ -202,6 +203,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
     {
         a.Classification = Classification.Threat;
         a.Priority = Priority.P2;
+        a.Confidence = Confidence.Moderate;   // not what these tests are about
         a.RecommendedActions = "Patch the gateway.";
         a.WhyItMattersTlp = TlpLevel.Clear;
     });

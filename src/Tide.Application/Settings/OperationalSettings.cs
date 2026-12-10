@@ -101,6 +101,9 @@ public static class OperationalSettings
     public const string GroupWindowHours = "Intake:GroupWindowHours";
     public const string GroupIgnoredWords = "Intake:GroupIgnoredWords";
 
+    /// <summary>The confidence each source reliability grade suggests for an article (<see cref="Articles.ConfidenceTable"/>).</summary>
+    public const string ConfidenceByGrade = "Intake:ConfidenceByGrade";
+
     public const string CveEnabled = "Cve:Enabled";
     public const string CveRefreshHours = "Cve:RefreshHours";
 
@@ -180,6 +183,7 @@ public static class OperationalSettings
         [CustomUserAgent] = UserAgents.Normalize,
         [GroupWindowHours] = Number("How far apart two reports of one event can be", TriageGroups.MinWindowHours, TriageGroups.MaxWindowHours),
         [GroupIgnoredWords] = TriageGroups.NormalizeWords,
+        [ConfidenceByGrade] = Articles.ConfidenceTable.Normalize,
         [CveEnabled] = Switch,
         [CveRefreshHours] = Number("The CVE refresh", 1, 168),
         [DropFolderEnabled] = Switch,
@@ -292,6 +296,7 @@ public static class OperationalSettings
         s.Use(CustomUserAgent, v => o.CustomUserAgent = v);
         s.Use(GroupWindowHours, v => o.GroupWindowHours = int.Parse(v, Invariant));
         s.Use(GroupIgnoredWords, v => o.GroupIgnoredWords = v);
+        s.Use(ConfidenceByGrade, v => o.ConfidenceByGrade = v);
     }
 
     internal static void Apply(SavedSettings s, CveOptions o)

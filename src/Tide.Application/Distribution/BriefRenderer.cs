@@ -271,6 +271,12 @@ public sealed class BriefRenderer(IMarkdownService markdown)
               <h2 style="margin:8px 0 6px;font-size:19px;line-height:1.3;font-weight:700;color:{Palette.Text};">{number}. {Esc(a.Title)}</h2>
               <p style="margin:0 0 10px;font-size:15px;line-height:1.55;font-weight:600;color:{Palette.Text};">{Esc(a.Bluf)}</p>
             """);
+        // How sure we are, under the bottom line; its "based on" line only where the edition carries it.
+        var confidence = new List<string>();
+        if (a.Confidence is { } c) confidence.Add($"<strong style=\"color:{Palette.Text};\">{Esc(Confidences.Line(c))}</strong>");
+        if (ea.Basis is { } basis) confidence.Add($"Based on: {Esc(basis)}{RaisedMark(a, a.ConfidenceBasisTlp)}");
+        if (confidence.Count > 0)
+            sb.Append(Invariant, $"<p style=\"margin:0 0 10px;font-size:13px;line-height:1.5;color:{Palette.Muted};\">{string.Join(" &middot; ", confidence)}</p>");
         if (ea.Bullets.Count > 0)
         {
             sb.Append(Invariant, $"<ul style=\"margin:0 0 10px;padding-left:22px;\">");
@@ -340,6 +346,9 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     // A part's TLP label, when it's raised above its article's.
     private static string RaisedMark(Article a, TlpLevel part) => Tlp.Above(part, a.Tlp) ? " " + TlpLabel(part, 10) : "";
 
+    // The semantic copy's twin of RaisedMark: " (TLP:AMBER)" after a part marked above its article, else nothing.
+    private static string PlainRaisedMark(Article a, TlpLevel part) => Tlp.Above(part, a.Tlp) ? $" ({Esc(Tlp.Label(part))})" : "";
+
     private static string MoreIndicators(int total) =>
         $"Showing {MaxIndicatorsShown} of {total}. Export the brief's indicators from TIDE for the full list.";
 
@@ -385,6 +394,9 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             sb.Append(Invariant, $"<h2 {SentSections.ArticleAttribute}=\"{a.Id}\">{i + 1}. {Esc(a.Title)}</h2>\n");
             sb.Append(Invariant, $"<p><em>{Esc(kind)} &middot; {Esc(Tlp.Label(a.Tlp))}{(string.IsNullOrWhiteSpace(a.SourceName) ? "" : " &middot; " + Esc(a.SourceName))}</em></p>\n");
             sb.Append(Invariant, $"<p><strong>Bottom line:</strong> {Esc(a.Bluf)}</p>\n");
+            // Each on a line of its own, so a correction compares (and leaves out) the "based on" line by itself.
+            if (a.Confidence is { } confidence) sb.Append(Invariant, $"<p><strong>{Esc(Confidences.Line(confidence))}</strong></p>\n");
+            if (ea.Basis is { } basis) sb.Append(Invariant, $"<p>Based on: {Esc(basis)}{PlainRaisedMark(a, a.ConfidenceBasisTlp)}</p>\n");
             if (ea.Bullets.Count > 0)
             {
                 sb.Append("<ul>\n");
@@ -396,10 +408,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
                 sb.Append("</ul>\n");
             }
             if (ea.ShowWhy)
-            {
-                var mark = Tlp.Above(a.WhyItMattersTlp, a.Tlp) ? $" ({Esc(Tlp.Label(a.WhyItMattersTlp))})" : "";
-                sb.Append(Invariant, $"<h3>Why it matters to us{mark}</h3>\n").Append(Plain(markdown.ToHtml(a.WhyItMatters, ctx.Links)));
-            }
+                sb.Append(Invariant, $"<h3>Why it matters to us{PlainRaisedMark(a, a.WhyItMattersTlp)}</h3>\n").Append(Plain(markdown.ToHtml(a.WhyItMatters, ctx.Links)));
             if (!string.IsNullOrWhiteSpace(a.RecommendedActions)) sb.Append("<h3>Recommended actions</h3>\n").Append(Plain(markdown.ToHtml(a.RecommendedActions, ctx.Links)));
             foreach (var s in ea.Screenshots)
             {

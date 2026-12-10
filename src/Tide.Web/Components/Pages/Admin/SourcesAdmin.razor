@@ -427,6 +427,33 @@
     <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="SaveGrouping">Save triage grouping</button>
 </section>
 
+@* The table that turns the sources' reliability grades into the confidence the article editor suggests: the best grade
+   among an article's feeds counts. Only ever a suggestion with its reason; the analyst sets the value. *@
+<section class="tide-card" aria-labelledby="confidence-title" data-submit-scope>
+    <h2 id="confidence-title"><span class="bi bi-speedometer2" aria-hidden="true"></span> Suggested confidence</h2>
+    <p class="small tide-muted">The article editor suggests a confidence from the reliability grades of the feeds an article was promoted or
+        attached from: the best grade among them counts, read through this table. It's only a suggestion, shown with its reason
+        ("2 sources, best A") while no confidence is set; the analyst sets the value.</p>
+    <table class="table table-sm w-auto mb-2">
+        <caption class="visually-hidden">The confidence each reliability grade suggests</caption>
+        <thead><tr><th scope="col">Grade</th><th scope="col">Suggests</th></tr></thead>
+        <tbody>
+            @foreach (var grade in Enum.GetValues<SourceReliability>())
+            {
+                <tr>
+                    <th scope="row" class="fw-normal"><label for="conf-@grade"><span class="tide-reliability">@grade</span> @ReliabilityText(grade)</label></th>
+                    <td>
+                        <select id="conf-@grade" class="form-select form-select-sm" value="@ConfidenceGrades.For(grade)" @onchange="e => SetGrade(grade, e)">
+                            @foreach (var level in Confidences.All) { <option value="@level">@level</option> }
+                        </select>
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </table>
+    <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="SaveConfidence">Save suggested confidence</button>
+</section>
+
 <section class="tide-card" aria-labelledby="cve-title">
     <h2 id="cve-title"><span class="bi bi-shield-exclamation" aria-hidden="true"></span> CVE enrichment</h2>
     <p class="small tide-muted">CVSS from NVD, the EPSS exploit-prediction score from FIRST, CISA's known exploited list, and CISA's SSVC exploitation
@@ -518,6 +545,15 @@
     private int _groupHours;
     internal string IgnoredWords { get; set; } = "";
 
+    // The confidence each reliability grade suggests, as set here; internal for the render tests.
+    internal ConfidenceTable ConfidenceGrades { get; set; } = ConfidenceTable.Standard;
+
+    private void SetGrade(SourceReliability grade, ChangeEventArgs e)
+    {
+        if (Tide.Domain.Common.EnumNames.OrNull<Confidence>(e.Value?.ToString()) is { } level)
+            ConfidenceGrades = ConfidenceGrades.With(grade, level);
+    }
+
     // The words typed that the built-in sets ignore already: saving leaves them out.
     private List<string> BuiltInTyped() => [.. TriageGroups.ParseWords(IgnoredWords).Where(TriageGroups.IsBuiltIn)];
 
@@ -530,7 +566,7 @@
     private void ReadSettings()
     {
         _loaded = [];
-        ReadIntake(); ReadAgent(); ReadSponsored(); ReadAds(); ReadAgeing(); ReadGrouping(); ReadCve();
+        ReadIntake(); ReadAgent(); ReadSponsored(); ReadAds(); ReadAgeing(); ReadGrouping(); ReadConfidence(); ReadCve();
     }
 
     // Each section's save reads back only that section, so what's typed unsaved in another one stays (and still
@@ -581,6 +617,12 @@
         _groupHours = i.GroupWindowHours;
         IgnoredWords = Lines(i.GroupIgnoredWords ?? "");
         Baseline(GroupingValues());
+    }
+
+    private void ReadConfidence()
+    {
+        ConfidenceGrades = ConfidenceTable.Read(IntakeOptionsMonitor.CurrentValue.ConfidenceByGrade);
+        Baseline(ConfidenceValues());
     }
 
     private void ReadCve()
@@ -639,6 +681,11 @@
     {
         [OperationalSettings.GroupWindowHours] = _groupHours.ToString(System.Globalization.CultureInfo.InvariantCulture),
         [OperationalSettings.GroupIgnoredWords] = IgnoredWords,
+    };
+
+    private Dictionary<string, string?> ConfidenceValues() => new()
+    {
+        [OperationalSettings.ConfidenceByGrade] = ConfidenceGrades.ToString(),
     };
 
     private Dictionary<string, string?> CveValues() => new()
@@ -715,6 +762,13 @@
         ReadGrouping();
         Toasts.Show(builtIn.Count == 0 ? "Saved. Triage groups by these from its next load."
             : $"Saved, leaving out {string.Join(", ", builtIn.Take(5))}{(builtIn.Count > 5 ? "…" : "")}: always ignored already.");
+    });
+
+    internal Task SaveConfidence() => Run(async () =>
+    {
+        await Settings.SaveAsync(ConfidenceValues(), loaded: _loaded);
+        ReadConfidence();
+        Toasts.Show("Saved. The editor suggests from this table at once.");
     });
 
     internal Task SaveCve() => Run(async () =>

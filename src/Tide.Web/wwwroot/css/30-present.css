@@ -100,6 +100,9 @@ html:has(.tide-present), html:has(.tide-present) body { overflow: hidden; scroll
 .tide-slide h2 { font-family: var(--tide-font-doc); font-size: 2.1em; font-weight: var(--tide-weight-bold); line-height: 1.2; margin: 0 0 .5em; }
 .tide-slide-bluf { font-size: 1.25em; line-height: 1.45; border-left: 4px solid var(--tide-slide-accent); padding: .2em 0 .2em .9em; margin-bottom: 1.1em; }
 .tide-slide-threat .tide-slide-bluf { border-left-color: var(--tide-slide-threat-line); }
+/* The confidence sits just under the bottom line it qualifies, lined up with its text. */
+.tide-slide-confidence { display: flex; gap: .4em 1em; flex-wrap: wrap; align-items: baseline; color: var(--tide-slide-muted); font-size: .95em; margin: -.7em 0 1.1em; padding-left: calc(.9em + 4px); }
+.tide-slide-confidence strong { color: inherit; font-weight: var(--tide-weight-semibold); }
 .tide-slide-cols { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); gap: 2.2em; }
 .tide-slide-cols.no-shots { grid-template-columns: 1fr; }
 @media (max-width: 1000.98px) { .tide-slide-cols { grid-template-columns: 1fr; } .tide-slide-body { padding: 1.5em; } }

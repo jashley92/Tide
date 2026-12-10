@@ -83,7 +83,7 @@ public static class SlideTags
     private static string Content(Article a) => System.Text.Json.JsonSerializer.Serialize(new object?[]
     {
         a.Title, a.SourceName, a.SourceUrl, a.Tlp, a.Classification, a.Priority, a.Status, a.Bluf,
-        a.WhyItMatters, a.WhyItMattersTlp, a.RecommendedActions,
+        a.WhyItMatters, a.WhyItMattersTlp, a.Confidence, a.ConfidenceBasis, a.ConfidenceBasisTlp, a.RecommendedActions,
         a.Bullets.OrderBy(b => b.SortOrder).Select(b => new object[] { b.Text, b.Tlp }),
         a.Screenshots.OrderBy(s => s.SortOrder).Select(s => new object?[] { s.FileId, s.Caption, s.Tlp }),
         a.Indicators.Select(i => $"{i.Type}:{i.Value}").Order(StringComparer.Ordinal),

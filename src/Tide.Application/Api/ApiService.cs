@@ -17,10 +17,13 @@ public sealed record ApiBullet(string Text, string Tlp);
 public sealed record ApiIndicator(string Type, string Value);
 public sealed record ApiEditionAction(int Number, string Title, string Team, DateOnly? DueDate, string Status);
 
-/// <summary>An article as the API gives it: the parts the caller's ceiling lets through, as the team edition cuts it.</summary>
+/// <summary>An article as the API gives it: the parts the caller's ceiling lets through, as the team edition cuts it.
+/// <see cref="Confidence"/> is Low, Moderate or High (null when unset); <see cref="ConfidenceBasis"/>, its "based on"
+/// line, only when its marking is within the caller's ceiling.</summary>
 public sealed record ApiArticle(Guid Id, string Title, string Tlp, string Marking, string Classification, string? Priority, string BottomLine,
     IReadOnlyList<ApiBullet> Bullets, string? WhyItMatters, string? RecommendedActions, IReadOnlyList<string> Cves,
-    IReadOnlyList<ApiIndicator> Indicators, IReadOnlyList<ApiEditionAction> Actions, string? SourceUrl, int WithheldParts);
+    IReadOnlyList<ApiIndicator> Indicators, IReadOnlyList<ApiEditionAction> Actions, string? SourceUrl, int WithheldParts,
+    string? Confidence = null, string? ConfidenceBasis = null);
 
 /// <summary>A brief as the API gives it. <see cref="FinishedAs"/> says how a Sent one was finished ("emailed",
 /// "distributed" or "notSent", <see cref="BriefSteps.FinishedAs"/>); null while it isn't.</summary>
@@ -90,7 +93,8 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         return new ApiArticle(a.Id, a.Title, Tlp.Label(a.Tlp), Tlp.Label(e.Marking), a.Classification.ToString(), a.Priority?.ToString(), a.Bluf,
             e.Bullets.Select(b => new ApiBullet(b.Text, Tlp.Label(a.Effective(b.Tlp)))).ToList(), e.ShowWhy ? a.WhyItMatters : null, a.RecommendedActions,
             a.Cves.Select(c => c.CveId).ToList(), e.Indicators.Select(i => new ApiIndicator(i.Type.ToString(), i.Value)).ToList(),
-            e.Actions.Select(x => new ApiEditionAction(x.Number, x.Title, x.TeamName, x.DueDate, x.Status.ToString())).ToList(), a.SourceUrl, e.WithheldParts);
+            e.Actions.Select(x => new ApiEditionAction(x.Number, x.Title, x.TeamName, x.DueDate, x.Status.ToString())).ToList(), a.SourceUrl, e.WithheldParts,
+            a.Confidence?.ToString(), e.Basis);
     }
 
     public async Task<IReadOnlyList<ApiAction>> ActionsAsync(ActionView view, TlpLevel? callerCeiling, CancellationToken ct = default)

@@ -197,6 +197,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Bluf).HasMaxLength(600);
             e.Property(x => x.Actors).HasMaxLength(500);
             e.Property(x => x.Sectors).HasMaxLength(500);
+            e.Property(x => x.ConfidenceBasis).HasMaxLength(Tide.Domain.Enums.Confidences.MaxBasis);
             Person(e, x => x.AuthorId, x => x.AuthorName);
             Person(e, x => x.WriterId, x => x.WriterName);
             e.Property(x => x.HandoffNote).HasMaxLength(Article.MaxHandoffNote);

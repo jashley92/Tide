@@ -130,6 +130,11 @@ history reads "Kept “Why it matters” at TLP:CLEAR". Both are for people with
 Sent, refuse a stale edit version or an article not on that brief, and are audited and heard like any save of the
 article.
 
+A P1 or P2 threat with no confidence shows *No confidence set* with **Low**, **Moderate** and **High** buttons
+(`ArticleService.SetConfidenceAsync`): one click saves that level, with the same rules (`WriteArticles`, a brief that
+isn't Sent, the edit version the page showed), and only ever fills an empty value. See
+[writing-articles.md](writing-articles.md#confidence).
+
 The **edition check**, in the context rail, counts the articles each edition will carry and lists only the
 exceptions (`EditionChecks.Exceptions`): what is partly included, left out, or goes out with a warning. How the
 editions are cut is on [architecture/editions-and-tlp.md](../architecture/editions-and-tlp.md).
@@ -206,7 +211,7 @@ lands on the same one however many slides their page has loaded:
 | Title | `title` | The date, the presenter, the title slide line if the edition carries it, the articles in order (number, kind, priority, KEV where an article names a KEV-listed CVE), what comes first ("First: the opening note and the numbers.") and what comes after the articles ("After the articles: 4 actions that need review.") |
 | Opening note | `note` | The team's opening note. Team edition only, and only when it isn't blank. |
 | Metrics | `metrics:{group key}` | One slide per metric group: tiles and the group's chart. Team edition only. |
-| One per article | `article:{id}` | The article as the edition carries it. Screenshots zoom. Its indicators as defanged chips (the first 10, then "+N more"; a chip opens the larger card), on the team edition only, and its CVEs. Each recommended line shows the action it became ("✓ A-2 · In progress · holder"); the article's other actions are listed below. |
+| One per article | `article:{id}` | The article as the edition carries it, with "Confidence: High" and its "based on" line (where the edition's ceiling allows) under the bottom line. Screenshots zoom. Its indicators as defanged chips (the first 10, then "+N more"; a chip opens the larger card), on the team edition only, and its CVEs. Each recommended line shows the action it became ("✓ A-2 · In progress · holder"); the article's other actions are listed below. |
 | Actions that need review | `open` | The open actions the room should look at, from any brief (below), after the articles and just before the wrap-up. Team edition only, and only when there are any. |
 | Wrap-up | `wrap` | Three lists, side by side from 1400px: the recommended lines no action has been raised from yet; who has what, the brief's actions by team and holder, with each team's unheld ones ("nobody yet") last; and the articles not marked discussed. Built from the edition, so nothing above its ceiling is named. |
 
