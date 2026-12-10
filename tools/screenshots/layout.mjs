@@ -4410,12 +4410,6 @@ const pages = [
   // With wider letters (CI's fonts), the Progress column still leaves the title its line: the Escalated badge stays on it.
   { name: 'actions-list-wide-letters', route: '/actions?view=open&layout=list', setup: wider, widths: [[1920, 1080], [1440, 900]],
     rules: [noSidewaysScroll, visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'), fits('.tide-dt-scroll')] },
-  // Take it from the keyboard keeps the person's place: on a row that stays listed (All open), focus stays on its title;
-  // in No owner the row leaves, and focus goes to the next row's title, or for the last row, the one before.
-  { name: 'actions-take-focus-stays', route: '/actions?view=open&layout=list', setup: take('first', 'same'), widths: [1920],
-    rules: [focusedOnExpectedRow] },
-  { name: 'actions-take-focus', route: '/actions?view=open&layout=list&assignee=none', setup: take('first', 'next'), widths: [1440],
-    rules: [focusedOnExpectedRow] },
   // The view tabs scroll sideways inside their row when they don't fit (a phone, wider fonts): a tab taking focus comes
   // wholly into view, and the current one is in view when the page opens on it.
   { name: 'actions-tabs-focus', route: '/actions?view=open&layout=list', widths: [375, 780],
@@ -4425,12 +4419,9 @@ const pages = [
   // A mouse click on a tab the row's edge cuts or fades still chooses it (the row doesn't scroll away under the pointer).
   { name: 'actions-tabs-click', route: '/actions?view=open&layout=list', widths: [375, 320],
     rules: [clickAtEdgeChooses('[role=group][aria-label="Views"]')] },
-  { name: 'actions-take-focus-last', route: '/actions?view=open&layout=list&assignee=none', setup: take('last', 'previous'), widths: [780],
-    rules: [focusedOnExpectedRow] },
   // The list's selected row and its keys, the Status menu from the keyboard, and T taking the selected row on.
   { name: 'actions-list-keys', route: '/actions?view=open&layout=list', widths: [[1440, 900]],
     rules: [visible('.tide-action-row.selected'), visible('.tide-actions-keys'), oneRow('.tide-actions-keys'), actionKeys, statusMenuByKeyboard] },
-  { name: 'actions-list-take-key', route: '/actions?view=open&layout=list&assignee=none', widths: [[1440, 900]], rules: [takeKey] },
   // The four lanes share the width and fill the window's height, each with room to drop under its cards, and the closed
   // strip (a drop target for each way of closing) sits at the bottom of the first screen: on a laptop's window, a
   // smaller one and a narrow one (the lanes two by two), and with wider letters. Nothing scrolls sideways.
@@ -5244,6 +5235,17 @@ const pages = [
   { name: 'action-hunt-write', route: '/actions/{huntAction}', widths: [[1440, 900]], rules: [writtenQueryAddsOnFirstClick] },
   { name: 'actions-board-close-click-drag', route: '/actions?view=open&layout=board', widths: [[1600, 1000]], rules: [closeKeepsPlace('click-drag')] },
   { name: 'actions-board-close-address', route: '/actions?view=open&layout=board', widths: [[1600, 1000]], rules: [addressFollowsAfterClose] },
+  // Take it from the keyboard keeps the person's place: on a row that stays listed (All open), focus stays on its title;
+  // in No owner the row leaves, and focus goes to the next row's title, or for the last row, the one before. Here, after
+  // the closes: each takes an action on, and a page that changes the demo outside a chain can leave a chain in its slice
+  // short of the Open cards it needs.
+  { name: 'actions-take-focus-stays', route: '/actions?view=open&layout=list', setup: take('first', 'same'), widths: [1920],
+    rules: [focusedOnExpectedRow] },
+  { name: 'actions-take-focus', route: '/actions?view=open&layout=list&assignee=none', setup: take('first', 'next'), widths: [1440],
+    rules: [focusedOnExpectedRow] },
+  { name: 'actions-take-focus-last', route: '/actions?view=open&layout=list&assignee=none', setup: take('last', 'previous'), widths: [780],
+    rules: [focusedOnExpectedRow] },
+  { name: 'actions-list-take-key', route: '/actions?view=open&layout=list&assignee=none', widths: [[1440, 900]], rules: [takeKey] },
   // Last: it changes the demo analyst's default tab and layout.
   { name: 'actions-default-layout', route: '/actions?view=open&layout=list', setup: analystOnATeam, widths: [[1600, 1000]], rules: [defaultKeepsLayout] },
   // Today's meeting, live: its people and hands, the wrap-up, an action beside the slide. One chain: its pages take up
