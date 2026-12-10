@@ -21,15 +21,14 @@ public static partial class TlpMarkings
     public static TlpMarking? Highest(string? text)
     {
         if (string.IsNullOrEmpty(text)) return null;
-        Match? best = null;
-        TlpLevel bestLevel = default;
+        (Match Match, TlpLevel Level)? best = null;
         foreach (Match m in Marking().Matches(text))
         {
-            if (Tlp.Parse(m.Groups["level"].Value) is not { } level) continue;
-            if (best is not null && level <= bestLevel) continue;
-            (best, bestLevel) = (m, level);
+            if (Tlp.Parse(m.Groups["level"].Value) is not { } level || (best is { } b && level <= b.Level)) continue;
+            best = (m, level);
+            if (level == TlpLevel.Red) break;   // nothing is higher
         }
-        return best is null ? null : new(bestLevel, best.Value, text.AsSpan(0, best.Index).Count('\n') + 1);
+        return best is { } found ? new(found.Level, found.Match.Value, AnswerJson.LineOf(text, found.Match.Index)) : null;
     }
 
     // Bounded spaces, so a long run of them can't make it slow.

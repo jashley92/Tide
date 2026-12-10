@@ -349,16 +349,16 @@ public sealed class SystemDiagnostics(
         catch (Exception ex) when (ex is not OperationCanceledException) { return new SourceHealth(0, 0, []); }
     }
 
-    /// <summary>
-    /// The admin's own connection (Attention unless it's WebSockets) and everyone's since the app started (Attention when
-    /// any fell back), each with the fix.
-    /// </summary>
     /// <summary>The AI limit, when the one configured isn't the one used: RED is read as AMBER+STRICT (ADR 0004).</summary>
     internal static IEnumerable<HealthItem> AiChecks(AiOptions ai)
     {
         if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, "admin/system/server");
     }
 
+    /// <summary>
+    /// The admin's own connection (Attention unless it's WebSockets) and everyone's since the app started (Attention when
+    /// any fell back), each with the fix.
+    /// </summary>
     internal static IEnumerable<HealthItem> ConnectionChecks(ConnectionInfo connection)
     {
         yield return connection.Level switch
