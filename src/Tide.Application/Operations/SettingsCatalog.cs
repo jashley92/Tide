@@ -95,6 +95,8 @@ public static class SettingsCatalog
         new("Telemetry (OTLP)", "Headers", "Telemetry:Headers", SettingKind.Secret),
         new("Telemetry (OTLP)", "Request traces", "Telemetry:Traces"),
         new("Telemetry (OTLP)", "Share of requests traced", "Telemetry:TraceSampleRatio"),
+
+        new("Security events", "Windows event log source", "SecurityEvents:EventLogSource"),
     ];
 
     /// <summary>The settings an administrator can change in the app; the server's value is the default until then. The

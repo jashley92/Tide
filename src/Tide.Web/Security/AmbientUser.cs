@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Components.Server.Circuits;
 using Tide.Application.Abstractions;
+using Tide.Application.Security;
 
 namespace Tide.Web.Security;
 
@@ -19,7 +20,7 @@ public static class AmbientUser
     /// <summary>The category of the errors a person is shown only as "Something went wrong".</summary>
     public const string ErrorLogCategory = "Tide.Errors";
 
-    private static readonly AsyncLocal<(ICurrentUser? User, ILogger? AccessLog, ILogger? ErrorLog)> Ambient = new();
+    private static readonly AsyncLocal<(ICurrentUser? User, ILogger? AccessLog, ILogger? ErrorLog, SecurityEventLog? Events)> Ambient = new();
 
     /// <summary>The current user of this async flow, or null outside a request or circuit activity.</summary>
     public static ICurrentUser? Current => Ambient.Value.User;
@@ -30,11 +31,14 @@ public static class AmbientUser
     /// <summary>The serving host's error log, or null outside a request or circuit activity.</summary>
     public static ILogger? ErrorLog => Ambient.Value.ErrorLog;
 
+    /// <summary>The serving host's security events (roadmap 22.3), or null outside a request or circuit activity.</summary>
+    public static SecurityEventLog? Events => Ambient.Value.Events;
+
     /// <summary>Makes <paramref name="user"/> and the logs the ambient ones until the returned scope is disposed.</summary>
-    public static IDisposable Begin(ICurrentUser? user, ILogger? accessLog = null, ILogger? errorLog = null)
+    public static IDisposable Begin(ICurrentUser? user, ILogger? accessLog = null, ILogger? errorLog = null, SecurityEventLog? events = null)
     {
         var previous = Ambient.Value;
-        Ambient.Value = (user, accessLog, errorLog);
+        Ambient.Value = (user, accessLog, errorLog, events);
         return new Scope(previous);
     }
 
@@ -45,11 +49,11 @@ public static class AmbientUser
     public static IDisposable WithoutUser()
     {
         var previous = Ambient.Value;
-        Ambient.Value = (null, previous.AccessLog, previous.ErrorLog);
+        Ambient.Value = previous with { User = null };
         return new Scope(previous);
     }
 
-    private sealed class Scope((ICurrentUser? User, ILogger? AccessLog, ILogger? ErrorLog) previous) : IDisposable
+    private sealed class Scope((ICurrentUser? User, ILogger? AccessLog, ILogger? ErrorLog, SecurityEventLog? Events) previous) : IDisposable
     {
         public void Dispose() => Ambient.Value = previous;
     }
@@ -57,7 +61,7 @@ public static class AmbientUser
 
 /// <summary>Makes the circuit's user and its host's logs ambient for each inbound activity (a button click, a form
 /// submit, a JS callback).</summary>
-public sealed class AmbientUserCircuitHandler(ICurrentUser user, ILoggerFactory loggers) : CircuitHandler
+public sealed class AmbientUserCircuitHandler(ICurrentUser user, ILoggerFactory loggers, SecurityEventLog? events = null) : CircuitHandler
 {
     private readonly ILogger _accessLog = loggers.CreateLogger(AmbientUser.AccessLogCategory);
     private readonly ILogger _errorLog = loggers.CreateLogger(AmbientUser.ErrorLogCategory);
@@ -65,6 +69,6 @@ public sealed class AmbientUserCircuitHandler(ICurrentUser user, ILoggerFactory 
     public override Func<CircuitInboundActivityContext, Task> CreateInboundActivityHandler(Func<CircuitInboundActivityContext, Task> next) =>
         async context =>
         {
-            using (AmbientUser.Begin(user, _accessLog, _errorLog)) await next(context);
+            using (AmbientUser.Begin(user, _accessLog, _errorLog, events)) await next(context);
         };
 }

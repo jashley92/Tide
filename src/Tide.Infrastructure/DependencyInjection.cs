@@ -41,6 +41,7 @@ public static class DependencyInjection
             else
                 options.UseSqlite(connectionString ?? "Data Source=App_Data/tide.db");
             options.AddInterceptors(sp.GetRequiredService<NoticeInterceptor>(), sp.GetRequiredService<AuditInterceptor>(), sp.GetRequiredService<ChangeInterceptor>(),
+                sp.GetRequiredService<SecurityEventInterceptor>(),
                 sp.GetRequiredService<SlowCommandInterceptor>(), SearchDirty);
         }
 
@@ -53,6 +54,8 @@ public static class DependencyInjection
         services.AddSingleton<ChangeFeed>();
         services.AddScoped<ChangeOrigin>();
         services.AddScoped<ChangeInterceptor>();
+        // A role mapping or an edition ceiling changed is a security event (roadmap 22.3), whichever path saved it.
+        services.AddScoped<SecurityEventInterceptor>();
         services.AddDbContextFactory<AppDbContext>(ConfigureProvider, lifetime: ServiceLifetime.Scoped);
         services.AddScoped<IAppDbContextFactory, AppDbContextFactoryAdapter>();
         // For the few Infrastructure pieces that make their own scope (the directories, start-up).
@@ -70,8 +73,9 @@ public static class DependencyInjection
         services.AddSingleton<OutboundCircuit>();
         // Every email goes out through the standing copies (a template's CC and BCC, the archive), then the relay.
         services.AddSingleton<EmailSender>();
-        services.AddSingleton<IEmailSender>(sp => new CopyingEmailSender(sp.GetRequiredService<EmailSender>(), sp.GetRequiredService<EmailCopyStore>(),
-            sp.GetRequiredService<EmailBoundary>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<CopyingEmailSender>>()));
+        // Each outcome is counted on TIDE's meters (exported only with OTLP set up).
+        services.AddSingleton<IEmailSender>(sp => new MeteredEmailSender(new CopyingEmailSender(sp.GetRequiredService<EmailSender>(), sp.GetRequiredService<EmailCopyStore>(),
+            sp.GetRequiredService<EmailBoundary>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<CopyingEmailSender>>())));
         services.AddSingleton<IOutboundHttp, OutboundHttp>();
         // The AI providers, as the interface only: SuggestionPipeline takes them all and picks one per request.
         services.AddSingleton<IThreatIntelAssistant, AzureOpenAiAssistant>();

@@ -257,7 +257,7 @@ None of them can stop the app.
   in-process locks (`RotationService.Deciding`, `MetricImportService.Gate`, `ReminderService.Running`) rely on one
   process ([ADR 0001](../decisions/0001-blazor-server-on-prem.md)).
 - **Reporting.** Each run is reported to `JobMonitor` (Administration › System › Diagnostics, `/health/jobs`), which
-  logs a failure as a Warning under the job's event id (7101 to 7114) and queues the run for the job history.
+  logs a failure as a Warning under the job's event id (7101 to 7115) and queues the run for the job history.
 - **Upkeep.** `JobUpkeepHostedService` (`src/Tide.Web/Services/JobUpkeepHostedService.cs`), registered first so it
   stops last, renews the lease every 30 seconds whatever the jobs are doing, writes the queued runs to `JobRuns`, and
   prunes runs older than 30 days daily while it holds the lease. At shutdown it writes what's left and lets the lease
@@ -319,8 +319,9 @@ Other timers that aren't hosted services:
   in the log and the next confirmation.
 
 Everything runs in the one web process (ADR [0001](../decisions/0001-blazor-server-on-prem.md)). The installer sets the
-app pool to `AlwaysRunning` with no idle time-out (`deploy/Install-Tide.ps1`), so the jobs keep running when no one is
-using the app.
+app pool to `AlwaysRunning` with no idle time-out and preloads the application (IIS Application Initialization,
+`preloadEnabled`; `deploy/lib/TidePreload.ps1`), so the jobs start after a reboot or a recycle and keep running when
+no one is using the app.
 
 ## Outbound HTTP
 
