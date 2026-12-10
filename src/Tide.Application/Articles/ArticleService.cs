@@ -156,11 +156,13 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             var end = f.To is { } d2 && d2 < DateOnly.MaxValue ? clock.StartOfDay(d2.AddDays(1)) : DateTimeOffset.MaxValue;
             // Each test starts from the article's brief items (indexed by article) and reads the brief's date from there.
             // Starting from Briefs instead made SQLite scan every brief for every article: seconds, not milliseconds.
-            var briefed = db.BriefItems.Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, b.BriefDate });
+            // A flash counts as a brief does (ADR 0032); each half is tested on its own, from its own index by article.
+            var briefed = ArticleDates.BriefedDays(db);
+            var flashed = ArticleDates.FlashedDays(db);
             q = q.Where(a =>
-                (briefed.Any(x => x.ArticleId == a.Id && x.BriefDate >= from && x.BriefDate <= to)
-                 && !briefed.Any(x => x.ArticleId == a.Id && x.BriefDate < from))
-                || (!briefed.Any(x => x.ArticleId == a.Id) && a.Status != ArticleStatus.Draft
+                ((briefed.Any(x => x.ArticleId == a.Id && x.Day >= from && x.Day <= to) || flashed.Any(x => x.ArticleId == a.Id && x.Day >= from && x.Day <= to))
+                 && !briefed.Any(x => x.ArticleId == a.Id && x.Day < from) && !flashed.Any(x => x.ArticleId == a.Id && x.Day < from))
+                || (!briefed.Any(x => x.ArticleId == a.Id) && !flashed.Any(x => x.ArticleId == a.Id) && a.Status != ArticleStatus.Draft
                     && a.CreatedAtUtc >= start && a.CreatedAtUtc < end));
         }
         q = f.Assessment switch
@@ -168,6 +170,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             ArticleAssessment.Threat => q.Where(a => a.Classification == Classification.Threat),
             ArticleAssessment.Informational => q.Where(a => a.Classification == Classification.Informational),
             ArticleAssessment.P1P2 => q.Where(a => a.Priority == Priority.P1 || a.Priority == Priority.P2),
+            ArticleAssessment.Flashed => q.Where(a => ArticleDates.SentFlashes(db).Any(s => s.FlashArticleId == a.Id)),
             _ => q,
         };
         // The filter's keys are lower-case; a key an older bundle import stored with capitals still matches (SQLite compares

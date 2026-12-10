@@ -13,6 +13,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Tide.Application;
 using Tide.Application.Abstractions;
+using Tide.Application.Assist;
 using Tide.Application.Distribution;
 using Tide.Application.Exports;
 using Tide.Application.Files;
@@ -422,6 +423,14 @@ app.MapGet("/briefs/{day}/email/{edition}", async (string day, string edition, D
     catch (KeyNotFoundException) { return Results.NotFound(); }
 }).AsExport();
 
+// An article's flash email as it would go now (ADR 0032), for the flash dialog's "The email in a new tab".
+app.MapGet("/articles/{id:guid}/flash/{edition}/email", async (Guid id, string edition, DistributionService distribution, HttpContext http, CancellationToken ct) =>
+{
+    if (!EnumNames.TryParse<Edition>(edition, out var ed, ignoreCase: true)) return Results.NotFound();
+    try { return EmailPage(http, await distribution.PreviewFlashEmailAsync(id, ed, f => $"{http.Request.PathBase}/files/{f}/inline", ct)); }
+    catch (KeyNotFoundException) { return Results.NotFound(); }
+}).AsExport();
+
 // A frozen send's email, as it went (its images the frozen copies).
 app.MapGet("/sends/{id:guid}/email", async (Guid id, DistributionService distribution, HttpContext http, CancellationToken ct) =>
 {
@@ -558,6 +567,14 @@ app.MapGet("/admin/system/audit.csv", async (HttpContext http, Tide.Application.
     var rows = await audit.ExportAsync(filter, ct);
     return CsvFile(Tide.Application.History.AuditCsv.Write(rows, clock), $"tide-audit-log-{clock.Today:yyyy-MM-dd}.csv");
 }).AsExport(Policies.Administer, AuditedWhen.Always);
+
+// Administration > Intelligence > AI quality over the last ?days= (30, 90, 180 or 365; 90 otherwise), a row per month for
+// each kind, provider, model and prompt version, as CSV. Counts only: no draft's text. The service checks the user too.
+app.MapGet("/admin/ai-quality/export.csv", async (int? days, AiQualityService quality, CancellationToken ct) =>
+{
+    var report = await quality.BuildAsync(days, ct);
+    return CsvFile(AiQualityService.ToCsv(report), $"tide-ai-quality-{report.To:yyyy-MM-dd}-{report.Days}d.csv");
+}).AsExport(Policies.Administer);
 
 // Health probes for IIS, a load balancer or uptime monitoring: status only, no detail, no sign-in.
 // The framework logs an Error for each failing probe (one every few seconds from a load balancer during an outage); its

@@ -29,6 +29,10 @@
                     <TlpBadge Level="a.Tlp" />
                     <StatusBadge Status="@a.Status.ToString()" />
                     <span>@a.AuthorName</span>
+                    @if (Flashed.TryGetValue(a.Id, out var flashed))
+                    {
+                        <span class="text-danger-emphasis" title="Sent as a flash before this brief"><span class="bi bi-lightning-charge" aria-hidden="true"></span> @FlashedLabel(flashed)</span>
+                    }
                     @if (Tlp.Above(a.HighestTlp, a.Tlp))
                     {
                         <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="a.HighestTlp" /></span>
@@ -91,6 +95,13 @@
 
     /// <summary>The rows can be moved and taken off.</summary>
     [Parameter] public bool CanEdit { get; set; }
+
+    /// <summary>When each article first went as a flash (ADR 0032), in the organization's time, by article.</summary>
+    [Parameter] public IReadOnlyDictionary<Guid, DateTimeOffset> Flashed { get; set; } = new Dictionary<Guid, DateTimeOffset>();
+
+    /// <summary>"Flashed Tue 15:04", beside the title of an article sent as a flash.</summary>
+    public static string FlashedLabel(DateTimeOffset local) =>
+        "Flashed " + local.ToString("ddd HH:mm", System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>The person may edit the articles and the brief hasn't gone out: a need with a one-click fix offers it.</summary>
     [Parameter] public bool CanFix { get; set; }

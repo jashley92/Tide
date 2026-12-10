@@ -331,6 +331,7 @@ else
     private Tide.Application.Metrics.MetricDay? _metrics;   // the day's numbers, for the team edition in the preview
 
     private IReadOnlyDictionary<Guid, IReadOnlyList<ArticleCheck>> _readiness = new Dictionary<Guid, IReadOnlyList<ArticleCheck>>();
+    private IReadOnlyDictionary<Guid, DateTimeOffset> _flashed = new Dictionary<Guid, DateTimeOffset>();
     private IReadOnlyList<AppUser> _people = [];
     private string _analystId = "";
     private string? _intro;
@@ -789,6 +790,10 @@ else
         if (brief is not null)
         {
             _readiness = BriefService.Readiness(brief, _publicMax);
+            // An article flashed before this brief (ADR 0032) says when, beside its title.
+            var flashed = await Sends.FlashedAsync(brief.Items.Select(i => i.ArticleId).ToList());
+            if (gone()) return;
+            _flashed = flashed;
             if (!keepDetails) (_analystId, _intro, _introTlp) = (brief.AnalystId, brief.Intro, brief.IntroTlp);
             if (!keepNote) _teamNote = brief.TeamNote;
             if (_canWrite)
@@ -1182,7 +1187,7 @@ else
                     <RunningOrder Items="Ordered().ToList()" Readiness="@(_canWrite ? _readiness : NoReadiness)" CanEdit="@(_canWrite && _brief.Status != BriefStatus.Sent)" Busy="_busy"
                                   PublicMax="_publicMax" ShowDiscussed="@(_brief.Status is BriefStatus.Presented or BriefStatus.Sent)"
                                   CanFix="CanFix" OnFix="f => Fix(f.Article, f.Fix)" OnConfidence="c => SetConfidence(c.Article, c.Level)"
-                                  OnMove="m => Move(m.Item, m.By)" OnRemove="Remove" OnReorder="Reorder" />
+                                  OnMove="m => Move(m.Item, m.By)" OnRemove="Remove" OnReorder="Reorder" Flashed="_flashed" />
                     @* Where a moved article went, for a screen reader: on screen the rows glide there (flip.js), so no toast. *@
                     <div class="visually-hidden" role="status" aria-live="polite">@_moved</div>
                     <div class="tide-order-foot">

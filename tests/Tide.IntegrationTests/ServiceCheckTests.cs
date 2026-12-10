@@ -21,7 +21,7 @@ namespace Tide.IntegrationTests;
 /// Every public method on a service that reads or writes articles or actions checks the caller itself, so a page or
 /// endpoint that forgets its policy still can't read or write (defense in depth, docs/architecture/security.md). Each
 /// method is called by a signed-in user with no role, with arguments that name real rows (an action, its comment,
-/// checklist item, indicator, hunt, file and email; an article; a team) and pass validation, so it gets as far as its
+/// checklist item, indicator, hunt, file and email; an article; a team; a webhook) and pass validation, so it gets as far as its
 /// check, and must refuse with <see cref="ForbiddenException"/>. A method that checks nothing because it reads and
 /// writes nothing of the kind is on <see cref="Reviewed"/>, with what it does instead (pinned) and why that's safe.
 /// Static methods aren't probed: they hold no database or file store, so they read only what they're handed.
@@ -45,7 +45,12 @@ public class ServiceCheckTests
         [nameof(SearchService)] = db => db.Search(),
         [nameof(RelatedService)] = db => db.Related(),
         [nameof(ExportService)] = db => db.Exports(),
+        [nameof(Application.Assist.AiQualityService)] = db => db.AiQuality(),
         [nameof(Application.Api.ApiService)] = db => db.Api(),
+        [nameof(DistributionService)] = db => db.Distribution(),
+        [nameof(CorrectionService)] = db => db.Corrections(),
+        [nameof(Application.Settings.DistributionSettings)] = db => db.Settings(),
+        [nameof(Application.Api.WebhookService)] = db => db.Webhooks(),
         [nameof(ReviewService)] = db => new ReviewService(db, db.User, db.Rotation(), db.Clock, TimeProvider.System),
         [nameof(ArticleHandoffService)] = db => new ArticleHandoffService(db, db.User, db.Clock, db.Email,
             Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), db.Settings(), db.EmailTemplates),
@@ -72,6 +77,11 @@ public class ServiceCheckTests
         ["ReviewService.AskedOfMeAsync(CancellationToken)"] = (typeof(Nothing), "none without WriteArticles"),
         ["ActionFileService.ZipFirst(ActionFileRow)"] = (null, "a rule on a row the caller already holds; reads nothing"),
         ["ActionFileService.Check(IReadOnlyList`1)"] = (null, "inspects uploads in memory before any save; reads and writes nothing"),
+        ["DistributionService.TestAddressAsync(CancellationToken)"] = (null, "the caller's own email address, where a test copy would go; no one else's"),
+        ["DistributionService.SendBlocked(DateOnly, Brief, Boolean)"] = (null, "a rule on a brief the caller already holds, the date and whether its meeting is live; reads nothing"),
+        ["DistributionService.MeetingLive(Guid)"] = (null, "whether a brief's meeting is running, in memory; false without one, and says nothing of the brief"),
+        ["WebhookService.AnyEnabledAsync(CancellationToken)"] = (null, "whether any webhook is on, for the job's schedule; no address, event or content is read"),
+        ["WebhookService.DeliverDueAsync(CancellationToken)"] = (null, "the background job, which has no user: it posts only what each webhook is set to, to its own address, held to its ceiling"),
 
         // Downloads refuse by answering nothing, so a refused caller can't tell a file it may not see from no file.
         ["ScreenshotService.OpenAsync(Guid, String, CancellationToken)"] = (typeof(Nothing), "MaySeeAsync first; null when the caller may not see the file"),
@@ -138,7 +148,7 @@ public class ServiceCheckTests
 
     /// <summary>Real rows for the probe to name, made by an administrator, and arguments that pass validation.</summary>
     private sealed record Rows(Guid Team, Guid Action, int Number, Guid Comment, Guid Item, Guid Indicator, Guid Hunt,
-        Guid File, Guid Message, Guid Article)
+        Guid File, Guid Message, Guid Article, Guid Webhook)
     {
         public static async Task<Rows> SeedAsync(TestDb db)
         {
@@ -154,12 +164,13 @@ public class ServiceCheckTests
             var file = (await db.ActionFiles().AddAsync(action, [new ActionFileUpload("probe.txt", [1, 2, 3])])).Single().FileId;
             var message = (await db.Outreach().MarkSentAsync(action, new OutreachSend { To = "psirt@vendor.example", Subject = "x", Body = "x" })).Id;
             var article = await db.Articles().CreateAsync("Probe article", "Vendor", null, TlpLevel.Green);
+            var webhook = (await db.Webhooks().AddAsync("https://hooks.example.org/probe", [Application.Api.WebhookService.ActionRaised])).Id;
             await using var c = db.Context();
             return new Rows(team, action, number,
                 await c.ActionComments.Where(x => x.ActionId == action).Select(x => x.Id).SingleAsync(),
                 await c.ActionChecklistItems.Where(x => x.ActionId == action).Select(x => x.Id).SingleAsync(),
                 await c.ActionIndicators.Where(x => x.ActionId == action).Select(x => x.Id).SingleAsync(),
-                hunt, file, message, article);
+                hunt, file, message, article, webhook);
         }
 
         // The row a parameter names, by its name; then a value that passes validation, by its type.
@@ -181,6 +192,7 @@ public class ServiceCheckTests
                     "id" when p.Member.DeclaringType?.Name.StartsWith("Article", StringComparison.Ordinal) == true => Article,
                     "id" when p.Member.DeclaringType == typeof(TeamService) => Team,
                     "id" when p.Member.DeclaringType == typeof(OutreachService) => Message,
+                    "id" when p.Member.DeclaringType == typeof(Application.Api.WebhookService) => Webhook,
                     "editversion" => p.ParameterType == typeof(Guid?) ? null : Guid.NewGuid(),
                     _ => Action,
                 };
@@ -197,7 +209,8 @@ public class ServiceCheckTests
             if (t == typeof(Application.Api.ApiMetricEntry)) return new Application.Api.ApiMetricEntry("x", new DateOnly(2026, 1, 5), 1, null);
             if (t == typeof(Application.Api.ApiProposal)) return new Application.Api.ApiProposal("x", "https://example.org/a", null);
             if (t == typeof(IReadOnlyList<ActionFileUpload>)) return new List<ActionFileUpload> { new("probe.txt", [1, 2, 3]) };
-            if (t == typeof(OutreachSend)) return new OutreachSend { To = "psirt@vendor.example", Subject = "x", Body = "x" };
+            if (t == typeof(Func<Guid, string>)) return (Func<Guid, string>)(id => $"/files/{id}");
+            if (t == typeof(OutreachSend))return new OutreachSend { To = "psirt@vendor.example", Subject = "x", Body = "x" };
             if (t.IsGenericType && (t.GetGenericArguments().Length == 1 ? typeof(List<>) : typeof(Dictionary<,>))
                     .MakeGenericType(t.GetGenericArguments()) is var empty && t.IsAssignableFrom(empty))
                 return t.GetGenericArguments() is [var e] && e == typeof(Guid) ? new List<Guid> { Action } : Activator.CreateInstance(empty);

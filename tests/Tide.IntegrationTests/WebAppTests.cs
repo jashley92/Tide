@@ -149,6 +149,7 @@ public class WebAppTests(TideApp app) : IClassFixture<TideApp>
         "/admin/detections",
         "/admin/email-templates",
         "/admin/source-health",
+        "/admin/ai-quality",
         "/admin/system",
         "/admin/system/audit",
         "/admin/system/bundle",

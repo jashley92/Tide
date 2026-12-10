@@ -348,6 +348,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.LastError).HasMaxLength(500);
             e.Property(x => x.MomentCursor).HasMaxLength(64);
             e.Property(x => x.OverdueCursor).HasMaxLength(32);
+            e.Property(x => x.Teams).HasMaxLength(Webhook.MaxTeams * 37);
         });
 
         b.Entity<AiDraft>(e =>
@@ -448,6 +449,10 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasMany(x => x.Images).WithOne().HasForeignKey(x => x.SendId).OnDelete(DeleteBehavior.Cascade);
             e.HasIndex(x => new { x.BriefId, x.SentAtUtc });
             e.HasIndex(x => new { x.Edition, x.IsTest, x.Status, x.BriefDate });
+            // A flash's article: an article's flashes, and its first send (Trends). No foreign key: the frozen send outlives
+            // an article deleted since, as a brief's send outlives a screenshot.
+            e.HasIndex(x => x.FlashArticleId);
+            e.Property(x => x.FlashReason).HasMaxLength(BriefSend.MaxFlashReason);
         });
 
         b.Entity<BriefSendImage>(e =>

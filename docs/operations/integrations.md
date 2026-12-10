@@ -334,9 +334,14 @@ Diagnostics, logged once until it recovers. The upgrade itself is `Upgrade-Tide.
 | | |
 |---|---|
 | **Direction** | Outbound. |
-| **Protocol** | HTTPS POST of JSON, at most 15 seconds, no redirects followed (a redirect is reported as the result). A named `HttpClient` (`HttpWebhookPoster`), not the outbound client: no `Intake:Proxy`. Each connection is checked against `AddressPolicy`: loopback, link-local (cloud metadata among them), unspecified and multicast are refused; private ranges are allowed unless `Webhooks:AllowPrivateNetworks` is `false`. |
-| **Config** | **Administration › API access**: an `https` address and the events. ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md). |
-| **What leaves** | `action.raised`, `action.overdue` and `brief.sent` events with action details (titles included) and links built from `App:BaseUrl`. An action from an article above the team edition's ceiling is never posted; each action carries its article's marking. |
+| **Protocol** | HTTPS POST of JSON (TIDE's own, a Microsoft Teams Adaptive Card, or Slack blocks, as each webhook is set), at most 15 seconds, no redirects followed (a redirect is reported as the result). A named `HttpClient` (`HttpWebhookPoster`), not the outbound client: no `Intake:Proxy`. Each connection is checked against `AddressPolicy`: loopback, link-local (cloud metadata among them), unspecified and multicast are refused; private ranges are allowed unless `Webhooks:AllowPrivateNetworks` is `false`. |
+| **Config** | **Administration › API access**: an `https` address, the events, the webhook's TLP ceiling (GREEN by default), whether an event above it is posted without its content or not at all, the format (JSON, Microsoft Teams, Slack) and, optionally, the owning teams whose actions it's sent. ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md). |
+| **What leaves** | `action.raised`, `action.overdue` and `brief.sent` events with action details (titles included) and links built from `App:BaseUrl`. An action from an article above the team edition's ceiling is never posted; one above the webhook's own ceiling is posted without its title (a brief without its subject), or not at all. Each action carries its article's marking. |
+
+**Teams and Slack.** For a Teams channel, create a Workflows flow from "When a Teams webhook request is received" that
+posts a card to the channel, and give its address to a webhook with the Microsoft Teams format. For Slack, give a Slack
+app's incoming webhook address to a webhook with the Slack format. Neither checks TIDE's signature, so keep the address
+secret and use the channel's own controls on who reads it; [API.md](../API.md#teams-and-slack) has the bodies.
 
 Each post carries `X-Tide-Event`, `X-Tide-Event-Id`, `X-Tide-Timestamp` and `X-Tide-Signature: sha256=<HMAC-SHA256 of
 "timestamp.body" with the hook's secret>`. The secret is shown once and stored encrypted with the Data Protection key

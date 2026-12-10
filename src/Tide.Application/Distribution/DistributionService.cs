@@ -43,7 +43,7 @@ public sealed record SharePointCopy(BriefEdition Edition, string Html, IReadOnly
 /// what went (HTML and copies of the images) and logs who sent it to whom; the brief becomes Sent. The archive of sent
 /// company-wide editions is what Readers see.
 /// </summary>
-public sealed class DistributionService(
+public sealed partial class DistributionService(
     IAppDbContextFactory dbs,
     ICurrentUser user,
     IFileStore store,
@@ -55,7 +55,9 @@ public sealed class DistributionService(
     IOptions<AppOptions> app,
     PublishedContentCache published,
     IOptionsMonitor<DistributionOptions> options,
-    IMeetingsInProgress? meetings = null)
+    IMeetingsInProgress? meetings = null,
+    BriefService? briefs = null,
+    Microsoft.Extensions.Logging.ILogger<DistributionService>? log = null)
 {
     /// <summary>The longest reason a brief finished as not sent can give.</summary>
     public const int NotSentReasonMax = 500;
@@ -107,13 +109,18 @@ public sealed class DistributionService(
             foreach (var s in sent) s.Status = SendOutcome.Seen(s.Status, s.SentAtUtc);
             last = sent.Where(s => s.Status != SendStatus.Sending).MaxBy(s => s.SentAtUtc);   // DateTimeOffset doesn't order on SQLite, so the latest is picked here
         }
-        // A hash of the edition as it would be emailed (the same rendering the preview shows, with cid: images), and the
-        // images that go in it: computed the same way at plan and at send, so it differs only when what goes does.
-        var rendered = await RenderEmailAsync(cut, await ReadImagesAsync(cut, HeaderBytes, ct), ct);
-        var fingerprint = SendOutcome.Fingerprint(rendered.Subject, rendered.EmailHtml, rendered.Text, string.Join(",", rendered.Images.Select(i => i.Shot.FileId)));
+        var (rendered, fingerprint) = await FingerprintAsync(cut, ct);
         return new SendPlan(cut.Brief.BriefDate, cut.Edition, cut.Marking, recipients, cut.Articles.Count, cut.WithheldArticles,
             rendered.Images.Count, BriefRenderer.Subject(cut, clock.TeamName), email.Enabled,
             fingerprint, last?.SentAtUtc, last?.SentByName, last?.Status == SendStatus.Unknown);
+    }
+
+    // A hash of the edition as it would be emailed (the same rendering the preview shows, with cid: images), and the
+    // images that go in it: computed the same way at plan and at send, so it differs only when what goes does.
+    private async Task<(RenderedBrief Rendered, string Fingerprint)> FingerprintAsync(BriefEdition cut, CancellationToken ct)
+    {
+        var rendered = await RenderEmailAsync(cut, await ReadImagesAsync(cut, HeaderBytes, ct), ct);
+        return (rendered, SendOutcome.Fingerprint(rendered.Subject, rendered.EmailHtml, rendered.Text, string.Join(",", rendered.Images.Select(i => i.Shot.FileId))));
     }
 
     /// <summary>The email as it would be sent now, its images pointed at <paramref name="imageUrl"/> for a browser.</summary>
@@ -260,17 +267,7 @@ public sealed class DistributionService(
             brief.EditVersion = Guid.NewGuid();
             try
             {
-                foreach (var img in rendered.Images)
-                {
-                    if (!files.TryGetValue(img.Shot.FileId, out var f)) continue;
-                    var copy = await ScreenshotService.WriteAsync(store, img.Shot.File?.FileName ?? img.FileName, f.ContentType, f.Bytes, ct);
-                    written.Add(copy.Id);
-                    db.Files.Add(copy);
-                    send.Images.Add(new BriefSendImage
-                    {
-                        ContentId = img.ContentId, FileId = copy.Id, SourceFileId = img.Shot.FileId, Caption = img.Shot.Caption, SortOrder = img.Number,
-                    });
-                }
+                await FreezeImagesAsync(db, send, rendered, files, written, ct);
                 db.BriefSends.Add(send);
                 await db.SaveChangesAsync(ct);
             }
@@ -290,6 +287,24 @@ public sealed class DistributionService(
         send.Status = status;
         send.Error = error;
         return send;
+    }
+
+    // Copies of the images that go, each its own stored file (listed in written, so a failed freeze deletes them), so the
+    // frozen send stays whole when a screenshot is taken off the article later.
+    private async Task FreezeImagesAsync(IAppDbContext db, BriefSend send, RenderedBrief rendered,
+        IReadOnlyDictionary<Guid, (byte[] Bytes, string ContentType)> files, List<Guid> written, CancellationToken ct)
+    {
+        foreach (var img in rendered.Images)
+        {
+            if (!files.TryGetValue(img.Shot.FileId, out var f)) continue;
+            var copy = await ScreenshotService.WriteAsync(store, img.Shot.File?.FileName ?? img.FileName, f.ContentType, f.Bytes, ct);
+            written.Add(copy.Id);
+            db.Files.Add(copy);
+            send.Images.Add(new BriefSendImage
+            {
+                ContentId = img.ContentId, FileId = copy.Id, SourceFileId = img.Shot.FileId, Caption = img.Shot.Caption, SortOrder = img.Number,
+            });
+        }
     }
 
     /// <summary>
@@ -390,16 +405,17 @@ public sealed class DistributionService(
         await Reviews.ReviewService.RequireApprovedAsync(db, cut.Brief.BriefDate, cut.Articles.Select(a => a.Article.Id).ToHashSet(), before, ct);
     }
 
-    private async Task RecordOutcomeAsync(Guid sendId, Guid briefId, SendStatus status, string? error)
+    // A flash (no brief) finishes nothing.
+    private async Task RecordOutcomeAsync(Guid sendId, Guid? briefId, SendStatus status, string? error)
     {
         await using var db = await dbs.CreateAsync(CancellationToken.None);
         var row = await db.BriefSends.FirstAsync(s => s.Id == sendId, CancellationToken.None);
         row.Status = status;
         row.Error = error;
         row.OutcomeAtUtc = DateTimeOffset.UtcNow;
-        if (status == SendStatus.Sent)
+        if (status == SendStatus.Sent && briefId is { } id)
         {
-            var brief = await WithArticles(db).FirstAsync(b => b.Id == briefId, CancellationToken.None);
+            var brief = await WithArticles(db).FirstAsync(b => b.Id == id, CancellationToken.None);
             await FinishAsync(db, brief, CancellationToken.None);
             brief.EditVersion = Guid.NewGuid();
         }
@@ -463,9 +479,16 @@ public sealed class DistributionService(
     private async Task<BriefRenderContext> ContextAsync(BriefEdition cut, Func<RenderImage, string> src,
         IReadOnlyDictionary<Guid, (int, int)>? sizes, CancellationToken ct)
     {
+        // A flash carries no numbers, overdue list or flash lines: only its article.
+        if (cut.IsFlash) return new BriefRenderContext(clock.TeamName, null, app.Value.BaseUrl, src, sizes);
         var day = cut.Edition == Edition.Team ? await metrics.GetDayAsync(cut.Brief.BriefDate, ct) : null;
+        // An article this edition already went out as a flash says so, so its readers don't take it as new (ADR 0032).
+        Dictionary<Guid, DateTimeOffset> flashed;
+        await using (var db = await dbs.CreateAsync(ct))
+            flashed = await FlashedIn(db, cut.Articles.Select(a => a.Article.Id).ToList(), cut.Edition, ct);
         // The overdue actions were read with the cut (EditionAsync), under its ceiling, so its marking counts them.
-        return new BriefRenderContext(clock.TeamName, day, app.Value.BaseUrl, src, sizes, cut.Edition == Edition.Team ? cut.Open : null);
+        return new BriefRenderContext(clock.TeamName, day, app.Value.BaseUrl, src, sizes, cut.Edition == Edition.Team ? cut.Open : null,
+            flashed.ToDictionary(f => f.Key, f => f.Value.DateTime));
     }
 
     // The start of a file: enough for every format's header, so its type and size.
@@ -532,7 +555,8 @@ public sealed class DistributionService(
         RequireRead();
         var showTo = user.Has(Permission.PresentBriefs);
         await using var db = await dbs.CreateAsync(ct);
-        var rows = await db.BriefSends.AsNoTracking().Where(s => s.BriefDate == date)
+        // A flash of that day is in its article's log, not the brief's (FlashSendsAsync).
+        var rows = await db.BriefSends.AsNoTracking().Where(s => s.BriefDate == date && s.FlashArticleId == null)
             .Select(s => new BriefSend
             {
                 Id = s.Id, BriefId = s.BriefId, BriefDate = s.BriefDate, Edition = s.Edition, IsTest = s.IsTest, Ceiling = s.Ceiling,
@@ -562,6 +586,13 @@ public sealed class DistributionService(
         send.Status = went ? SendStatus.Sent : SendStatus.Failed;
         send.Error = SendOutcome.Settled(user.DisplayName, went);
         send.OutcomeAtUtc = DateTimeOffset.UtcNow;
+        if (send.FlashArticleId is { } flashed)
+        {
+            // A flash finishes no brief. Marked sent, its article goes on the next brief as a flash the relay took does.
+            await db.SaveChangesAsync(ct);
+            if (went) await CarryFlashedAsync(flashed);
+            return send;
+        }
         var brief = await WithArticles(db).FirstAsync(b => b.Id == send.BriefId, ct);
         if (went) await FinishAsync(db, brief, ct);
         brief.EditVersion = Guid.NewGuid();   // a confirmation made before this is refused
@@ -587,11 +618,24 @@ public sealed class DistributionService(
     {
         RequireReadPublished();
         await using var db = await dbs.CreateAsync(ct);
-        var rows = await Published(db)
+        var rows = await Published(db).Where(s => s.FlashArticleId == null)
             .Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, Subject = s.Subject, Marking = s.Marking, SentAtUtc = s.SentAtUtc })
             .ToListAsync(ct);
         return rows.GroupBy(s => s.BriefDate).Select(g => g.OrderByDescending(s => s.SentAtUtc).First())
             .OrderByDescending(s => s.BriefDate).Take(take).ToList();
+    }
+
+    /// <summary>
+    /// The company-wide flashes of <paramref name="date"/> (ADR 0032), newest first, each its frozen web copy and images:
+    /// listed on the published day beside its edition, never in its place. A flash a TLP slip withdrew isn't among them.
+    /// </summary>
+    public async Task<IReadOnlyList<BriefSend>> PublishedFlashesAsync(DateOnly date, CancellationToken ct = default)
+    {
+        RequireReadPublished();
+        await using var db = await dbs.CreateAsync(ct);
+        var rows = await Published(db).Where(s => s.FlashArticleId != null && s.BriefDate == date).Include(s => s.Images).ToListAsync(ct);
+        foreach (var s in rows) (s.FlashReason, s.Recipients) = (null, "");   // the team's own: never handed to a Reader's page
+        return rows.OrderByDescending(s => s.SentAtUtc).ToList();
     }
 
     /// <summary>
@@ -606,16 +650,28 @@ public sealed class DistributionService(
         var sends = await PublishedAsync(int.MaxValue, ct);
         await using var db = await dbs.CreateAsync(ct);
 
-        // A day whose every send was withdrawn by a TLP slip still shows, with the slip's notice and nothing of the send.
-        var withdrawn = (await Withdrawn(db).Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, SentAtUtc = s.SentAtUtc, Marking = s.Marking })
+        var editionDays = sends.Select(s => s.BriefDate).ToHashSet();
+        // The day's flashes (ADR 0032) are listed with it; a day with flashes and no edition shows them alone.
+        var flashes = (await Published(db).Where(s => s.FlashArticleId != null)
+                .Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, SentAtUtc = s.SentAtUtc, Marking = s.Marking, FlashArticleId = s.FlashArticleId })
                 .ToListAsync(ct))
-            .Where(w => sends.All(s => s.BriefDate != w.BriefDate))
-            .GroupBy(w => w.BriefDate).Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToList();
-        var all = sends.Concat(withdrawn).OrderByDescending(s => s.BriefDate).ToList();
+            .ToLookup(s => s.BriefDate);
+        // A day whose every send was withdrawn by a TLP slip (its edition, or its only flash) still shows, with the slip's
+        // notice and nothing of the send.
+        var withdrawn = (await Withdrawn(db)
+                .Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, SentAtUtc = s.SentAtUtc, Marking = s.Marking })
+                .ToListAsync(ct))
+            .Where(w => !editionDays.Contains(w.BriefDate) && !flashes.Contains(w.BriefDate))
+            .GroupBy(w => w.BriefDate).Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToHashSet();
+        var flashOnly = flashes.Where(g => !editionDays.Contains(g.Key))
+            .Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToHashSet();
+        var all = sends.Concat(withdrawn).Concat(flashOnly).OrderByDescending(s => s.BriefDate).ToList();
         // Without a filter, only the days asked for are read; a filter reads every day.
         var shown = PublishedContent.Words(query).Count == 0 ? all.Take(take).ToList() : all;
 
-        var missing = shown.Where(s => !withdrawn.Contains(s) && !published.TryGet(s.Id, out _)).Select(s => s.Id).ToList();
+        var missing = shown.Where(s => !withdrawn.Contains(s) && !flashOnly.Contains(s)).Select(s => s.Id)
+            .Concat(shown.SelectMany(s => flashes[s.BriefDate]).Select(f => f.Id))
+            .Where(id => !published.TryGet(id, out _)).ToList();
         foreach (var chunk in missing.Chunk(100))
             foreach (var h in await Published(db).Where(s => chunk.Contains(s.Id)).Select(s => new { s.Id, s.WebHtml }).ToListAsync(ct))
                 published.Add(h.Id, h.WebHtml);
@@ -636,12 +692,23 @@ public sealed class DistributionService(
         {
             if (list.Count >= take) break;
             var isWithdrawn = withdrawn.Contains(s);
+            var isFlashOnly = flashOnly.Contains(s);
             var fixes = corrections[s.BriefDate].OrderByDescending(c => c.SentAtUtc).ToList();
-            var own = isWithdrawn ? PublishedContent.Empty : published.TryGet(s.Id, out var c) ? c : PublishedContent.Empty;
-            var content = own.With(fixes.Select(f => published.TryGet(f.Id, out var fc) ? fc : PublishedContent.Empty));
-            if (content.Matches(query)) list.Add(new(s, own.Headlines, fixes, isWithdrawn));
+            var own = isWithdrawn || isFlashOnly ? PublishedContent.Empty : Read(s.Id);
+            var dayFlashes = flashes[s.BriefDate].OrderByDescending(f => f.SentAtUtc)
+                .Select(f =>
+                {
+                    var read = Read(f.Id);
+                    return (Flash: new PublishedFlash(f.Id, f.SentAtUtc, f.Marking, read.Headlines.Count > 0 ? read.Headlines[0] : ""), Content: read);
+                })
+                .ToList();
+            var content = own.With(fixes.Select(f => Read(f.Id))).With(dayFlashes.Select(f => f.Content));
+            if (content.Matches(query))
+                list.Add(new(s, own.Headlines, fixes, isWithdrawn) { Flashes = dayFlashes.Select(f => f.Flash).ToList(), FlashOnly = isFlashOnly });
         }
         return list;
+
+        PublishedContent Read(Guid id) => published.TryGet(id, out var c) ? c : PublishedContent.Empty;
     }
 
     /// <summary>
@@ -669,7 +736,7 @@ public sealed class DistributionService(
     {
         RequireReadPublished();
         await using var db = await dbs.CreateAsync(ct);
-        var sends = await Published(db).Include(s => s.Images).Where(s => s.BriefDate == date).ToListAsync(ct);
+        var sends = await Published(db).Include(s => s.Images).Where(s => s.BriefDate == date && s.FlashArticleId == null).ToListAsync(ct);
         return sends.OrderByDescending(s => s.SentAtUtc).FirstOrDefault();
     }
 
@@ -714,9 +781,13 @@ public sealed class DistributionService(
     // again, put right) isn't withdrawn by it: that's how a corrected edition is published. A slip withdraws as soon as
     // it's frozen, whatever becomes of its email (with the relay, refused, or of unknown outcome): the team has confirmed
     // the content slipped, and what Readers see can't wait on an email to the recipients.
+    // A flash (ADR 0032) is withdrawn as a send is: by a slip of it, or of an earlier flash of its article that day, and
+    // by a slip of the day's edition (which doesn't say which article slipped). A slip of a flash names one article, so it
+    // withdraws only that article's flashes, not the day's edition or another article's flash.
     private static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
         db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == Edition.Public && c.BriefDate == s.BriefDate
-            && c.SentAtUtc > s.SentAtUtc);
+            && c.SentAtUtc > s.SentAtUtc
+            && (c.CorrectsSend!.FlashArticleId == null || c.CorrectsSend.FlashArticleId == s.FlashArticleId));
 
     private static IQueryable<BriefSend> Sent(IAppDbContext db) =>
         db.BriefSends.AsNoTracking().Where(s => s.Edition == Edition.Public && !s.IsTest && s.Status == SendStatus.Sent);

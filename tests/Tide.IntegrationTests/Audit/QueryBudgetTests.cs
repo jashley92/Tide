@@ -126,6 +126,8 @@ public class QueryBudgetTests(ITestOutputHelper output)
         await Measure("Trends(6 months)", () => trends.ReportAsync(trends.DefaultEnd(PeriodKind.Month)));
         await Measure("Trends(24 months)", () => trends.ReportAsync(trends.DefaultEnd(PeriodKind.Month), span: 24));
         await Measure("Reports(month)", () => new ReportService(db.Trends(), db.Metrics(), db.Clock, db, db.User).BuildAsync(trends.DefaultEnd(PeriodKind.Month)));
+        // AI quality (Administration): the window's drafts' counts only, never the older ones.
+        await Measure("AiQuality(90 days)", () => db.AiQuality().BuildAsync());
 
         var reminders = db.Reminders();
         foreach (var kind in Enum.GetValues<ReminderKind>())

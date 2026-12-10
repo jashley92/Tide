@@ -729,6 +729,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public Tide.Application.Trends.BriefTimelinessService Timeliness(OrgClock? clock = null) =>
         new(this, User, clock ?? Clock, Rotation(clock), Settings(), new StaticOptionsMonitor<DistributionOptions>(DistributionOptions));
 
+    public Tide.Application.Assist.AiQualityService AiQuality() => new(this, User, Clock);
+
     public Tide.Application.Exports.ExportService Exports() => new(this, User);
 
     public Tide.Application.Search.RelatedService Related(OrgClock? clock = null) => new(this, User, clock ?? Clock);
@@ -752,7 +754,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public DistributionService Distribution(IEmailSender? sender = null, ICurrentUser? user = null) => new(this, user ?? User, Store, sender ?? Email, Settings(), Metrics(),
         new BriefRenderer(new MarkdownService()), Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), Published,
-        new StaticOptionsMonitor<DistributionOptions>(DistributionOptions), Live);
+        new StaticOptionsMonitor<DistributionOptions>(DistributionOptions), Live, new BriefService(this, user ?? User, Clock, Rotation(), Live));
 
     /// <summary>What the published list has parsed of each send, shared as the app's singleton is.</summary>
     public PublishedContentCache Published { get; } = new();

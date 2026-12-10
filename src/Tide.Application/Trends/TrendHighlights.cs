@@ -123,6 +123,7 @@ public static class TrendHighlights
         return key switch
         {
             "articles:informational" => "Informational articles",
+            "articles:flashed" => "Articles sent as a flash",
             "actions:raised" => "Actions raised",
             TrendsService.DoneKey => "Actions done",
             TrendsService.LateKey => "Actions done late",

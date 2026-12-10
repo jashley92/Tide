@@ -16,7 +16,7 @@ Every route, its component and the permission it needs are in the [route table](
   [Review before send](#review-before-send) · [Actions and hunting](#actions-and-hunting) ·
   [Search and indicator lookup](#search-and-indicator-lookup)
 - The meeting and distribution: [Present mode](#present-mode) · [The two editions](#the-two-editions) ·
-  [Corrections after a send](#corrections-after-a-send) · [Copy for SharePoint](#copy-for-sharepoint) ·
+  [Corrections after a send](#corrections-after-a-send) · [Flash alerts](#flash-alerts) · [Copy for SharePoint](#copy-for-sharepoint) ·
   [Published briefs](#published-briefs) · [Brief archive](#brief-archive)
 - Intelligence: [Threat stories](#threat-stories) · [Our stack](#our-stack) ·
   [Adversary profiles](#adversary-profiles) · [Detection coverage](#detection-coverage) ·
@@ -458,7 +458,9 @@ a blank form:
 - **With no provider.** **Copy a prompt** gives the text to run in an AI tool your organisation has approved, and its
   pasted answer goes through the same checks.
 
-Every draft is recorded with its provider, model, prompt version and a hash of what was sent. The rules are in
+Every draft is recorded with its provider, model, prompt version and a hash of what was sent, and with how its checks
+went (how many bullets were flagged, how many items were dropped), never its text. Administrators read those records,
+summed, on **AI quality** (Administration › Intelligence). The rules are in
 [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md).
 
 ### Tagging products and threat actors
@@ -864,6 +866,25 @@ A **TLP slip** (something went to an audience it shouldn't have) works different
 Corrections are frozen and logged like a send, and listed under the original. See
 [ADR 0015](../decisions/0015-corrections-after-send.md).
 
+## Flash alerts
+
+**Where:** the article editor's head · **Workflow:** [distribution](../workflows/distribution.md#flashes)
+
+When a ready article can't wait for the next brief, an analyst sends it alone as a **flash**: *Send as flash…* sits in
+the head of a saved article that isn't a draft, for anyone who sends the brief while email is on. The readiness checks
+run first: a draft, a gap that blocks a send or a review an administrator requires stops it with a toast saying why.
+
+The dialog asks why it can't wait (kept in the team's log, never in the email), then shows each edition as the brief's
+Send step does: marking, subject, every recipient (the edition's list and its urgent list), a preview as readers get
+it, the email in a new tab, a tick and *Flash to N*. An edition the article is above says *Nothing in this edition*
+and can't be ticked.
+
+Once it has gone, the article is put on the next brief, once (taken off, it stays off); the running order says
+*Flashed Tue 15:04* beside the title, and the brief's editions say it was first sent as a flash. The article's
+**Flashes** card under the head lists each flash with its reason and outcome, *View as sent*, and *Send a correction*
+for one that went, its corrections under it. A company-wide flash is in Published briefs, labelled Flash. See
+[ADR 0032](../decisions/0032-a-flash-is-a-one-article-send.md).
+
 ## Copy for SharePoint
 
 **Route:** `/briefs/{day}/sharepoint` · **Workflow:** [distribution](../workflows/distribution.md)
@@ -884,7 +905,8 @@ it isn't listed in Published briefs.
 
 What Readers see, and all they see: the sent company-wide editions, frozen as sent. Each shows its headlines, and a
 filter matches the words each edition went out with. A corrected day shows its corrections above the edition. It's
-the home page for a Reader or a Visitor.
+the home page for a Reader or a Visitor. A company-wide flash is listed on its day beside the edition, labelled Flash,
+and the day page shows it under a Flash heading.
 
 ![Published archive](../screenshots/published-archive.png)
 
@@ -1323,7 +1345,10 @@ Coverage.
 - A caller signs in with an API token issued under Administration › API access (scoped, expiring, shown once, stored
   as a hash) or as a server's gMSA with Windows.
 - Webhooks post, signed with HMAC-SHA256, when an action is raised or becomes overdue and when a brief is sent
-  (checked every minute; a raise or a send is posted once it's at least 30 seconds old).
+  (checked every minute; a raise or a send is posted once it's at least 30 seconds old). Each webhook has its own TLP
+  ceiling (GREEN by default), above which an event is posted without its title or subject, or not at all; a format
+  (JSON, Microsoft Teams or Slack); and, optionally, the owning teams whose actions it's sent. **Change** edits those.
+  A webhook carried over from before per-webhook ceilings shows "Ceiling carried over from the team edition: review".
 
 See [ADR 0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md).
 
@@ -1361,12 +1386,13 @@ Every page, by tab (from `AdminLayout.Groups`):
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |
 | Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, the confidence each reliability grade suggests, and CVE enrichment. |
 | Intelligence | Source health | `/admin/source-health` | How much each source sends and how much of it the team uses, with feeds worth pausing. |
+| Intelligence | AI quality | `/admin/ai-quality` | Whether AI drafting helps, over the last 30, 90 (the default), 180 or 365 days: for each kind of draft, provider, model and prompt version, the drafts made, suggestions offered, accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it what the checks caught (bullets flagged by the quote check, items dropped, numbers not found). The same by month, and as CSV. Counted from the drafts' records alone. |
 | Intelligence | Scorecard tags | `/admin/scorecard` | The categories and tags articles are counted by on the board scorecard. |
 | Intelligence | Detection rules | `/admin/detections` | The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage. |
 | Intelligence | Query templates | `/admin/queries` | How hunt queries are written for each SIEM and kind of indicator. |
 | Brief | Opening metrics | `/admin/metrics` | The numbers the brief opens with, their thresholds, and their history. |
 | Brief | Metric imports | `/admin/metric-imports` | Metric values read from CSV: the drop folder, uploads, and what each import did. |
-| People & distribution | Access & distribution | `/admin/access` | Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to. |
+| People & distribution | Access & distribution | `/admin/access` | Which AD groups get which role, the editions' TLP ceilings, who each edition goes to, and who else gets its flashes (the urgent lists). |
 | People & distribution | Email templates | `/admin/email-templates` | The wording of the reminder and rotation emails, with a preview and a test send. |
 | People & distribution | API access | `/admin/api` | Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to. |
 | System | Diagnostics | `/admin/system` | Whether TIDE is healthy: the database, background jobs, email and storage; and how fast it has been (Performance: requests, page events and database commands over the last hour and day, the slow ones, memory); and how big it is (Data & retention: tables, files, growth, disk, backups, what's pruned). |

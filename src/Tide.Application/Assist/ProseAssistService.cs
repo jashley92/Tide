@@ -132,13 +132,16 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
     {
         var prompt = ProsePrompt.For(input.Kind);
         var request = ProsePrompt.Request(input);
-        return new(input.Kind, request, prompt.Version, json => new(ReportDraftChecks.Check(json, prompt, request.Input), 1), tlp, basedOn)
+        return new(input.Kind, request, prompt.Version, json => Checked(ReportDraftChecks.Check(json, prompt, request.Input)), tlp, basedOn)
         {
             Subject = subject,
             Cap = cut,
             Material = input.Articles.Select(a => new MarkedText(a.Title + "\n" + a.BottomLine, $" of “{a.Title}”")).ToList(),
         };
     }
+
+    // One draft to decide on, and how many of its numbers the material didn't give, kept on the draft (epic 18.2).
+    private static Checked<CheckedProse> Checked(CheckedProse c) => new(c, 1) { Counts = DraftCheckCounts.Of(c) };
 
     // The lower of the AI limit and the team edition's ceiling.
     private async Task<TlpLevel> CutAsync(CancellationToken ct)

@@ -1,0 +1,152 @@
+@* The article's flashes (ADR 0032), on its page under the head once it has one: when, which edition, who sent it and
+   why, to how many, and how it went, with "View as sent". Someone who sends the brief settles a flash whose outcome
+   isn't known and sends a correction of one that went (CorrectionForm takes the log's place meanwhile); each
+   correction is listed under the flash it corrects. It follows flashes and their corrections sent elsewhere. *@
+@using Tide.Application.Distribution
+@inject DistributionService Distribution
+@inject CorrectionService Corrections
+@inject ICurrentUser CurrentUser
+@inject ToastService Toasts
+@inject OrgClock Clock
+@inject ChangeFeed Feed
+@inject ChangeOrigin Origin
+@implements IDisposable
+
+@if (_canSend && _correcting is { } correcting)
+{
+    <CorrectionForm @key="correcting" SendId="correcting" Sent="Corrected" Closed="() => _correcting = null" />
+}
+else if (_sends.Count > 0)
+{
+    <section class="tide-card tide-card-scroll mb-3" aria-labelledby="flash-log-h">
+        <h2 class="tide-card-title" id="flash-log-h"><span class="bi bi-lightning-charge" aria-hidden="true"></span> Flashes</h2>
+        <table class="tide-table">
+            <thead><tr><th>When</th><th>Edition</th><th>Why</th><th>To</th><th>Outcome</th></tr></thead>
+            <tbody>
+                @foreach (var s in _sends)
+                {
+                    <tr>
+                        <td class="text-nowrap">@Ui.When(Clock, s.SentAtUtc)<div class="small tide-muted">@s.SentByName</div></td>
+                        <td>@(s.Edition == Edition.Public ? "Company-wide" : "Team")<div><TlpBadge Level="s.Marking" /></div></td>
+                        <td class="small">@s.FlashReason</td>
+                        <td class="small" title="@(string.IsNullOrEmpty(s.Recipients) ? null : s.Recipients)">@s.RecipientCount</td>
+                        <td class="small">
+                            <StatusBadge Status="@s.Status.ToString()" />
+                            @if (s.Status != SendStatus.Failed) { <div><a href="@($"sends/{s.Id}/email")" target="_blank" rel="noopener">View as sent</a></div> }
+                            @if (s.Error is not null) { <div class="@(s.Status == SendStatus.Sent ? "tide-muted" : "text-danger")">@s.Error</div> }
+                            @if (_canSend && s.Status == SendStatus.Unknown)
+                            {
+                                <div class="d-flex gap-2 flex-wrap">
+                                    <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="() => Settle(s.Id, true)">It went: mark sent</button>
+                                    <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="() => Settle(s.Id, false)">It didn't: mark not sent</button>
+                                </div>
+                            }
+                            @if (_canSend && s.Status == SendStatus.Sent)
+                            {
+                                <div><button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="() => _correcting = s.Id">Send a correction</button></div>
+                            }
+                        </td>
+                    </tr>
+                    @foreach (var c in _corrections[s.Id])
+                    {
+                        <tr class="tide-log-correction">
+                            <td class="text-nowrap"><span class="bi bi-arrow-return-right tide-muted" aria-hidden="true"></span> @Ui.When(Clock, c.SentAtUtc)<div class="small tide-muted">@c.SentByName</div></td>
+                            <td>@if (c.IsTlpSlip) { <Badge Tone="BadgeTone.Danger">TLP slip</Badge> } else { <Badge Tone="BadgeTone.Warn">Correction</Badge> }<div><TlpBadge Level="c.Marking" /></div></td>
+                            <td class="small">@c.Note</td>
+                            <td class="small">@c.RecipientCount</td>
+                            <td class="small">
+                                <StatusBadge Status="@c.Status.ToString()" />
+                                <div><a href="@($"corrections/{c.Id}/email")" target="_blank" rel="noopener">View as sent</a></div>
+                                @if (c.Error is not null) { <div class="@(c.Status == SendStatus.Sent ? "tide-muted" : "text-danger")">@c.Error</div> }
+                                @if (_canSend && c.Status == SendStatus.Unknown)
+                                {
+                                    <div class="d-flex gap-2 flex-wrap">
+                                        <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="() => SettleCorrection(c.Id, true)">It went: mark sent</button>
+                                        <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="() => SettleCorrection(c.Id, false)">It didn't: mark not sent</button>
+                                    </div>
+                                }
+                            </td>
+                        </tr>
+                    }
+                }
+            </tbody>
+        </table>
+    </section>
+}
+
+@code {
+    [Parameter, EditorRequired] public Guid ArticleId { get; set; }
+
+    private IReadOnlyList<BriefSend> _sends = [];
+    private ILookup<Guid, BriefCorrection> _corrections = Array.Empty<BriefCorrection>().ToLookup(c => c.CorrectsSendId);
+    private Guid? _correcting;
+    private Guid _loaded;
+    private bool _busy, _canSend;
+    private LiveChanges? _live;
+
+    protected override void OnInitialized() =>
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Flashes(ArticleId) || c.Topic == ChangeFeed.FlashCorrections, InvokeAsync, async _ =>
+        {
+            await Load();
+            StateHasChanged();
+        });
+
+    public void Dispose() => _live?.Dispose();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _canSend = CurrentUser.Has(Permission.PresentBriefs);
+        if (_loaded == ArticleId) return;
+        _loaded = ArticleId;
+        await Load();
+    }
+
+    /// <summary>Reads the log again (a flash was just sent from the page).</summary>
+    public async Task Load()
+    {
+        try
+        {
+            _sends = await Distribution.FlashSendsAsync(ArticleId);
+            _corrections = _sends.Count == 0 ? _corrections
+                : (await Corrections.FlashCorrectionsAsync(ArticleId)).OrderBy(c => c.SentAtUtc).ToLookup(c => c.CorrectsSendId);
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+    }
+
+    private async Task Corrected(BriefCorrection c)
+    {
+        Toasts.Show(c.Status switch
+        {
+            SendStatus.Sent => c.IsTlpSlip ? "TLP slip sent: the flash is withdrawn from the published briefs." : "Correction sent.",
+            SendStatus.Unknown => "Whether the correction went isn't known. Check with a recipient.",
+            _ => $"The correction didn't go: {c.Error}",
+        });
+        _correcting = null;
+        await Load();
+    }
+
+    private Task Settle(Guid sendId, bool went) => Run(async () =>
+    {
+        await Distribution.SettleAsync(sendId, went);
+        Toasts.Show(went ? "Marked sent: it can be corrected." : "Marked not sent.");
+    });
+
+    private Task SettleCorrection(Guid correctionId, bool went) => Run(async () =>
+    {
+        var c = await Corrections.SettleAsync(correctionId, went);
+        Toasts.Show(!went ? "Marked not sent." : c.IsTlpSlip ? "Marked sent: the flash is withdrawn from the published briefs." : "Marked sent.");
+    });
+
+    private async Task Run(Func<Task> step)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await step();
+            await Load();
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+    }
+}

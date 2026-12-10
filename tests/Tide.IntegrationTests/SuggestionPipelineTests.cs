@@ -60,6 +60,23 @@ public class SuggestionPipelineTests : IDisposable
         await FluentActions.Awaiting(() => pipeline.PastedAsync(Spec(), " ", default)).Should().ThrowAsync<ArgumentException>();
     }
 
+    [Fact]
+    public async Task TheCheckResults_AreRecordedOnTheDraft_ByEitherRoute()
+    {
+        _db.Ai.Json = """{"x":1}""";
+        var counted = Spec() with { Check = json => new(json.Length, 2) { Counts = new(Bullets: 6, UnsupportedBullets: 2, Dropped: 1) } };
+        var pipeline = _db.Pipeline();
+
+        await pipeline.AskAsync(counted, default);
+        await pipeline.PastedAsync(counted, "12345", default);
+        await pipeline.AskAsync(Spec(), default);
+
+        await using var ctx = _db.Context();
+        var counts = await ctx.AiDrafts.Select(d => new { d.Provider, d.Bullets, d.UnsupportedBullets, d.Dropped, d.UnknownNumbers }).ToListAsync();
+        counts.Count(c => (c.Bullets, c.UnsupportedBullets, c.Dropped, c.UnknownNumbers) == (6, 2, 1, null)).Should().Be(2, "both routes record through one place");
+        counts.Should().ContainSingle(c => c.Bullets == null && c.Dropped == null, "a check that counts nothing leaves them null");
+    }
+
     [Theory]
     [InlineData(TlpLevel.Red, TlpLevel.Red, "TLP:RED is never sent to a model")]
     [InlineData(TlpLevel.Amber, TlpLevel.Green, "above the GREEN ceiling")]

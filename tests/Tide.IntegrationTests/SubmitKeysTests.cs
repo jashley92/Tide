@@ -25,8 +25,8 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         { "Pages/BriefPage.razor", 1 },
         { "Today/MeetingCard.razor", 1 },
         { "Pages/ExternalTeams.razor", 2 },
-        { "Pages/Admin/AccessAdmin.razor", 2 },
-        { "Pages/Admin/SourcesAdmin.razor", 6 },
+        { "Pages/Admin/AccessAdmin.razor", 3 },   // recipients, urgent recipients (flashes), and the settings
+        { "Pages/Admin/SourcesAdmin.razor", 6 },  // ... and the suggested-confidence card
         { "Pages/Admin/TeamsAdmin.razor", 4 },
         { "Pages/Admin/EmailTemplatesAdmin.razor", 3 },   // the template, its copies, and the archive copy
         { "Pages/Admin/QueryTemplatesAdmin.razor", 1 },

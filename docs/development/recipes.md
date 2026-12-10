@@ -366,12 +366,16 @@ Webhooks are posted by `WebhookService.DeliverDueAsync` (`src/Tide.Application/A
    hook's watermark (`SentUpToUtc`) and no later than `upTo` (now less `SettleDelay`, 30 seconds, so an uncommitted
    save isn't passed) to `due`, each with a stable id (`"{event}:{row id}"`) so a receiver can drop a repeat. A daily
    event follows the overdue pattern (`OverdueSentFor`) instead.
-3. **Hold it to the team edition's ceiling.** Leave out anything raised from an article above it, and mark what's
-   posted with its article's TLP, as `Action(a)` does. A receiver is treated as at least as wide as the team edition.
-4. **The payload** is a small record built by a static method beside `Action` and `Sent`. Don't post more than the
-   receiver needs.
+3. **Hold it to the ceilings.** Leave out anything raised from an article above the team edition's ceiling (or, for
+   a hook set to skip, above the hook's: `Chosen` does both for actions, and applies the hook's team filter), and mark
+   what's posted with its article's TLP. Above the hook's own ceiling, build the redacted notice, as `Action` and
+   `Sent` do: which team, which number, the link and the marking, never a title or subject.
+4. **The payload** is a `Notice` built beside `Action` and `Sent`: the JSON `data`, the one-line `summary`, the link
+   and the marking. `WebhookBodies` turns it into TIDE's JSON, a Teams card or Slack blocks, so a new event needs
+   nothing per format. Don't post more than the receiver needs, and keep content out of the link.
 5. **Tests** in `ApiTests.cs` with `FakeWebhookPoster`: posted once, not before it settles, left out above the
-   ceiling, retried after a failure. Make it a provider theory if it orders or compares dates.
+   ceiling, retried after a failure. Make it a provider theory if it orders or compares dates. Add the event to
+   `WebhookCeilingTests.All`, so the leak table covers it at every ceiling and in every format.
 6. **Docs:** [API.md](../API.md#webhooks).
 
 Existing hooks don't start receiving a new event: an administrator adds it.

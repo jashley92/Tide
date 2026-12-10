@@ -59,7 +59,7 @@ public static class Stix
         w.WriteStartObject("extensions");
         w.WriteStartObject(TlpExtension);
         w.WriteString("extension_type", "property-extension");
-        w.WriteString("tlp_2_0", name["TLP:".Length..].ToLowerInvariant());
+        w.WriteString("tlp_2_0", Tlp.ShortLabel(tlp).ToLowerInvariant());
         w.WriteEndObject();
         w.WriteEndObject();
         w.WriteEndObject();

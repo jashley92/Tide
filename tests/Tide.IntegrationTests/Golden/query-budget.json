@@ -32,6 +32,14 @@
       "maxParameters": 0,
       "rowsRead": 201
     },
+    "AiQuality(90 days)": {
+      "reads": 1,
+      "saves": 0,
+      "rowsWritten": 0,
+      "parameters": 1,
+      "maxParameters": 1,
+      "rowsRead": 180
+    },
     "Brief.Candidates": {
       "reads": 9,
       "saves": 0,
@@ -249,6 +257,14 @@
       "parameters": 0,
       "maxParameters": 0,
       "rowsRead": 201
+    },
+    "AiQuality(90 days)": {
+      "reads": 1,
+      "saves": 0,
+      "rowsWritten": 0,
+      "parameters": 1,
+      "maxParameters": 1,
+      "rowsRead": 180
     },
     "Brief.Candidates": {
       "reads": 9,

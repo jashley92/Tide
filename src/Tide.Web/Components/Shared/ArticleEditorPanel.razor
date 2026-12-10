@@ -100,8 +100,14 @@ else
         {
             <ExportIndicators Scope="ExportScope.Article" Key="@_article.Id.ToString()" />
         }
+        @if (_article.Status != ArticleStatus.Draft && !_dirty)
+        {
+            @* A ready article that can't wait for the next brief (ADR 0032): saved first, as a send reads what's saved. *@
+            <FlashDialog ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
+        }
     </div>
     <HandToDialog @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
+    <FlashLog @ref="_flashLog" ArticleId="Id" />
 
     var (checks, why) = Checks();
     @if (Aside is not null && _canWrite)
@@ -719,6 +725,14 @@ else
     // "Hand to…": whoever may edit the article may hand it on, while it's still being written (ADR 0031).
     private HandToDialog _handTo = default!;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
+
+    // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed.
+    private FlashLog? _flashLog;
+    private async Task Flashed(Tide.Application.Distribution.FlashSent sent)
+    {
+        if (_flashLog is not null) await _flashLog.Load();
+        if (sent.CarriedTo is not null) await Reload(keepEdits: true);
+    }
     private string? _pasteBullets;
     // The screenshot open in the dialog; it steps through the article's others, captioned if they have one.
     private ScreenshotDialog.Shot? _shot;

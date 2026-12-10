@@ -681,6 +681,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Bullets")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("Ceiling")
                         .HasColumnType("INTEGER");
 
@@ -691,6 +694,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("Dropped")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("InputHash")
                         .IsRequired()
@@ -740,6 +746,12 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(60000)
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("UnknownNumbers")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("UnsupportedBullets")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 
@@ -1549,7 +1561,7 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Ceiling")
@@ -1731,7 +1743,7 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Ceiling")
@@ -1745,6 +1757,13 @@ namespace Tide.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("FlashArticleId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FlashReason")
+                        .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsTest")
@@ -1789,6 +1808,8 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FlashArticleId");
 
                     b.HasIndex("BriefId", "SentAtUtc");
 
@@ -3919,6 +3940,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("CeilingCarriedOver")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -3935,6 +3959,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Format")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("LastAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -3943,6 +3970,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("LastStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MaxTlp")
                         .HasColumnType("INTEGER");
 
                     b.Property<long?>("ModifiedAtUtc")
@@ -3970,6 +4000,13 @@ namespace Tide.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("SentUpToUtc")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("SkipAboveCeiling")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Teams")
+                        .HasMaxLength(1110)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Url")
                         .IsRequired()
@@ -4235,8 +4272,7 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Tide.Domain.Entities.BriefSend", "CorrectsSend")
                         .WithMany()
@@ -4269,8 +4305,7 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Tide.Domain.Entities.BriefSendImage", b =>

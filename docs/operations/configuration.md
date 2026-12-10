@@ -212,9 +212,11 @@ checks it.
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
 | `Distribution:PublicMaxTlp` | `Green` | `Clear`, `Green`, `Amber`, `AmberStrict`, `Red`. The company-wide edition carries nothing above it. Never above the team ceiling: a higher value is read as the team's. Raising it in the app while the edition's list has an address outside the organization asks first, naming it and the new marking. | In app: **Access & distribution** | At once (server default: start-up) |
-| `Distribution:TeamMaxTlp` | `AmberStrict` | As above. The team edition and the meeting carry nothing above it. Raising it in the app asks first, as above. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:TeamMaxTlp` | `AmberStrict` | As above. The team edition and the meeting carry nothing above it, nor does any API token or webhook. Raising it in the app asks first, as above. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Distribution:TeamRecipients` | `[]` | Email addresses, at most 200, separated by `;`, `,`, spaces or lines. Empty means the edition isn't emailed. An address outside the organization (`Email:OrganizationDomains`) that the list didn't have is asked about before it's saved. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Distribution:PublicRecipients` | `[]` | As above. Usually one distribution list. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:TeamUrgentRecipients` | `[]` | Who else gets the team edition's flashes (ADR 0032), besides its list: addresses as above, each sent once. Never the daily brief. Held to the edition's ceiling, with none of its own. Empty: flashes go to the list alone. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:PublicUrgentRecipients` | `[]` | As above, for the company-wide edition's flashes. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Email:OrganizationDomains` | `[]` (the domain of `Email:From`) | Domain names, at most 20, separated by `;`, `,`, spaces or lines (a leading `@` is dropped), stored lower case. Each includes its subdomains. An address in none of them is outside the organization: every list that sends mail asks before saving one, and the emails about a team's requests to someone outside are held to the team edition's ceiling. Empty: the domain of `Email:From`. On the server, a JSON array. | In app: **Access & distribution** (server default too) | At once (server default: start-up) |
 | `Distribution:RequireSharePoint` | `false` | `true`: a brief isn't finished until someone confirms its SharePoint copy was posted. | In app: **Access & distribution** | At once |
 
@@ -320,6 +322,12 @@ An install upgraded from a release before this setting keeps posting to internal
 A webhook pointed at a refused address fails with `Refused: <host> is a loopback address, which webhooks aren't sent
 to.` (or link-local, private, reserved) on **Test** and as its last result.
 
+Everything else about a webhook is set per webhook in the app (**Administration › API access**), not in configuration:
+its events, its TLP ceiling (GREEN by default, never above `Distribution:TeamMaxTlp`, never RED), whether an event above
+that is posted without its content or not at all, its format (JSON, Microsoft Teams or Slack) and its owning teams. A
+webhook is held to the lower of its own ceiling and `Distribution:TeamMaxTlp`, so lowering the team edition's ceiling
+lowers every webhook's with it. See [API.md](../API.md#webhooks).
+
 ### CVE enrichment
 
 | Key | Default | Allowed values | Where | Effect |
@@ -384,6 +392,11 @@ The limit also holds against a TLP marking written in the title or the text: pas
 `TLP:AMBER` (or `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`, `TLP_AMBER`, `TLP/AMBER`, `TLP:AMBER+STRICT`,
 `TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
 is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
+
+No setting turns on **AI quality** (Administration): it reads the drafts already recorded, whichever provider made them.
+The offline evaluation set reads the same keys as environment variables (`Ai__Provider`, `Ai__Endpoint`,
+`Ai__Deployment`, `Ai__ApiKey`, `Ai__TimeoutSeconds`) on a developer's machine only, never from a server's
+configuration ([testing.md](../development/testing.md#the-ai-evaluation-set)).
 
 ### Updates
 

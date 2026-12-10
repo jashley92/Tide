@@ -427,12 +427,66 @@ editions, frozen as sent.
 
 A brief marked distributed or finished as not sent has nothing frozen, so it isn't listed.
 
+A company-wide **flash** (below) is listed on its day beside the edition, labelled Flash, and never in its place; a day
+with flashes and no edition shows them alone. The day page shows each flash's frozen copy under a Flash heading. Its
+reason and recipients aren't published.
+
+## Flashes
+
+ADR [0032](../decisions/0032-a-flash-is-a-one-article-send.md). A flash sends one ready article out of cycle, when it
+can't wait for the next brief: an actively exploited CVE at 3 pm, say.
+
+```mermaid
+flowchart LR
+    A["Ready article"] --> B["Send as flash…<br/>(readiness checks)"]
+    B -->|blocked| X["Toast says why"]
+    B --> C["Reason, then per edition:<br/>plan, preview, tick"]
+    C --> D["Freeze, email to list + urgent list"]
+    D -->|Sent| E["Put on the next brief, once"]
+    D --> F["Flash log on the article"]
+```
+
+- **Who and when.** Anyone with `PresentBriefs`, while email is on: "Send as flash…" is in the head of a saved article
+  that isn't a draft. Before the dialog opens, the readiness checks run (`FlashReadinessAsync`): a draft, a gap that
+  blocks a send, or a review an administrator requires stops it with a toast; a warning (a "why it matters" that would
+  reach everyone) is listed at the top of the dialog. Today's brief needn't have gone.
+- **The dialog** (`FlashDialog.razor`) asks why it can't wait for the next brief (required, at most 500 characters;
+  kept in the flash log and the audit, never in the email or the published copy). Each edition shows its plan
+  (`FlashPlan`): marking, subject ("<team> flash, Wed Dec 9: <title> [TLP:…]"), every recipient, parts left out, the checked version, a
+  preview as readers get it and the email in a new tab (`/articles/{id}/flash/{edition}/email`), then a tick and
+  "Flash to N". An edition the article is above shows "Nothing in this edition" and has no tick.
+- **The send** (`SendFlashAsync`) re-runs the readiness checks, refuses an edition the article is above, compares the
+  plan with the one confirmed (fingerprint, marking, images, recipients, last flash) and refuses one that changed,
+  refuses while another flash of the article's edition is with the relay or if one went since the confirmation (one
+  flash is checked and frozen at a time, so two confirmations in the same instant send once), then freezes, emails and records the outcome
+  as a brief's send does. The row is a `BriefSend` with `FlashArticleId` set and no `BriefId`: it finishes no brief,
+  isn't in the brief's send log and isn't the day's edition.
+- **Recipients** are the edition's list and its urgent list (`Distribution:TeamUrgentRecipients`,
+  `Distribution:PublicUrgentRecipients`), each address once. With no urgent list, the edition's list alone. A daily
+  brief never goes to the urgent list. An administrator sets both on Access.
+- **Carried onto the next brief.** Once the relay takes it (or it's settled as sent), the article is put on the
+  earliest brief dated today or later that hasn't gone, or on the next working day's, started if need be, unless it's
+  on one already. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
+  says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
+  15:04." under the article's bottom line, so readers see it once and not as new.
+- **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
+  for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
+  went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.
+- **Corrections** of a flash work as a brief's: diffed against the flash as sent, cut at the lower ceiling, to its
+  recipients. One that adds words waits for the article's own review when review is required (the flash's article is
+  rarely on its day's brief). The slip form warns when the article also went out in a company-wide edition that a slip
+  of the flash leaves published. A TLP slip of a flash withdraws that article's flashes of the day before it; a slip of the day's edition
+  withdraws every company-wide send of the day before it, flashes included.
+- **Trends** counts an article once, on the earlier of its first brief and its first flash, and a "Sent as a flash"
+  line counts flashed articles (the article list's assessment "Sent as a flash" lists them).
+
 ## The brief.sent webhook
 
 An administrator's webhook subscribed to `brief.sent` is posted each real send the relay took, including one settled as
-sent later (posted as of when it was marked). The webhook job stops its watermark short of a send still `Sending`, so it
+sent later (posted as of when it was marked). A flash is posted too, with `flash` true and its `articleId`. The webhook job stops its watermark short of a send still `Sending`, so it
 posts it once it's Sent. A send the relay took after the point a run reads up to (it took a few seconds) is posted by
-the next run, as of when it was marked, and not by both. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md).
+the next run, as of when it was marked, and not by both. A send marked above the webhook's own ceiling is posted with
+the day and edition but not the subject, or not at all, as the webhook is set. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md#tlp).
 
 ## Permissions
 
@@ -440,9 +494,9 @@ the next run, as of when it was marked, and not by both. See [operations/integra
 |---|---|---|
 | Preview an edition, read the send log, open a frozen email, read the SharePoint copy | `ReadTeamEdition` | `DistributionService.RequireRead`; `CorrectionService.RequireRead` |
 | See who a send or a correction went to in the send log (others get the count) | `PresentBriefs` | `DistributionService.SendsAsync`; `CorrectionService.CorrectionsAsync` |
-| Send, test send, settle, Distribute, Not sent, mark SharePoint posted, send or settle a correction | `PresentBriefs` (Analyst, Admin) | `DistributionService.RequireSend`; `CorrectionService.RequireSend` |
+| Send, test send, settle, Distribute, Not sent, mark SharePoint posted, send or settle a correction, send a flash | `PresentBriefs` (Analyst, Admin) | `DistributionService.RequireSend`; `CorrectionService.RequireSend` |
 | Read the published archive | `ReadPublished` (everyone) | `Published.razor` policy; `DistributionService.RequireReadPublished` |
-| Change ceilings, recipients, Require SharePoint, Require review | `Administer` | `DistributionSettings`; `ReviewService.SaveRuleAsync` |
+| Change ceilings, recipients, urgent lists, Require SharePoint, Require review | `Administer` | `DistributionSettings`; `ReviewService.SaveRuleAsync` |
 
 ## Edge cases and the guards that handle them
 
@@ -466,6 +520,9 @@ the next run, as of when it was marked, and not by both. See [operations/integra
 | A correction of a withdrawn send | Refused; slip it again or fix it in the next edition. |
 | Readers guessing an image id | The inline endpoint serves Readers only frozen images in published sends. |
 | A Reader filtering for words that were never sent | The filter reads only frozen web copies. |
+| A flash of an article above the company-wide ceiling | That edition shows "Nothing in this edition", can't be ticked, and the service refuses it. |
+| A flash that changed since it was confirmed | Refused; the dialog shows it again to check. |
+| A flashed article taken off the next brief | It stays off: the carry happens once, at the send. |
 
 ## Where it lives in code
 
@@ -474,6 +531,7 @@ the next run, as of when it was marked, and not by both. See [operations/integra
 | Entities | `src/Tide.Domain/Entities/Distribution.cs` (`BriefSend`, `BriefSendImage`, `BriefCorrection`); `Brief.cs` (distributed, not sent, SharePoint fields) |
 | Enums | `src/Tide.Domain/Enums/AppEnums.cs` (`Edition`, `SendStatus`) |
 | Plan, send, test, distribute, not sent, SharePoint, settle, published | `src/Tide.Application/Distribution/DistributionService.cs` (`SendPlan`, `SharePointCopy`) |
+| Flashes | `src/Tide.Application/Distribution/DistributionService.Flash.cs` (`FlashPlan`, `FlashReadiness`, `FlashSent`); `BriefEditions.Flash` |
 | Freeze-then-send, outcomes, fingerprint | `src/Tide.Application/Distribution/SendOutcome.cs` |
 | Rendering | `src/Tide.Application/Distribution/BriefRenderer.cs`, `EmailComposer.cs` |
 | Corrections and slips | `src/Tide.Application/Distribution/CorrectionService.cs`, `CorrectionRenderer.cs`, `SentSections.cs` |
@@ -483,5 +541,5 @@ the next run, as of when it was marked, and not by both. See [operations/integra
 | Review holds | `src/Tide.Application/Reviews/ReviewService.cs` (`RequireApprovedAsync`, `GapsAsync`) |
 | The email sender | `src/Tide.Application/Distribution/IEmailSender.cs`; `src/Tide.Infrastructure/Notifications/EmailSender.cs` |
 | Webhook | `src/Tide.Application/Api/Webhooks.cs` |
-| Endpoints | `src/Tide.Web/Program.cs` (`/briefs/{day}/email/{edition}`, `/sends/{id}/email`, `/corrections/{id}/email`, `/briefs/{day}/sharepoint-images.zip`, `EmailPage`) |
-| Pages and components | `src/Tide.Web/Components/Pages/BriefPage.razor`, `SharePointPage.razor`, `Published.razor`; `src/Tide.Web/Components/Shared/DistributePanel.razor`, `SendConfirmation.razor`, `CorrectionForm.razor`, `SharePointPosted.razor` |
+| Endpoints | `src/Tide.Web/Program.cs` (`/briefs/{day}/email/{edition}`, `/sends/{id}/email`, `/corrections/{id}/email`, `/articles/{id}/flash/{edition}/email`, `/briefs/{day}/sharepoint-images.zip`, `EmailPage`) |
+| Pages and components | `src/Tide.Web/Components/Pages/BriefPage.razor`, `SharePointPage.razor`, `Published.razor`; `src/Tide.Web/Components/Shared/DistributePanel.razor`, `SendConfirmation.razor`, `CorrectionForm.razor`, `SharePointPosted.razor`, `FlashDialog.razor`, `FlashLog.razor` |

@@ -16,6 +16,7 @@ change.
 - [The TLP leak tests](#the-tlp-leak-tests)
 - [The scale harness](#the-scale-harness)
 - [The query budget](#the-query-budget)
+- [The AI evaluation set](#the-ai-evaluation-set)
 - [Continuous integration](#continuous-integration)
 - [Package versions and lock files](#package-versions-and-lock-files)
 - [The upgrade test](#the-upgrade-test)
@@ -47,6 +48,7 @@ mocking library.
 | Exports (STIX and CSV golden files) | `ExportTests.cs` |
 | Search text, history formatting, audit log kinds, email templates | `SearchTextTests.cs`, `HistoryFormatterTests.cs`, `AuditLogTests.cs`, `EmailTemplateTests.cs` |
 | AI assist, TLP markings in source text, and article cleanup | `AssistTests.cs`, `TlpMarkingsTests.cs`, `ArticleCleanupTests.cs` |
+| The AI evaluation set and its scoring, with a fake provider; the opt-in run against a real one | `AiEvaluationTests.cs`, `AiEvaluationRun.cs` ([below](#the-ai-evaluation-set)) |
 | Markdown safety and the toolbar's output; root-relative links under a sub-path and in email | `MarkdownToolbarOutputTests.cs`, `Audit/AdversarialTests.cs` (`MarkdownInjectionTests`), `RootRelativeLinkTests.cs` (the page side in `Tide.IntegrationTests/RootRelativeLinkPageTests.cs`) |
 | Hostile input: CSV injection, extraction timing on hostile text, hostile XML | `Audit/AdversarialTests.cs`, `Audit/SecurityAuditTests.cs`, `Audit/BackendAuditTests.cs` |
 | The deploy scripts, run in PowerShell; the install answers file; release versions; release signing, the SBOM and the bundle checks; Authenticode signing of the scripts | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployScriptSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
@@ -128,6 +130,7 @@ Environment variables the tests read:
 | `TIDE_UPDATE_DOCS=1` | `CapabilitiesTests.TheInstallGuidesTable_IsTheCodesTable` writes the code's role table into `docs/INSTALL.md`. |
 | `TIDE_SCALE` (and `TIDE_SCALE_OUT`, `TIDE_SCALE_F`) | Runs the scale harness and writes its timings and SQL there; `TIDE_SCALE_F` scales its data (1 by default). |
 | `TIDE_UPDATE_BUDGET=1` | `QueryBudgetTests` writes what it measured into `tests/Tide.IntegrationTests/Golden/query-budget.json` instead of comparing. |
+| `TIDE_AI_EVAL=1` (and `TIDE_AI_EVAL_OUT`) | Runs the AI evaluation against the provider in the `Ai__*` variables, on a developer's machine only ([below](#the-ai-evaluation-set)). |
 
 ## The integration harness
 
@@ -313,13 +316,15 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | The email and SharePoint copy | `BriefRendererTests` (`Email_Public_CarriesNothingAboveTheCeiling`, `SharePoint_Public_IsPlainSemanticHtml_WithNothingRestricted`, `ARestrictedWhyItMatters_IsLeftOutOfThePublicEdition`, `Email_AnOpeningNoteAboveTheCeiling_IsNotInTheEmailTextOrSharePointCopy`), `DistributionTests.Send_Public_EmailsOnlyWhatTheCeilingAllows_AsCidImages`, `Audit/AdversarialTests.TheCompanyWideEdition_NeverCarriesAnArticleAboveTheCeiling` |
 | Previews and the published archive | `BriefPreviewTests`, `ReaderPreviewTests`, `PublishedTests` (a Reader never sees an AMBER or unpublished article, not even through the filter) |
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
+| Flashes (ADR 0032) | `FlashTests.AFlash_EmailsOnlyThatArticle_CutToEachEditionsCeiling_InHtmlTextAndImages_AndIsFrozen` (per edition: nothing above its ceiling in the HTML, text, images or web copy, and no other article), `AnArticleAboveTheCompanyCeiling_HasNothingInTheCompanyWideEdition_AndCantBeFlashedThere`, `ACorrectionOfAFlash_DiffsAgainstTheFlashAsSent_AndGoesToTheFlashsRecipients`, `ACompanyWideFlash_IsListedOnItsDay_AsAFlash_BesideTheEdition_AndATeamFlashIsNot`, `ATlpSlipOfAFlash_WithdrawsIt_AsABriefWouldBe_AndItsImagesStopReachingReaders`; `FlashRenderTests.APublishedFlash_IsListedAsAFlash_AndShownOnItsDay_ForAReader` |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
+| A webhook's own ceiling | `WebhookCeilingTests.AnAmberItem_IsInAPost_OnlyWhereTheHooksCeilingAllowsIt` (every event, `action.raised`, `action.overdue` and `brief.sent`, at every ceiling a webhook can have, CLEAR to AMBER+STRICT, in every format, JSON, Teams and Slack, redacted or not posted: the title or subject is in the post exactly when AMBER is within the ceiling), `AHookAtGreen_PostsAnAmberAction_WithoutItsTitle_OrNotAtAll_AsItsSet`, `ABriefSentAboveTheHooksCeiling_NamesTheDayAndEdition_WithoutItsSubject` |
 | Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ProviderCeilingTests` (each provider's own ceiling, AMBER+STRICT only on our network), `ProviderContractTests` (every provider gives the same checked draft from a fake endpoint, and has a case), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
-A change to anything that renders or sends a brief, an export, the API or a webhook should add a case here.
+A change to anything that renders or sends a brief or a flash, an export, the API or a webhook should add a case here.
 
 Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `Above`, `Below`, `AtLeast`, `Higher`
 and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
@@ -379,7 +384,8 @@ seed, then runs each hot operation as its page or pass does and counts, through 
 The operations are Today (what the start page reads, but for the candidates), `Brief.Candidates`, each Triage tab
 (`Triage.Inbox(<status>)`: the page of items, the missed reports on New, the tab counts, the sources), the Actions
 board and list (Open, Mine, Closed), Search (text, CVE, indicator), Trends over 6 and 24 months, the monthly report,
-each reminder scan (`Reminders(<kind>)`) and the webhook pass. Each is compared with `Golden/query-budget.json`, which
+AI quality over 90 days (`AiQuality(90 days)`: the seed has two AI drafts a day going back, so a read of every draft
+rather than the window's shows), each reminder scan (`Reminders(<kind>)`) and the webhook pass. Each is compared with `Golden/query-budget.json`, which
 holds the numbers as last accepted for each provider: `Sqlite`, checked in the `build-test` job, and `SqlServer`,
 checked by the `sql-server` job (the theory's SQL Server row). A number may go over by a tenth, and at least by a read
 or a save or a few parameters or rows (`QueryBudgetTests.Allowance`), before the test fails; the failure names each
@@ -405,6 +411,51 @@ git diff tests/Tide.IntegrationTests/Golden/query-budget.json
 Without a SQL Server to hand ([a throwaway one in Docker](getting-started.md#a-throwaway-sql-server-in-docker) takes a
 minute), set the `SqlServer` entries to the numbers the `sql-server` job's failure names. A new hot operation is added
 to `QueryBudgetTests.MeasureAsync` and gets its budget the same way: until it has one, the test fails naming it.
+
+## The AI evaluation set
+
+A prompt or model change is judged on numbers before it ships (epic 18.3). `tests/Tide.UnitTests/AiEvaluation/evaluation-set.json`
+holds 30 TLP:CLEAR articles, each with approved bullets (the bullets a good draft of it would have), and the scorecard
+tags the prompts offer. The evaluation lives in the test project (`tests/Tide.UnitTests/AiEvaluation/AiEvaluation.cs`),
+so it never ships in TIDE's assemblies. `AiEvaluation.RunAsync` drafts each one with the editor's own prompt (`DraftPrompt`) and checks the answer with
+`DraftChecks`, as the editor would, then reports, over the set and for each article:
+
+| Measure | What it is |
+|---|---|
+| Answered | Articles the provider answered with the JSON asked for. |
+| Quote check passed | The share of drafted bullets that cite a source and quote it correctly. |
+| Items dropped | Techniques, tags and indicators the checks left out. |
+| Approved bullets matched | The share of approved bullets that a drafted bullet has at least half the words of (`AiEvaluation.MatchAt`; words of three letters or more, common ones aside). |
+| Mean overlap | For each approved bullet, the most of its words any drafted bullet has, averaged. |
+
+The set holds TLP:CLEAR only: `EvaluationSet.Parse` refuses a case marked higher, or whose title, source, text or the
+set's tags carry a higher marking (`TlpMarkings`), and `RunAsync` checks again before anything is sent.
+
+Today's cases are synthetic, and so are their approved bullets: the companies, products, groups and CVE numbers are
+fictional, the addresses and domains are reserved for documentation, and the bullets were written with the set, not
+reviewed by an analyst. That's a gap: the scores say how a model does against those bullets, not yet against an
+analyst's judgment. Replace the set from public TLP:CLEAR articles, with an analyst approving the bullets, refresh it
+each quarter, and raise nothing above CLEAR into it.
+
+`RunAsync` takes an `IThreatIntelAssistant` directly and records nothing; it doesn't go through `SuggestionPipeline`,
+which is the one route to a provider in the app (`ArchitectureTests` scans `src` for it, and the evaluation isn't there).
+
+The run calls a real model, so it's never part of a normal test run. `AiEvaluationRun` is skipped unless
+`TIDE_AI_EVAL=1`, and refused (it fails, sending nothing) in CI (`CI`, `GITHUB_ACTIONS` or `TF_BUILD` set) and wherever
+the environment isn't Development (`ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else Production, as ASP.NET
+Core reads it: a server's is Production). It reads the provider from the `Ai__*` environment variables
+([configuration.md](../operations/configuration.md#ai-drafting)) and writes its results as Markdown to
+`TIDE_AI_EVAL_OUT` (or the temp folder), and to the test's output:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = 'Development'; $env:TIDE_AI_EVAL = '1'
+$env:Ai__Provider = 'AzureOpenAI'; $env:Ai__Endpoint = 'https://<resource>.openai.azure.com'
+$env:Ai__Deployment = '<deployment>'; $env:Ai__ApiKey = '<key>'
+dotnet test tests/Tide.UnitTests --filter "FullyQualifiedName~AiEvaluationRun" --logger "console;verbosity=detailed"
+```
+
+Run it on the current prompt and model, then on the change, and compare the two files. `AiEvaluationTests` holds the
+scoring, the set's rules and the refusals with a fake provider; no test calls a model.
 
 ## Continuous integration
 
@@ -623,7 +674,7 @@ On Windows, if the app can't listen ("access permissions" on bind), its port is 
 | Windows (Negotiate) sign-in against a real domain | Tests build Windows-style principals and stub the role directory (`Audit/SecurityAuditTests.cs`). After install, `deploy/Verify-Install.ps1` checks the site refuses an anonymous request (401); a real sign-in is checked by hand ([INSTALL.md](../INSTALL.md#5-check-it)). |
 | IIS hosting, the installer and the upgrader end to end | `DeployScriptTests` parses every script and runs the pure functions in PowerShell; the IIS and SQL steps aren't run. `ReleaseSigningTests` runs the bundle checks and `Test-TideBundle.ps1` with throwaway keys, on Windows PowerShell 5.1 and PowerShell 7 where each is installed, and signs with openssl when it's on PATH; `Upgrade-Tide.ps1` itself is checked only for the order it does things in. |
 | A real SMTP relay with TLS or sign-in | `FakeSmtpServer` speaks plain SMTP on loopback; the relay is checked from Diagnostics after install. |
-| Real feeds, CVE services, GitHub releases, Azure OpenAI, a local model server | `FakeHttp` and `FakeAssistant` answer from canned responses; `FakeChatServer` is an OpenAI-compatible server on loopback, so the local provider is tested through its real handler with no model or GPU. |
+| Real feeds, CVE services, GitHub releases, Azure OpenAI, a local model server | `FakeHttp` and `FakeAssistant` answer from canned responses; `FakeChatServer` is an OpenAI-compatible server on loopback, so the local provider is tested through its real handler with no model or GPU. A model's quality is scored by hand, with the [AI evaluation set](#the-ai-evaluation-set) on a developer's machine. |
 | Browser behaviour: the JavaScript in `wwwroot/js`, layout, focus, keyboard, drag and drop | Only the layout check runs a browser in CI, and it checks layout rules, not script behaviour. Component tests check markup and semantics (`AccessibilityTests`, `MarkdownToolbarTests`), not script behaviour. Three scripts' logic runs in Node over a small stand-in for the page (`FilterMenuKeysTests` for `filters.js`, `AutogrowTests` for `autogrow.js`, `DialogTabTests` for `dialog.js`'s Tab cycle; Node must be on the PATH); the rest of the JavaScript has no tests, and none has coverage. |
 | How the email looks in mail clients | Render tests check its structure; open the `.eml` from development in Outlook. |
 | Long polling, reconnection after sleep, several server processes | Not simulated. TIDE runs as one process ([reference/known-issues.md](../reference/known-issues.md)). |
