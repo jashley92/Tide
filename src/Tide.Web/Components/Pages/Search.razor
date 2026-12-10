@@ -3,6 +3,7 @@
 @using Tide.Web.Components.SearchRail
 @attribute [Authorize(Policy = Policies.ReadTeamEdition)]
 @inject SearchService SearchSvc
+@inject Tide.Application.Intake.CveService CveSvc
 @inject ActionService ActionSvc
 @inject HuntQueryBuilder Hunts
 @inject NavigationManager Nav
@@ -131,7 +132,17 @@ else if (_results is { Terms.Count: > 0 } r)
             <h2 class="d-flex gap-2 align-items-center flex-wrap"><CveChip CveId="@cve.CveId" Record="cve.Record" /></h2>
             @SummaryLine(cve.Summary, cve.Summary.Unseen, cve.Actions.More, cve.CveId)
             @if (cve.Record?.Description is { } desc) { <p>@desc</p> }
-            @if (cve.Record is null) { <p class="small tide-muted">Not enriched yet: CVSS, EPSS and KEV are fetched for CVEs that are on an article.</p> }
+            @if (cve.Record?.NvdCheckedAtUtc is null)
+            {
+                @* Refreshed on its own only while it's on an article or a recent feed item; an analyst can look it up any time. *@
+                <p class="small tide-muted d-flex gap-2 align-items-center flex-wrap" id="cve-lookup">
+                    <span>@(cve.Record is null ? "Not enriched yet" : "Only CISA's KEV listing so far"): TIDE refreshes the CVEs on articles and recent feed items.</span>
+                    @if (_canLookUp)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_lookingUp" @onclick="() => LookUp(cve.CveId)">@(_lookingUp ? "Looking up…" : "Look up now")</button>
+                    }
+                </p>
+            }
             @if (cve.Articles.Items.Count > 0)
             {
                 <div class="tide-lookup-part">
@@ -263,7 +274,7 @@ else if (_results is { Terms.Count: > 0 } r)
     private string? _text, _query, _searched;
     private SearchResults? _results;
     private IReadOnlyList<string> _forms = [];
-    private bool _loading, _failed, _more, _withRelated, _withTravels, _canOpenActions, _taking;
+    private bool _loading, _failed, _more, _withRelated, _withTravels, _canOpenActions, _taking, _canLookUp, _lookingUp;
     // A lookup's articles are listed with the lookup, so the article hits leave them out.
     private static readonly SearchPages FirstPages = SearchPages.First with { LookupOnce = true };
     private SearchPages _pages = FirstPages;
@@ -281,6 +292,7 @@ else if (_results is { Terms.Count: > 0 } r)
     protected override async Task OnParametersSetAsync()
     {
         _canOpenActions = CurrentUser.Has(Permission.ReadActions);
+        _canLookUp = CurrentUser.Has(Permission.WriteArticles);
         // A render with the same words (the rail, a live change) keeps the results, or the failure; Search pressed again
         // re-runs them (Go). Back or Forward between pages of the same search reads that page in place.
         if (Q == _searched && (_results is not null || _failed))
@@ -431,6 +443,25 @@ else if (_results is { Terms.Count: > 0 } r)
         await Task.WhenAll(workers, rows);
         var takeable = (await rows).Where((await workers).CanTake).Select(r => r.Id).ToHashSet();
         if (q == Q) _takeable = takeable;
+    }
+
+    /// <summary>
+    /// Look up now, on a CVE TIDE has no NVD data for: EPSS, NVD and CVE.org asked about it at once and stored
+    /// (<see cref="CveService.LookupAsync"/>), then the card read again to show them. What a source couldn't answer is said.
+    /// </summary>
+    internal async Task LookUp(string cveId)
+    {
+        _lookingUp = true;
+        try
+        {
+            var found = await CveSvc.LookupAsync(cveId);
+            if (found.Record is null) Toasts.Warn(found.Error!);
+            else if (found.Error is { } error) Toasts.Warn($"Looked {cveId} up, but not everything answered. {error}");
+            else Toasts.Show($"Looked {cveId} up.");
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _lookingUp = false; }
+        await Read(_pages);
     }
 
     /// <summary>

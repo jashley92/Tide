@@ -170,6 +170,15 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         r.Component.FocusingForm.Should().BeFalse("a closed form takes no focus");
     }
 
+    // CVE enrichment says what's stored, not only what the last run fetched.
+    [Fact]
+    public async Task Sources_SaysWhatCveDataIsStored()
+    {
+        await using var r = await RenderAsync<SourcesAdmin>(app, "/admin/sources", @as: Admin);
+        var html = System.Net.WebUtility.HtmlDecode(await r.Html());
+        html.Should().MatchRegex(@"id=""cve-coverage"">Stored: [\d,]+ CVEs?: [\d,]+ on KEV, [\d,]+ with a CVSS, [\d,]+ with an EPSS score,\s+[\d,]+ read from CVE\.org\. Of the [\d,]+ CVEs? on articles and recent feed items");
+    }
+
     [Fact]
     public async Task Sources_AdministratorSetsWhenFeedsShouldBePulledBy()
     {

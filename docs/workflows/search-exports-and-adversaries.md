@@ -65,7 +65,7 @@ lookup above the hits:
 | Query | The lookup shows |
 |---|---|
 | An IP, domain, URL, hash or email address (defanged or not) | every article carrying it (exact, case-insensitive, on the stored live value in its type family) and when it was briefed; indicators on the same host (`SearchText.HostOf`: subdomains, URLs and email addresses on the domain, a URL's domain); the actions raised from those articles, or carrying the indicator themselves (`ActionIndicator`), with how their hunts went; the hunt query from `HuntQueryBuilder` |
-| A CVE | its `CveRecord` (CVSS, EPSS, KEV), the articles about it (newest first), and the actions raised from them |
+| A CVE | its `CveRecord` (CVSS, EPSS, KEV), the articles about it (newest first), and the actions raised from them; with no NVD data yet, **Look up now** for an analyst ([CVE enrichment](intake-and-triage.md#cve-enrichment)) |
 
 Both lookups open with one line (`LookupSummary`): how many articles the value is on, the last brief any of them
 was on, how many of the actions are open, and for an indicator how the hunts went. For someone who triages, a CVE's
