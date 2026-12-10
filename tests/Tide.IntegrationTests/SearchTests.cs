@@ -782,6 +782,19 @@ public partial class SearchLookupPageTests(TideApp app) : IClassFixture<TideApp>
         Summary(await Page(cve)).Should().Be("On 1 article · not on a brief yet · no action raised");
     }
 
+    // A CVE TIDE has no NVD data for (on no article, or only on KEV) says why, and an analyst can look it up then and there.
+    [Fact]
+    public async Task ACveNotEnriched_SaysWhatTideRefreshes_AndOffersAnAnalystLookUpNow()
+    {
+        var cve = NewCve();
+
+        var html = await Page(cve);
+        Text(html, "cve-lookup").Should().Contain("Not enriched yet: TIDE refreshes the CVEs on articles and recent feed items.")
+            .And.Contain("Look up now");
+
+        Text(await Page(cve, Person("Viewer")), "cve-lookup").Should().NotContain("Look up now", "looking up is an analyst's");
+    }
+
     [Fact]
     public async Task TheArticle_IsListedOnce_WithItsBadges_WhatMatched_AndWhen()
     {

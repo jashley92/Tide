@@ -456,6 +456,13 @@
     {
         <p class="small">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD, @run.Ssvc from CVE.org.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
     }
+    @if (_coverage is { } c)
+    {
+        @* What's stored, which the runs' counts don't say: a run counts only what it fetched. *@
+        <p class="small" id="cve-coverage">Stored: @N(c.Stored) CVE@(c.Stored == 1 ? "" : "s"): @N(c.OnKev) on KEV, @N(c.WithCvss) with a CVSS, @N(c.WithEpss) with an EPSS score,
+            @N(c.SsvcChecked) read from CVE.org. Of the @N(c.Followed) CVE@(c.Followed == 1 ? "" : "s") on articles and recent feed items, @N(c.NvdDue) @(c.NvdDue == 1 ? "is" : "are")
+            due their weekly NVD check and @N(c.SsvcDue) their CVE.org check.</p>
+    }
     <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == "refresh")" @onclick="Refresh"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Refresh now</button>
 </section>
 
@@ -822,11 +829,23 @@
         finally { (_busy, _busyOn, _busyText) = (false, null, null); }
     }
 
-    protected override Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync()
     {
         ReadSettings();
-        return Load();
+        await Load();
+        await ReadCoverage();
     }
+
+    // What's stored about CVEs; the page still works without it.
+    private CveCoverage? _coverage;
+
+    private async Task ReadCoverage()
+    {
+        try { _coverage = await Cves.CoverageAsync(); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { /* the line is left out */ }
+    }
+
+    private static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
 
     private async Task Load() => _sources = await Intake.SourcesAsync(_showRetired);
 
@@ -916,6 +935,7 @@
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { (_busy, _busyOn, _busyText) = (false, null, null); }
+        await ReadCoverage();
     }
 
     private async Task Retire(string name, bool isRetired, Func<Task> action)

@@ -1976,6 +1976,76 @@ public class CveAndStoryTests : IDisposable
     }
 
     [Fact]
+    public async Task Lookup_ACveOnNoArticle_IsAskedAboutAtOnce_AndStored_AsOffKevWhenTheCatalogWasRead()
+    {
+        await ArticleWithCve("CVE-2026-0001");
+        var o = new CveOptions { NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0001","dateAdded":"2026-10-24"}]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0099","epss":"0.42","percentile":"0.97"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0099","descriptions":[{"lang":"en","value":"Overflow."}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":8.1,"baseSeverity":"HIGH","vectorString":"v"}}]}}}]}""");
+        _db.Http.Set(o.CveOrgUrl + "/CVE-2026-0099", CveRecordSaying("poc"));
+        await _db.Cves(o).EnrichNowAsync();   // KEV read once, before
+        _db.Http.Requests.Clear();
+
+        var found = await _db.Cves(o).LookupAsync("cve-2026-0099");
+
+        found.Error.Should().BeNull();
+        found.Record!.Should().Match<CveRecord>(r => r.CveId == "CVE-2026-0099" && r.EpssScore == 0.42m && r.CvssScore == 8.1m
+            && r.Description == "Overflow." && r.SsvcExploitation == "poc" && !r.IsKev && r.KevCheckedAtUtc != null);
+        _db.Http.Requests.Should().NotContain(r => r.Url.StartsWith(o.KevUrl, StringComparison.Ordinal), "the catalog as last read lists every KEV CVE");
+        (await _db.Cves(o).GetAsync(["CVE-2026-0099"])).Should().ContainKey("CVE-2026-0099");
+    }
+
+    [Fact]
+    public async Task Lookup_WhatASourceCantAnswer_IsSaid_AndTheRestIsKept()
+    {
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0098","descriptions":[{"lang":"en","value":"Kept."}]}}]}""");
+        _db.Http.Responses[o.CveOrgUrl + "/CVE-2026-0098"] = new HttpFetch(FetchStatus.Failed, Error: "cveawg.mitre.org couldn't be found (DNS).");
+
+        var found = await _db.Cves(o).LookupAsync("CVE-2026-0098");
+
+        found.Error.Should().Contain("CVE.org: cveawg.mitre.org couldn't be found");
+        found.Record!.Description.Should().Be("Kept.");
+        found.Record.SsvcCheckedAtUtc.Should().BeNull("it's asked again next time");
+        found.Record.KevCheckedAtUtc.Should().BeNull("KEV has never been read, so whether it's on it isn't known");
+    }
+
+    [Fact]
+    public async Task Lookup_IsRefusedWhileARefreshRuns_AndIsForAnalysts()
+    {
+        var o = NvdOnly();
+        _db.CveLog.TryStart(DateTimeOffset.UtcNow).Should().BeTrue();
+        var busy = await _db.Cves(o).LookupAsync("CVE-2026-0097");
+        busy.Record.Should().BeNull();
+        busy.Error.Should().Contain("refresh or another lookup is running");
+        _db.Http.Requests.Should().BeEmpty();
+        _db.CveLog.Finished();
+
+        await FluentActions.Awaiting(() => _db.Cves(o).LookupAsync("not a cve")).Should().ThrowAsync<ArgumentException>();
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Reader };
+        await FluentActions.Awaiting(() => _db.Cves(o).LookupAsync("CVE-2026-0097")).Should().ThrowAsync<ForbiddenException>();
+    }
+
+    [Fact]
+    public async Task Coverage_CountsWhatsStored_AndWhatTideFollowsThatsDue()
+    {
+        await ArticleWithCve("CVE-2026-0001");
+        await ArticleWithCve("CVE-2026-0002");
+        var o = new CveOptions { NvdDelayMs = 0, MaxNvdPerRun = 1, MaxSsvcPerRun = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0001","dateAdded":"2026-10-24"},{"cveID":"CVE-2020-0001","dateAdded":"2020-10-24"}]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0001","epss":"0.2","percentile":"0.9"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"x","metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":7.5}}]}}}]}""");
+        await _db.Cves(o).EnrichNowAsync();
+
+        var c = await _db.Cves(o).CoverageAsync();
+
+        c.Should().Be(new CveCoverage(Stored: 3, OnKev: 2, WithCvss: 1, WithEpss: 1, SsvcChecked: 0, Followed: 2, NvdDue: 1, SsvcDue: 2));
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await FluentActions.Awaiting(() => _db.Cves(o).CoverageAsync()).Should().ThrowAsync<ForbiddenException>();
+    }
+
+    [Fact]
     public async Task Stories_LinkArticles_IntoATimeline_AndAreClosedNotDeletedOnceUsed()
     {
         var stories = _db.Stories();
