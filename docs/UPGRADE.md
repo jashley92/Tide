@@ -9,7 +9,8 @@ How TIDE versions ship and how to move an install to a newer one. For a first in
 ## How releases ship
 
 Each version tag builds a **release bundle** attached to the matching
-[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip` and a `.sha256` beside it. The
+[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip`, its `.sha256` and `.sig`, and a
+CycloneDX SBOM of the packages it carries (`tide-<version>.sbom.cdx.json`, signed too). The
 bundle holds the published app (`app/`), the deploy scripts (`deploy/`), the SQL Server migration ids it carries
 (`migrations-sqlserver.txt`) and a `VERSION.txt`. Deploying from it means **the server needs no .NET SDK and no NuGet
 access**. The version is stamped into the assemblies.

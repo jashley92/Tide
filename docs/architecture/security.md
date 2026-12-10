@@ -677,6 +677,12 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
   warning. A bundle whose SHA-256 doesn't match `-ExpectedSha256` or the `.sha256` beside it. With no key pinned
   (v1.8.0 and earlier), the hash checks are all there is, and an unsigned bundle with no hash at hand is checked
   against the release's `.sha256` on github.com when the host can reach it, or warned about when it can't.
+- **What's in it, and where it was built.** Each release also publishes a CycloneDX SBOM,
+  `tide-<v>.sbom.cdx.json` (every NuGet package the app carries, with version, licence and hash), signed with the same
+  key; `Test-TideBundle.ps1` refuses one whose `.sig` doesn't verify (`Invoke-TideSbomCheck`). A GitHub
+  build-provenance attestation (`actions/attest`) ties the zip and the SBOM to the commit and workflow run that built
+  them: `gh attestation verify tide-<v>.zip -R jashley92/Tide`. Package versions are exact and locked
+  ([testing.md](../development/testing.md#package-versions-and-lock-files)), so the SBOM lists what CI tested.
 - **The SHA-256 alone** proves a bundle matches what the release page says, not who made it: whoever could change a
   download could change its `.sha256` too. The signature is what ties the bundle to TIDE's key.
 - **Limits.** A first install can't be checked by the bundle it comes in: check it first with `Test-TideBundle.ps1`
@@ -705,7 +711,7 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
 | Download records and zip first | `src/Tide.Web/Api/ExportEndpoints.cs` (`Recorded`, `AsExport`, `AuditedWhen`), `src/Tide.Application/History/DownloadAudit.cs`, `src/Tide.Web/Program.cs` (`/files/{id}/download`) | `AccessAuditTests.cs` (`DownloadAuditTests`) |
 | Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
-| Release signing | `.github/workflows/release.yml` (Sign the bundle), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`) |
+| Release signing, the SBOM and provenance | `.github/workflows/release.yml` (SBOM, Sign the bundle and the SBOM, Build provenance), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Invoke-TideSbomCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`, `Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys`) |
 
 Related: [editions-and-tlp.md](editions-and-tlp.md), [business-rules.md](../reference/business-rules.md),
 [configuration.md](../operations/configuration.md), [API.md](../API.md).

@@ -50,3 +50,20 @@ fetched from the same place as the zip proves only that the two match: whoever c
   release first.
 - Anyone who can write to an install's `<site folder>-deploy` can change the pinned keys; that folder is writable only
   by Administrators and SYSTEM.
+
+## Amended 2026-12-10: the SBOM is signed with the same key, and the build is attested
+
+A signature proves who built a bundle, not what's in it. An adopting team's review asks for both.
+
+- **Each release publishes a CycloneDX SBOM**, `tide-<v>.sbom.cdx.json`: every NuGet package the app carries, with its
+  version, licence and hash, written by the CycloneDX .NET tool (pinned in `.config/dotnet-tools.json`) from the locked
+  restore, so it lists exactly the versions CI tested.
+- **The SBOM is signed with the release key**, by the same `openssl dgst` command and parameters as the zip, as
+  `tide-<v>.sbom.cdx.json.sig`. No second key: an SBOM is worth trusting only as far as the bundle is, and one key keeps
+  one rotation story. `Test-TideBundle.ps1` checks it when it's beside the zip (`Invoke-TideSbomCheck`) and refuses one
+  that doesn't verify, or an unsigned one while keys are pinned unless `-AllowUnsigned`. `Upgrade-Tide.ps1` doesn't
+  fetch it: the SBOM informs a review; it isn't what's installed.
+- **The zip and the SBOM get a GitHub build-provenance attestation** (`actions/attest`, Sigstore-signed with the
+  workflow run's identity), which says which commit and workflow built them. It complements the pinned key rather than
+  replacing it: verifying it needs `gh` and github.com, which many servers lack, while the pinned-key check works
+  offline.

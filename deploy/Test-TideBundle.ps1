@@ -15,19 +15,23 @@
         refused unless -AllowUnsigned.
       - The SHA-256: -ExpectedSha256, else tide-<version>.zip.sha256 beside the zip, must match. With neither, and no
         valid signature, it's checked against the release's .sha256 on github.com (unless -Offline).
+      - The SBOM: tide-<version>.sbom.cdx.json beside the zip, the CycloneDX list of the packages in the release, must
+        have a .sig that verifies against a pinned key, as the bundle's does (Invoke-TideSbomCheck). Without the SBOM
+        (releases from before it) this is only a note; an SBOM with no .sig is refused unless -AllowUnsigned.
 
     Run it from a deploy folder you already trust (an earlier release's, or the kept copy beside an installed site),
     not from the bundle being checked: a bundle's own copy of this script could have been changed with it. It exits 0
     when the bundle is verified (by its signature or its hash), and fails otherwise.
 
 .PARAMETER BundleZip
-    The bundle to check (tide-<version>.zip), with its .sig and .sha256 beside it as the release publishes them.
+    The bundle to check (tide-<version>.zip), with its .sig, .sha256 and SBOM beside it as the release publishes them.
 
 .PARAMETER ExpectedSha256
     The bundle's SHA-256 from the release page, in place of a .sha256 beside it.
 
 .PARAMETER AllowUnsigned
-    Accept a bundle with no .sig (a release from before signing: v1.8.0 and earlier), checked by its SHA-256 only.
+    Accept a bundle with no .sig (a release from before signing: v1.8.0 and earlier), checked by its SHA-256 only, and
+    an SBOM with no .sig, unchecked.
 
 .PARAMETER Offline
     Never ask github.com: only the .sig, -ExpectedSha256 and the .sha256 beside the zip count.
@@ -88,6 +92,9 @@ foreach ($w in $check.Warnings) { Write-Host "    $w" -ForegroundColor Yellow }
 if (-not $check.KeyId -and -not $check.HashSource) {
     throw "Not verified: the bundle has no signature this script can check and no SHA-256 to compare with. Put the release's .sig or .sha256 beside it, or pass -ExpectedSha256."
 }
+$sbom = Invoke-TideSbomCheck -ZipPath $BundleZip -Keys $keys -AllowUnsigned:$AllowUnsigned
+foreach ($n in $sbom.Notes) { Write-Host "    $n" -ForegroundColor Gray }
+foreach ($w in $sbom.Warnings) { Write-Host "    $w" -ForegroundColor Yellow }
 $release = if ($check.Tag) { "the $($check.Tag) bundle" } else { 'the bundle' }
 if ($check.KeyId) { Write-Host "OK: $release is signed by TIDE's release key $($check.KeyId)." -ForegroundColor Green }
 else { Write-Host "OK: $release matches its SHA-256, but isn't signature-checked." -ForegroundColor Green }

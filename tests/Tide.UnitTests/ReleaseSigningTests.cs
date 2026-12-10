@@ -278,6 +278,52 @@ public partial class DeployScriptPowerShellTests
     }
 
     [Fact]
+    public void Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys()
+    {
+        foreach (var shell in Shells())
+        {
+            var r = Run(SigningFixture + """
+
+                $test = Join-Path $deploy 'Test-TideBundle.ps1'
+                $keysFile = Join-Path $dir 'keys.ps1'
+                Set-Content -LiteralPath $keysFile -Encoding ascii -Value ("`$TideReleaseKeys = @(`n    @{ Id = '0123456789abcdef'; Xml = '" + $rsa.ToXmlString($false) + "' }`n)")
+                function Go([hashtable] $A) {
+                    try { $lines = @(& $test @A 6>&1 | ForEach-Object { "$_" }); [pscustomobject]@{ Ok = $true; Text = $lines -join "`n" } }
+                    catch { [pscustomobject]@{ Ok = $false; Text = $_.Exception.Message } }
+                }
+                function New-TestSbom([string] $Zip) {
+                    $sbom = ($Zip -replace '\.zip$', '') + '.sbom.cdx.json'
+                    Set-Content -LiteralPath $sbom -Encoding ascii -Value '{"bomFormat":"CycloneDX","components":[]}'
+                    return $sbom
+                }
+                try {
+                    $out = [ordered]@{}
+                    $z = New-TestBundle; Write-TestSig $z $rsa; $s = New-TestSbom $z; Write-TestSig $s $rsa
+                    $out.signed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                    Add-Content -LiteralPath $s -Value ' ' -Encoding ascii
+                    $out.changed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                    $z = New-TestBundle; Write-TestSig $z $rsa; $s = New-TestSbom $z; Write-TestSig $s $other
+                    $out.otherKey = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                    $z = New-TestBundle; Write-TestSig $z $rsa; $null = New-TestSbom $z
+                    $out.unsigned = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                    $out.allowed = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true; AllowUnsigned = $true }
+                    $z = New-TestBundle; Write-TestSig $z $rsa
+                    $out.none = Go @{ BundleZip = $z; TrustedKeysPath = $keysFile; Offline = $true }
+                } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                ConvertTo-Json -Depth 4 -Compress -InputObject $out
+                """, shell);
+            (bool Ok, string Text) Go(string n) => (r.GetProperty(n).GetProperty("Ok").GetBoolean(), r.GetProperty(n).GetProperty("Text").GetString()!);
+            Go("signed").Ok.Should().BeTrue(shell + ": " + Go("signed").Text);
+            Go("signed").Text.Should().Contain("SBOM tide-v9.9.9.sbom.cdx.json is signed by TIDE's release key 0123456789abcdef");
+            Go("changed").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("tide-v9.9.9.sbom.cdx.json.sig isn't a valid signature"), shell);
+            Go("otherKey").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("isn't a valid signature"), shell);
+            Go("unsigned").Should().Match<(bool Ok, string Text)>(g => !g.Ok && g.Text.Contains("The SBOM isn't signed"), shell);
+            Go("allowed").Should().Match<(bool Ok, string Text)>(g => g.Ok && g.Text.Contains("The SBOM isn't signed"), shell);
+            Go("none").Should().Match<(bool Ok, string Text)>(g => g.Ok && g.Text.Contains("No SBOM beside it"), shell);
+        }
+    }
+
+    [Fact]
     public void The_shipped_release_keys_load_and_each_is_a_well_formed_RSA_key()
     {
         // Shipped empty until the owner runs tools/signing/New-ReleaseSigningKey.ps1; then each key must load where the

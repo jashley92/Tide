@@ -18,14 +18,20 @@ the owner, who tags releases. What a release contains and how it's built is in
 
 The `release` job of `.github/workflows/release.yml`, after it zips the bundle and its `.sha256`:
 
-1. **Sign the bundle.** Fails unless the repository secret `RELEASE_SIGNING_KEY` holds a PEM private key. Writes it to
+1. **List what's in it.** `dotnet CycloneDX` (a local tool in `.config/dotnet-tools.json`) writes
+   `tide-<v>.sbom.cdx.json`, a CycloneDX SBOM of every NuGet package `src/Tide.Web` carries, from the locked restore.
+2. **Sign the bundle and the SBOM.** Fails unless the repository secret `RELEASE_SIGNING_KEY` holds a PEM private key. Writes it to
    a `mktemp` file (mode 0600, deleted when the step ends), derives its key id
    (`openssl pkey -pubout -outform DER | sha256sum`, the first 16 hex characters), and fails unless
    `deploy/lib/TideReleaseKeys.ps1` pins that id. Then signs:
-   `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign <key> -out tide-<v>.zip.sig tide-<v>.zip`.
-2. **Verify it as an install would.** Runs `deploy/Test-TideBundle.ps1 -Offline` under PowerShell 7 on the runner:
-   the signature against the pinned keys and the `.sha256` beside the zip.
-3. **Publish** the zip, the `.sha256` and the `.sig` as the release's three assets.
+   `openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign <key> -out <file>.sig <file>`,
+   for the zip and for the SBOM.
+3. **Verify it as an install would.** Runs `deploy/Test-TideBundle.ps1 -Offline` under PowerShell 7 on the runner:
+   both signatures against the pinned keys and the `.sha256` beside the zip.
+4. **Attest the build.** `actions/attest` records a SLSA build-provenance attestation for the zip and the SBOM, signed
+   through Sigstore with the workflow run's identity (the job's `id-token: write` and `attestations: write`).
+   `gh attestation verify tide-<v>.zip -R jashley92/Tide` checks it.
+5. **Publish** the zip, its `.sha256` and `.sig`, the SBOM and its `.sig` as the release's five assets.
 
 No release is published unsigned: without the secret, or with a secret whose key isn't pinned, the job fails before
 anything is published. Fix the secret or merge the pinning, delete the tag and push it again.

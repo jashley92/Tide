@@ -483,10 +483,11 @@ quality gate passed for that commit on `main` (`tools/ci/check-sonar-quality-gat
 tags), checks the migrations again, extracts the release notes from `docs/UPGRADE.md`
 (`tools/ci/extract-release-notes.sh`), builds and publishes with the tag's version, generates the DBA schema script
 (`tools/ci/sqlserver-schema-script.sh`), assembles the bundle (the app, the `deploy` folder with that script in
-`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, signs it with the
-`RELEASE_SIGNING_KEY` secret (and fails without it, or when the repository doesn't pin its key), checks the signature
-with `deploy/Test-TideBundle.ps1`, and creates the GitHub Release with the zip, the `.sha256` and the `.sig` (a
-pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
+`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, writes a CycloneDX SBOM
+(`dotnet CycloneDX`), signs the zip and the SBOM with the `RELEASE_SIGNING_KEY` secret (and fails without it, or when
+the repository doesn't pin its key), checks both signatures with `deploy/Test-TideBundle.ps1`, records a
+build-provenance attestation for both (`actions/attest`), and creates the GitHub Release with the zip, its `.sha256`
+and `.sig`, and the SBOM and its `.sig` (a pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
 
 ### Other checks
 

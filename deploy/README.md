@@ -40,7 +40,18 @@ site, checks a new bundle before it expands it or runs anything from it:
 
 Nothing is changed when a check fails.
 
-**A server that can't reach github.com.** Download all three files from the release page on a machine that can, and
+**What's in it.** Releases also publish `tide-<v>.sbom.cdx.json`, a CycloneDX SBOM listing every NuGet package the app
+carries (name, version, licence, hash), and `tide-<v>.sbom.cdx.json.sig`, signed with the same release key.
+`Test-TideBundle.ps1` checks that signature when the SBOM is beside the zip: one that doesn't verify is refused, and
+while keys are pinned an SBOM with no `.sig` is refused unless `-AllowUnsigned`. Releases from before the SBOM have
+none, which is only noted. `Upgrade-Tide.ps1` doesn't download or need it. Each zip and SBOM also has a GitHub
+build-provenance attestation, which shows the commit and workflow run that built it:
+
+```powershell
+gh attestation verify tide-<v>.zip -R jashley92/Tide
+```
+
+**A server that can't reach github.com.** Download the zip, its `.sha256` and its `.sig` from the release page on a machine that can, and
 copy them into one folder on the server:
 
 ```powershell
