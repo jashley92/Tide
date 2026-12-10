@@ -32,3 +32,6 @@ Keeping two hand-edited copies invites a restricted bullet leaking into the publ
   ceiling and, since 2026-12-10, a webhook's own (GREEN by default, never RED;
   [ADR 0016](0016-api-tokens-scopes-and-signed-webhooks.md)).
 - An analyst marks content once, where it's written, and never edits a copy.
+- **Amended 2026-12-10 (ADR [0032](0032-a-flash-is-a-one-article-send.md)): a flash is a third thing cut from the
+  model.** `BriefEditions.Flash` makes a brief of one article and hands it to `Build`, so a flash is cut per edition
+  exactly as the brief is; its leak tests are in the same table.

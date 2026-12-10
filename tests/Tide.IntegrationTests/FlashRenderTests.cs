@@ -1,0 +1,135 @@
+using System.Net;
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Articles;
+using Tide.Application.Distribution;
+using Tide.Application.Settings;
+using Tide.Domain.Enums;
+using Tide.Web.Components.Shared;
+using static Tide.IntegrationTests.ComponentHarness;
+
+namespace Tide.IntegrationTests;
+
+/// <summary>The flash dialog and log on an article's page (ADR 0032), as an analyst and as someone who doesn't send.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
+public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
+{
+    private static readonly SignIn Owner = new("dev:owner", "Owner", "ActionOwner");
+
+    // A ready AMBER article, with both editions' lists set.
+    private async Task<Guid> ReadyAmber(string title)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var sp = scope.ServiceProvider;
+        var articles = sp.GetRequiredService<ArticleService>();
+        var id = await articles.CreateAsync(title, "Vendor", null, TlpLevel.Amber);
+        var form = ArticleForm.From((await articles.GetAsync(id))!);
+        form.Bluf = "Patch now.";
+        form.Bullets = [new() { Text = "a bullet" }];
+        await articles.SaveAsync(form);
+        await articles.SetStatusAsync(id, ArticleStatus.Ready);
+        var settings = sp.GetRequiredService<DistributionSettings>();
+        await settings.SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        await settings.SaveRecipientsAsync(Edition.Public, "everyone@example.org");
+        return id;
+    }
+
+    [Fact]
+    public async Task TheDialog_ShowsEachEdition_AndOneWithNothingInIt_CantBeTicked_NorSentUntilThereIsAReason()
+    {
+        var id = await ReadyAmber("Partner-only flash");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "Partner-only flash" });
+        (await r.Html()).Should().Contain("id=\"flash-open\"");
+
+        await r.Click(d => d.Open());
+        var html = await r.HtmlOnce("flash-team-checked");
+
+        html.Should().Contain("Nothing in this edition.").And.NotContain("id=\"flash-public-checked\"", "the company-wide edition can't be ticked")
+            .And.Contain("Why can't it wait for the next brief?").And.Contain("cti@example.org").And.Contain("TLP:AMBER");
+        html.Should().Contain("id=\"flash-team-send\" disabled");
+        var res = await app.CreateClient().GetAsync($"/articles/{id}/flash/team/email");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("Partner-only flash");
+    }
+
+    [Fact]
+    public async Task TheAccessPage_SetsEachEditionsUrgentList()
+    {
+        await using var page = await RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
+        (await page.Html()).Should().Contain("Urgent recipients (flashes)").And.Contain("id=\"team-urgent\"").And.Contain("id=\"public-urgent\"");
+
+        await page.Click(a =>
+        {
+            a.Urgent = ("soc-oncall@example.org", "");
+            return a.SaveUrgent();
+        });
+
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var settings = scope.ServiceProvider.GetRequiredService<DistributionSettings>();
+        (await settings.GetUrgentRecipientsAsync(Edition.Team)).Should().Equal("soc-oncall@example.org");
+        (await settings.GetUrgentRecipientsAsync(Edition.Public)).Should().BeEmpty();
+        await settings.SaveUrgentRecipientsAsync(Edition.Team, "");
+    }
+
+    [Fact]
+    public async Task APublishedFlash_IsListedAsAFlash_AndShownOnItsDay_ForAReader()
+    {
+        Guid id;
+        DateOnly day;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var sp = scope.ServiceProvider;
+            var articles = sp.GetRequiredService<ArticleService>();
+            id = await articles.CreateAsync("Company-wide flash headline", "Vendor", null, TlpLevel.Clear);
+            var form = ArticleForm.From((await articles.GetAsync(id))!);
+            form.Bluf = "Patch now.";
+            form.Bullets = [new() { Text = "an open bullet" }];
+            await articles.SaveAsync(form);
+            await articles.SetStatusAsync(id, ArticleStatus.Ready);
+            await sp.GetRequiredService<DistributionSettings>().SaveRecipientsAsync(Edition.Public, "everyone@example.org");
+            var sends = sp.GetRequiredService<DistributionService>();
+            day = (await sends.SendFlashAsync(await sends.FlashPlanAsync(id, Edition.Public), "Exploited.")).Send.BriefDate;
+        }
+        var reader = new SignIn("dev:reader", "Reader", "Reader");
+
+        await using var list = await RenderAsync<Tide.Web.Components.Pages.Published>(app, "/published", @as: reader);
+        (await list.HtmlOnce("Company-wide flash headline")).Should().Contain(">Flash</span>");
+        await using var page = await RenderAsync<Tide.Web.Components.Pages.Published>(app, "/published/" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+            new() { ["Day"] = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) }, reader);
+        var html = await page.HtmlOnce("tide-published-flash");
+        html.Should().Contain("an open bullet").And.NotContain("Exploited.", "the reason is the team's");
+    }
+
+    [Fact]
+    public void TheRunningOrder_AndTheNextBrief_SayWhenItWasFlashed()
+    {
+        var at = new DateTimeOffset(2026, 12, 8, 15, 4, 0, TimeSpan.Zero);
+        RunningOrder.FlashedLabel(at).Should().Be("Flashed Tue 15:04");
+        BriefRenderer.FlashedLine(at.DateTime).Should().Be("First sent as a flash on Tue Dec 8 at 15:04.");
+    }
+
+    [Fact]
+    public async Task SomeoneWhoDoesntSendTheBrief_GetsNoFlashButton()
+    {
+        var id = await ReadyAmber("Not for owners to flash");
+
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "x" }, Owner);
+
+        (await r.Html()).Should().NotContain("flash-open");
+    }
+
+    [Fact]
+    public async Task TheLog_ListsTheArticlesFlashes_WithTheReason_AndOffersACorrection()
+    {
+        var id = await ReadyAmber("Logged flash");
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var sends = scope.ServiceProvider.GetRequiredService<DistributionService>();
+            await sends.SendFlashAsync(await sends.FlashPlanAsync(id, Edition.Team), "Exploited this morning.");
+        }
+
+        await using var r = await RenderAsync<FlashLog>(app, "/", new() { ["ArticleId"] = id });
+
+        (await r.HtmlOnce("flash-log-h")).Should().Contain("Exploited this morning.").And.Contain("View as sent").And.Contain(">Send a correction</button>");
+    }
+}

@@ -1544,7 +1544,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Ceiling")
@@ -1726,7 +1726,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Ceiling")
@@ -1741,6 +1741,13 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("FlashArticleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FlashReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<bool>("IsTest")
                         .HasColumnType("bit");
@@ -1784,6 +1791,8 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FlashArticleId");
 
                     b.HasIndex("BriefId", "SentAtUtc");
 
@@ -4246,8 +4255,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Tide.Domain.Entities.BriefSend", "CorrectsSend")
                         .WithMany()
@@ -4280,8 +4288,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Tide.Domain.Entities.BriefSendImage", b =>

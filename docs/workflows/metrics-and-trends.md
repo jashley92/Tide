@@ -190,11 +190,12 @@ articles or actions it counted, so every count opens to exactly what it counted,
 article once.
 
 **When an article counts** ([ADR 0013](../decisions/0013-trends-count-articles-by-first-brief.md)): in the period of its
-first brief; one never briefed counts in the period it was written, unless it's still a draft.
+first brief or its first flash, whichever came first (ADR [0032](../decisions/0032-a-flash-is-a-one-article-send.md)); one never
+briefed or flashed counts in the period it was written, unless it's still a draft.
 
 | Lines | Keys |
 |---|---|
-| Articles | `articles:all`, `articles:threat`, `articles:p1-p2`, `articles:informational` |
+| Articles | `articles:all`, `articles:threat`, `articles:p1-p2`, `articles:informational`, `articles:flashed` (sent as a flash) |
 | The board scorecard | `category:{key}` (a roll-up) over `tag:{key}` for each scorecard tag (retired ones only when used), and `tag:none` |
 | ATT&CK | `tactic:{TA id}`, `technique:{T id}` (sub-techniques rolled up to their parent unless `subs=true`), `technique:none` |
 | Actions raised | `actions:raised`, by kind (`raised-kind:`), by team (`raised-team:`) |
@@ -369,6 +370,8 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | A CSV row for a metric renamed since | Matched by key, which a rename keeps. |
 | A group all zeros but one value missing | Keeps its slide: the gap is something the room should see. |
 | An article first briefed in one month and again in the next | Counts once, in the first. |
+| An article flashed on Aug 31 and on the brief of Sep 1 | Counts once, in August. |
+| An article on the brief of Aug 28, then flashed on Sep 2 | Counts once, in August, on "Sent as a flash" too: every article line counts an article in its first send's period. |
 | A trend line's article later deleted | It drops out of the counts; Trends reads live data. |
 
 ## Where it lives in code

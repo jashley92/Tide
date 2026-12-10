@@ -279,7 +279,8 @@ erDiagram
 
     BriefSends {
         uuid Id PK
-        uuid BriefId FK
+        uuid BriefId FK "null for a flash"
+        uuid FlashArticleId "a flash's article, no FK"
         date BriefDate
         int Edition
         bool IsTest
@@ -299,7 +300,7 @@ erDiagram
     BriefCorrections {
         uuid Id PK
         uuid CorrectsSendId FK
-        uuid BriefId FK
+        uuid BriefId FK "null for a flash"
         bool IsTlpSlip
         int Status "SendStatus"
     }
@@ -954,14 +955,18 @@ One person's note at a meeting, made against the article on screen as its author
 
 ### `BriefSends` (A)
 
-One email send of an edition of a brief, with a frozen copy of exactly what went. The published archive shows this
+One email send of an edition of a brief, or of one article as a flash (ADR 0032), with a frozen copy of exactly what
+went. The published archive shows this
 copy, never a fresh rendering. A test send to oneself is logged without the copy. Written by `DistributionService`.
 Rows are never deleted. The FK to `Briefs` is **restrict**, so a brief with sends can't be deleted.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
-| `Id`, `BriefId` | uniqueidentifier | no | `BriefId` FK → `Briefs`, **restrict**. Indexed with `SentAtUtc`. |
-| `BriefDate` | date | no | Copied from the brief, for the archive's index. |
+| `Id` | uniqueidentifier | no | |
+| `BriefId` | uniqueidentifier | yes | FK → `Briefs`, **restrict**. Indexed with `SentAtUtc`. Null for a flash. |
+| `FlashArticleId` | uniqueidentifier | yes | The article a flash sent (ADR 0032); null for a brief's send. Indexed. **No FK**, so deleting the article leaves the frozen send. |
+| `FlashReason` | nvarchar(500) | yes | Why the flash couldn't wait for the next brief. Kept for the team; never in the email or the published copy. |
+| `BriefDate` | date | no | Copied from the brief (a flash: the day it was sent), for the archive's index. |
 | `Edition` | int | no | `Edition`: 0 Team, 1 Public. |
 | `IsTest` | bit | no | A test copy to the sender only. It isn't archived and doesn't mark the brief sent. |
 | `Ceiling`, `Marking` | int | no | The ceiling the edition was cut at, and the highest marking it carried. |
@@ -1001,7 +1006,7 @@ row itself is kept. Written by `CorrectionService`; `DistributionService` reads 
 |---|---|---|---|
 | `Id` | uniqueidentifier | no | |
 | `CorrectsSendId` | uniqueidentifier | no | FK → `BriefSends`, **restrict**. Indexed with `Status`. |
-| `BriefId` | uniqueidentifier | no | FK → `Briefs`, **restrict**. |
+| `BriefId` | uniqueidentifier | yes | FK → `Briefs`, **restrict**. Null when it corrects a flash. |
 | `BriefDate`, `Edition` | date, int | no | Indexed together. |
 | `IsTlpSlip` | bit | no | |
 | `Note` | nvarchar(4000) | yes | What changed. Required for a correction, optional for a slip. |
@@ -1804,7 +1809,7 @@ the stored values.
 | **Cascade** (a child goes with its parent) | Article → bullets, screenshots, tags, techniques, indicators, CVEs, links, products, adversaries, reviews, AI drafts. Review → comments. Brief → items, attendees, notes. Send → images. Team → members. Action → comments, events, hunts, checklist, indicators, outreach messages, files, detection gap. Comment → comment files. Playbook → steps. Rotation change → overrides. Feed item → kept text, splits. |
 | **Set null** (the reference is dropped) | Article → story. Feed item → article. Hunt → saved query. Outreach message → template. Stack product → team. |
 | **Restrict** (the parent can't be deleted while referenced) | Everything → `Files`. Brief item → article. Action → team, article, parent action, playbook. Send and correction → brief. Correction → send. Feed item → source. Tag → category. Article tag → tag. Article product → product. Article adversary → adversary. Metric definition → group. Metric value → definition, import. Card rule → team. |
-| **No FK** (an id only) | `FeedItems.DuplicateOfId`/`SimilarToId`, `BriefItems.CarriedFromBriefId`, `MeetingNotes.ArticleId`, `BriefSendImages.SourceFileId`, `BriefCorrections.ArticleIds`, `OutreachMessages.ReplyFileId`, `Adversaries.MergedIntoId`, every user id, and every ATT&CK and CVE id. |
+| **No FK** (an id only) | `FeedItems.DuplicateOfId`/`SimilarToId`, `BriefItems.CarriedFromBriefId`, `BriefSends.FlashArticleId`, `MeetingNotes.ArticleId`, `BriefSendImages.SourceFileId`, `BriefCorrections.ArticleIds`, `OutreachMessages.ReplyFileId`, `Adversaries.MergedIntoId`, every user id, and every ATT&CK and CVE id. |
 
 On SQL Server, EF's `Restrict` is created as `ON DELETE NO ACTION`.
 

@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using Tide.Domain.Entities;
+using Tide.Domain.Enums;
 
 namespace Tide.Application.Distribution;
 
@@ -81,4 +82,14 @@ public sealed record PublishedBrief(BriefSend Send, IReadOnlyList<string> Headli
     bool Withdrawn = false)
 {
     public IReadOnlyList<BriefCorrection> Corrections { get; init; } = Corrections ?? [];
+
+    /// <summary>The day's company-wide flashes (ADR 0032), newest first, each listed as a flash beside the edition.</summary>
+    public IReadOnlyList<PublishedFlash> Flashes { get; init; } = [];
+
+    /// <summary>True for a day with flashes and no edition: <see cref="Send"/> is then its latest flash, and there are no
+    /// headlines of an edition.</summary>
+    public bool FlashOnly { get; init; }
 }
+
+/// <summary>A company-wide flash on the published list: when it went, its marking and its headline as sent.</summary>
+public sealed record PublishedFlash(Guid SendId, DateTimeOffset SentAtUtc, TlpLevel Marking, string Headline);

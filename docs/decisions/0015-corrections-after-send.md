@@ -134,3 +134,7 @@ new column.
 - The schema grows by one table, in both migration sets, once the maintainer approves.
 - The note is free text on a path where a careless writer could restate a leak; the warning and the confirm step are
   the only guard against that.
+- **Amended 2026-12-10 (ADR [0032](0032-a-flash-is-a-one-article-send.md)): a flash is corrected as a send is.** Its
+  correction (`BriefId` empty) diffs against the flash as sent and goes to its recipients; it's listed under the flash
+  in the article's flash log, not the day's. A slip of a flash withdraws only that article's flashes of the day
+  before it; a slip of the day's edition withdraws every company-wide send of the day before it, flashes included.

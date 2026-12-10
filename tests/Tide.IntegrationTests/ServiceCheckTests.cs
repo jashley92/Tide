@@ -46,6 +46,9 @@ public class ServiceCheckTests
         [nameof(RelatedService)] = db => db.Related(),
         [nameof(ExportService)] = db => db.Exports(),
         [nameof(Application.Api.ApiService)] = db => db.Api(),
+        [nameof(DistributionService)] = db => db.Distribution(),
+        [nameof(CorrectionService)] = db => db.Corrections(),
+        [nameof(Application.Settings.DistributionSettings)] = db => db.Settings(),
         [nameof(Application.Api.WebhookService)] = db => db.Webhooks(),
         [nameof(ReviewService)] = db => new ReviewService(db, db.User, db.Rotation(), db.Clock, TimeProvider.System),
         [nameof(ArticleHandoffService)] = db => new ArticleHandoffService(db, db.User, db.Clock, db.Email,
@@ -73,6 +76,9 @@ public class ServiceCheckTests
         ["ReviewService.AskedOfMeAsync(CancellationToken)"] = (typeof(Nothing), "none without WriteArticles"),
         ["ActionFileService.ZipFirst(ActionFileRow)"] = (null, "a rule on a row the caller already holds; reads nothing"),
         ["ActionFileService.Check(IReadOnlyList`1)"] = (null, "inspects uploads in memory before any save; reads and writes nothing"),
+        ["DistributionService.TestAddressAsync(CancellationToken)"] = (null, "the caller's own email address, where a test copy would go; no one else's"),
+        ["DistributionService.SendBlocked(DateOnly, Brief, Boolean)"] = (null, "a rule on a brief the caller already holds, the date and whether its meeting is live; reads nothing"),
+        ["DistributionService.MeetingLive(Guid)"] = (null, "whether a brief's meeting is running, in memory; false without one, and says nothing of the brief"),
         ["WebhookService.AnyEnabledAsync(CancellationToken)"] = (null, "whether any webhook is on, for the job's schedule; no address, event or content is read"),
         ["WebhookService.DeliverDueAsync(CancellationToken)"] = (null, "the background job, which has no user: it posts only what each webhook is set to, to its own address, held to its ceiling"),
 
@@ -202,7 +208,8 @@ public class ServiceCheckTests
             if (t == typeof(Application.Api.ApiMetricEntry)) return new Application.Api.ApiMetricEntry("x", new DateOnly(2026, 1, 5), 1, null);
             if (t == typeof(Application.Api.ApiProposal)) return new Application.Api.ApiProposal("x", "https://example.org/a", null);
             if (t == typeof(IReadOnlyList<ActionFileUpload>)) return new List<ActionFileUpload> { new("probe.txt", [1, 2, 3]) };
-            if (t == typeof(OutreachSend)) return new OutreachSend { To = "psirt@vendor.example", Subject = "x", Body = "x" };
+            if (t == typeof(Func<Guid, string>)) return (Func<Guid, string>)(id => $"/files/{id}");
+            if (t == typeof(OutreachSend))return new OutreachSend { To = "psirt@vendor.example", Subject = "x", Body = "x" };
             if (t.IsGenericType && (t.GetGenericArguments().Length == 1 ? typeof(List<>) : typeof(Dictionary<,>))
                     .MakeGenericType(t.GetGenericArguments()) is var empty && t.IsAssignableFrom(empty))
                 return t.GetGenericArguments() is [var e] && e == typeof(Guid) ? new List<Guid> { Action } : Activator.CreateInstance(empty);

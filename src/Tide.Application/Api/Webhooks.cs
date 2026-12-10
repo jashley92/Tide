@@ -396,7 +396,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             .Select(s => new BriefSend
             {
                 Id = s.Id, BriefDate = s.BriefDate, Edition = s.Edition, Subject = s.Subject, Marking = s.Marking, Status = s.Status,
-                SentAtUtc = s.SentAtUtc, OutcomeAtUtc = s.OutcomeAtUtc,
+                SentAtUtc = s.SentAtUtc, OutcomeAtUtc = s.OutcomeAtUtc, FlashArticleId = s.FlashArticleId,
             })
             .ToListAsync(ct);
     }
@@ -502,14 +502,16 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     private static string For(string? team) => team is null ? "" : $" for {team}";
 
     // A brief sent, above the hook's ceiling: the day and the edition, without the subject.
+    // flash: a flash of one article (ADR 0032), named by articleId (null for a brief) and linked to the article, as its email is.
     private Notice Sent(BriefSend s, TlpLevel ceiling)
     {
-        var (day, marking) = (Day(s.BriefDate), Tlp.Label(s.Marking));
-        var url = Link($"briefs/{day}");
-        var what = $"The {BriefRenderer.EditionName(s.Edition).ToLowerInvariant()} of the {day} brief was sent";
+        var (day, marking, edition) = (Day(s.BriefDate), Tlp.Label(s.Marking), BriefRenderer.EditionName(s.Edition).ToLowerInvariant());
+        var url = Link(s.FlashArticleId is { } article ? $"articles/{article}" : $"briefs/{day}");
+        var what = s.IsFlash ? $"A flash in the {edition} was sent on {day}" : $"The {edition} of the {day} brief was sent";
         var data = new Dictionary<string, object?>
         {
             ["briefDate"] = s.BriefDate, ["edition"] = s.Edition.ToString(), ["marking"] = marking, ["sentAtUtc"] = s.SentAtUtc, ["url"] = url,
+            ["flash"] = s.IsFlash, ["articleId"] = s.FlashArticleId,
         };
         return Content(data, what, s.Marking, ceiling, url, marking, s.Subject, ("subject", s.Subject));
     }

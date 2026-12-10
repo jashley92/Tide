@@ -58,6 +58,10 @@ public sealed record BriefEdition(
     /// each at its article's TLP, so they count in <see cref="Marking"/>.</summary>
     public Actions.OpenActionsReview? Open { get; init; }
 
+    /// <summary>A flash (ADR 0032): one article cut as an edition would cut it, on a brief made for the send alone
+    /// (<see cref="BriefEditions.Flash"/>), never the day's. Rendered as a flash, not as the daily brief.</summary>
+    public bool IsFlash { get; init; }
+
     /// <summary>Whether this edition carries the team's opening note (<see cref="Brief.TeamNote"/>): the team edition,
     /// when the note isn't blank. The company-wide edition never does, whatever its ceiling. Everything that shows the
     /// note (the slide, the email, the preview) asks this, so nothing reads the note past an edition that leaves it out.</summary>
@@ -110,6 +114,22 @@ public static class BriefEditions
         }
         var showIntro = !string.IsNullOrWhiteSpace(brief.Intro) && Tlp.Within(brief.IntroTlp, ceiling);
         return new BriefEdition(edition, ceiling, brief, shown, withheld, showIntro);
+    }
+
+    /// <summary>
+    /// A flash of <paramref name="article"/> (ADR 0032): <see cref="Build"/> run over a brief that holds that article alone,
+    /// dated <paramref name="day"/> and sent by <paramref name="sender"/>, so a flash is cut by the same code as a brief and
+    /// can't carry more than the edition would. It has no title slide line, team note or overdue list.
+    /// </summary>
+    public static BriefEdition Flash(Article article, DateOnly day, string sender, Edition edition, TlpLevel ceiling,
+        ILookup<Guid, EditionAction>? actions = null)
+    {
+        var brief = new Brief
+        {
+            Id = Guid.Empty, BriefDate = day, AnalystName = sender,
+            Items = [new BriefItem { ArticleId = article.Id, Article = article }],
+        };
+        return Build(brief, edition, ceiling, actions) with { IsFlash = true };
     }
 
     /// <summary>

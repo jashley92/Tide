@@ -722,7 +722,7 @@ still open, if it takes `action.overdue`.
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
 | `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; one changed again while overdue is posted again, with the same `id` | `action.overdue:<action id>:<due date>` | An action |
-| `brief.sent` | One edition of a brief has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
+| `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
 ### TLP
@@ -738,7 +738,7 @@ An event above the webhook's ceiling is posted **without its content**, or not a
 | Event | Above the ceiling, the post carries | Left out |
 |---|---|---|
 | `action.raised`, `action.overdue` | `number`, `label`, `status`, `team`, `dueDate`, `url`, `marking`, `redacted: true` | `title`, `priority` |
-| `brief.sent` | `briefDate`, `edition`, `marking`, `sentAtUtc`, `url`, `redacted: true` | `subject` |
+| `brief.sent` | `briefDate`, `edition`, `marking`, `sentAtUtc`, `url`, `flash`, `articleId`, `redacted: true` | `subject` |
 
 Its `summary` says which team, which number and where to look: `A-123 raised for Network, marked AMBER: open TIDE`.
 A webhook set to post nothing above its ceiling passes such an event as if it were sent; it isn't posted later.
@@ -814,20 +814,25 @@ repeat has a later one. `summary` is the event in one line, as a Teams or Slack 
     "marking": "TLP:AMBER",
     "sentAtUtc": "2026-11-05T11:04:31.5531004+00:00",
     "url": "https://tide.example.org/briefs/2026-11-05",
+    "flash": false,
+    "articleId": null,
     "redacted": false
   }
 }
 ```
 
-`edition` is `Team` or `Public` (the company-wide edition). `data.sentAtUtc` is when the send began. A `ping` carries
-`summary` and `data: { "message": "A test from TIDE." }`.
+`edition` is `Team` or `Public` (the company-wide edition). `data.sentAtUtc` is when the send began. A flash (one
+article sent out of cycle, ADR 0032) is a `brief.sent` too, with `flash` true and `articleId` the article's id (a GUID);
+its `briefDate` is the day it was flashed, its `subject` names the article, its `url` is the article's
+(`/articles/<id>`), and its `summary` reads `A flash in the security team edition was sent on 2026-11-05: ...`. For a
+brief, `flash` is false and `articleId` null. A `ping` carries `summary` and `data: { "message": "A test from TIDE." }`.
 
 ### Teams and Slack
 
 A webhook can post in a channel's own format instead, so a Teams or Slack channel shows "brief sent" and "action raised
 for your team" without a flow to transform TIDE's JSON. Each post is the `summary` line, the marking under it (when
 there is one) and an **Open in TIDE** button. The same ceiling and redaction apply, and the button's link names only
-the record (`/actions/21`, `/briefs/2026-11-05`), never its content.
+the record (`/actions/21`, `/briefs/2026-11-05`, a flash's `/articles/<id>`), never its content.
 
 | Format | Receiver | Body |
 |---|---|---|

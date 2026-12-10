@@ -422,6 +422,14 @@ app.MapGet("/briefs/{day}/email/{edition}", async (string day, string edition, D
     catch (KeyNotFoundException) { return Results.NotFound(); }
 }).AsExport();
 
+// An article's flash email as it would go now (ADR 0032), for the flash dialog's "The email in a new tab".
+app.MapGet("/articles/{id:guid}/flash/{edition}/email", async (Guid id, string edition, DistributionService distribution, HttpContext http, CancellationToken ct) =>
+{
+    if (!EnumNames.TryParse<Edition>(edition, out var ed, ignoreCase: true)) return Results.NotFound();
+    try { return EmailPage(http, await distribution.PreviewFlashEmailAsync(id, ed, f => $"{http.Request.PathBase}/files/{f}/inline", ct)); }
+    catch (KeyNotFoundException) { return Results.NotFound(); }
+}).AsExport();
+
 // A frozen send's email, as it went (its images the frozen copies).
 app.MapGet("/sends/{id:guid}/email", async (Guid id, DistributionService distribution, HttpContext http, CancellationToken ct) =>
 {

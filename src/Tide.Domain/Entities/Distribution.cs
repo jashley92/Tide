@@ -8,11 +8,30 @@ namespace Tide.Domain.Entities;
 /// a plain web rendering of the same content, and copies of its images). The archive shows the frozen copy, never a
 /// fresh rendering, so a later edit to an article can't change what a reader was sent. A test send to oneself is logged
 /// too, without the copy.
+/// <para>A flash (ADR 0032) is a send of one article outside any brief: <see cref="FlashArticleId"/> names the article,
+/// <see cref="BriefId"/> is null and <see cref="BriefDate"/> is the day it went. Everything that asks whether a brief
+/// went reads a brief's sends by its id, so a flash never counts as one.</para>
 /// </summary>
 public class BriefSend : Entity
 {
-    public Guid BriefId { get; set; }
+    /// <summary>The longest reason a flash can give.</summary>
+    public const int MaxFlashReason = 500;
+
+    /// <summary>The brief it sent, or null for a flash.</summary>
+    public Guid? BriefId { get; set; }
+
+    /// <summary>The brief's day, or the day a flash went (the organization's).</summary>
     public DateOnly BriefDate { get; set; }
+
+    /// <summary>The one article a flash sent, or null for a send of a brief.</summary>
+    public Guid? FlashArticleId { get; set; }
+
+    /// <summary>Why the article couldn't wait for the next brief, as the analyst said. Kept for the team's log and the
+    /// count of flashes; never in the email, which carries only the article as the edition cuts it.</summary>
+    public string? FlashReason { get; set; }
+
+    /// <summary>Whether it's a flash rather than a send of a brief.</summary>
+    public bool IsFlash => FlashArticleId is not null;
     public Edition Edition { get; set; }
 
     /// <summary>A test copy to the sender only: logged, never archived, and it doesn't mark the brief sent.</summary>
@@ -84,7 +103,8 @@ public class BriefCorrection : Entity
     public Guid CorrectsSendId { get; set; }
     public BriefSend? CorrectsSend { get; set; }
 
-    public Guid BriefId { get; set; }
+    /// <summary>The corrected send's brief, or null when it corrects a flash.</summary>
+    public Guid? BriefId { get; set; }
     public DateOnly BriefDate { get; set; }
     public Edition Edition { get; set; }
 

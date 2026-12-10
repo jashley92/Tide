@@ -109,7 +109,8 @@ cycle.
   "Flash", cut to my edition.
 - **Given** a TLP slip withdraws a flash, **then** it leaves the archive as a brief would.
 - **Given** an article first sent as a flash, **when** Trends counts it, **then** it counts once, in the period of the
-  flash.
+  flash. (One briefed before it was flashed counts in its first brief's period, on "Sent as a flash" too: every article
+  line counts an article in one period.)
 
 ## Open questions
 

@@ -111,6 +111,7 @@ with removal you can undo.
 | Remove | `RemoveItemAsync` | Undo puts it back at its old position as it came off (`PutBackAsync(…, removed, at)`: its discussed tick, where it was carried from, and its status before the meeting), on the brief it came off even if the page has since moved to another day. |
 | Move, reorder | `MoveItemAsync`, `ReorderAsync` | Positions are renumbered from 0. |
 | Add to today's brief from the editor | `ArticleEditorPanel.AddToTodaysBrief` | Saves the article first if it has unsaved edits, then `GetOrStartAsync` and `AddArticleAsync`. |
+| A flash went | `DistributionService.CarryFlashedAsync` | Once the relay takes a [flash](distribution.md#flashes), the article goes on the earliest brief dated today or later that hasn't gone, or the next working day's (started if need be), unless it's on one already. Once, at the send: taken off, it isn't put back. The row says "Flashed Tue 15:04" (`DistributionService.FlashedAsync`). |
 
 Every change to the brief or its items moves `Brief.EditVersion` (`BriefService.Touch`), which is how a send confirmed
 before the change is refused. Once the brief is Sent, its running order, presenter and title slide line are fixed

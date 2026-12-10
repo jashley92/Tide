@@ -708,6 +708,7 @@ public class EndpointAuditTests(LoggingReaderApp app) : IClassFixture<LoggingRea
     [InlineData("/files/{id:guid}/download", "files")]
     [InlineData("/briefs/{day}/email/{edition}", "exports")]
     [InlineData("/sends/{id:guid}/email", "exports")]
+    [InlineData("/articles/{id:guid}/flash/{edition}/email", "exports")]
     [InlineData("/corrections/{id:guid}/email", "exports")]
     [InlineData("/reports/export.csv", "exports")]
     [InlineData("/briefs/{day}/sharepoint-images.zip", "exports")]
