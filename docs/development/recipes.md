@@ -200,10 +200,9 @@ The stylesheet is in parts by area under `src/Tide.Web/wwwroot/css/` (the list i
 
 1. Find the part for the page's area and, in it, the section for the component. Add the rule there, not at the end of
    the file. Use the `--tide-*` tokens only (`StyleTokenTests` fails a token that isn't defined).
-2. Bump that part's `?v=` in `src/Tide.Web/Components/App.razor` (`tools/ci/check-asset-versions.sh`).
-3. Never reorder the parts, and don't move rules between them in a change that's meant to look the same: the order
+2. Never reorder the parts, and don't move rules between them in a change that's meant to look the same: the order
    of the `<link>`s is the cascade.
-4. A rule a layout check depends on gets a rule in `tools/screenshots/layout.mjs`; a test that reads the CSS reads
+3. A rule a layout check depends on gets a rule in `tools/screenshots/layout.mjs`; a test that reads the CSS reads
    it as served (`app.StylesheetAsync()`), not from one file.
 
 ## Add an operational setting (changed in the app)

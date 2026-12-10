@@ -201,12 +201,11 @@ The order `Program.cs` builds, top to bottom:
 
 ```mermaid
 flowchart TD
-    A["UsePathBase<br/>only when App:PathBase is set"] --> B[UseRouting]
-    B --> C["UseExceptionHandler /error,<br/>UseHsts, UseHttpsRedirection<br/>outside Development"]
+    A["UsePathBase<br/>only when App:PathBase is set"] --> C["UseExceptionHandler /error,<br/>UseHsts, UseHttpsRedirection<br/>outside Development"]
     C --> D["UseStatusCodePages<br/>logs 403s, sends page GETs<br/>to access-denied or not-found"]
     D --> E["SecurityHeadersMiddleware<br/>CSP, X-Frame-Options and others"]
     E --> F["CircuitOriginMiddleware<br/>refuses /_blazor from another origin"]
-    F --> G[UseStaticFiles]
+    F --> G["UseRouting, MapStaticAssets<br/>a static asset short-circuits here"]
     G --> H["UseAuthentication<br/>Negotiate, or the dev handler"]
     H --> I["Request log scope<br/>User and RequestId"]
     I --> J["UserMirrorMiddleware<br/>records the user in AppUser"]
@@ -224,6 +223,7 @@ flowchart TD
 | `UseStatusCodePages` | Logs every 403 outside `/_blazor` to the access log with who and where. For a GET of a page (a Razor component, or an unmatched address the browser asked HTML for), a 403 redirects to `/access-denied?from=` and a 404 to `/not-found`. Files, exports, the API and health keep their real status codes. |
 | `SecurityHeadersMiddleware` | On every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and USB, and the CSP `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`. It removes `Server`. Endpoints that need another CSP (emails, downloads) replace it. |
 | `CircuitOriginMiddleware` | Refuses a `/_blazor` request whose `Origin` is neither the request's host nor `App:BaseUrl`'s, with 403, against cross-site WebSocket hijacking. No `Origin` passes. |
+| `UseRouting`, `MapStaticAssets().ShortCircuit()` | Routing picks the endpoint. A `wwwroot` file is answered right here, with the security headers but before sign-in: public, as it was under `UseStaticFiles`. The build fingerprints each file; `App.razor` links that address (`@Assets["…"]`), served with `Cache-Control: max-age=31536000, immutable` and an `ETag`, and the plain address still answers, revalidated (`no-cache`). |
 | `UseAuthentication` | The default scheme: Negotiate in production, `DevAuthenticationHandler` in Development (`AuthModeGuard`). The AD-group transformer (`RoleClaimsTransformer`) turns groups into permission claims. |
 | Request log scope | Every log line in the request carries `User` and `RequestId`. |
 | `UserMirrorMiddleware` | Records the signed-in user in the `AppUser` mirror (throttled), so ids resolve to names; makes the user ambient for logging. |

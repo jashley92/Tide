@@ -120,11 +120,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/ci/check-removed-css.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
 
-      # tools/ci/check-asset-versions.sh, against the same base: a changed script or stylesheet ships with a new ?v=.
-      - name: Every changed script and stylesheet has a new ?v=
-        if: ${{ !cancelled() }}
-        run: bash tools/ci/check-asset-versions.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
-
       # tools/ci/check-axe-baseline.sh, against the same base: the accessibility gate's allow-list only grows with a reason.
       - name: The axe baseline only grows with a reason
         if: ${{ !cancelled() }}

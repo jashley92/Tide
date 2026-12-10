@@ -160,7 +160,7 @@ API endpoints and hosted services.
 | `Api/` | The REST API under `/api/v1` (`ApiEndpoints`), its hand-kept OpenAPI 3.1 document (`OpenApi`, served at `/api/v1/openapi.json`), shared download behaviour (`ExportEndpoints`), and webhook delivery (`WebhookHostedService`, `DataProtectionSecrets` in `WebhookServices.cs`). See [../API.md](../API.md). | `ApiEndpoints` |
 | `Security/` | Sign-in and request security. `AuthModeGuard` (Windows in Production, the dev sign-in otherwise) and `DevAuthenticationHandler`. `ApiTokenAuthentication` (`Authorization: Bearer tide_pat_…`). `RoleClaimsTransformer`, `SidNames`, `BoundedDirectoryCalls` and `WindowsNames` turn AD groups into role and permission claims under a time limit. `PermissionRevalidatingAuthStateProvider` and `SessionPermissionRefresher` re-check open circuits. `CurrentUser` implements `ICurrentUser`. `UserMirrorMiddleware` writes `Users`. `CircuitOriginMiddleware` and `SecurityHeadersMiddleware` (CSP and headers). `FileDownloads` covers attachment downloads and the `infected` zip. | `RoleClaimsTransformer`, `CurrentUser` |
 | `Services/` | Web-only services and background jobs. The hosted services: `IntakeHostedService` (polls, CVE refresh, daily prune), `ReminderHostedService`, `MetricImportHostedService` and `UpdateCheckHostedService`. Collaboration: `LiveMeetings` (present mode's in-memory meetings), `Together` (who else is here), `LiveRows`, `TriageNews` and `BoardDrags`. Also `PrerenderHandoff`, `BriefChipSource` (what the top bar's brief chip says, kept per circuit), `PathBaseSetting`, `ConnectionTransport`, `SystemDiagnostics` (the Diagnostics page's checks), `ConfigSource`, and `ToastService` in `Services.cs`. | `IntakeHostedService`, `LiveMeetings` |
-| `Components/App.razor`, `Routes.razor` | The document shell (`<base href>`, CSS and script tags with their `?v=` versions) and the router. | |
+| `Components/App.razor`, `Routes.razor` | The document shell (`<base href>`, CSS and script tags, each through `@Assets["…"]`, the build's fingerprinted address) and the router. | |
 | `Components/Layout/` | `MainLayout`, `AdminLayout`, `BlankLayout` (present mode), `NavMenu` with `NavPages` (sidebar entries and the permissions each needs), the command palette (`CommandPalette`, `PaletteEntries`), keyboard shortcuts (`Shortcuts`, `ShortcutsOverlay`), top search, and `PageBoundary` (error boundary). | `NavPages.cs` |
 | `Components/Pages/` | One component per page, routed by `@page`. The table after this one maps routes to files. | `Present.razor`, `Triage.razor`, `BriefPage.razor` |
 | `Components/Pages/Admin/` | Administration pages under `/admin/…`, all requiring `Administer`. | `AdminOverview.razor` |
@@ -282,7 +282,7 @@ into the bundle (`tools/ci/sqlserver-schema-script.sh`, through `Persistence/Ide
 | Startup, seeding, sample data | `DatabaseInitializer` | `Program.cs` |
 | The sidebar, palette or shortcuts | `Components/Layout/NavPages.cs`, `PaletteEntries.cs`, `Shortcuts.cs` | |
 | Colours or theme | `wwwroot/css/00-tokens.css` `--tide-*` tokens | `EmailComposer.Palette` for email. Never hard-code a hex value in a page. |
-| A script | `wwwroot/js/<name>.js` | Bump its `?v=` in `App.razor`. |
+| A script | `wwwroot/js/<name>.js` | A new file gets a `<script src="@Assets["js/<name>.js"]">` in `App.razor`; a changed one needs nothing (the build fingerprints it). |
 | Install or upgrade | `deploy/Install-Tide.ps1`, `deploy/Upgrade-Tide.ps1`, `deploy/lib` | `DeployScriptTests`, `tools/upgrade-test/upgrade-path.sh` |
 
 ## Where a feature's code usually lives
