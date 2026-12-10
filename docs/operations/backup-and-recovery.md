@@ -211,7 +211,9 @@ Alert on a task's last result, not only on its running.
 
 Each runs in the app pool's process, reports to `JobMonitor` (shown on Diagnostics), logs a failure, and tries again
 at its next pass. None stops the app. An IIS pool that idles out would stop them too, so `Install-Tide.ps1` sets the
-pool's `startMode` to `AlwaysRunning` and its idle timeout to zero. Don't change either.
+pool's `startMode` to `AlwaysRunning` and its idle timeout to zero, and an app IIS hasn't started runs none of them, so
+it also installs IIS Application Initialization and sets the application's `preloadEnabled` (the upgrade sets them on
+an older install). Don't change any of them: `Verify-Install.ps1` fails without them.
 
 **One process runs them.** Every process on the database asks for one lease (the `JobLeases` table) before each pass:
 the holder runs the jobs, and any other (a web garden, an overlapping recycle, a standby server started by mistake)

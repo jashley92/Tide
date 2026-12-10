@@ -7,7 +7,8 @@
 
 .DESCRIPTION
     Safe, repeatable upgrade of an install Install-Tide.ps1 stood up, as a site of its own or as an application under
-    another site. Unlike re-running the installer, it never reconfigures IIS (beyond the /health and /api/v1 carve-outs below) or
+    another site. Unlike re-running the installer, it never reconfigures IIS (beyond the /health and /api/v1 carve-outs
+    and the preload below) or
     changes an existing setting: it backs up, swaps the app's files, and lets the app apply its pending migrations, or,
     on a DbaApplies install, checks the DBA already has. It rolls the files back if the new build doesn't start.
 
@@ -27,7 +28,9 @@
       4. Add any missing settings (at the value the app already uses without them; data folders under the data root),
          set the /health and /api/v1 carve-outs if they differ, stop the pool, copy the new files into the site (keeping
          appsettings.Production.json, logs and App_Data), and remove what the release no longer ships, as
-         Install-Tide.ps1 does.
+         Install-Tide.ps1 does. While the pool is stopped, IIS Application Initialization is installed and the pool set
+         AlwaysRunning and the application preloadEnabled where they weren't, so the background jobs start after a
+         reboot with no visitor (a warning, not a stop, when that fails).
       5. Start the pool and warm up: the first start applies pending migrations (AppMigrates); poll /health until TIDE
          answers. If it doesn't, or a step of stage 4 from the copy on fails, roll the files back automatically, and
          leave the pool stopped while the database records a migration the previous build doesn't know and didn't
@@ -214,6 +217,7 @@ $repoRoot  = Split-Path -Parent $deployDir
 . (Join-Path $deployDir 'lib\TideBackup.ps1')
 . (Join-Path $deployDir 'lib\TideWebSockets.ps1')
 . (Join-Path $deployDir 'lib\TideKerberos.ps1')
+. (Join-Path $deployDir 'lib\TidePreload.ps1')
 # Without a trailing backslash, which breaks the quoting of robocopy's arguments (lib\TidePath.ps1).
 $AppSource = Get-TideCleanPath $AppSource; $SitePath = Get-TideCleanPath $SitePath
 $BackupRoot = Get-TideCleanPath $BackupRoot; $DataRoot = Get-TideCleanPath $DataRoot
@@ -914,6 +918,14 @@ try {
                      "Worker Processes to 1 in the pool's Advanced Settings: each worker keeps its own sign-ins and live pages.")
     } elseif ($null -ne $single.Before -and $single.Before -ne 1) {
         Write-Info "Maximum worker processes was $($single.Before); it's now 1."
+    }
+
+    # Started with no visitor, as the installer sets it: an install from before then gets IIS Application Initialization
+    # and preloadEnabled now. A warning only: without them the new build still runs, from the first request.
+    try {
+        foreach ($c in @(Set-TideAlwaysStarted -IisPath $iisPath -AppPoolName $AppPoolName -Appcmd $appcmd)) { Write-Info "Preload: $c" }
+    } catch {
+        Write-Warn2 "WARNING: couldn't set TIDE to start without a request ($($_.Exception.Message)). $(Get-TidePreloadFixText)"
     }
 
     $deployStep = 'starting the app pool'

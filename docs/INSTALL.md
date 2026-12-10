@@ -253,6 +253,12 @@ The installer:
   own sign-ins and live pages. The background jobs run in one process whatever the pool says: the processes on one
   database share a lease (the `JobLeases` table), and only its holder runs them (see
   [backup-and-recovery.md](operations/backup-and-recovery.md#hosted-services-inside-the-app)).
+- **Started with no visitor.** The background jobs (intake, reminders, escalation, webhooks) run inside the app, which
+  IIS otherwise starts only at the first request: after a reboot or a recycle, nothing would run until someone opened
+  TIDE. So the installer installs IIS **Application Initialization** (`Install-WindowsFeature Web-AppInit`; on Windows
+  10/11 `Enable-WindowsOptionalFeature -Online -FeatureName IIS-ApplicationInit -All`), sets the pool's start mode to
+  `AlwaysRunning` and the application's `preloadEnabled` to true. `Upgrade-Tide.ps1` sets the same on an install made
+  before, and `Verify-Install.ps1` fails without any of the three.
 - **Site.** Creates the site with its host name and, given a certificate, an SNI binding on 443. Windows
   Authentication is on and Anonymous off, except `/health` for monitors (Windows off there) and `/api/v1` for API
   tokens (Windows left on, so a gMSA still signs in).

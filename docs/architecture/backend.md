@@ -317,8 +317,9 @@ Other timers that aren't hosted services:
   in the log and the next confirmation.
 
 Everything runs in the one web process (ADR [0001](../decisions/0001-blazor-server-on-prem.md)). The installer sets the
-app pool to `AlwaysRunning` with no idle time-out (`deploy/Install-Tide.ps1`), so the jobs keep running when no one is
-using the app.
+app pool to `AlwaysRunning` with no idle time-out and preloads the application (IIS Application Initialization,
+`preloadEnabled`; `deploy/lib/TidePreload.ps1`), so the jobs start after a reboot or a recycle and keep running when
+no one is using the app.
 
 ## Outbound HTTP
 

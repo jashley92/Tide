@@ -5,7 +5,9 @@
     Checks a TIDE install: the pool and site are running, the app answers, its database is reachable, the rest of
     the site still asks for a Windows sign-in, and WebSockets work: the IIS WebSocket Protocol feature is installed and on
     for the site, and a real WebSocket to the app (signed in as you) gets its Upgrade. Without WebSockets TIDE falls back
-    to long polling, one request per keystroke. It also times a new connection to the database, opened as the app opens
+    to long polling, one request per keystroke. It fails unless TIDE starts with no visitor (IIS Application
+    Initialization installed, the application preloadEnabled, the pool AlwaysRunning), as its background jobs run in
+    the app. It also times a new connection to the database, opened as the app opens
     one (from the site's ConnectionStrings:Default, signed in as you): with SQL Server's TCP/IP protocol off, each takes
     seconds to fall back to Named Pipes, and every page that needs a new connection waits for it.
 
@@ -57,6 +59,7 @@ function Get-Status([string] $u, [switch] $UseDefaultCredentials) {
 
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideWebSockets.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideKerberos.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TidePreload.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideJson.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSettings.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSql.ps1')
@@ -91,6 +94,11 @@ if (Get-Module -ListAvailable WebAdministration) {
     $featureState = if ($feature.Installed) { 'installed' } elseif ($null -eq $feature.Installed) { "unreadable: $($feature.Detail)" } else { 'not installed' }
     Report-Checked $ws.FeatureOk $ws.FeatureChecked $ws.FeatureWarning "The IIS WebSocket Protocol feature ($($feature.Name)) is installed (it's $featureState)" "$($feature.InstallCommand); $wsFix"
     Report-Checked $ws.ConfigOk $ws.ConfigChecked $ws.ConfigWarning "WebSockets are on for '$iisPath' (system.webServer/webSocket: $($ws.Config.Effective))" "$($ws.ConfigProblems -join ' ') $wsFix"
+
+    # Preload: the background jobs run in the app, so it must start after a reboot or a recycle with no visitor.
+    $startMode = try { ConvertTo-TideIisText (Get-ItemProperty "IIS:\AppPools\$AppPoolName" -Name startMode) 'startMode' } catch { $null }
+    $preload = Get-TidePreloadVerdict -Feature (Get-TideAppInitFeature) -Preload (Get-TidePreload -IisPath $iisPath) -StartMode $startMode
+    Report $preload.Ok "TIDE starts without a request: IIS Application Initialization, preloadEnabled and AlwaysRunning" "$($preload.Problems -join ' ') $(Get-TidePreloadFixText)"
 
     # Kerberos: an HTTP/<host> SPN on the account that decrypts the tickets, for each host name the site answers to. A
     # warning, not a failure: without it sign-in still works, over NTLM, and the signed-in check below says if it doesn't.
