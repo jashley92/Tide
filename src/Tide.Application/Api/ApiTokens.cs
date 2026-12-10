@@ -23,6 +23,7 @@ public static class ApiScopes
     public const string StackRead = "stack:read";
     public const string TriagePropose = "triage:propose";
     public const string DetectionsWrite = "detections:write";
+    public const string AuditRead = "audit:read";
 
     public sealed record Scope(string Name, string About, Permission[] Grants);
 
@@ -36,6 +37,7 @@ public static class ApiScopes
         new(StackRead, "Read Our stack", [Permission.ReadTeamEdition]),
         new(TriagePropose, "Propose an item for triage (an analyst still decides it)", [Permission.WriteArticles]),
         new(DetectionsWrite, "Push the SOC's detection rules (names and ATT&CK tags) for Coverage", [Permission.WriteArticles]),
+        new(AuditRead, "Read the audit log since a point in time: who, when, what kind of change to which record, never the values", [Permission.ReadAuditLog]),
     ];
 
     /// <summary>The scopes in a space-separated list that are real, in the catalog's order.</summary>

@@ -208,6 +208,7 @@ enums in `src/Tide.Domain/Enums/AppEnums.cs`.
 | 8 | `MeetingNotes` | Add notes to a meeting, and change or delete one's own. |
 | 9 | `JoinMeetings` | Join and follow a live meeting in present mode, and raise a hand. |
 | 10 | `ManagePeople` | See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo that). |
+| 11 | `ReadAuditLog` | Read the audit log's rows (who, when, what kind of change to which record, never the values) through `GET /api/v1/audit`; granted to a token by the `audit:read` scope. |
 
 ### Roles and their bundles
 
@@ -227,6 +228,7 @@ permission added later.
 | `MeetingNotes` | Yes | Yes | Yes | Yes | Yes | No | No |
 | `JoinMeetings` | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | `ManagePeople` | Yes | No | Yes | No | No | No | No |
+| `ReadAuditLog` | Yes | No | No | No | No | No | No |
 
 What each role is (`RoleDefinitions.Describe`): an **Analyst** is the CTI team; an **Action owner** is another team's
 member who reads the team edition and works their team's actions; a **Reader** is anyone else in the company; a

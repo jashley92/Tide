@@ -88,6 +88,17 @@ public static class ApiEndpoints
                 Results.Ok(await s.PushAsync((push.Rules ?? []).Where(r => r is not null).Select(r => new Tide.Application.Detections.ParsedRule(r.Id ?? "", r.Name ?? "", r.Techniques ?? [], r.Platform, r.Enabled ?? true)).ToList(), ct)))
             .Scope(ApiScopes.DetectionsWrite);
 
+        // Roadmap 22.4: the audit log after ?since= (ISO 8601), oldest first, ?limit= rows a page (500, at most 1000);
+        // ?cursor= from the last page carries on where it stopped.
+        api.MapGet("/audit", async (string? since, string? cursor, int? limit, AuditFeedService s, CancellationToken ct) =>
+            {
+                var from = default(DateTimeOffset);
+                if (cursor is null && !DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out from))
+                    return Results.Problem(statusCode: 400, detail: "Give since as an ISO 8601 time, such as 2026-12-01T00:00:00Z, or the cursor the last page gave.");
+                return Results.Ok(await s.PageAsync(from, cursor, limit, ct));
+            })
+            .Scope(ApiScopes.AuditRead);
+
         api.MapGet("/openapi.json", (HttpContext http) => Results.Text(OpenApi.For(http.Request.PathBase), "application/json"));
     }
 

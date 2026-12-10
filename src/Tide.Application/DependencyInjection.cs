@@ -111,6 +111,7 @@ public static class DependencyInjection
         services.AddScoped<Api.ApiTokenService>();
         services.AddScoped<Api.WebhookService>();
         services.AddScoped<Api.ApiService>();
+        services.AddScoped<Api.AuditFeedService>();
         services.AddScoped<Adversaries.AdversaryService>();
         services.AddScoped<Detections.DetectionService>();
         services.AddScoped<Reviews.ReviewService>();

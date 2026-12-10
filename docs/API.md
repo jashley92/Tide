@@ -160,6 +160,7 @@ an action as an analyst would (it grants `WriteArticles` as well as `WorkActions
 | `stack:read` | `GET /stack` | Read Our stack | ReadTeamEdition |
 | `triage:propose` | `POST /triage` | Propose an item for triage (an analyst still decides it) | WriteArticles |
 | `detections:write` | `POST /detections` | Push the SOC's detection rules (names and ATT&CK tags) for Coverage | WriteArticles |
+| `audit:read` | `GET /audit` | Read the audit log since a point in time: who, when, what kind of change to which record, never the values | ReadAuditLog |
 
 `GET /openapi.json` needs no scope. Give each token only what its job needs: a Power BI refresh needs `metrics:read`
 alone.
@@ -242,6 +243,7 @@ Paths below are relative to `/api/v1`. All are in `src/Tide.Web/Api/ApiEndpoints
 | POST | `/metrics` | `metrics:write` | Enter a day's value for one metric |
 | POST | `/triage` | `triage:propose` | Propose an item for the triage inbox |
 | POST | `/detections` | `detections:write` | Replace the caller's detection rules |
+| GET | `/audit` | `audit:read` | The audit log after a point in time, oldest first, paged (`AuditFeedService`) |
 | GET | `/openapi.json` | none | The OpenAPI 3.1 description |
 
 ### GET /briefs/{day}
@@ -631,6 +633,35 @@ the same name. A push is one audit entry with its counts.
 ```
 
 **Status codes:** 200; 400 when no rule has a name; 403.
+
+### GET /audit
+
+The audit log after a point in time, oldest first, for a SIEM to keep (`AuditFeedService`, roadmap 22.4). Each row
+says who, when, the action, the kind and record changed and the **names** of the fields it changed. Never their
+values: the log holds every field at every TLP, so the values stay on the audit log page (decided for 22.4: no
+content in the feed).
+
+| Parameter | Rules |
+|---|---|
+| `since` | ISO 8601, such as `2026-12-01T00:00:00Z` (no offset means UTC). Rows written after it. Required on the first page. |
+| `limit` | Rows a page: 500 by default, 1 to 1000. |
+| `cursor` | The `next` of the page before. It carries on exactly where that page stopped, rows written in the same instant included; `since` is then ignored. |
+
+**Response 200:**
+
+```json
+{
+  "rows": [
+    { "id": "6f1c…", "atUtc": "2026-12-01T08:14:03.512+00:00", "userId": "S-1-5-21-…-1107", "userName": "Ann Analyst",
+      "action": "Modified", "kind": "Article", "recordType": "Article", "recordKey": "3b0e…", "fields": ["Tlp", "Title"] }
+  ],
+  "next": "639003812435120000.1"
+}
+```
+
+`next` is null when the page reached the end: keep the last page's `next`, or the last row's `atUtc`, and ask again
+later. **Status codes:** 200; 400 without `since`, or with a cursor this API didn't give; 403 without `audit:read`
+(a security event, 7301).
 
 ### GET /openapi.json
 
