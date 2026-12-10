@@ -13,6 +13,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-81: triage ordered by what the team used before, each source's record, and the stories missed this week.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageLearningTests : IDisposable
 {
     private TestDb _db = new();
@@ -240,6 +241,7 @@ public class TriageLearningTests : IDisposable
 }
 
 /// <summary>Source health, and triage's order control.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageLearningPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

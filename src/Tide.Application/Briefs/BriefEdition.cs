@@ -108,7 +108,7 @@ public static class BriefEditions
             if (BuildArticle(article, edition, ceiling, actions?[article.Id].ToList()) is { } cut) shown.Add(cut);
             else withheld++;
         }
-        var showIntro = !string.IsNullOrWhiteSpace(brief.Intro) && brief.IntroTlp <= ceiling;
+        var showIntro = !string.IsNullOrWhiteSpace(brief.Intro) && Tlp.Within(brief.IntroTlp, ceiling);
         return new BriefEdition(edition, ceiling, brief, shown, withheld, showIntro);
     }
 
@@ -121,14 +121,14 @@ public static class BriefEditions
     /// </summary>
     public static EditionArticle? BuildArticle(Article article, Edition edition, TlpLevel ceiling, IReadOnlyList<EditionAction>? actions = null)
     {
-        if (article.Tlp > ceiling) return null;
+        if (Tlp.Above(article.Tlp, ceiling)) return null;
         var team = edition == Edition.Team;
         var bullets = article.Bullets.OrderBy(b => b.SortOrder).ToList();
         var shots = article.Screenshots.OrderBy(s => s.SortOrder).ToList();
-        var keptBullets = bullets.Where(b => article.Effective(b.Tlp) <= ceiling).ToList();
-        var keptShots = shots.Where(s => article.Effective(s.Tlp) <= ceiling).ToList();
+        var keptBullets = bullets.Where(b => article.Effective(b.Tlp).Within(ceiling)).ToList();
+        var keptShots = shots.Where(s => article.Effective(s.Tlp).Within(ceiling)).ToList();
         var hasWhy = !string.IsNullOrWhiteSpace(article.WhyItMatters);
-        var showWhy = hasWhy && article.Effective(article.WhyItMattersTlp) <= ceiling;
+        var showWhy = hasWhy && article.Effective(article.WhyItMattersTlp).Within(ceiling);
         return new EditionArticle(article, keptBullets, keptShots,
             bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0), showWhy,
             team ? article.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase).ToList() : null,

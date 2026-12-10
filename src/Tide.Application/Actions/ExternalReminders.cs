@@ -235,7 +235,7 @@ public sealed partial class ReminderService
     internal static (IReadOnlyList<ActionItem> Shown, int Withheld) Held(IReadOnlyList<ActionItem> list, TlpLevel? ceiling)
     {
         if (ceiling is not { } max) return (list, 0);
-        var shown = list.Where(a => a.Article is null || a.Article.Tlp <= max).ToList();
+        var shown = list.Where(a => Tlp.Within(a.Article?.Tlp, max)).ToList();
         return (shown, list.Count - shown.Count);
     }
 

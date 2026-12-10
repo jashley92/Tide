@@ -49,7 +49,7 @@
                     <TlpSelect Id="draft-text-tlp" Class="w-auto" Label="The pasted text's TLP" Value="TextTlp" ValueChanged="PickTlp" Floor="TextFloor" DescribedBy="draft-text-tlp-help" />
                 </div>
                 <div class="form-text" id="draft-text-tlp-help">
-                    @(TextTlp > TextFloor ? $"Raised from {Tlp.Label(TextFloor)}." : TextFloor > _status.InputTlp ? "Set by the TLP marking written in it." : "The article's TLP.")
+                    @(Tlp.Above(TextTlp, TextFloor) ? $"Raised from {Tlp.Label(TextFloor)}." : Tlp.Above(TextFloor, _status.InputTlp) ? "Set by the TLP marking written in it." : "The article's TLP.")
                     Raise it when the text came from a more sensitive source.
                 </div>
             }
@@ -111,7 +111,7 @@
                 @{
                     var raised = Raised(_status);
                     var marked = raised?.Marking.Level ?? _status.InputTlp;
-                    var picked = string.IsNullOrWhiteSpace(_sourceText) || TextTlp <= marked ? (Tide.Domain.Enums.TlpLevel?)null : TextTlp;
+                    var picked = string.IsNullOrWhiteSpace(_sourceText) || Tlp.Within(TextTlp, marked) ? (Tide.Domain.Enums.TlpLevel?)null : TextTlp;
                     var sentAt = Tlp.Label(picked ?? marked);
                     var because = picked is not null ? ": you picked it for the text" : raised is null ? "" : $": the text is marked {raised}";
                 }
@@ -295,7 +295,7 @@
     }
     private (string? Text, Tide.Domain.Enums.TlpLevel Article, Tide.Domain.Enums.TlpLevel Floor) _floorOf;
 
-    internal Tide.Domain.Enums.TlpLevel TextTlp => _textTlp > TextFloor ? _textTlp.Value : TextFloor;
+    internal Tide.Domain.Enums.TlpLevel TextTlp => Tlp.Higher(_textTlp ?? TextFloor, TextFloor);
 
     internal void PickTlp(Tide.Domain.Enums.TlpLevel level) => _textTlp = level;
 
@@ -322,7 +322,7 @@
             catch (InvalidOperationException) { _marked = null; }
             _markedFor = key;
         }
-        return _marked is { } marked && marked.Marking.Level > status.InputTlp ? marked : null;
+        return _marked is { } marked && Tlp.Above(marked.Marking.Level, status.InputTlp) ? marked : null;
     }
 
     private object?[]? _markedFor;
@@ -622,7 +622,7 @@
     {
         var why = Form.WhyItMatters?.TrimEnd() ?? "";
         Form.WhyItMatters = why.Length == 0 ? text : why + "\n\n" + text;
-        if (Form.WhyItMattersTlp < Tide.Domain.Enums.TlpLevel.Amber) Form.WhyItMattersTlp = Tide.Domain.Enums.TlpLevel.Amber;
+        Form.WhyItMattersTlp = Form.WhyItMattersTlp.Higher(TlpLevel.Amber);
     }
 
     private void AddRecommended(string text)

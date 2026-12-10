@@ -11,6 +11,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TrendsServiceTests : IDisposable
 {
     private static readonly Period Sep = new(PeriodKind.Month, 2026, 9);

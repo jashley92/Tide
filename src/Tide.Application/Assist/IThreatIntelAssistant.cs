@@ -36,12 +36,12 @@ public sealed class AiOptions
     /// </summary>
     public TlpLevel MaxTlp
     {
-        get => _maxTlp > Highest ? Highest : _maxTlp;
+        get => Tlp.Lower(_maxTlp, Highest);
         set => _maxTlp = value;
     }
 
     /// <summary>Why the configured <see cref="MaxTlp"/> isn't the one used (RED), for System diagnostics; null when it is.</summary>
-    public string? MaxTlpProblem => _maxTlp > Highest
+    public string? MaxTlpProblem => Tlp.Above(_maxTlp, Highest)
         ? $"Ai:MaxTlp {(Enum.IsDefined(_maxTlp) ? TlpMarkings.Bare(_maxTlp) : _maxTlp.ToString())} isn't allowed; using {TlpMarkings.Bare(Highest)}."
         : null;
 

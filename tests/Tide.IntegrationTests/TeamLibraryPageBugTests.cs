@@ -9,6 +9,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bugs found in the team libraries (EP-89; tabs of the Library page now): an open edit whose entry leaves the list, and moving while editing.</summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class TeamLibraryPageBugTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

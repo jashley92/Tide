@@ -22,6 +22,7 @@ namespace Tide.IntegrationTests;
 /// and where it was used. Nothing becomes more visible: the rail lists only actions the person may read, offers only
 /// those they work, previews without writing, and adds only through the action page's own checked step.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public partial class LibraryRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:librail-viewer", "Lib Viewer", "Viewer");

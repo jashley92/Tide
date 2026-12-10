@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// the service it names, called as each role, or to the [Authorize] policy of the page it is, so a permission changed
 /// without the table (or the table without the permission) fails here. docs/INSTALL.md carries the same table.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class CapabilitiesTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

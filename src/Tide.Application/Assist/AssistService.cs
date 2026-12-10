@@ -217,18 +217,18 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         var o = options.CurrentValue;
         var input = ArticleTlp(articleTlp, source);
-        var blocked = input > AiOptions.Highest ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
-            : input > o.MaxTlp ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
+        var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
+            : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            NotesTlp <= o.MaxTlp, blocked);
+            Tlp.Within(NotesTlp, o.MaxTlp), blocked);
     }
 
     // The article's TLP, raised to its own feed's default.
     private static TlpLevel ArticleTlp(TlpLevel articleTlp, Source? source)
     {
         var tlp = Tlp.Checked(articleTlp);
-        return source is not null && source.DefaultTlp > tlp ? source.DefaultTlp : tlp;
+        return source is null ? tlp : Tlp.Higher(tlp, source.DefaultTlp);
     }
 
     private static IReadOnlyList<string> Names(DraftInput input) => DraftPrompt.Numbered(input).Select(x => x.Name).ToList();
@@ -260,7 +260,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (Marked(form.Title, sources, summary?.Excerpt) is { } marked)
         {
             if (marked.Refusal(status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
-            if (marked.Marking.Level > status.InputTlp) status = status with { InputTlp = marked.Marking.Level };
+            status = status with { InputTlp = Tlp.Higher(status.InputTlp, marked.Marking.Level) };
         }
         // The TLP the analyst picked for a text says what it really is, as a marking would: a raise only. The editor never
         // offers lower, and a hand-made request can't send lower either.
@@ -269,11 +269,11 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         {
             if (s.Tlp is not { } picked) continue;
             var floor = TextFloor(articleTlp, s.Text);
-            if (picked < floor)
+            if (Tlp.Below(picked, floor))
                 throw new ArgumentException($"This text can't go below {Tlp.Label(floor)}, "
-                    + (floor > articleTlp ? "the marking written in it." : "the article's TLP."));
+                    + (Tlp.Above(floor, articleTlp) ? "the marking written in it." : "the article's TLP."));
             if (PickRefusal(picked, status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
-            if (picked > status.InputTlp) status = status with { InputTlp = picked };
+            if (Tlp.Above(picked, status.InputTlp)) status = status with { InputTlp = picked };
         }
 
         var texts = sources.Where(x => !string.IsNullOrWhiteSpace(x.Text))
@@ -295,7 +295,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             form.TechniqueIds.ToHashSet(StringComparer.OrdinalIgnoreCase), form.TagIds,
             form.Indicators.Select(i => DraftChecks.IndicatorKey(i.Type, Domain.Observables.IocObservable.Normalize(i.Type, i.Value))).ToHashSet(StringComparer.Ordinal),
             cveIds.ToHashSet(StringComparer.Ordinal));
-        if (products.Count > 0 && status.InputTlp < NotesTlp) status = status with { InputTlp = NotesTlp };
+        if (products.Count > 0 && Tlp.Below(status.InputTlp, NotesTlp)) status = status with { InputTlp = NotesTlp };
         return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
     }
 
@@ -310,7 +310,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         TextMarking? best = null;
         void Consider(string? text, string where)
         {
-            if (TlpMarkings.Highest(text) is { } m && (best is null || m.Level > best.Marking.Level)) best = new(m, where);
+            if (TlpMarkings.Highest(text) is { } m && (best is null || Tlp.Above(m.Level, best.Marking.Level))) best = new(m, where);
         }
         Consider(title, " of the title");
         foreach (var s in texts) Consider(s.Text, texts.Count > 1 ? " of " + s.Name : "");
@@ -325,12 +325,12 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// </summary>
     /// <summary>Why a text the analyst picked <paramref name="picked"/> for can't be sent under <paramref name="max"/>; null when it can.</summary>
     public static string? PickRefusal(TlpLevel picked, TlpLevel max) =>
-        picked > AiOptions.Highest ? $"You picked {Tlp.Label(picked)} for this text, and {AiOptions.NeverSent(picked)}"
-        : picked > max ? $"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
+        Tlp.Above(picked, AiOptions.Highest) ? $"You picked {Tlp.Label(picked)} for this text, and {AiOptions.NeverSent(picked)}"
+        : Tlp.Above(picked, max) ? $"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
         : null;
 
     public static TlpLevel TextFloor(TlpLevel articleTlp, string? text) =>
-        TlpMarkings.Highest(text) is { } m && m.Level > articleTlp ? m.Level : articleTlp;
+        TlpMarkings.Highest(text) is { } m ? Tlp.Higher(articleTlp, m.Level) : articleTlp;
 
     /// <summary>The most sources one draft is made from.</summary>
     public const int MaxSources = 8;

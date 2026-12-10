@@ -79,7 +79,7 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change the edition ceilings.");
         Tlp.Checked(publicMax);
         Tlp.Checked(teamMax);
-        if (publicMax > teamMax) throw new ArgumentException("The public edition can't carry more than the team edition.");
+        if (publicMax.Above(teamMax)) throw new ArgumentException("The public edition can't carry more than the team edition.");
         // Without loaded, both are saved.
         bool pubChanged = loaded?.Public != publicMax, teamChanged = loaded?.Team != teamMax;
         if (!pubChanged && !teamChanged) return;

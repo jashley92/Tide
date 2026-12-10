@@ -13,8 +13,8 @@ public sealed record TextMarking(TlpMarking Marking, string Where)
 
     /// <summary>Why the material can't be sent under <paramref name="max"/>, quoting the marking; null when it can.</summary>
     public string? Refusal(TlpLevel max) =>
-        Marking.Level > AiOptions.Highest ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), and {AiOptions.NeverSent(Marking.Level)}"
-        : Marking.Level > max ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
+        Tlp.Above(Marking.Level, AiOptions.Highest) ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), and {AiOptions.NeverSent(Marking.Level)}"
+        : Tlp.Above(Marking.Level, max) ?$"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
         : null;
 
     /// <summary>The marking and where it is, for the editor ("TLP:AMBER ('…TLP:AMBER…', line 3)").</summary>
@@ -48,7 +48,7 @@ public static partial class TlpMarkings
             foreach (Match m in Marking().Matches(text))
             {
                 var level = Level(m.Groups["level"].Value);
-                if (best is { } b && level <= b.Level) continue;
+                if (best is { } b && Tlp.Within(level, b.Level)) continue;
                 best = (m, level);
                 if (level == TlpLevel.Red) break;   // nothing is higher
             }

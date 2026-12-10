@@ -9,7 +9,8 @@ How TIDE versions ship and how to move an install to a newer one. For a first in
 ## How releases ship
 
 Each version tag builds a **release bundle** attached to the matching
-[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip` and a `.sha256` beside it. The
+[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip`, its `.sha256` and `.sig`, and a
+CycloneDX SBOM of the packages it carries (`tide-<version>.sbom.cdx.json`, signed too). The
 bundle holds the published app (`app/`), the deploy scripts (`deploy/`), the SQL Server migration ids it carries
 (`migrations-sqlserver.txt`) and a `VERSION.txt`. Deploying from it means **the server needs no .NET SDK and no NuGet
 access**. The version is stamped into the assemblies.
@@ -78,15 +79,26 @@ the newest pre-release). A server without outbound HTTPS: download the bundle el
 instead:
 
 ```powershell
-Unblock-File .\tide-v0.2.0.zip
 Expand-Archive .\tide-v0.2.0.zip -DestinationPath .
 cd .\tide-v0.2.0\deploy
 .\Upgrade-Tide.ps1 -BundleZip ..\..\tide-v0.2.0.zip
 ```
 
-Unblock the one file you copied: a downloaded zip is marked as coming from the internet, Windows carries the mark onto
-every file unzipped from it, and the scripts then won't run under the usual `RemoteSigned` policy. Don't loosen the
-machine's policy. With `-BundleZip`, the script checks the zip against the `.sha256` of the release its `VERSION.txt`
+A downloaded zip is marked as coming from the internet, and Windows carries the mark onto every file unzipped from it.
+A release whose scripts are **Authenticode-signed** runs as it is, under `RemoteSigned` and `AllSigned` alike:
+`Get-AuthenticodeSignature .\Upgrade-Tide.ps1` shows `Valid` and TIDE's publisher. The first time, PowerShell asks
+whether to trust that publisher; to answer once for the server, scheduled tasks included, put its certificate in the
+machine's Trusted Publishers store:
+
+```powershell
+(Get-AuthenticodeSignature .\Upgrade-Tide.ps1).SignerCertificate | Export-Certificate -FilePath .\tide-publisher.cer
+Import-Certificate .\tide-publisher.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+```
+
+Signing needs a code-signing certificate, and a release made without one ships its scripts unsigned
+([releasing.md](development/releasing.md#authenticode-signed-deploy-scripts)): `Get-AuthenticodeSignature` then shows
+`NotSigned`, and under `RemoteSigned` the marked scripts won't run. For such a release only, clear the mark from the
+one file you copied before expanding it (`Unblock-File .\tide-v0.2.0.zip`). Don't loosen the machine's policy. With `-BundleZip`, the script checks the zip against the `.sha256` of the release its `VERSION.txt`
 names when the server can reach GitHub, and warns that it couldn't when it can't. The hash shows the bundle arrived
 whole; it doesn't show who published it, so take bundles only from this repository's
 [Releases](https://github.com/jashley92/Tide/releases) page.
@@ -189,8 +201,8 @@ running the upgrade again; a re-run's own backup is taken after those migrations
 ### A first install from a bundle
 
 1. Download `tide-<version>.zip` and its `.sha256` from [Releases](https://github.com/jashley92/Tide/releases), check
-   it (`(Get-FileHash .\tide-<version>.zip).Hash` matches the hash in the `.sha256`), then unblock and unzip it as
-   above.
+   it (`(Get-FileHash .\tide-<version>.zip).Hash` matches the hash in the `.sha256`), then unzip it as above
+   (unblocking it first only if its scripts aren't signed).
 2. From the bundle's `deploy` folder, with your `tide.config.psd1`, run `Install-Database.ps1`, then the installer
    ([INSTALL.md](INSTALL.md)):
 

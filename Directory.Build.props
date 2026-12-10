@@ -23,6 +23,14 @@
          CA1711/CA1720 identifier naming guidelines. -->
     <NoWarn>$(NoWarn);CA1725;CA1861;CA1848;CA1873;CA1716;CA1859;CA1711;CA1720</NoWarn>
   </PropertyGroup>
+  <!-- Each project restores from its committed packages.lock.json (versions: Directory.Packages.props). On a CI runner
+       (GitHub Actions sets CI=true) every restore is locked, the implicit ones in build and publish too, so a lock file
+       that doesn't match the projects fails rather than being rewritten. After changing a package, run dotnet restore
+       and commit the lock files (docs/development/testing.md, "Package versions and lock files"). -->
+  <PropertyGroup>
+    <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
+    <RestoreLockedMode Condition="'$(CI)' == 'true'">true</RestoreLockedMode>
+  </PropertyGroup>
   <!-- The release workflow builds with -p:TideReleaseBuild=true. Its version can't tell a release from a local build on
        its own: a local build reads 1.0.0, which is also what the v1.0.0 release is stamped with. -->
   <ItemGroup Condition="'$(TideReleaseBuild)' == 'true'">

@@ -9,6 +9,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>A brief finished without email (email off on the server), and the optional SharePoint acknowledgement.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefCompletionTests : IDisposable
 {
     private readonly TestDb _db = new();

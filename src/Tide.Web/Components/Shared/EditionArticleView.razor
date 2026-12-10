@@ -15,7 +15,7 @@
         }
         <ClassBadge Classification="a.Classification" Priority="a.Priority" />
         <TlpBadge Level="a.Tlp" />
-        @if (Article.Marking > a.Tlp)
+        @if (Tlp.Above(Article.Marking, a.Tlp))
         {
             <span class="tide-muted small" title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="Article.Marking" /></span>
         }
@@ -40,7 +40,7 @@
             {
                 if (Article.Bullets.Contains(b))
                 {
-                    <li><Md Text="@b.Text" Inline="true" />@if (a.Effective(b.Tlp) > a.Tlp) { <text> </text><TlpBadge Level="a.Effective(b.Tlp)" /> }</li>
+                    <li><Md Text="@b.Text" Inline="true" />@if (Tlp.Above(b.Tlp, a.Tlp)) { <text> </text><TlpBadge Level="b.Tlp" /> }</li>
                 }
                 else
                 {
@@ -55,7 +55,7 @@
     }
     @if (Article.ShowWhy)
     {
-        <div class="small fw-semibold mt-2">Why it matters to us @if (a.Effective(a.WhyItMattersTlp) > a.Tlp) { <TlpBadge Level="a.Effective(a.WhyItMattersTlp)" /> }</div>
+        <div class="small fw-semibold mt-2">Why it matters to us @if (Tlp.Above(a.WhyItMattersTlp, a.Tlp)) { <TlpBadge Level="a.WhyItMattersTlp" /> }</div>
         <Md Text="@a.WhyItMatters" />
     }
     else if (LeftOut is not null && !string.IsNullOrWhiteSpace(a.WhyItMatters))

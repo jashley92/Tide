@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// reader may), and the export are drawn in the rail, not in the page; the page keeps the answer (the first line, the
 /// articles, the actions raised and "Seen with"). A search for words has no rail.
 /// </summary>
+[Trait(Areas.Trait, Areas.Search)]
 public partial class SearchRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private const string Rail = "<aside id=\"tide-rail\"";

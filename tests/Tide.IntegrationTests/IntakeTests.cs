@@ -16,6 +16,7 @@ using Tide.Web.Services;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Intake)]
 public class IntakeServiceTests : IDisposable
 {
     private TestDb _db = new(connectionPerContext: true);   // some tests race two promotes
@@ -1597,6 +1598,7 @@ public class IntakeServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Intake)]
 public class CveAndStoryTests : IDisposable
 {
     private readonly TestDb _db = new();

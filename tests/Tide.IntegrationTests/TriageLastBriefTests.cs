@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// Triage's "Since last brief" follows the latest held meeting while the page is open: a meeting a colleague ends after
 /// the page was opened moves the cutoff the next time the list is read. Its own app, so its briefs are the latest.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageLastBriefTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

@@ -131,7 +131,7 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
     {
         var max = options.CurrentValue.MaxTlp;
         var team = (await editions.ReadAsync(ct)).Team;
-        return max < team ? max : team;
+        return max.Lower(team);
     }
 
     /// <summary>The marking a report section's numbers carry, as the page shows them (<see cref="ReportService.Marking"/>
@@ -153,9 +153,9 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
 
     private string? Above(TlpLevel cut)
     {
-        if (SectionMarking <= cut) return null;
+        if (SectionMarking.Within(cut)) return null;
         var max = options.CurrentValue.MaxTlp;
-        return max < SectionMarking
+        return SectionMarking.Above(max)
             ? $"The report's numbers are marked {Tlp.Label(SectionMarking)}, above the AI limit ({Tlp.Label(max)}), so nothing from the report is sent. "
                 + "An administrator can raise the limit (Ai:MaxTlp)."
             : $"The report's numbers are marked {Tlp.Label(SectionMarking)}, above the team edition's ceiling ({Tlp.Label(cut)}), so nothing from the report is sent.";
@@ -168,7 +168,7 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
         if (ids.Count == 0) return [];
         await using var db = await dbs.CreateAsync(ct);
         var list = ids.ToList();
-        var rows = await db.Articles.AsNoTracking().Where(a => list.Contains(a.Id) && a.Tlp <= cut)
+        var rows = await db.Articles.AsNoTracking().Where(a => list.Contains(a.Id) && Tlp.Within(a.Tlp, cut))
             .OrderByDescending(a => a.CreatedAtUtc).Take(MaxArticles).Select(a => new { a.Title, a.Bluf, a.Tlp }).ToListAsync(ct);
         return rows.Select(a => (new ProseArticle(a.Title, a.Bluf), a.Tlp)).ToList();
     }

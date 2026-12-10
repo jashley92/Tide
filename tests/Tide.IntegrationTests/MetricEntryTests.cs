@@ -8,6 +8,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The day's numbers form (MetricEntry): what's beside each box before and after a value is typed, and a value
 /// that isn't a number. Its own app, so the metric it adds doesn't reach other tests' briefs.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricEntryTests(TideApp app) : IClassFixture<TideApp>
 {
     // Far from the demo's briefs, so no sent brief locks the numbers.

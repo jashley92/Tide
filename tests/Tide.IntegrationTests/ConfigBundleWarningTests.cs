@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// TIDE, escalation steps that email outside. Each is still imported once the warnings are read; the service refuses
 /// otherwise, and refuses an import whose plan differs from the preview read. A routine change isn't flagged.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public sealed class ConfigBundleWarningTests : IDisposable
 {
     private readonly TestDb _db = new();

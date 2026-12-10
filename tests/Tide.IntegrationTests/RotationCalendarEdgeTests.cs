@@ -8,6 +8,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>The rotation calendar's first and last rows, which run into the months either side.</summary>
+[Trait(Areas.Trait, Areas.Rotation)]
 public partial class RotationCalendarEdgeTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

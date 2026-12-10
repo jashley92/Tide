@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Owner decisions on comments and Our stack, against the services: a comment edit from an older copy is refused
 /// and says who changed it, and a product's history names every article to the team edition's readers.</summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class CommentsAndStackDecisionServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -94,6 +95,7 @@ public class CommentsAndStackDecisionServiceTests : IDisposable
 
 /// <summary>The same decisions on the pages: a refused comment save, the discard question, focus after an edit closes,
 /// and Our stack following a colleague's change.</summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class CommentsAndStackDecisionPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Colleague = new("dev:decisions-robin", "Robin", "Analyst", "Admin");

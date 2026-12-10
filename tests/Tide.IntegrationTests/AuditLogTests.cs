@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Administration › System › Audit log: the whole log, filtered and paged, for administrators only, with secrets
 /// masked and the records named in a few queries a page.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class AuditLogServiceTests : IDisposable
 {
     private TestDb _db = new();
@@ -351,6 +352,7 @@ public class AuditLogServiceTests : IDisposable
 }
 
 /// <summary>The Audit log page: drawn for an administrator, with its filters from the address, and its export.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class AuditLogPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

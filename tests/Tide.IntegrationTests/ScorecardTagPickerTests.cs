@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// category names, and the full list folded under "Browse all tags"; read-only, the chips alone. In the article editor
 /// it marks the article unsaved and saves through the editor's own save.
 /// </summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class ScorecardTagPickerTests(TideApp app) : IClassFixture<TideApp>
 {
     private static ScorecardCategory Cat(string name, params string[] tags) =>
