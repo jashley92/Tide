@@ -329,7 +329,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             .Select(s => new BriefSend
             {
                 Id = s.Id, BriefDate = s.BriefDate, Edition = s.Edition, Subject = s.Subject, Marking = s.Marking, Status = s.Status,
-                SentAtUtc = s.SentAtUtc, OutcomeAtUtc = s.OutcomeAtUtc,
+                SentAtUtc = s.SentAtUtc, OutcomeAtUtc = s.OutcomeAtUtc, FlashArticleId = s.FlashArticleId,
             })
             .ToListAsync(ct);
     }
@@ -423,7 +423,12 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         dueDate = a.DueDate, url = Link($"actions/{a.Number}"), marking = a.Tlp is { } tlp ? Tlp.Label(tlp) : null,
     };
 
-    private static object Sent(BriefSend s) => new { briefDate = s.BriefDate, edition = s.Edition.ToString(), s.Subject, marking = Tlp.Label(s.Marking), sentAtUtc = s.SentAtUtc };
+    // flash: a flash of one article (ADR 0032), named by articleId; null for a brief.
+    private static object Sent(BriefSend s) => new
+    {
+        briefDate = s.BriefDate, edition = s.Edition.ToString(), s.Subject, marking = Tlp.Label(s.Marking), sentAtUtc = s.SentAtUtc,
+        flash = s.IsFlash, articleId = s.FlashArticleId,
+    };
 
     private string Link(string path) => app.Value.BaseUrl.TrimEnd('/') + "/" + path;
 

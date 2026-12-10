@@ -238,8 +238,10 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
             return split.Select(p => (IReadOnlyList<Guid>)p.OrderBy(id => countedOn[id]).ToList()).ToList();
         }
 
-        // Articles sent as a flash (ADR 0032), in the period they count in (the flash's, as it's almost always their first
-        // send), so how often the team warned out of cycle shows with its own label. The list's "Sent as a flash" matches.
+        // Articles sent as a flash (ADR 0032), so how often the team warned out of cycle shows with its own label. Each is in
+        // the period every article line counts it in, its first send's: the flash's when it went first (almost always),
+        // otherwise its first brief's, so the line stays a part of "Articles" and opens to what it counted. The list's
+        // "Sent as a flash" matches.
         // Read from the flashes themselves (few, indexed by article) rather than running the counted query again.
         var flashed = (await ArticleDates.SentFlashes(db).Select(s => s.FlashArticleId!.Value).Distinct().ToListAsync(ct))
             .Where(countedOn.ContainsKey).ToList();

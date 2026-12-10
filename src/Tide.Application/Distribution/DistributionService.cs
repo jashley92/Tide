@@ -56,7 +56,8 @@ public sealed partial class DistributionService(
     PublishedContentCache published,
     IOptionsMonitor<DistributionOptions> options,
     IMeetingsInProgress? meetings = null,
-    BriefService? briefs = null)
+    BriefService? briefs = null,
+    Microsoft.Extensions.Logging.ILogger<DistributionService>? log = null)
 {
     /// <summary>The longest reason a brief finished as not sent can give.</summary>
     public const int NotSentReasonMax = 500;
@@ -589,7 +590,7 @@ public sealed partial class DistributionService(
         {
             // A flash finishes no brief. Marked sent, its article goes on the next brief as a flash the relay took does.
             await db.SaveChangesAsync(ct);
-            if (went) await CarryFlashedAsync(flashed, ct);
+            if (went) await CarryFlashedAsync(flashed);
             return send;
         }
         var brief = await WithArticles(db).FirstAsync(b => b.Id == send.BriefId, ct);

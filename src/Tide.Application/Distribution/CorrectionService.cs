@@ -29,9 +29,10 @@ public sealed record CorrectableSection(int Number, string Headline, Guid? Artic
 public sealed record BriefArticleChoice(Guid Id, string Title);
 
 /// <summary>What a correction of a send starts from: the send, its articles as they went, the brief's articles now, and
-/// the latest correction of it that went (or may have).</summary>
+/// the latest correction of it that went (or may have). For a company-wide flash, <see cref="AlsoPublishedOn"/> are the days
+/// whose company-wide edition carried the article and is still published: a slip of the flash leaves those up.</summary>
 public sealed record CorrectionStart(BriefSend Send, IReadOnlyList<CorrectableSection> Sections, IReadOnlyList<BriefArticleChoice> BriefArticles,
-    BriefCorrection? Last);
+    BriefCorrection? Last, IReadOnlyList<DateOnly>? AlsoPublishedOn = null);
 
 /// <summary>
 /// What a correction will do, shown in its confirm step and handed back with the send, as <see cref="SendPlan"/> is: the
@@ -81,9 +82,16 @@ public sealed class CorrectionService(
         var sections = SentSections.Parse(send.WebHtml)
             .Select(s => new CorrectableSection(s.Number, s.Headline, s.ArticleId ?? ByHeadline(articles, s.Headline))).ToList();
         var last = await LastAsync(db, sendId, ct);
+        // A slip of a flash withdraws that article's flashes only (ADR 0032): an edition that carried the article stays up.
+        List<DateOnly>? alsoPublished = null;
+        if (send is { FlashArticleId: { } flashed, Edition: Edition.Public })
+            alsoPublished = (await DistributionService.Published(db)
+                    .Where(s => s.FlashArticleId == null && db.BriefItems.Any(i => i.BriefId == s.BriefId && i.ArticleId == flashed))
+                    .Select(s => s.BriefDate).Distinct().ToListAsync(ct))
+                .Order().ToList();
         send.EmailHtml = null;
         send.WebHtml = null;
-        return new CorrectionStart(send, sections, articles, last);
+        return new CorrectionStart(send, sections, articles, last, alsoPublished);
     }
 
     /// <summary>What sending the correction <paramref name="request"/> asks for would do.</summary>
@@ -131,9 +139,13 @@ public sealed class CorrectionService(
         // EP-80: a correction's "Now:" lines are the article's words as they are now, so when review is required one that
         // adds any waits for the article's approval as the edition's send would. A slip carries no words (and it's how what
         // slipped is withdrawn, so it's never held); an article unchanged, only cut down, or gone from the edition adds none.
+        // A flash's article is rarely on its day's brief, so its review is the article's own, as the flash's readiness is.
         if (!request.IsTlpSlip)
-            await Reviews.ReviewService.RequireApprovedAsync(db, send.BriefDate,
-                diffs.Where(d => d.Lines.Any(l => l.Kind == DiffKind.Added)).Select(d => d.ArticleId).ToHashSet(), "this correction goes", ct);
+        {
+            var adding = diffs.Where(d => d.Lines.Any(l => l.Kind == DiffKind.Added)).Select(d => d.ArticleId).ToHashSet();
+            if (send.IsFlash) await Reviews.ReviewService.RequireApprovedOfAsync(db, adding, "this correction goes", ct);
+            else await Reviews.ReviewService.RequireApprovedAsync(db, send.BriefDate, adding, "this correction goes", ct);
+        }
 
         var shown = cut.Articles.Where(a => !request.IsTlpSlip && picked.Any(p => p.ArticleId == a.Article.Id)).Select(a => a.Marking);
         var marking = shown.Append(send.Marking).Append(note is null ? TlpLevel.Clear : request.NoteTlp).Max();
@@ -144,7 +156,8 @@ public sealed class CorrectionService(
         var rendered = CorrectionRenderer.Render(content);
         var subject = CorrectionRenderer.Subject(send.Subject, send.Marking, marking);
         var recipients = EmailCopyRules.Split(send.Recipients);
-        var list = await settings.GetRecipientsAsync(send.Edition, ct);
+        // A flash went to the edition's list and its urgent list, so who's "no longer on the list" is counted against both.
+        var list = send.IsFlash ? (await settings.GetFlashRecipientsAsync(send.Edition, ct)).All : await settings.GetRecipientsAsync(send.Edition, ct);
         var had = recipients.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var now = list.ToHashSet(StringComparer.OrdinalIgnoreCase);
         var last = await LastAsync(db, send.Id, ct);
@@ -274,11 +287,17 @@ public sealed class CorrectionService(
         // Freeze first. One correction of a send at a time: refused while another is with the relay, and the brief's edit
         // version moves in the same save, so of two writers confirming at once only the first freezes.
         var retry = false;
-        await using (var db = await dbs.CreateAsync(ct))
+        // A flash's has no brief to serialize on: it's checked and frozen one at a time instead, and refused if a correction
+        // of it went since the confirmation (ADR 0032).
+        var flash = send.BriefId is null;
+        if (flash) await DistributionService.Flashing.WaitAsync(ct);
+        try
         {
-            // A flash's has no brief to serialize on: the in-flight check alone holds a second one back (ADR 0032).
-            var brief = send.BriefId is null ? null
+            await using var db = await dbs.CreateAsync(ct);
+            var brief = flash ? null
                 : await db.Briefs.FirstOrDefaultAsync(b => b.Id == send.BriefId, ct) ?? throw new KeyNotFoundException("That brief no longer exists.");
+            if (flash && (await LastAsync(db, send.Id, ct))?.SentAtUtc != confirmed.LastSentAtUtc)
+                throw new InvalidOperationException("Someone else sent a correction of this flash as you confirmed. Check its log, then confirm again if it still needs to go.");
             var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
             var sending = await db.BriefCorrections.AsNoTracking()
                 .Where(c => c.CorrectsSendId == send.Id && c.Status == SendStatus.Sending)
@@ -294,6 +313,10 @@ public sealed class CorrectionService(
             {
                 throw new InvalidOperationException("Someone else sent a correction or changed the brief as you confirmed. Check the send log, then confirm again if it still needs to go.");
             }
+        }
+        finally
+        {
+            if (flash) DistributionService.Flashing.Release();
         }
         // Frozen, a slip has withdrawn the send, whatever becomes of its email: its words stop matching the filter.
         if (!retry && row.IsTlpSlip) published.Remove(send.Id);

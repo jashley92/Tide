@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
@@ -86,14 +87,7 @@ public sealed partial class DistributionService
         var (recipients, urgent) = await settings.GetFlashRecipientsAsync(cut.Edition, ct);
         BriefSend? last;
         await using (var db = await dbs.CreateAsync(ct))
-        {
-            var sent = await db.BriefSends.AsNoTracking()
-                .Where(s => s.FlashArticleId == articleId && s.Edition == cut.Edition && !s.IsTest && s.Status != SendStatus.Failed)
-                .Select(s => new BriefSend { SentAtUtc = s.SentAtUtc, SentByName = s.SentByName, Status = s.Status })
-                .ToListAsync(ct);
-            foreach (var s in sent) s.Status = SendOutcome.Seen(s.Status, s.SentAtUtc);
-            last = sent.Where(s => s.Status != SendStatus.Sending).MaxBy(s => s.SentAtUtc);
-        }
+            last = (await FlashesOfAsync(db, articleId, cut.Edition, ct)).Where(s => s.Status != SendStatus.Sending).MaxBy(s => s.SentAtUtc);
         if (cut.Articles.Count == 0)
             return new FlashPlan(articleId, cut.Edition, false, TlpLevel.Clear, recipients, urgent, 0, 0, "", email.Enabled, "",
                 last?.SentAtUtc, last?.SentByName, last?.Status == SendStatus.Unknown);
@@ -101,6 +95,24 @@ public sealed partial class DistributionService
         return new FlashPlan(articleId, cut.Edition, true, cut.Marking, recipients, urgent, rendered.Images.Count, cut.Articles[0].WithheldParts,
             rendered.Subject, email.Enabled, fingerprint, last?.SentAtUtc, last?.SentByName, last?.Status == SendStatus.Unknown);
     }
+
+    // The real flashes of the article's edition that went or may have (one left "sending" past the in-flight time is
+    // Unknown; one still "sending" is with the relay now). DateTimeOffset doesn't order on SQLite, so callers pick here.
+    private static async Task<List<BriefSend>> FlashesOfAsync(IAppDbContext db, Guid articleId, Edition edition, CancellationToken ct)
+    {
+        var sent = await db.BriefSends.AsNoTracking()
+            .Where(s => s.FlashArticleId == articleId && s.Edition == edition && !s.IsTest && s.Status != SendStatus.Failed)
+            .Select(s => new BriefSend { SentAtUtc = s.SentAtUtc, SentByName = s.SentByName, Status = s.Status })
+            .ToListAsync(ct);
+        foreach (var s in sent) s.Status = SendOutcome.Seen(s.Status, s.SentAtUtc);
+        return sent;
+    }
+
+    // A flash, or a correction of one, checks what's with the relay and what went since the confirmation, then freezes;
+    // run one at a time, two confirmations of the same flash can't both pass the check. A flash has no brief whose edit
+    // version could serialize them, and the article's isn't moved (its editor would take that as an edit). (TIDE runs as
+    // one process: ADR 0001.)
+    internal static readonly SemaphoreSlim Flashing = new(1, 1);
 
     /// <summary>
     /// Sends the article as a flash of one edition, as confirmed in <paramref name="confirmed"/>, to the edition's list and
@@ -137,19 +149,18 @@ public sealed partial class DistributionService
         send.EmailHtml = rendered.EmailHtml;
         send.WebHtml = rendered.WebHtml;
 
-        // Freeze first. One flash of an article's edition at a time: refused while another is with the relay. A flash has
-        // no brief whose edit version could serialize two confirmations, and the article's isn't moved (its editor would
-        // take that as an edit), so two analysts confirming in the same instant could both send; the log shows both.
+        // Freeze first. One flash of an article's edition at a time: refused while another is with the relay, or if one
+        // went since the confirmation (two analysts confirming in the same instant).
         var written = new List<Guid>();
-        await using (var db = await dbs.CreateAsync(ct))
+        await Flashing.WaitAsync(ct);
+        try
         {
-            var since = DateTimeOffset.UtcNow - SendOutcome.InFlight;
-            var sending = await db.BriefSends.AsNoTracking()
-                .Where(s => s.FlashArticleId == confirmed.ArticleId && s.Edition == confirmed.Edition && !s.IsTest && s.Status == SendStatus.Sending)
-                .Select(s => new { s.SentAtUtc, s.SentByName })
-                .ToListAsync(ct);
-            if (sending.FirstOrDefault(s => s.SentAtUtc > since) is { } other)
+            await using var db = await dbs.CreateAsync(ct);
+            var flashes = await FlashesOfAsync(db, confirmed.ArticleId, confirmed.Edition, ct);
+            if (flashes.FirstOrDefault(s => s.Status == SendStatus.Sending) is { } other)
                 throw new InvalidOperationException($"{other.SentByName} is flashing this article to this edition now. Wait for it to finish, then check the log.");
+            if (flashes.MaxBy(s => s.SentAtUtc)?.SentAtUtc != confirmed.LastSentAtUtc)
+                throw new InvalidOperationException("Someone flashed this article to this edition as you confirmed. Check the log, then confirm again if it still needs to go.");
             try
             {
                 await FreezeImagesAsync(db, send, rendered, files, written, ct);
@@ -162,13 +173,18 @@ public sealed partial class DistributionService
                 throw;
             }
         }
+        finally
+        {
+            Flashing.Release();
+        }
 
         var (status, error) = await SendOutcome.DeliverAsync(email, new OutgoingEmail(now.Recipients, rendered.Subject, rendered.EmailHtml,
             rendered.Text, Inline(rendered, files)));
         await SendOutcome.RecordAsync(() => RecordOutcomeAsync(send.Id, null, status, error));
         send.Status = status;
         send.Error = error;
-        return new FlashSent(send, status == SendStatus.Sent ? await CarryFlashedAsync(confirmed.ArticleId, ct) : null);
+        // The relay has it: what follows doesn't stop for the caller's token.
+        return new FlashSent(send, status == SendStatus.Sent ? await CarryFlashedAsync(confirmed.ArticleId) : null);
     }
 
     /// <summary>Every flash of the article (tests aren't made of flashes), newest first, without the frozen copies. Who each
@@ -220,28 +236,31 @@ public sealed partial class DistributionService
     // earliest from today on, or the next working day's, started if there's none. It happens here, once, and nothing
     // builds a brief again later, so an article the presenter takes off stays off. One already on a brief from today on
     // is left where it is. Null when it wasn't put on one (a brief that can't take it now; a person who can't build briefs).
-    private async Task<DateOnly?> CarryFlashedAsync(Guid articleId, CancellationToken ct)
+    private async Task<DateOnly?> CarryFlashedAsync(Guid articleId)
     {
         if (briefs is null || !user.Has(Permission.WriteArticles)) return null;
-        var today = clock.Today;
-        DateOnly target;
-        await using (var db = await dbs.CreateAsync(ct))
-        {
-            if (await db.BriefItems.AnyAsync(i => i.ArticleId == articleId && db.Briefs.Any(b => b.Id == i.BriefId && b.BriefDate >= today), ct))
-                return null;
-            var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.Status != BriefStatus.Sent)
-                .Select(b => b.BriefDate).ToListAsync(ct);
-            target = dates.Count > 0 ? dates.Min() : clock.Days.Next(today);
-        }
+        var ct = CancellationToken.None;   // the flash went: putting it on a brief isn't cancelled with the request
         try
         {
+            var today = clock.Today;
+            DateOnly target;
+            await using (var db = await dbs.CreateAsync(ct))
+            {
+                if (await db.BriefItems.AnyAsync(i => i.ArticleId == articleId && db.Briefs.Any(b => b.Id == i.BriefId && b.BriefDate >= today), ct))
+                    return null;
+                var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.Status != BriefStatus.Sent)
+                    .Select(b => b.BriefDate).ToListAsync(ct);
+                target = dates.Count > 0 ? dates.Min() : clock.Days.Next(today);
+            }
             var brief = await briefs.GetOrStartAsync(target, ct);
             await briefs.AddArticleAsync(brief.Id, articleId, ct: ct);
             return target;
         }
-        // The flash went: a brief that can't take the article now doesn't undo that. The analyst adds it by hand.
-        catch (Exception e) when (e is InvalidOperationException or ArgumentException or KeyNotFoundException or ForbiddenException)
+        // The flash went: nothing that goes wrong putting it on a brief (one that can't take the article now, a save that
+        // lost a race) undoes that or may read as a refusal. The analyst adds it by hand.
+        catch (Exception e) when (e is not OperationCanceledException)
         {
+            log?.LogWarning(e, "Flashed article {ArticleId} wasn't put on the next brief.", articleId);
             return null;
         }
     }

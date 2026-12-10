@@ -457,7 +457,8 @@ flowchart LR
   "Flash to N". An edition the article is above shows "Nothing in this edition" and has no tick.
 - **The send** (`SendFlashAsync`) re-runs the readiness checks, refuses an edition the article is above, compares the
   plan with the one confirmed (fingerprint, marking, images, recipients, last flash) and refuses one that changed,
-  refuses while another flash of the article's edition is with the relay, then freezes, emails and records the outcome
+  refuses while another flash of the article's edition is with the relay or if one went since the confirmation (one
+  flash is checked and frozen at a time, so two confirmations in the same instant send once), then freezes, emails and records the outcome
   as a brief's send does. The row is a `BriefSend` with `FlashArticleId` set and no `BriefId`: it finishes no brief,
   isn't in the brief's send log and isn't the day's edition.
 - **Recipients** are the edition's list and its urgent list (`Distribution:TeamUrgentRecipients`,
@@ -472,7 +473,9 @@ flowchart LR
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
   went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.
 - **Corrections** of a flash work as a brief's: diffed against the flash as sent, cut at the lower ceiling, to its
-  recipients. A TLP slip of a flash withdraws that article's flashes of the day before it; a slip of the day's edition
+  recipients. One that adds words waits for the article's own review when review is required (the flash's article is
+  rarely on its day's brief). The slip form warns when the article also went out in a company-wide edition that a slip
+  of the flash leaves published. A TLP slip of a flash withdraws that article's flashes of the day before it; a slip of the day's edition
   withdraws every company-wide send of the day before it, flashes included.
 - **Trends** counts an article once, on the earlier of its first brief and its first flash, and a "Sent as a flash"
   line counts flashed articles (the article list's assessment "Sent as a flash" lists them).
@@ -480,7 +483,7 @@ flowchart LR
 ## The brief.sent webhook
 
 An administrator's webhook subscribed to `brief.sent` is posted each real send the relay took, including one settled as
-sent later (posted as of when it was marked). The webhook job stops its watermark short of a send still `Sending`, so it
+sent later (posted as of when it was marked). A flash is posted too, with `flash` true and its `articleId`. The webhook job stops its watermark short of a send still `Sending`, so it
 posts it once it's Sent. A send the relay took after the point a run reads up to (it took a few seconds) is posted by
 the next run, as of when it was marked, and not by both. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md).
 

@@ -371,6 +371,7 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | A group all zeros but one value missing | Keeps its slide: the gap is something the room should see. |
 | An article first briefed in one month and again in the next | Counts once, in the first. |
 | An article flashed on Aug 31 and on the brief of Sep 1 | Counts once, in August. |
+| An article on the brief of Aug 28, then flashed on Sep 2 | Counts once, in August, on "Sent as a flash" too: every article line counts an article in its first send's period. |
 | A trend line's article later deleted | It drops out of the counts; Trends reads live data. |
 
 ## Where it lives in code

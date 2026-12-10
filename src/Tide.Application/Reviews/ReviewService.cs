@@ -261,7 +261,18 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     internal static async Task RequireApprovedAsync(IAppDbContext db, DateOnly day, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
     {
         if (articles.Count == 0) return;
-        var required = (await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList();
+        Refuse((await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList(), before);
+    }
+
+    /// <summary>As <see cref="RequireApprovedAsync"/>, for articles on no particular brief (a flash's): their own review.</summary>
+    internal static async Task RequireApprovedOfAsync(IAppDbContext db, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
+    {
+        if (articles.Count == 0) return;
+        Refuse((await GapsOfAsync(db, articles.ToList(), ct)).Where(g => g.Required).ToList(), before);
+    }
+
+    private static void Refuse(IReadOnlyList<ReviewGap> required, string before)
+    {
         if (required.Count > 0)
             throw new InvalidOperationException($"Review is required before {before}: " + string.Join("; ", required.Select(g => $"“{g.Title}” ({g.Why})")) + ".");
     }

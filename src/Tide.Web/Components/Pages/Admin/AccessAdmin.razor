@@ -221,13 +221,14 @@
         _loaded = Shown();
         _loadedCeilings = (_public, _team);
         _loadedRecipients = (_teamRecipients, _publicRecipients);
+        _loadedUrgent = (_teamUrgent, _publicUrgent);
         await Load();
     }
 
     // The ceilings and recipient lists as the page showed them when it loaded (or last saved them): as with _loaded, only
     // what was changed here is saved, and one someone else has changed since is refused rather than put back.
     private (TlpLevel Public, TlpLevel Team) _loadedCeilings;
-    private (string? Team, string? Public) _loadedRecipients;
+    private (string? Team, string? Public) _loadedRecipients, _loadedUrgent;
 
     private bool _requireSharePoint;
 
@@ -308,15 +309,15 @@
     /// <summary>The urgent boxes, as a test types into them.</summary>
     internal (string? Team, string? Public) Urgent { get => (_teamUrgent, _publicUrgent); set => (_teamUrgent, _publicUrgent) = value; }
 
-    // Each edition's urgent list, the team's first; an address outside the organization is asked about, then both go again
-    // confirmed (the team's, saved already, unchanged).
+    // Both urgent lists, both or neither, as the recipient lists are saved; an address outside the organization is asked
+    // about first.
     internal async Task SaveUrgent(bool confirmOutside = false)
     {
         var ask = await RunAsking(async () =>
         {
-            await Distribution.SaveUrgentRecipientsAsync(Edition.Team, _teamUrgent, confirmOutside);
-            await Distribution.SaveUrgentRecipientsAsync(Edition.Public, _publicUrgent, confirmOutside);
+            await Distribution.SaveUrgentRecipientsAsync(_teamUrgent, _publicUrgent, confirmOutside, loaded: _loadedUrgent);
             await LoadUrgent();
+            _loadedUrgent = (_teamUrgent, _publicUrgent);
             Toasts.Show("Urgent recipients saved.");
         });
         if (await _confirm.AskOutside(ask, "Send flashes outside your organization?")) await SaveUrgent(true);

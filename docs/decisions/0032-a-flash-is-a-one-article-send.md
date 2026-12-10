@@ -49,7 +49,8 @@ should raise.
 - One migration on each provider: `BriefSends.BriefId` and `BriefCorrections.BriefId` become nullable, and
   `BriefSends` gains `FlashArticleId` (indexed, no foreign key, so deleting an article leaves its frozen sends) and
   `FlashReason`.
-- Webhooks post `brief.sent` for a flash as for any send; telling them apart is left for a later change.
+- Webhooks post `brief.sent` for a flash as for any send, with `flash` true and the article's id.
 - Timeliness is unchanged: it measures briefs.
-- Two analysts confirming the same flash in the same instant could both send it: a flash has no brief whose edit
-  version would serialize them. The log shows both.
+- A flash has no brief whose edit version would serialize two confirmations of it, so flashes and their corrections
+  are checked and frozen one at a time in the process (ADR 0001): of two analysts confirming the same flash in the same
+  instant, only the first sends it.

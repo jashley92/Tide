@@ -188,24 +188,28 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     /// unless <paramref name="confirmOutside"/>. An empty list means the edition's flashes go to its own list alone.</summary>
     public async Task SaveUrgentRecipientsAsync(Edition edition, string? addresses, bool confirmOutside = false, CancellationToken ct = default)
     {
-        if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change who a flash is sent to.");
+        RequireUrgentAdmin();
         var value = CheckedRecipients(addresses);
+        if (!confirmOutside) await CheckOutsideAsync([(edition, value)], ct, urgent: true);
         await using var db = await dbs.CreateAsync(ct);
-        if (!confirmOutside)
-        {
-            var had = await RecipientsIn(db, edition, ct, urgent: true);
-            var added = Split(value).Except(had, StringComparer.OrdinalIgnoreCase).ToList();
-            if (added.Count > 0)
-            {
-                var (pub, team) = await CeilingsIn(db, ct);
-                var max = Tlp.Label(edition == Edition.Public ? pub : team);
-                var inside = boundary.CurrentOrUnknown();
-                inside.Check(inside.Outside(added).Select(a => ((string?)a,
-                    $"The {(edition == Edition.Public ? "company-wide" : "team")} edition's flashes go there with everything marked up to {max}.")), confirmed: false);
-            }
-        }
         await Upsert(db, ListOf(edition, urgent: true).Key, value, ct);
         await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>Saves both editions' urgent lists, both or neither, as their own lists are
+    /// saved: each checked before either is saved, and with <paramref name="loaded"/> (the lists as the
+    /// page showed them) only a list changed here is saved, and one someone else has changed since is refused
+    /// (<see cref="Articles.StaleEditException"/>).</summary>
+    public async Task SaveUrgentRecipientsAsync(string? teamAddresses, string? publicAddresses, bool confirmOutside = false,
+        (string? Team, string? Public)? loaded = null, CancellationToken ct = default)
+    {
+        RequireUrgentAdmin();
+        await SaveListsAsync(teamAddresses, publicAddresses, confirmOutside, loaded, urgent: true, ct);
+    }
+
+    private void RequireUrgentAdmin()
+    {
+        if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change who a flash is sent to.");
     }
 
     /// <summary>Saves an edition's recipient list (addresses separated by commas, semicolons or lines). Every address must
@@ -231,21 +235,28 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         (string? Team, string? Public)? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change who the brief is sent to.");
-        List<(Edition Edition, string Key, string Value, string? Was)> lists =
+        await SaveListsAsync(teamAddresses, publicAddresses, confirmOutside, loaded, urgent: false, ct);
+    }
+
+    // Both editions' lists (or both urgent lists), both or neither, as SaveRecipientsAsync says.
+    private async Task SaveListsAsync(string? teamAddresses, string? publicAddresses, bool confirmOutside,
+        (string? Team, string? Public)? loaded, bool urgent, CancellationToken ct)
+    {
+        List<(Edition Edition, string Value, string? Was)> lists =
         [
-            (Edition.Team, TeamRecipientsKey, CheckedRecipients(teamAddresses), loaded?.Team),
-            (Edition.Public, PublicRecipientsKey, CheckedRecipients(publicAddresses), loaded?.Public),
+            (Edition.Team, CheckedRecipients(teamAddresses), loaded?.Team),
+            (Edition.Public, CheckedRecipients(publicAddresses), loaded?.Public),
         ];
         if (loaded is not null) lists.RemoveAll(l => l.Value == Stored(l.Was));
         if (lists.Count == 0) return;
-        if (!confirmOutside) await CheckOutsideAsync(lists.Select(l => (l.Edition, l.Value)).ToList(), ct);
+        if (!confirmOutside) await CheckOutsideAsync(lists.Select(l => (l.Edition, l.Value)).ToList(), ct, urgent);
         await Serialized(async db =>
         {
-            foreach (var (edition, key, value, was) in lists)
+            foreach (var (edition, value, was) in lists)
             {
-                var now = string.Join("; ", await RecipientsIn(db, edition, ct));
+                var now = string.Join("; ", await RecipientsIn(db, edition, ct, urgent));
                 if (loaded is not null && StaleMerge.Conflicts(Stored(was), value, now)) throw Stale();
-                await Upsert(db, key, value, ct);
+                await Upsert(db, ListOf(edition, urgent).Key, value, ct);
             }
         }, ct);
     }
@@ -256,18 +267,22 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     // An edition goes to everyone on its list with all it carries: the team edition up to its ceiling (AMBER by default),
     // so an address outside the organization is one more way for it to leave. Each one the list didn't already have is
     // confirmed, naming it and what the edition carries; both lists' at once, so confirming one never passes the other's.
-    private async Task CheckOutsideAsync(IReadOnlyList<(Edition Edition, string Value)> lists, CancellationToken ct)
+    // An urgent list gets the edition's flashes, cut at the same ceiling, so it's confirmed the same way.
+    private async Task CheckOutsideAsync(IReadOnlyList<(Edition Edition, string Value)> lists, CancellationToken ct, bool urgent = false)
     {
         var inside = boundary.CurrentOrUnknown();
         var added = new List<(Edition Edition, string Address)>();
-        foreach (var (edition, value) in lists)
-        {
-            var had = await GetRecipientsAsync(edition, ct);
-            added.AddRange(inside.Outside(Split(value).Except(had, StringComparer.OrdinalIgnoreCase)).Select(a => (edition, a)));
-        }
+        await using (var db = await dbs.CreateAsync(ct))
+            foreach (var (edition, value) in lists)
+            {
+                var had = await RecipientsIn(db, edition, ct, urgent);
+                added.AddRange(inside.Outside(Split(value).Except(had, StringComparer.OrdinalIgnoreCase)).Select(a => (edition, a)));
+            }
         if (added.Count == 0) return;
         var (pub, team) = await ReadAsync(ct);
-        inside.Check(added.Select(a => ((string?)a.Address, GoesThere(a.Edition, a.Edition == Edition.Public ? pub : team))), confirmed: false);
+        inside.Check(added.Select(a => ((string?)a.Address, urgent
+            ? $"The {(a.Edition == Edition.Public ? "company-wide" : "team")} edition's flashes go there with everything marked up to {Tlp.Label(a.Edition == Edition.Public ? pub : team)}."
+            : GoesThere(a.Edition, a.Edition == Edition.Public ? pub : team))), confirmed: false);
     }
 
     // An address outside was confirmed at the marking its edition carried then: a ceiling raised (a null one isn't being

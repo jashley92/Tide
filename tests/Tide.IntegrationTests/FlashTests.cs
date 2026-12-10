@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Tide.Application.Api;
 using Tide.Application.Articles;
 using Tide.Application.Distribution;
 using Tide.Application.Files;
@@ -7,6 +8,7 @@ using Tide.Application.Reviews;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.TestSupport;
 
 namespace Tide.IntegrationTests;
 
@@ -463,5 +465,117 @@ public class FlashTests : IDisposable
         _db.User.Roles = new HashSet<AppRole> { AppRole.Reader };
 
         (await _db.Screenshots().OpenAsync(image.FileId)).Should().NotBeNull();
+    }
+
+    // --- review fixes -----------------------------------------------------------------------------------------------
+
+    [Fact]
+    public async Task TwoConfirmationsOfTheSameFlash_AtOnce_SendItOnce()
+    {
+        using var db = new TestDb(connectionPerContext: true);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        var id = await db.Articles().CreateAsync("Edge VPN zero-day exploited", "Vendor");
+        var form = ArticleForm.From((await db.Articles().GetAsync(id))!);
+        form.Bluf = "Patch the edge VPN now.";
+        form.Bullets = [new() { Text = "public bullet" }];
+        await db.Articles().SaveAsync(form);
+        await db.Articles().SetStatusAsync(id, ArticleStatus.Ready);
+        var plan = await db.Distribution().FlashPlanAsync(id, Edition.Team);
+
+        async Task<Exception?> Try()
+        {
+            try { await db.Distribution().SendFlashAsync(plan, Reason); return null; }
+            catch (InvalidOperationException e) { return e; }
+        }
+        var results = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(Try)));
+
+        results.Count(r => r is null).Should().Be(1, "of confirmations made at once, only the first sends");
+        db.Email.Sent.Should().ContainSingle();
+        await using var ctx = db.Context();
+        (await ctx.BriefSends.CountAsync(s => s.FlashArticleId == id)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ACorrectionOfAFlash_ThatAddsWords_WaitsForTheArticlesRequiredReview()
+    {
+        var id = await ReadyArticle();
+        var flash = (await Flash(id, Edition.Team)).Send;
+        var form = ArticleForm.From((await _db.Articles().GetAsync(id))!);
+        form.Bullets[0].Text = "public bullet, corrected";
+        await _db.Articles().SaveAsync(form);
+        await new ReviewService(_db, _db.User, _db.Rotation(), _db.Clock, TimeProvider.System).SaveRuleAsync(ReviewRule.AmberOrThreats);
+
+        var act = () => _db.Corrections().PlanAsync(new CorrectionRequest(flash.Id, false, [new CorrectedSection(1, id)], "The first bullet was wrong."));
+
+        await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("Review is required*",
+            "the flash's article isn't on its day's brief, so its own review is what's checked");
+        (await _db.Corrections().PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null)))
+            .Recipients.Should().NotBeEmpty("a slip adds no words, so it's never held");
+    }
+
+    [Fact]
+    public async Task ACorrectionOfAFlash_CountsWhoIsOffTheList_AgainstTheUrgentListToo()
+    {
+        var id = await ReadyArticle();
+        await _db.Settings().SaveUrgentRecipientsAsync(Edition.Public, "oncall@example.org");
+        var flash = (await Flash(id, Edition.Public)).Send;
+        var form = ArticleForm.From((await _db.Articles().GetAsync(id))!);
+        form.Bullets[0].Text = "public bullet, corrected";
+        await _db.Articles().SaveAsync(form);
+
+        var plan = await _db.Corrections().PlanAsync(new CorrectionRequest(flash.Id, false, [new CorrectedSection(1, id)], "The first bullet was wrong."));
+
+        (plan.NewOnList, plan.OffList).Should().Be((0, 0), "the on-call address is still on the urgent list");
+    }
+
+    [Fact]
+    public async Task BothUrgentLists_AreSavedOrNeither_AndOneChangedByAnotherAdministratorIsntPutBack()
+    {
+        var settings = _db.Settings();
+        var bad = () => settings.SaveUrgentRecipientsAsync("oncall@example.org", "not an address");
+        await bad.Should().ThrowAsync<ArgumentException>();
+        (await settings.GetUrgentRecipientsAsync(Edition.Team)).Should().BeEmpty("a bad company-wide list leaves the team's unsaved too");
+
+        await settings.SaveUrgentRecipientsAsync("oncall@example.org", "leads@example.org", loaded: ("", ""));
+        await settings.SaveUrgentRecipientsAsync(Edition.Team, "pager@example.org");   // another administrator, meanwhile
+        var stale = () => settings.SaveUrgentRecipientsAsync("soc@example.org", "leads@example.org", loaded: ("oncall@example.org", "leads@example.org"));
+
+        await stale.Should().ThrowAsync<StaleEditException>();
+        (await settings.GetUrgentRecipientsAsync(Edition.Team)).Should().Equal("pager@example.org");
+        await settings.SaveUrgentRecipientsAsync("oncall@example.org", "everyone-leads@example.org", loaded: ("oncall@example.org", "leads@example.org"));
+        (await settings.GetUrgentRecipientsAsync(Edition.Team)).Should().Equal(["pager@example.org"], "only the list changed here is saved");
+        (await settings.GetUrgentRecipientsAsync(Edition.Public)).Should().Equal("everyone-leads@example.org");
+    }
+
+    [Fact]
+    public async Task TheSlipOfAFlash_NamesTheCompanyWideEditionsThatCarriedTheArticle_AndStayPublished()
+    {
+        var day = _db.SendDay;
+        var id = await ReadyArticle();
+        var brief = await _db.Briefs().GetOrStartAsync(day);
+        await _db.Briefs().AddArticleAsync(brief.Id, id);
+        await _db.Briefs().MarkPresentedAsync(brief.Id);
+        var svc = _db.Distribution();
+        await svc.SendAsync(await svc.PlanAsync(day, Edition.Public));
+        var flash = (await Flash(id, Edition.Public)).Send;
+        var team = (await Flash(id, Edition.Team)).Send;
+
+        (await _db.Corrections().StartAsync(flash.Id)).AlsoPublishedOn.Should().Equal(day);
+        (await _db.Corrections().StartAsync(team.Id)).AlsoPublishedOn.Should().BeNull("a team flash isn't published");
+    }
+
+    [Fact]
+    public async Task AFlash_IsPostedAsBriefSent_WithItsArticle()
+    {
+        await _db.Webhooks().AddAsync("https://hooks.example.org/tide", [WebhookService.BriefSent]);
+        var id = await ReadyArticle();
+        await Flash(id, Edition.Team);
+
+        await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(1))).DeliverDueAsync();
+
+        var data = System.Text.Json.JsonDocument.Parse(_db.Posts.Posted.Single().Body).RootElement.GetProperty("data");
+        data.GetProperty("flash").GetBoolean().Should().BeTrue();
+        data.GetProperty("articleId").GetGuid().Should().Be(id);
     }
 }
