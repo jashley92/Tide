@@ -543,12 +543,11 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     /// </summary>
     public async Task<bool> SetConfidenceAsync(Guid id, Guid editVersion, Guid briefId, Confidence confidence, CancellationToken ct = default)
     {
-        Confidences.Checked(confidence);
         await using var db = await dbs.CreateAsync(ct);
-        var a = await OnOpenBriefAsync(db, id, editVersion, briefId, ct);
+        var a = await OnOpenBriefAsync(db, id, editVersion, briefId, ct);   // the caller's permission first
         if (a.Confidence is not null) return false;
 
-        a.Confidence = confidence;
+        a.Confidence = Confidences.Checked(confidence);
         a.EditVersion = Guid.NewGuid();
         await SaveCheckedAsync(db, ct);
         return true;
