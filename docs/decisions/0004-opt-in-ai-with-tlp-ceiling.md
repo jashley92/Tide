@@ -125,8 +125,19 @@ llama.cpp's server, LM Studio), so drafting can use a model that never leaves ou
   when the base address names this machine, a private address only for a host the administrator lists in
   `Ai:Providers:Local:InternalHosts`, and plain `http` only to one of those. A base address that breaks the rule leaves
   the provider unconfigured, and Diagnostics says why.
-- **The same ceiling.** Nothing goes to the local model above `Ai:MaxTlp`, and RED never. Letting a model of our own
-  take more than the cloud is decided per provider below the global ceiling, never above it.
+- **A ceiling per provider, under the one ceiling (17.2).** `Ai:MaxTlp` stays the ceiling for everything, the copied
+  prompt included, and RED is never sent. Each provider may have its own `MaxTlp`, which only lowers it for that
+  provider (`AiOptions.Ceiling`). AMBER+STRICT goes only to a provider on our network: locality is the administrator's
+  statement (`Ai:Providers:Local:OnOurNetwork`), honoured only for a host that is this machine or listed as internal,
+  and Azure is never on it. `SuggestionPipeline` asks the preferred provider when its ceiling takes the draft's TLP,
+  otherwise another that can, and otherwise sends nothing and says to copy a prompt. So AMBER can go to our own GPU host
+  while only GREEN goes to the cloud, with `Ai:MaxTlp` AMBER and Azure's own ceiling GREEN.
+- **Said on every draft.** The editor says where a draft will go and went ("Sent to gpu01 (on our network) at AMBER"),
+  and the report and title line drafts say the same. Each `AiDraft` records the provider (`Local` or `AzureOpenAI`) and
+  the TLP sent. Its locality and the ceiling used aren't stored on it: they're read from the settings at the time, so a
+  later change of setting isn't reflected in old drafts.
+- **Not decided here.** Whether a model of our own should ever be sent more than `Ai:MaxTlp` allows the cloud. There's
+  no setting for it: a provider's ceiling never raises the global one.
 
 ## Consequences
 

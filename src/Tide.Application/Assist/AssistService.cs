@@ -15,12 +15,15 @@ namespace Tide.Application.Assist;
 /// <summary>
 /// Where drafting stands for an article: whether a provider is set, the TLP of what would be sent against the limit,
 /// how its page may be fetched, and whether our internal notes can go with it. <see cref="Blocked"/> says why nothing
-/// can be sent, when that's so.
+/// can be sent, when that's so. <see cref="Routes"/> are the providers set up, preferred first, each with its ceiling.
 /// </summary>
-public sealed record AssistStatus(bool ProviderReady, string? Provider, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch, string? SourceName,
-    bool SendsOurNotes, string? Blocked)
+public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Routes, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch,
+    string? SourceName, bool SendsOurNotes, string? Blocked)
 {
     public bool CanDraft => ProviderReady && Blocked is null;
+
+    /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
+    public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
 }
 
 /// <summary>The article's text from "Fetch the article", with where it came from ("fetched by TIDE: the page's article
@@ -32,10 +35,12 @@ public sealed record FetchedText(string? Text, string? Origin, string? Problem =
 public sealed record OtherSource(string Url, string Name, string? Text, string? Origin);
 
 /// <summary>A draft's checked suggestions, the stored draft they're counted against, what it was based on, the model that
-/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.</summary>
+/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
 public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string BasedOn, string Model = "", IReadOnlyList<string>? SourceNames = null)
 {
     public IReadOnlyList<string> SourceNames { get; init; } = SourceNames ?? [];
+    public string? SentTo { get; init; }
 }
 
 /// <summary>
@@ -186,7 +191,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     private static DraftResult Result(Recorded<Suggestions> r, DraftInput input) =>
-        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList());
+        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo };
 
     /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, int count = 1, CancellationToken ct = default)
@@ -208,7 +213,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
             : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
-        return new(pipeline.ProviderReady, pipeline.Provider, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
+        return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
             Tlp.Within(NotesTlp, o.MaxTlp), blocked);
     }
 

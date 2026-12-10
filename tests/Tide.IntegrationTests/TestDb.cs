@@ -180,6 +180,12 @@ public sealed class FakeAssistant : Tide.Application.Assist.IThreatIntelAssistan
     public string Provider { get; set; } = Tide.Application.Assist.AiOptions.AzureOpenAI;
     public string Model { get; set; } = "fake-model";
     public bool SearchesWeb { get; set; } = true;
+    public string Name { get; set; } = "Fake model";
+
+    /// <summary>On our network unless a test says otherwise, so its ceiling is <c>Ai:MaxTlp</c> alone, as before epic 17.</summary>
+    public bool OnOurNetwork { get; set; } = true;
+
+    public Tide.Domain.Enums.TlpLevel? MaxTlp { get; set; }
 
     /// <summary>The next answer's JSON; null answers with <see cref="Error"/>.</summary>
     public string? Json { get; set; } = "{}";

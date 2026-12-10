@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tide.Application.Assist;
+using Tide.Domain.Enums;
 using Tide.Infrastructure.Notifications;
 
 namespace Tide.Infrastructure.Assist;
@@ -65,6 +66,9 @@ public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
     public string Model => _options.CurrentValue.Providers.Local.Model.Trim();
     public bool Configured => _options.CurrentValue.LocalConfigured;
     public bool SearchesWeb => false;
+    public string Name => _options.CurrentValue.Providers.Local.Shown;
+    public bool OnOurNetwork => _options.CurrentValue.Providers.Local.Local;
+    public TlpLevel? MaxTlp => _options.CurrentValue.Providers.Local.MaxTlp;
 
     public async Task<AssistAnswer> AnswerAsync(AssistRequest request, CancellationToken ct = default)
     {

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tide.Application.Assist;
 using Tide.Application.Intake;
+using Tide.Domain.Enums;
 using Tide.Infrastructure.Notifications;
 
 namespace Tide.Infrastructure.Assist;
@@ -59,6 +60,9 @@ public sealed class AzureOpenAiAssistant : IThreatIntelAssistant, IDisposable
     public string Model => _options.CurrentValue.AzureDeployment;
     public bool Configured => _options.CurrentValue.AzureConfigured;
     public bool SearchesWeb => true;
+    public string Name => AiOptions.AzureName;
+    public bool OnOurNetwork => false;
+    public TlpLevel? MaxTlp => _options.CurrentValue.Providers.Azure.MaxTlp;
 
     public async Task<AssistAnswer> AnswerAsync(AssistRequest request, CancellationToken ct = default)
     {

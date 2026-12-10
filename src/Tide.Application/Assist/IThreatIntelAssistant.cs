@@ -13,6 +13,9 @@ public sealed class AiOptions
     public const string AzureOpenAI = "AzureOpenAI";
     public const string Local = "Local";
 
+    /// <summary>How drafts name Azure OpenAI.</summary>
+    public const string AzureName = "Azure OpenAI";
+
     /// <summary>
     /// The preferred provider, "AzureOpenAI" or "Local"; blank (or anything else) for none, and then no provider is
     /// called. Another provider that's set up answers too, for what the preferred one can't take.
@@ -86,6 +89,28 @@ public sealed class AiOptions
     /// <summary>Whether the local provider is set up enough to call: AI on, and its settings complete with no
     /// <see cref="LocalModelSettings.Problem"/>.</summary>
     public bool LocalConfigured => On && Providers.Local.Ready;
+
+    /// <summary>
+    /// The highest TLP one provider is sent: <see cref="MaxTlp"/>, lowered by the provider's own ceiling
+    /// (<paramref name="own"/>), and AMBER at most for a provider not on our network: AMBER+STRICT goes only to one that is.
+    /// A provider's ceiling never raises the global one.
+    /// </summary>
+    public TlpLevel Ceiling(TlpLevel? own, bool onOurNetwork) =>
+        Tlp.Lower(Tlp.Lower(MaxTlp, own ?? Highest), onOurNetwork ? Highest : TlpLevel.Amber);
+
+    /// <summary>Why a provider's configured ceiling (<paramref name="key"/>) isn't the one used, for System diagnostics;
+    /// null when it is.</summary>
+    public string? CeilingProblem(string key, string name, TlpLevel? own, bool onOurNetwork)
+    {
+        if (own is not { } set) return Tlp.Above(MaxTlp, TlpLevel.Amber) && !onOurNetwork
+            ? $"Ai:MaxTlp is {TlpMarkings.Bare(MaxTlp)}, but AMBER+STRICT goes only to a provider on our network; {name} is sent up to AMBER." : null;
+        var used = Ceiling(own, onOurNetwork);
+        return used == set ? null
+            : Tlp.Above(set, MaxTlp) ? $"{key} {Bare(set)} is above Ai:MaxTlp; using {TlpMarkings.Bare(used)}."
+            : $"{key} {Bare(set)} goes only to a provider on our network; using {TlpMarkings.Bare(used)}.";
+    }
+
+    private static string Bare(TlpLevel level) => Enum.IsDefined(level) ? TlpMarkings.Bare(level) : level.ToString();
 }
 
 /// <summary>The providers' own settings (<c>Ai:Providers</c>).</summary>
@@ -109,6 +134,9 @@ public sealed class AzureOpenAiSettings
     public string Deployment { get; set; } = "";
 
     public string ApiKey { get; set; } = "";
+
+    /// <summary>Its own ceiling, below <c>Ai:MaxTlp</c>; blank for that one. Azure is never sent above AMBER.</summary>
+    public TlpLevel? MaxTlp { get; set; }
 }
 
 /// <summary>
@@ -131,6 +159,22 @@ public sealed class LocalModelSettings
     /// <summary>Host names the administrator states are on our own network: the server may be reached at a private
     /// address there, and over plain http.</summary>
     public string[] InternalHosts { get; set; } = [];
+
+    /// <summary>How drafts name it ("gpu01"); blank for "Local".</summary>
+    public string Name { get; set; } = "";
+
+    /// <summary>The administrator's statement that the server is on our own network. It counts only for a host that is
+    /// (<see cref="Internal"/>), and only then may the provider take AMBER+STRICT.</summary>
+    public bool OnOurNetwork { get; set; }
+
+    /// <summary>Its own ceiling, below <c>Ai:MaxTlp</c>; blank for that one.</summary>
+    public TlpLevel? MaxTlp { get; set; }
+
+    /// <summary>The name drafts show.</summary>
+    public string Shown => string.IsNullOrWhiteSpace(Name) ? AiOptions.Local : Name.Trim();
+
+    /// <summary>Whether it counts as on our network: stated, and its host is this machine or a listed internal one.</summary>
+    public bool Local => OnOurNetwork && Internal;
 
     /// <summary>Whether any of it is set: then a <see cref="Problem"/> is worth saying.</summary>
     public bool IsSet => !string.IsNullOrWhiteSpace(BaseUrl) || !string.IsNullOrWhiteSpace(Model);
@@ -190,6 +234,16 @@ public interface IThreatIntelAssistant
 
     /// <summary>Whether it can look an article up on the web (<see cref="FindArticleAsync"/>).</summary>
     bool SearchesWeb { get; }
+
+    /// <summary>How a draft names it ("Azure OpenAI", "gpu01").</summary>
+    string Name { get; }
+
+    /// <summary>Whether it's on our own network, as the administrator states it (<see cref="LocalModelSettings.Local"/>).
+    /// Only such a provider may take AMBER+STRICT.</summary>
+    bool OnOurNetwork { get; }
+
+    /// <summary>Its own ceiling, which lowers <c>Ai:MaxTlp</c> for it (<see cref="AiOptions.Ceiling"/>); null for none.</summary>
+    TlpLevel? MaxTlp { get; }
 
     /// <summary>One structured answer to <paramref name="request"/>, with no tools: it can't reach the web.</summary>
     Task<AssistAnswer> AnswerAsync(AssistRequest request, CancellationToken ct = default);

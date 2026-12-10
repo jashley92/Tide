@@ -615,6 +615,11 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
   cross-checks indicators against the deterministic extractor, reduces Markdown links to text, and verifies cited
   quotes. The analyst accepts or rejects each suggestion.
+- **A ceiling per provider.** Each provider is sent at most the lower of `Ai:MaxTlp` and its own `MaxTlp`, and
+  AMBER+STRICT only when it's on our network (`AiOptions.Ceiling`): Azure never is, and a local model is only when the
+  administrator says so and its host is this machine or listed in `InternalHosts`. A provider's ceiling never raises
+  `Ai:MaxTlp`. `SuggestionPipeline.AskAsync` sends a draft only to a provider whose ceiling takes it, and to none
+  otherwise; the editor says which ("Sent to gpu01 (on our network) at AMBER").
 - **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`; the
   source text isn't kept. Drafting is analysts only (`WriteArticles`).
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the

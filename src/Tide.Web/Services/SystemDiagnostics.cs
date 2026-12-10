@@ -357,13 +357,31 @@ public sealed class SystemDiagnostics(
     {
         const string server = "admin/system/server";
         if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, server);
-        if (ai.Providers.Local.Problem is { } local)
-            yield return new("Local model", CheckLevel.Attention, local + " It isn't used until that's fixed.", server);
+        if (ai.Providers.Local.Problem is { } unusable)
+            yield return new("Local model", CheckLevel.Attention, unusable + " It isn't used until that's fixed.", server);
         else if (ai.Providers.Local.Ready && !ai.On)
             yield return new("Local model", CheckLevel.Info, "Ai:Providers:Local is set, but Ai:Provider is blank, so no model is called.", server);
         if (string.IsNullOrWhiteSpace(ai.Providers.Azure.Endpoint + ai.Providers.Azure.Deployment) && !string.IsNullOrWhiteSpace(ai.Endpoint + ai.Deployment))
             yield return new("AI settings", CheckLevel.Info,
                 "Azure OpenAI is set with Ai:Endpoint and Ai:Deployment, which are read for one more release. Move them to Ai:Providers:Azure.", server);
+
+        // Each provider's ceiling as it's used (17.2), and a setting that isn't the one used.
+        var local = ai.Providers.Local;
+        if (ai.LocalConfigured && local.OnOurNetwork && !local.Local)
+            yield return new("Local model", CheckLevel.Attention, $"Ai:Providers:Local:OnOurNetwork is on, but {local.Address?.Host} is neither this machine "
+                + "nor listed in Ai:Providers:Local:InternalHosts, so it's treated as outside our network.", server);
+        var routes = new List<string>();
+        foreach (var (on, key, name, own, ours) in new[]
+                 {
+                     (ai.AzureConfigured, "Ai:Providers:Azure:MaxTlp", AiOptions.AzureName, ai.Providers.Azure.MaxTlp, false),
+                     (ai.LocalConfigured, "Ai:Providers:Local:MaxTlp", local.Shown, local.MaxTlp, local.Local),
+                 })
+        {
+            if (!on) continue;
+            if (ai.CeilingProblem(key, name, own, ours) is { } why) yield return new("AI limit", CheckLevel.Attention, why, server);
+            routes.Add($"{name} ({(ours ? "on our network" : "outside our network")}) up to {TlpMarkings.Bare(ai.Ceiling(own, ours))}");
+        }
+        if (routes.Count > 0) yield return new("AI providers", CheckLevel.Ok, string.Join("; ", routes) + ".");
     }
 
     /// <summary>

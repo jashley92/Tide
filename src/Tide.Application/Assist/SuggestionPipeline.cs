@@ -16,8 +16,25 @@ public sealed record MarkedText(string? Text, string Where);
 public sealed record Checked<T>(T Value, int Offered);
 
 /// <summary>A recorded suggestion: the stored <see cref="AiDraft"/>, what passed the checks, the TLP it went at (raised by
-/// any marking in the material), what it was based on, and the model that answered (empty for a pasted answer).</summary>
-public sealed record Recorded<T>(Guid DraftId, T Value, TlpLevel InputTlp, string BasedOn, string Model);
+/// any marking in the material), what it was based on, and the model that answered (empty for a pasted answer).
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
+public sealed record Recorded<T>(Guid DraftId, T Value, TlpLevel InputTlp, string BasedOn, string Model)
+{
+    public string? SentTo { get; init; }
+}
+
+/// <summary>
+/// A provider that can answer, as drafts name it: its <see cref="Provider"/> ("Local"), the name shown ("gpu01"), whether
+/// it's on our network (the administrator's statement), and the highest TLP it's sent (<see cref="AiOptions.Ceiling"/>).
+/// </summary>
+public sealed record AiRoute(string Provider, string Name, bool OnOurNetwork, TlpLevel Ceiling)
+{
+    /// <summary>"gpu01 (on our network)", "Azure OpenAI (outside our network)".</summary>
+    public string Label => $"{Name} ({(OnOurNetwork ? "on our network" : "outside our network")})";
+
+    /// <summary>"Sent to gpu01 (on our network) at AMBER".</summary>
+    public string SentTo(TlpLevel tlp) => $"Sent to {Label} at {TlpMarkings.Bare(tlp)}";
+}
 
 /// <summary>
 /// What one AI feature supplies to <see cref="SuggestionPipeline"/>: its material, already cut by the feature to what may
@@ -42,7 +59,8 @@ public sealed record SuggestionSpec<T>(AiDraftKind Kind, AssistRequest Request, 
 /// pasted back; nothing else calls <see cref="IThreatIntelAssistant"/> (an architecture test holds to it). Each route
 /// first checks the input's TLP: RED (above <see cref="AiOptions.Highest"/>) is never sent, nothing goes above
 /// <c>Ai:MaxTlp</c> or the feature's own cap, and a TLP marking written in the material counts (above the ceiling it's
-/// refused, quoted; within it, it raises the TLP recorded). Then the answer goes through the feature's deterministic check
+/// refused, quoted; within it, it raises the TLP recorded). The provider asked is one whose own ceiling takes that TLP
+/// (<see cref="AiOptions.Ceiling"/>: below <c>Ai:MaxTlp</c>, and AMBER+STRICT only on our network). Then the answer goes through the feature's deterministic check
 /// and is recorded as an <see cref="AiDraft"/>: a suggestion a person accepts or rejects. Nothing is saved anywhere else.
 /// Who may ask is the feature's to check, before it builds the spec: the routes are internal, so a page can't reach them.
 /// </summary>
@@ -58,22 +76,38 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
     /// <summary>Whether a provider is set up: without one, only "Copy a prompt" is offered.</summary>
     public bool ProviderReady => Ready.Any();
 
-    /// <summary>The name of the provider that answers ("AzureOpenAI", "Local"), or null when none is set up.</summary>
-    public string? Provider => Ready.FirstOrDefault()?.Provider;
+    /// <summary>The providers set up, the preferred one (<c>Ai:Provider</c>) first, each with its ceiling.</summary>
+    public IReadOnlyList<AiRoute> Routes => [.. Ready.Select(p => Route(p, options.CurrentValue))];
+
+    /// <summary>The provider that answers material at <paramref name="tlp"/>: the first of <see cref="Routes"/> whose ceiling
+    /// takes it, so the preferred one unless it can't; null when none can.</summary>
+    public static AiRoute? RouteFor(IEnumerable<AiRoute> routes, TlpLevel tlp) => routes.FirstOrDefault(r => tlp.Within(r.Ceiling));
 
     // The providers set up, the preferred one (Ai:Provider) first.
     private IEnumerable<IThreatIntelAssistant> Ready =>
         _providers.Where(p => p.Configured).OrderBy(p => string.Equals(p.Provider, options.CurrentValue.Provider.Trim(), StringComparison.OrdinalIgnoreCase) ? 0 : 1);
 
-    /// <summary>Sends the request to the provider (the preferred one, when more than one is set up), checks the answer and
-    /// records it. A provider's failure is thrown with its reason, and nothing is recorded.</summary>
+    private static AiRoute Route(IThreatIntelAssistant p, AiOptions o) => new(p.Provider, p.Name, p.OnOurNetwork, o.Ceiling(p.MaxTlp, p.OnOurNetwork));
+
+    /// <summary>
+    /// Sends the request to a provider whose own ceiling takes its TLP (the preferred one when it can: so AMBER can go to
+    /// our own host while only GREEN goes to the cloud), checks the answer and records it. When none can take it, nothing
+    /// is sent and the person is told to copy a prompt. A provider's failure is thrown with its reason, and nothing is recorded.
+    /// </summary>
     internal async Task<Recorded<T>> AskAsync<T>(SuggestionSpec<T> spec, CancellationToken ct)
     {
         var tlp = Guard(spec);
-        var ai = Ready.FirstOrDefault() ?? throw new InvalidOperationException(NoProvider);
+        var o = options.CurrentValue;
+        var ready = Ready.ToList();
+        if (ready.Count == 0) throw new InvalidOperationException(NoProvider);
+        var ai = ready.FirstOrDefault(p => tlp.Within(Route(p, o).Ceiling))
+                 ?? throw new InvalidOperationException($"This material is {Tlp.Label(tlp)}, above what any AI provider here is sent ("
+                     + string.Join("; ", ready.Select(p => Route(p, o)).Select(r => $"{r.Label} up to {TlpMarkings.Bare(r.Ceiling)}"))
+                     + "). Copy a prompt to run in an approved tool instead.");
         var answer = await ai.AnswerAsync(spec.Request, ct);
         if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
-        return await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct);
+        var recorded = await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct);
+        return recorded with { SentTo = Route(ai, o).SentTo(tlp) };
     }
 
     /// <summary>The whole prompt for "Copy a prompt", held to the same TLP check as a provider's request.</summary>
