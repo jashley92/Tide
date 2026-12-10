@@ -53,6 +53,10 @@ public enum Permission
     /// <summary>See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo
     /// that). Without it, an analyst sees only their own.</summary>
     ManagePeople = 10,
+
+    /// <summary>Read the audit log's rows (who, when, what kind of change to which record), never their values: for a
+    /// SOC's SIEM, through an API token's audit:read scope (roadmap 22.4). Administrators hold it too.</summary>
+    ReadAuditLog = 11,
 }
 
 /// <summary>Whether an article asks something of the organization.</summary>

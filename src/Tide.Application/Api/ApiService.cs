@@ -127,9 +127,12 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     /// <summary>Changes an action's status (an outcome is needed to close it Done), noting why. Nothing else about it changes.</summary>
     public async Task<ApiAction?> UpdateActionAsync(int number, ApiActionUpdate update, TlpLevel? callerCeiling, string apiBase = "/api/v1",
-        CancellationToken ct = default)
+        IReadOnlyCollection<Guid>? callerTeams = null, CancellationToken ct = default)
     {
         if (await VisibleAsync(number, callerCeiling, ct) is not { } d) return null;
+        // Roadmap 22.6: a token held to some teams changes only their actions.
+        if (callerTeams is { Count: > 0 } && !callerTeams.Contains(d.Action.TeamId))
+            throw new ForbiddenException($"This token may change only its own teams' actions; A-{number} is another team's.");
         if (!EnumNames.TryParse<ActionStatus>(update.Status, out var status, ignoreCase: true))
             throw new ArgumentException("Give a status: " + string.Join(", ", Enum.GetNames<ActionStatus>()) + ".");
         var outcome = ActionOutcome.None;

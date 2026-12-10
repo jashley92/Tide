@@ -33,6 +33,15 @@ public class ApiToken : AuditableEntity
 
     /// <summary>Calls made with it.</summary>
     public long Calls { get; set; }
+
+    public const int MaxAddresses = 400;
+
+    /// <summary>The addresses it may call from, space-separated IPs or CIDR ranges ("10.20.0.0/16 192.0.2.7"); null
+    /// for anywhere (roadmap 22.6).</summary>
+    public string? AllowedAddresses { get; set; }
+
+    /// <summary>The teams whose actions it may change, space-separated ids; null for every team's (roadmap 22.6).</summary>
+    public string? TeamIds { get; set; }
 }
 
 /// <summary>

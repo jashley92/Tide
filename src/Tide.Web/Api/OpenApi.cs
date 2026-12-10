@@ -141,6 +141,13 @@ public static class OpenApi
                 "responses": { "200": { "description": "The products" } }
               }
             },
+            "/audit": {
+              "get": {
+                "summary": "The audit log after a point in time, oldest first, a page at a time: who, when, the action, the kind and record changed and the names of the fields, never their values. Pass the page's next as cursor for the page after it. Scope: audit:read.",
+                "parameters": [ { "name": "since", "in": "query", "schema": { "type": "string", "format": "date-time" } }, { "name": "cursor", "in": "query", "schema": { "type": "string" } }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 500 } } ],
+                "responses": { "200": { "description": "A page of rows and the next cursor (null at the end)" }, "400": { "description": "No since, or a cursor this API didn't give" } }
+              }
+            },
             "/metrics": {
               "get": {
                 "summary": "The opening metrics and their values between two days (the last 30 by default). Scope: metrics:read.",
