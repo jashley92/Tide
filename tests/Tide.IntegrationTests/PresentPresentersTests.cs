@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// so one dropped once everyone left (or lost to a restart) and then ended from the brief page still names who ran it,
 /// rather than the analyst the brief was given.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentPresentersTests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Robin = new("dev:presenters-robin", "Robin Analyst", "Analyst");
@@ -163,6 +164,7 @@ public sealed class MeetingOutageApp : TideApp
 /// Keeping who presented on the brief is best effort: the database failing as the meeting changes hands leaves the
 /// meeting going, in the new presenter's hands, and the meeting's end writes who presented it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentPresentersOutageTests(MeetingOutageApp app) : IClassFixture<MeetingOutageApp>
 {
     private static readonly SignIn Robin = new("dev:outage-robin", "Robin Analyst", "Analyst");

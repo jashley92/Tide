@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// tab left open across a release). A focus call the older copy lacks must not throw out of the component: an
 /// exception after render reaches the page's error boundary, which replaces the whole page with its error.
 /// </summary>
+[Trait(Areas.Trait, Areas.Platform)]
 public class StaleScriptTests
 {
     // A script that's loaded but older: these functions aren't on it.

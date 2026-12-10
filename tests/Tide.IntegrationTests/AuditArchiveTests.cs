@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// The audit log's archive-then-prune (<see cref="AuditArchive"/>): off unless set, never under a year, whole months only,
 /// and a month's rows leave the database only once its archive reads back with the same rows and its hash is recorded.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class AuditArchiveTests : IDisposable
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);

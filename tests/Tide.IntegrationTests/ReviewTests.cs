@@ -13,6 +13,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-80: asking a colleague, commenting, deciding, an approval going out of date, and the send waiting when review is required.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ReviewTests : IDisposable
 {
     private TestDb _db = new();
@@ -559,6 +560,7 @@ public class ReviewTests : IDisposable
 }
 
 /// <summary>The review page, the editor's card, Today's notice and the admin setting render.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ReviewPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -726,6 +728,7 @@ public class ReviewPageTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Moving between reviews while one is still loading: the review the page moved on from is dropped.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ReviewPageStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     [Fact]

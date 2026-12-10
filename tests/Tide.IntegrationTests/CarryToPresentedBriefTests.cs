@@ -8,6 +8,7 @@ namespace Tide.IntegrationTests;
 /// Ending a past day's meeting after the next working day's meeting has already been held: the undiscussed articles
 /// must not go onto that brief, whose running order has already been presented.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class CarryToPresentedBriefTests : IDisposable
 {
     private readonly TestDb _db = new();

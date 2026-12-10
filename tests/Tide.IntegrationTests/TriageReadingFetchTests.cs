@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// feeds mustn't be asked for a page each time the selection moves. Opening Triage and moving the selection (on a page
 /// and across pages) shows only text already kept; V on an item with none fetches it, once.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageReadingFetchTests(PullApp app) : IClassFixture<PullApp>
 {
     [Fact]

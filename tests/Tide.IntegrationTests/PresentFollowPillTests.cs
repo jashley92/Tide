@@ -10,6 +10,7 @@ using static Tide.IntegrationTests.PresentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Whom a page follows in a live meeting: a pill among the present header's tools, never a bar of its own.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public partial class PresentFollowPillTests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Owner = new("dev:pill-owner", "Olive Owner", "ActionOwner");

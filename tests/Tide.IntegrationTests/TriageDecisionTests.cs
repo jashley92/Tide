@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// coverage says: attach it when an article that can still take a report covers it, otherwise promote it. With the pane
 /// closed (or hidden on a narrow window) the buttons stay in the selected row, as they always have.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageDecisionTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task Article(string title, string cve, ArticleStatus status = ArticleStatus.Draft)

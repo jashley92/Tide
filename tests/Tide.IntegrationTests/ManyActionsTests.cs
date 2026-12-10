@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// recorded as that one action alone would be, independently, so a stale or forbidden one is refused, named and left as
 /// it was while the rest go ahead; one reason asked for all; no hits only on a query that was run.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ManyActionsTests : IDisposable
 {
     private readonly TestDb _db = new();

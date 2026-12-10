@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// page has one header, with the open tab's New button and one line about it; the saved queries are chosen by platform
 /// with counts, sorted by platform or by use, grouped under their platform, with Retire and Delete under More.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public partial class LibrarySearchTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:library-viewer", "Vera Viewer", "Viewer");

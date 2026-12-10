@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// <summary>AI drafts of a report section's assessment and a brief's title slide line (ADR 0004): drafted from what's at
 /// or under the AI limit and the team edition's ceiling, checked (numbers included) whether a provider answered or the
 /// answer was pasted, recorded as drafts, and refused to whoever can't write the text.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ProseAssistTests : IDisposable
 {
     private static readonly Period Sep = new(PeriodKind.Month, 2026, 9);

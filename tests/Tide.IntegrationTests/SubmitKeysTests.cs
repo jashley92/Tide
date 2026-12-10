@@ -114,7 +114,7 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     public async Task ThePageLoadsTheScript_ByARelativeAddress()
     {
         var html = await app.CreateClient().GetStringAsync("/articles");
-        html.Should().Contain("<script src=\"js/submitkeys.js?v=").And.NotContain("src=\"/js/submitkeys.js");
+        html.Should().MatchRegex(@"<script src=""js/submitkeys\.[a-z0-9]+\.js""").And.NotContain("src=\"/js/submitkeys");
         var js = await app.CreateClient().GetStringAsync("/js/submitkeys.js");
         js.Should().Contain("[data-submit-scope]").And.Contain("isComposing").And.Contain(".disabled");
     }

@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// D pressed again before its save has landed (a held key's repeat, or a quick second press) ticks the article once: the
 /// slide and the rail say what was saved, which is what the end-of-meeting summary goes by.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentDiscussedKeyTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     [Fact]

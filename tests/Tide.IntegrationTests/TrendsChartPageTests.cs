@@ -10,6 +10,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>The Trends chart, rendered: any line of the view can go on it, from any tactic, as many as you like.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TrendsChartPageTests(TideApp app) : IClassFixture<TideApp>
 {
     // Nine techniques over a dozen tactics, written this month.

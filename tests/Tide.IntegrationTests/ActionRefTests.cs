@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// An action in a list or on a card leads with its title (the link, or the button that opens it over a slide) and ends with
 /// its number, small and muted, to quote; and an article's Actions tab says how many recommended lines aren't raised yet.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionRefTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

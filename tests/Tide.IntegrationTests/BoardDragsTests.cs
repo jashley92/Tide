@@ -13,6 +13,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Actions)]
 public class BoardDragsTests
 {
     private static readonly Guid MyTab = Guid.NewGuid(), RobinsTab = Guid.NewGuid(), SamsTab = Guid.NewGuid();
@@ -102,6 +103,7 @@ public class BoardDragsTests
 /// Move menu, the keyboard's way, still offers all three. A card says its article, KEV flag, checklist progress, how its
 /// hunt went (a sweep or hunt) and how long it has been in its lane.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class BoardClosedStripTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:board-robin", "Robin", "Analyst");

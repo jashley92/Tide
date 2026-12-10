@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// Reports › Brief timeliness over HTTP and on the page: who opens it, and that no analyst reads another's days by any
 /// route (the page, its address, the CSV, the API). Two past brief days are seeded: Pat's on time, Robin's late.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefTimelinessPageTests(TideApp app) : IClassFixture<TideApp>, IAsyncLifetime
 {
     private const string Pat = "dev:pat", Robin = "dev:robin";

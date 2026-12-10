@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// "What's happened" feed with its comment box, the tool drawer and the tool it opens on (or the address's ?tool=), a
 /// read-only viewer's page, and a parent's and a part's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionPageLayoutTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:layout-owner", "Olu Owner", "ActionOwner");

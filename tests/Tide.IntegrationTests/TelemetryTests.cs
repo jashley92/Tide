@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// The OTLP exporter is off unless an endpoint is set, exports metrics only unless traces are asked for, and a trace
 /// carries no query string.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class TelemetryTests
 {
     private static IConfiguration Config(params (string, string?)[] pairs) =>

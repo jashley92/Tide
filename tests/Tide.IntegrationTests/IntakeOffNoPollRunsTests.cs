@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>With intake switched off, no source is polled, so a pass records no run of "Polling the sources": the job
 /// history isn't filled with a "0 new items" success every minute, and Diagnostics doesn't show an off job as just run.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class IntakeOffNoPollRunsTests
 {
     [Fact]

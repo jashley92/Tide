@@ -55,7 +55,8 @@ mocking library.
 
 Files are named after the feature they test (`DistributionTests.cs`, `RotationTests.cs`, `ApiTests.cs`,
 `OutreachTests.cs` and so on). Files named `*BugRound*`, `BugPass*` or `*Round*` pin defects found in a review round,
-one test per defect. The `Audit/` folder holds the regression tests from the security, backend, frontend and
+one test per defect; each of their tests carries the area it pins (see [Which tests cover what](#which-tests-cover-what)).
+The `Audit/` folder holds the regression tests from the security, backend, frontend and
 infrastructure audits:
 
 | File | Holds |
@@ -71,6 +72,35 @@ infrastructure audits:
 `CapabilitiesTests.cs` holds each row of the "What each role can do" table to the service check or page policy it
 names, for every role.
 
+### Which tests cover what
+
+A test class, or a single test, carries the product area it covers as `[Trait(Areas.Trait, Areas.Distribution)]`
+(`tests/Shared/Areas.cs`; a test can carry more than one). `dotnet test --filter Area=<area>` runs them all: the
+feature files, picked by name, and every review-round test that pins a defect in the area. `AreaTraitTests` (in both
+test projects) fails a round-named test with no area, and an area that isn't one of the list's.
+
+| Area | Holds | Feature files, for example |
+|---|---|---|
+| `Actions` | Actions, the board, hunts, outreach, handoffs and external teams, escalation, card rules, playbooks | `Action*`, `Board*`, `Outreach*`, `Handoff*`, `Playbook*` |
+| `Administration` | Settings, the configuration bundle, role mappings, teams, jobs and Diagnostics, the audit log | `OperationalSettings*`, `ConfigBundle*`, `SystemAdmin*`, `AuditLog*`, `Capabilities*` |
+| `Adversaries` | Threat actor profiles, MITRE groups, ATT&CK tagging | `Adversary*`, `AttackMatrix*` |
+| `Api` | `/api/v1`, tokens, webhooks, the OpenAPI document | `ApiTests` |
+| `Articles` | The editor, reviews, indicators, related articles, an article's history and pickers | `Article*`, `Review*`, `Indicator*`, `Markdown*` |
+| `Briefs` | Today, a day's brief, the team note, taking an article off | `Brief*`, `Today*`, `TeamNote*` |
+| `Distribution` | Sending, editions, email, corrections, the published archive, SharePoint | `DistributionTests`, `Send*`, `Email*`, `Correction*`, `Published*` |
+| `Intake` | Sources, polling, triage, stories | `Intake*`, `Triage*`, `Source*`, `Story*` |
+| `Library` | Saved queries, the team library, query templates | `Library*`, `SavedQuery*`, `PlaybookLibrary*` |
+| `Metrics` | Metric entry, trends, the scorecard | `Metric*`, `Trend*`, `TeamScorecard*` |
+| `Platform` | What every page shares: text limits, the user mirror, the database provider, static assets | `StaticAssetTests`, `StaleScriptTests` |
+| `Present` | Present mode and the meeting, presence | `Present*`, `Meeting*` |
+| `Rotation` | The rota, covers and swaps, holidays | `Rotation*`, `Holiday*` |
+| `Search` | Search and exports | `Search*`, `Export*` |
+| `Stack` | Our stack: products and their tags | `Stack*`, `ProductPicker*` |
+
+Round tests move into the feature file for their area when they're next touched, one file at a time, not in one big
+rename. A new test goes in the feature file, which carries the area already; a new area goes in `Areas` and this
+table.
+
 ## Running tests
 
 ```bash
@@ -79,11 +109,13 @@ dotnet test tests/Tide.UnitTests               # one project
 dotnet test --filter "FullyQualifiedName~Tide.UnitTests.HuntQueryTests"   # one class
 dotnet test --filter "FullyQualifiedName~DistributionTests.Send_Public"   # tests whose name starts so
 dotnet test --filter "DisplayName~SqlServer"   # only the SQL Server rows (needs TIDE_TEST_SQL)
+dotnet test --filter Area=Distribution         # one area: its feature files and every round test for it
 dotnet test -c Release --collect "XPlat Code Coverage;Format=opencover"   # as CI runs it, with coverage
 ```
 
 The filter syntax is the standard `dotnet test --filter` one: `FullyQualifiedName`, `DisplayName` and `ClassName`
-with `=`, `!=` or `~` (contains), joined with `|` or `&`.
+with `=`, `!=` or `~` (contains), joined with `|` or `&`. `Area` is a trait ([above](#which-tests-cover-what)),
+filtered the same way.
 
 Environment variables the tests read:
 
@@ -398,7 +430,6 @@ Expect a lean pull request to show fewer checks. The `layout` check passes when 
 | Test, with OpenCover coverage | Any test fails. |
 | Released migrations are immutable (`tools/ci/check-migrations-immutable.sh`) | A migration in any `v*` tag reachable from HEAD was edited, renamed or deleted, in either set (the model snapshots may change). |
 | No class the markup uses loses its style (`tools/ci/check-removed-css.sh`) | A change drops the last rule in the stylesheet (`css/*.css`, `palette.css`) for a `tide-*` class a Razor component or C# file still uses (compared with the PR's base, or the commit before on `main`). Its element would fall back to the browser's defaults, which no HTML test sees. |
-| Every changed script and stylesheet has a new `?v=` (`tools/ci/check-asset-versions.sh`) | A file under `wwwroot/js` or a `wwwroot` stylesheet changed since the same base, but `App.razor` still loads it with the same `?v=`. Browsers would keep serving the old copy, and a call only the new copy has would throw. Run it locally with `bash tools/ci/check-asset-versions.sh origin/main` (or your base). |
 | No un-migrated model changes | `dotnet ef migrations has-pending-model-changes` finds a model change with no migration, for SQL Server or SQLite. |
 | Vulnerable package scan | `dotnet list package --vulnerable --include-transitive` reports one. |
 | Deprecated package report | Never; informational. |

@@ -96,12 +96,12 @@ The order in `Program.cs` matters for security:
 
 | Order | Middleware | Why here |
 |---|---|---|
-| 1 | `UsePathBase` (when configured), `UseRouting` | Everything after sees the path below the base. |
+| 1 | `UsePathBase` (when configured) | Everything after sees the path below the base. |
 | 2 | Outside Development: `UseExceptionHandler("/error")`, `UseHsts`, `UseHttpsRedirection` | No stack traces to users; HTTPS only. |
 | 3 | `UseStatusCodePages` | A page GET's 403 becomes `/access-denied`, a 404 `/not-found`. Every 403 outside the circuit is logged with who and where. |
 | 4 | `SecurityHeadersMiddleware` | Headers on every response, static files included. |
 | 5 | `CircuitOriginMiddleware` | Refuses `/_blazor` requests from a foreign `Origin` before sign-in runs. |
-| 6 | `UseStaticFiles`, `UseAuthentication` | Static files are public; the rest needs a user. |
+| 6 | `UseRouting`, `MapStaticAssets().ShortCircuit()`, `UseAuthentication` | Static files are public (answered at routing, before sign-in); the rest needs a user. |
 | 7 | A logging scope with the user and request id | Every log line can be tied to a person and request. |
 | 8 | `UserMirrorMiddleware` | Records the signed-in person in `AppUser` (name, email, roles), throttled. |
 | 9 | `UseAuthorization`, `UseAntiforgery`, `UseRateLimiter` | Policies, form tokens, per-user limits. |

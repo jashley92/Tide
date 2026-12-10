@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// A profile's or product's own one-click steps in the rail (Watch, Stop watching, Retire, Bring back) keep what's typed
 /// in its About it form, as a colleague's change does: the analyst's unsaved edits aren't thrown away.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class LibraryOwnStepTests(TideApp app) : IClassFixture<TideApp>
 {
     private static Task Step<T>(T page, string method, bool on) =>
