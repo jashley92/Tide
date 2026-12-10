@@ -237,6 +237,7 @@ public static class DemoSeeder
             await ExposureMetricsAsync(ct);
             await HuntAsync(db, ct);
             await TokensAsync(ct);
+            await AiDraftsAsync(db, vpn.Id, ct);
             await SendAsync(sent, ct);
 
             db.Settings.Add(new AppSetting { Key = MarkerKey, Value = Iso(_today), UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = "system" });
@@ -772,6 +773,36 @@ public static class DemoSeeder
             await tokens.IssueAsync("SOAR playbooks", [ApiScopes.ActionsRead, ApiScopes.ActionsWrite, ApiScopes.BriefsRead], TlpLevel.Amber, 180, ct);
             await tokens.IssueAsync("Metrics importer", [ApiScopes.MetricsWrite], TlpLevel.Clear, 90, ct);
             await tokens.IssueAsync("Detection pipeline", [ApiScopes.DetectionsWrite, ApiScopes.StackRead], TlpLevel.Green, 300, ct);
+        }
+
+        // A season of AI drafts for AI quality (Administration): article drafts by the provider on two prompt versions and
+        // one pasted, and report assessments, with what their checks caught. Dated across the last three months; written
+        // straight to the rows, as the save would date them now.
+        private async Task AiDraftsAsync(IAppDbContext db, Guid articleId, CancellationToken ct)
+        {
+            var rng = new Random(18);   // its own, so the draws after it are as they were
+            var drafts = new List<(AiDraft Draft, int DaysAgo)>();
+            for (var i = 0; i < 24; i++)
+            {
+                var article = i % 4 != 3;
+                var pasted = i % 7 == 6;
+                drafts.Add((new AiDraft
+                {
+                    Kind = article ? AiDraftKind.Article : AiDraftKind.ReportAssessment, ArticleId = article ? articleId : null,
+                    Subject = article ? null : "2026-10/headlines", Provider = pasted ? Tide.Application.Assist.AssistService.Pasted : "AzureOpenAI",
+                    Model = pasted ? "" : "gpt-5-mini", PromptVersion = article && i < 12 ? 1 : 2, InputHash = new string('0', 64), InputTlp = TlpLevel.Clear,
+                    BasedOn = "the demo", Suggestions = "{}", Offered = article ? 8 : 1, Accepted = article ? 3 + rng.Next(0, 4) : 1, Rejected = article ? rng.Next(0, 3) : 0,
+                    Bullets = article ? 5 : null, UnsupportedBullets = article ? rng.Next(0, 3) : null, Dropped = article ? rng.Next(0, 2) : null,
+                    UnknownNumbers = article ? null : rng.Next(0, 2),
+                }, i * 4));
+            }
+            db.AiDrafts.AddRange(drafts.Select(d => d.Draft));
+            await db.SaveChangesAsync(ct);
+            foreach (var (draft, daysAgo) in drafts)
+            {
+                var at = draft.CreatedAtUtc.AddDays(-daysAgo);
+                await db.AiDrafts.Where(x => x.Id == draft.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.CreatedAtUtc, at), ct);
+            }
         }
 
         private async Task SendAsync(List<Article> sent, CancellationToken ct)

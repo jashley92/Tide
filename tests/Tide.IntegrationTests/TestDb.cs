@@ -701,6 +701,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public Tide.Application.Trends.BriefTimelinessService Timeliness(OrgClock? clock = null) =>
         new(this, User, clock ?? Clock, Rotation(clock), Settings(), new StaticOptionsMonitor<DistributionOptions>(DistributionOptions));
 
+    public Tide.Application.Assist.AiQualityService AiQuality() => new(this, User, Clock);
+
     public Tide.Application.Exports.ExportService Exports() => new(this, User);
 
     public Tide.Application.Search.RelatedService Related(OrgClock? clock = null) => new(this, User, clock ?? Clock);

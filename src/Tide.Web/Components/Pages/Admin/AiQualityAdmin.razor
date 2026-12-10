@@ -1,0 +1,211 @@
+@page "/admin/ai-quality"
+@attribute [Authorize(Policy = Policies.Administer)]
+@layout AdminLayout
+@using Tide.Application.Assist
+@inject AiQualityService QualitySvc
+@inject NavigationManager Nav
+@inject ToastService Toasts
+
+@* AI quality (epic 18.1, ADR 0004): the AI drafts of the last 30, 90, 180 or 365 days, summed per kind, provider, model
+   and prompt version, and month by month, from what each draft records (never its text). Beside the acceptance rate, what
+   the checks caught, so an easy acceptance of bland suggestions isn't read alone. Administrators only; the address holds
+   the window (?days=). *@
+
+<PageTitle>AI quality · TIDE</PageTitle>
+
+<div class="tide-page-head">
+    <div>
+        <h1 class="tide-admin-title">AI quality</h1>
+        <div class="tide-sub">Whether AI drafting helps: the drafts made, the suggestions analysts accepted and rejected, and what
+            the checks caught, for each kind of draft, provider, model and prompt version. Counted from the drafts' records
+            alone; no draft's text is read.</div>
+    </div>
+    @if (_report is not null)
+    {
+        <div class="d-flex gap-2 flex-wrap tide-noprint">
+            <a class="btn btn-outline-secondary" href="@CsvHref" download><span class="bi bi-filetype-csv" aria-hidden="true"></span> CSV</a>
+        </div>
+    }
+</div>
+
+<div class="tide-card tide-noprint">
+    <SegmentedButtons T="int" Label="Window" Items="@AiQualityService.Windows" Selected="@_days" OnPick="Go" Text="@(d => $"{d} days")" />
+</div>
+
+@if (_failed)
+{
+    <div class="tide-card"><EmptyState Icon="bi-exclamation-triangle" Title="Failed to load AI quality" /></div>
+}
+else if (_report is not { } report)
+{
+    <LoadingBlock />
+}
+else if (report.Rows.Count == 0)
+{
+    <div class="tide-card">
+        <EmptyState Icon="bi-stars" Title="No AI drafts in this window" Compact="true">
+            A draft is counted when an analyst drafts an article, a report assessment or a title slide line with the AI
+            provider, or pastes back an answer from an approved tool.
+        </EmptyState>
+    </div>
+}
+else
+{
+    <section class="tide-card" aria-labelledby="aq-summary">
+        <h2 id="aq-summary">@Range(report) <span class="tide-count tide-muted fw-normal">(@Words.Plural(report.Total.Drafts, "draft"))</span></h2>
+        <TableScroll LabelledBy="aq-summary">
+            <table class="tide-table tide-report-table">
+                <caption class="visually-hidden">Each kind of draft, provider, model and prompt version, over the window</caption>
+                <thead>
+                    <tr>
+                        @GroupHeads
+                        @FigureHeads
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var r in report.Rows)
+                    {
+                        <tr @key="r.Key">
+                            @GroupCells(r.Key)
+                            @FigureCells(r.Total)
+                        </tr>
+                    }
+                </tbody>
+                @if (report.Rows.Count > 1)
+                {
+                    <tfoot>
+                        <tr><th scope="row" colspan="4">All drafts</th>@FigureCells(report.Total)</tr>
+                    </tfoot>
+                }
+            </table>
+        </TableScroll>
+    </section>
+
+    <section class="tide-card" aria-labelledby="aq-months">
+        <h2 id="aq-months">By month</h2>
+        <TableScroll LabelledBy="aq-months">
+            <table class="tide-table tide-report-table">
+                <caption class="visually-hidden">The same figures for each month of the window</caption>
+                <thead>
+                    <tr>
+                        <th scope="col">Month</th>
+                        @GroupHeads
+                        @FigureHeads
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var (month, i) in report.Months.Select((m, i) => (m, i)))
+                    {
+                        var made = report.Rows.Where(r => r.ByMonth[i].Figures.Drafts > 0).ToList();
+                        if (made.Count == 0)
+                        {
+                            <tr @key="month"><th scope="row">@month.Label</th><td colspan="12" class="tide-muted">No drafts</td></tr>
+                        }
+                        foreach (var r in made)
+                        {
+                            <tr @key="(month, r.Key)">
+                                <th scope="row">@month.Label</th>
+                                @GroupCells(r.Key)
+                                @FigureCells(r.ByMonth[i].Figures)
+                            </tr>
+                        }
+                    }
+                </tbody>
+            </table>
+        </TableScroll>
+        <p class="small tide-muted mt-2 mb-0">
+            <em>Accepted</em> is the share of the suggestions decided on (accepted or rejected) that were accepted; one left
+            undecided counts neither way. <em>Bullets flagged</em> are article bullets that cite no source, or quote a phrase
+            the cited source doesn't have. <em>Dropped</em> are suggestions the checks left out: a technique not in the
+            ATT&amp;CK catalog, a tag that isn't configured, an indicator that couldn't be read. <em>Numbers not found</em>
+            are figures in a report assessment or title slide line that the material didn't give. Drafts made before the
+            checks were counted show a dash there.
+        </p>
+    </section>
+}
+
+@code {
+    // Text, parsed here, so a value that isn't one ("?days=thirty") is the default rather than a failed page.
+    [SupplyParameterFromQuery(Name = "days")] public string? DaysParam { get; set; }
+
+    private int _days = AiQualityService.DefaultDays;
+    private bool _failed;
+    private AiQualityReport? _report;
+
+    // The page's builds, counted, so one for a window it has moved on from is dropped.
+    private readonly ReadSequence _reads = new();
+
+    protected override async Task OnParametersSetAsync()
+    {
+        _days = AiQualityService.WindowOrDefault(FilterValues.Number(DaysParam));
+        _report = null;
+        _failed = false;
+        var gone = _reads.Begin();
+        try
+        {
+            var report = await QualitySvc.BuildAsync(_days);
+            if (!gone()) _report = report;
+        }
+        catch (Exception) when (gone()) { }
+        catch (Exception ex)
+        {
+            _failed = true;
+            Toasts.Error(UserFacingError.For(ex));
+        }
+    }
+
+    private string CsvHref => $"{AiQualityService.Href}/export.csv?days={_days}";
+
+    private void Go(int days) => Nav.NavigateTo(days == AiQualityService.DefaultDays ? AiQualityService.Href : $"{AiQualityService.Href}?days={days}");
+
+    private static string Range(AiQualityReport r) => $"{Words.MonthDayYear(r.From)} to {Words.MonthDayYear(r.To)}";
+
+    private static string Count(int? n) => n is { } v ? v.ToString(System.Globalization.CultureInfo.InvariantCulture) : "—";
+
+    private static string Percent(double? p) => p is { } v ? Words.Num(v) + "%" : "—";
+
+    // "2 of 10 (20%)", or a dash where no bullets were counted.
+    private static string Flagged(AiQualityFigures f) => f.Bullets is > 0 ? $"{f.UnsupportedBullets ?? 0} of {f.Bullets} ({Percent(f.UnsupportedShare)})" : "—";
+
+    private static string ProviderName(string provider) => provider == AssistService.Pasted ? "Pasted from an approved tool" : provider;
+
+    private static readonly RenderFragment GroupHeads = __builder =>
+    {
+        <th scope="col">Kind</th>
+        <th scope="col">Provider</th>
+        <th scope="col">Model</th>
+        <th scope="col" class="tide-table-num">Prompt version</th>
+    };
+
+    private static readonly RenderFragment FigureHeads = __builder =>
+    {
+        <th scope="col" class="tide-table-num">Drafts</th>
+        <th scope="col" class="tide-table-num" title="Separate suggestions offered to decide on">Offered</th>
+        <th scope="col" class="tide-table-num">Accepted</th>
+        <th scope="col" class="tide-table-num">Rejected</th>
+        <th scope="col" class="tide-table-num" title="Accepted, of the suggestions decided on">Acceptance rate</th>
+        <th scope="col" class="tide-table-num" title="Bullets citing no source, or misquoting the one cited">Bullets flagged</th>
+        <th scope="col" class="tide-table-num" title="Techniques, tags and indicators the checks left out">Dropped</th>
+        <th scope="col" class="tide-table-num" title="Numbers in a report assessment or title slide line that the material didn't give">Numbers not found</th>
+    };
+
+    private static RenderFragment GroupCells(AiQualityKey k) => __builder =>
+    {
+        <td>@AiQualityService.Name(k.Kind)</td>
+        <td>@ProviderName(k.Provider)</td>
+        <td>@(k.Model.Length > 0 ? k.Model : "—")</td>
+        <td class="tide-table-num">@k.PromptVersion</td>
+    };
+
+    private static RenderFragment FigureCells(AiQualityFigures f) => __builder =>
+    {
+        <td class="tide-table-num">@f.Drafts</td>
+        <td class="tide-table-num">@f.Offered</td>
+        <td class="tide-table-num">@f.Accepted</td>
+        <td class="tide-table-num">@f.Rejected</td>
+        <td class="tide-table-num">@Percent(f.AcceptanceRate)</td>
+        <td class="tide-table-num">@Flagged(f)</td>
+        <td class="tide-table-num">@Count(f.Dropped)</td>
+        <td class="tide-table-num">@Count(f.UnknownNumbers)</td>
+    };
+}

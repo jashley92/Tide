@@ -4965,6 +4965,10 @@ const pages = [
       await page.waitForFunction(() => document.activeElement?.id === 's-name', null, { timeout: 5000 }).catch(() => {});
     }, widths: [1440, 780],
     rules: [focusOn('#s-name'), inWindow('#s-name')] },
+  // AI quality (Administration): the window's choice, the summary and the by-month table, each table scrolling in its
+  // card rather than the page, wider letters too.
+  { name: 'admin-ai-quality', route: '/admin/ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#aq-summary'), visible('#aq-months'), visible('.btn-group[aria-label="Window"]')] },
   // The sources list at a narrow window: the table scrolls in its own box, never the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
