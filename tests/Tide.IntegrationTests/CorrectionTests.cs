@@ -138,6 +138,28 @@ public class CorrectionTests : IDisposable
     }
 
     [Fact]
+    public async Task CompanyWideCorrection_NeverRepeatsAConfidenceBasisRaisedToAmberSinceTheSend_OnEitherSide()
+    {
+        // The "based on" line went at GREEN, then it was raised to AMBER (it names a partner now) and the bottom line fixed.
+        var s = await Brief();
+        await Edit(s.Open, f => { f.Confidence = Confidence.High; f.ConfidenceBasis = "A partner incident report"; f.ConfidenceBasisTlp = TlpLevel.Green; });
+        var send = await Send(Edition.Public);
+        send.WebHtml.Should().Contain("Based on: A partner incident report", "it went, at GREEN");
+        await Edit(s.Open, f => { f.ConfidenceBasisTlp = TlpLevel.Amber; f.Bluf = "Everyone may read this, corrected."; });
+
+        var plan = await _db.Corrections().PlanAsync(Fix(send.Id, s.Open, "The bottom line was wrong."));
+        await _db.Corrections().SendAsync(plan);
+
+        var mail = _db.Email.Sent[^1];
+        foreach (var text in new[] { mail.Html, mail.Text, plan.WebHtml })
+        {
+            text.Should().NotContain("A partner incident report", "the line is AMBER now: neither what went nor what's there now is repeated");
+            text.Should().Contain("Everyone may read this, corrected.");
+        }
+        plan.Marking.Within(TlpLevel.Green).Should().BeTrue();
+    }
+
+    [Fact]
     public async Task CompanyWideCorrection_OfAnArticleRaisedToAmber_SaysItLeft_AndRepeatsNothingOfIt()
     {
         var s = await Brief();

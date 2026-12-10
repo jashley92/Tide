@@ -935,10 +935,10 @@ else
             _changedBy = null;
             (_autosaveNote, _autosavedAt) = (null, null);
         }
-        // Each read has its own context, so they go together. A suggestion is only shown to a writer while none is set.
+        // Each read has its own context, so they go together. Only a writer sees a suggestion (while none is set on screen).
         var (briefDates, excerpt, links, suggestion) =
             (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id),
-             _canWrite && article.Confidence is null ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null));
+             _canWrite ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null));
         await Task.WhenAll(briefDates, excerpt, links, suggestion);
         if (gone()) return;
         (_briefDates, _excerpt, _links, _suggestion) = ((await briefDates).ToList(), await excerpt, await links, await suggestion);

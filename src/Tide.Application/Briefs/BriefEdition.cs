@@ -31,14 +31,11 @@ public sealed record EditionArticle(
     int WithheldParts,
     bool ShowWhy = false,
     IReadOnlyList<ArticleIndicator>? Indicators = null,
-    IReadOnlyList<EditionAction>? Actions = null)
+    IReadOnlyList<EditionAction>? Actions = null,
+    bool ShowBasis = false)
 {
     public IReadOnlyList<ArticleIndicator> Indicators { get; init; } = Indicators ?? [];
     public IReadOnlyList<EditionAction> Actions { get; init; } = Actions ?? [];
-
-    /// <summary>Whether the edition carries the confidence's "based on" line: it's written, and its effective marking is
-    /// within the ceiling. When false the line is left out, and named nowhere.</summary>
-    public bool ShowBasis { get; init; }
 
     /// <summary>The "based on" line when the edition carries it, otherwise null: every rendering reads it through this.</summary>
     public string? Basis => ShowBasis ? Article.ConfidenceBasis : null;
@@ -147,6 +144,6 @@ public static class BriefEditions
         return new EditionArticle(article, keptBullets, keptShots,
             bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0) + (hasBasis && !showBasis ? 1 : 0), showWhy,
             team ? article.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase).ToList() : null,
-            team ? actions : null) { ShowBasis = showBasis };
+            team ? actions : null, showBasis);
     }
 }
