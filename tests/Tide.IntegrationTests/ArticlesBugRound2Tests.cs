@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// Bug round 2 (articles, intake, assist): a triage decision or an attach that lands just after a colleague's promotion
 /// no longer undoes it, and a report link given with tracking tags is fetched under its own feed's setting.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesBugRound2Tests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -11,6 +11,7 @@ using Tide.Web.Components.Pages.Admin;
 namespace Tide.IntegrationTests;
 
 /// <summary>The settings forms, rendered in the real app: each shows the setting in force and saves it.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<string?> Saved(string key)

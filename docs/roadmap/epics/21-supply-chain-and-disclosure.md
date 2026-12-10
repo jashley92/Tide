@@ -71,13 +71,15 @@ None.
 public issue.
 
 - **Given** the repository, **when** I look for a security policy, **then** `SECURITY.md` names the supported versions
-  (the latest minor and the one before), says to use GitHub private vulnerability reporting, and gives a response
-  target.
+  (the latest minor release only), says to use GitHub private vulnerability reporting, and says the response is best
+  effort, with no guaranteed time to an answer or a fix.
 - **Given** a fix ships, **then** it's a signed release with a GitHub security advisory, and What's new marks it
   "security fix".
 - **Given** README and INSTALL, **then** both link to `SECURITY.md`.
 
-Notes: turning on private vulnerability reporting is a repository setting for the owner to change.
+Notes: turning on private vulnerability reporting is a repository setting for the owner to change. Decided
+2026-12-10: only the latest minor gets security fixes, and the response is best effort; one maintainer can't promise
+a second supported line or a response time (see Open questions).
 
 ### 21.2 Central package management and lock files
 
@@ -131,7 +133,13 @@ changing policy.
 - **Given** a release, **then** every `deploy/*.ps1` and module carries an Authenticode signature, and UPGRADE.md no
   longer tells operators to `Unblock-File`.
 
+Status: partially delivered. The signing is wired (`tools/signing/Set-DeployScriptSignatures.ps1`, run by the Release
+workflow), but no code-signing certificate is configured yet, so releases ship the scripts unsigned and UPGRADE.md
+keeps the `Unblock-File` step, conditional on the scripts not being signed. The story is done when a certificate is
+configured and a release ships signed scripts.
+
 ## Open questions
 
-- Which versions get security fixes, and what response time can one maintainer promise?
-- Is a code-signing certificate available for 21.6?
+- ~~Which versions get security fixes, and what response time can one maintainer promise?~~ Decided 2026-12-10: the
+  latest minor release only, with a best-effort response and no guaranteed time ([SECURITY.md](../../../SECURITY.md)).
+- Is a code-signing certificate available for 21.6? Not yet: until one is, the scripts ship unsigned (21.6 is partial).

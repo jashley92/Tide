@@ -9,6 +9,13 @@
       ],
       "rollForward": false
     },
+    "cyclonedx": {
+      "version": "6.3.2",
+      "commands": [
+        "dotnet-CycloneDX"
+      ],
+      "rollForward": false
+    },
     "dotnet-sonarscanner": {
       "version": "12.1.0",
       "commands": [

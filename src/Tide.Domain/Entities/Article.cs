@@ -179,7 +179,7 @@ public class Article : AuditableEntity
     public ArticleSearchRow? SearchRow { get; set; }
 
     /// <summary>The TLP a part of this article actually carries: its own, or the article's when that's higher.</summary>
-    public TlpLevel Effective(TlpLevel partTlp) => partTlp > Tlp ? partTlp : Tlp;
+    public TlpLevel Effective(TlpLevel partTlp) => partTlp.Higher(Tlp);
 
     /// <summary>The highest TLP anything in the article carries: the article's own, or a raised bullet, screenshot or
     /// "why it matters".</summary>
@@ -197,7 +197,7 @@ public class Article : AuditableEntity
     /// </summary>
     public static TlpLevel DefaultWhyItMattersTlp(Classification classification, TlpLevel articleTlp) =>
         classification != Classification.Threat ? TlpLevel.Clear
-        : articleTlp > ThreatWhyItMattersFloor ? articleTlp : ThreatWhyItMattersFloor;
+        : articleTlp.Higher(ThreatWhyItMattersFloor);
 
     /// <summary>
     /// The TLP "why it matters" moves to when an article turns from <paramref name="from"/> to <paramref name="to"/>:
@@ -211,7 +211,7 @@ public class Article : AuditableEntity
         if (from != Classification.Informational || to != Classification.Threat) return null;
         if (!string.IsNullOrWhiteSpace(whyItMatters)) return null;
         var start = DefaultWhyItMattersTlp(to, articleTlp);
-        return whyItMattersTlp < start ? start : null;
+        return whyItMattersTlp.Below(start) ? start : null;
     }
 
     /// <summary>Sets the classification, starting an empty "why it matters" at the threat default when it turns

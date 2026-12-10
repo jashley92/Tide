@@ -9,6 +9,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>A review asked or decided in one person's browser shows on the other person's open page without a reload.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ReviewLiveRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

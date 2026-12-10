@@ -23,6 +23,7 @@ namespace Tide.IntegrationTests;
 /// everyone's view, the article's actions and a note, the day's loose ends, what's left before ending), and never in a
 /// follower's page, whatever the follower may do elsewhere. Its own app, since metrics are global.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:rail-owner", "Olive Owner", "ActionOwner");

@@ -65,7 +65,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireRead();
         await using var db = await dbs.CreateAsync(ct);
-        var values = await Matching(db, null, null).Where(a => a.Tlp <= ceiling).OrderByDescending(a => a.CreatedAtUtc).Take(newest)
+        var values = await Matching(db, null, null).Where(a => Tlp.Within(a.Tlp, ceiling)).OrderByDescending(a => a.CreatedAtUtc).Take(newest)
             // First as the article lists them (its editor's order), so the same one is picked every time.
             .Select(a => a.Cves.OrderBy(c => c.CveId).Select(c => c.CveId).FirstOrDefault()
                          ?? a.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value).Select(i => i.Value).FirstOrDefault())
@@ -485,10 +485,10 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             else return true;
         if (after.Screenshots.Any(s => before.Screenshots.FirstOrDefault(x => x.Id == s.Id) is not { } was || was.Tlp != s.Tlp)) return true;
 
-        if (after.Tlp > companyCeiling) return false;
+        if (Tlp.Above(after.Tlp, companyCeiling)) return false;
         static bool New(string? now, string? was) => !string.IsNullOrWhiteSpace(now) && string.IsNullOrWhiteSpace(was);
         return New(after.Bluf, before.Bluf) || New(after.RecommendedActions, before.RecommendedActions)
-               || (New(after.WhyItMatters, before.WhyItMatters) && after.Effective(after.WhyItMattersTlp) <= companyCeiling);
+               || (New(after.WhyItMatters, before.WhyItMatters) && after.Effective(after.WhyItMattersTlp).Within(companyCeiling));
     }
 
     /// <summary>
@@ -502,7 +502,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         await using var db = await dbs.CreateAsync(ct);
         var a = await OnOpenBriefAsync(db, id, editVersion, briefId, ct);
-        if (a.Effective(a.WhyItMattersTlp) >= TlpLevel.Amber) return false;
+        if (a.Effective(a.WhyItMattersTlp).AtLeast(TlpLevel.Amber)) return false;
 
         a.WhyItMattersTlp = TlpLevel.Amber;
         a.ForgetLapsedKeep();

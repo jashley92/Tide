@@ -217,12 +217,12 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         var o = options.CurrentValue;
         var input = Tlp.Checked(articleTlp);
-        if (source is not null && source.DefaultTlp > input) input = source.DefaultTlp;
-        var blocked = input > AiOptions.Highest ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
-            : input > o.MaxTlp ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
+        if (source is not null) input = Tlp.Higher(input, source.DefaultTlp);
+        var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
+            : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            NotesTlp <= o.MaxTlp, blocked);
+            Tlp.Within(NotesTlp, o.MaxTlp), blocked);
     }
 
     private static IReadOnlyList<string> Names(DraftInput input) => DraftPrompt.Numbered(input).Select(x => x.Name).ToList();
@@ -254,7 +254,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (Marked(form.Title, sources, summary?.Excerpt) is { } marked)
         {
             if (marked.Refusal(status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
-            if (marked.Marking.Level > status.InputTlp) status = status with { InputTlp = marked.Marking.Level };
+            status = status with { InputTlp = Tlp.Higher(status.InputTlp, marked.Marking.Level) };
         }
 
         var texts = sources.Where(x => !string.IsNullOrWhiteSpace(x.Text))
@@ -276,7 +276,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             form.TechniqueIds.ToHashSet(StringComparer.OrdinalIgnoreCase), form.TagIds,
             form.Indicators.Select(i => DraftChecks.IndicatorKey(i.Type, Domain.Observables.IocObservable.Normalize(i.Type, i.Value))).ToHashSet(StringComparer.Ordinal),
             cveIds.ToHashSet(StringComparer.Ordinal));
-        if (products.Count > 0 && status.InputTlp < NotesTlp) status = status with { InputTlp = NotesTlp };
+        if (products.Count > 0 && Tlp.Below(status.InputTlp, NotesTlp)) status = status with { InputTlp = NotesTlp };
         return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
     }
 
@@ -291,7 +291,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         TextMarking? best = null;
         void Consider(string? text, string where)
         {
-            if (TlpMarkings.Highest(text) is { } m && (best is null || m.Level > best.Marking.Level)) best = new(m, where);
+            if (TlpMarkings.Highest(text) is { } m && (best is null || Tlp.Above(m.Level, best.Marking.Level))) best = new(m, where);
         }
         Consider(title, " of the title");
         foreach (var s in texts) Consider(s.Text, texts.Count > 1 ? " of " + s.Name : "");

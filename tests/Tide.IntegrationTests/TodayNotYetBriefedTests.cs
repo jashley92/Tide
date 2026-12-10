@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// brief, each with Add, whether or not today's brief is started (Add starts it). No drafts, nothing presented. Its own
 /// app, so adding to today's brief reaches no other test.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class TodayNotYetBriefedTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Analyst = SignIn.Analyst;

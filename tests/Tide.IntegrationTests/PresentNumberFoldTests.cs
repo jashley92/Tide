@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// presenter stays on the slide that now holds the group's line, where the room is sent, rather than on the slide that
 /// took its number. A tile's note saved meanwhile stays. Its own app, since metrics are global.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentNumberFoldTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

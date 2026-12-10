@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// <summary>
 /// Bug round 5, present mode: following the presenter's scroll across a hand-off, the tag panel and a late join.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentBugRound5Tests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Robin = new("dev:round5-robin", "Robin Analyst", "Analyst");

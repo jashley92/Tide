@@ -28,6 +28,7 @@ Start with the question you have.
 | How to add a field, page, permission, setting, API endpoint… | [development/recipes.md](development/recipes.md) |
 | How tests and CI work, and what isn't covered | [development/testing.md](development/testing.md) |
 | How releases are signed, and the signing key | [development/releasing.md](development/releasing.md) |
+| How to report a vulnerability, and which versions get security fixes | [../SECURITY.md](../SECURITY.md) |
 | How to install a production instance | [INSTALL.md](INSTALL.md) |
 | How to upgrade one | [UPGRADE.md](UPGRADE.md) |
 | Every configuration setting, and which are changed in the app | [operations/configuration.md](operations/configuration.md) |
@@ -47,7 +48,7 @@ Start with the question you have.
   → [INSTALL.md](INSTALL.md) → [operations/configuration.md](operations/configuration.md) →
   [operations/backup-and-recovery.md](operations/backup-and-recovery.md) → [UPGRADE.md](UPGRADE.md) →
   [operations/troubleshooting.md](operations/troubleshooting.md).
-- **Security reviewer:** [architecture/security.md](architecture/security.md) →
+- **Security reviewer:** [../SECURITY.md](../SECURITY.md) → [architecture/security.md](architecture/security.md) →
   [architecture/editions-and-tlp.md](architecture/editions-and-tlp.md) →
   [operations/integrations.md](operations/integrations.md) → [reference/known-issues.md](reference/known-issues.md).
 - **Integrator (SOAR, Power BI, SIEM, detection pipeline):** [API.md](API.md) →

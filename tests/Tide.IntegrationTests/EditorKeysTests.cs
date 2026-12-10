@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// to the next readiness gap in the order the page runs, and Ctrl+Shift+Enter to save, mark ready and go on to the next
 /// article on today's brief; and their place in the "?" list.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class EditorKeysTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(string title, Action<Article>? fill = null)

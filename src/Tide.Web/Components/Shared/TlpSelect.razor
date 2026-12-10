@@ -3,7 +3,7 @@
    browser keeps the chosen one selected when the floor moves and options come and go. With an Id, a visible label's
    for= names it, so it carries no aria-label of its own (which would replace that label's text as its name). *@
 <select id="@Id" class="form-select form-select-sm @Class" aria-label="@(Id is null ? Label : null)" title="@Label" aria-describedby="@DescribedBy" value="@Shown" @onchange="Changed" disabled="@Disabled">
-    @foreach (var level in Ui.TlpLevels.Where(l => Floor is not { } f || l >= f))
+    @foreach (var level in Ui.TlpLevels.Where(l => Floor is not { } f || l.AtLeast(f)))
     {
         <option @key="level" value="@level">@Tlp.Label(level)</option>
     }
@@ -24,7 +24,7 @@
     /// <summary>The id of the help text under it, if any.</summary>
     [Parameter] public string? DescribedBy { get; set; }
 
-    private TlpLevel Shown => Floor is { } f && Value < f ? f : Value;
+    private TlpLevel Shown => Floor is { } f && Value.Below(f) ? f : Value;
 
     private async Task Changed(ChangeEventArgs e)
     {

@@ -61,6 +61,7 @@ public sealed class HeldMeetingReadApp : TideApp
 }
 
 /// <summary>Stepping a brief page to another day while it's still loading: the day it was loading is dropped.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefDayStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;

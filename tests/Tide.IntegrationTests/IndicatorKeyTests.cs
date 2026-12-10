@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// <see cref="ArticleIndicator.HostRev"/>, <see cref="ActionIndicator.ValueKey"/>), and finds rows saved before the keys
 /// were kept the old way, by their value, until the background fill keys them: the same answer before, during and after.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class IndicatorKeyTests
 {
     // As long as a search term can be (SearchText.MaxTermLength); a stored value past what SQL Server could index is

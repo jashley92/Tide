@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// team's, each with who is writing it now and when it was last edited; a draft handed to you says so, with its note.
 /// Readers see none of it. Its own app, so other tests' drafts don't reach it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class TodayDraftsInProgressTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Me = SignIn.Analyst;

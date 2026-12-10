@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// EP-89: the playbooks are the team's library, kept as the saved queries are. Who adds, edits, reorders, retires and
 /// deletes them; the starters, TIDE's; the stale edit; and the audit trail and change feed.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class PlaybookLibraryTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -219,6 +220,7 @@ public class PlaybookLibraryTests : IDisposable
 }
 
 /// <summary>The Playbooks page, the old admin address, Board rules, and the pickers that use playbooks.</summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class PlaybookPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

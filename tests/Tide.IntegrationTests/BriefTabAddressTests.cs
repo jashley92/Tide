@@ -13,6 +13,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>A past day's brief keeps the tab picked (Running order or Preview both editions) in its address, as Today does.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefTabAddressTests(ScriptedTideApp app) : IClassFixture<ScriptedTideApp>
 {
     private async Task<DateOnly> ABriefTheDayBefore()

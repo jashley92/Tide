@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// The Actions page remembers each person's List or Board: the tab saves it, an address without a layout opens it, and
 /// a link's own layout wins for that visit without changing it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsLayoutPreferenceTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

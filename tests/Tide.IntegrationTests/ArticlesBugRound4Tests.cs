@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// Bug round 4 (articles: adversary profiles): a retired or merged profile brought back beside a live one of its name,
 /// or still "merged into" another; a merge onto a profile retired meanwhile; "Link all" racing a colleague's tag.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesBugRound4Tests : IDisposable
 {
     private readonly TestDb _db = new();

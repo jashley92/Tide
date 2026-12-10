@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// so a colleague editing, starting or sending the next brief at that moment doesn't leave the meeting ended with its
 /// carry lost.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefsBugRound4Tests : IDisposable
 {
     private readonly TestDb _db = new();

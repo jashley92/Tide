@@ -5,6 +5,9 @@ gets its own database, app pool, host name, web root and data folder, and the in
 site's bindings or certificates. If a host name of its own is hard to get, it can instead be installed under a path of
 an existing site, such as `https://intranet.contoso.com/tide` (see [Under another site](#under-another-site-optional)).
 
+Only the latest minor release gets security fixes, and vulnerabilities are reported privately: see
+[SECURITY.md](../SECURITY.md).
+
 ## 1. What you need
 
 - **Web server.** Windows Server 2019 or later with IIS. You need the Web-Server role and the Windows Authentication
@@ -583,6 +586,35 @@ To restore for real: restore the `.bak` (and the log backups after it) over the 
 
 `Upgrade-Tide.ps1` takes its own `COPY_ONLY` database backup and a snapshot of the site before every upgrade
 ([UPGRADE.md](UPGRADE.md#upgrading-with-upgrade-tideps1)), so it doesn't disturb the scheduled ones.
+
+## What an upgrade promises
+
+What the scripts guarantee, so you can judge the risk before installing. Each links to what makes it true.
+
+- **A bundle is checked before anything in it is expanded or run.** Every release since v1.9.0 is signed with TIDE's
+  release key. The installed `Upgrade-Tide.ps1` checks a new bundle's signature against the keys it pins, and its
+  SHA-256, before it expands it; one that fails is refused and nothing changes (`Invoke-TideBundleCheck` in
+  [deploy/lib/TideUpgrade.ps1](../deploy/lib/TideUpgrade.ps1), [ADR 0022](decisions/0022-releases-are-signed-with-a-pinned-key.md)).
+  A bundle can't vouch for itself, so check a first install's with `Test-TideBundle.ps1` from a deploy folder you
+  already trust ([deploy/README.md](../deploy/README.md#checking-a-bundle)).
+- **A verified backup comes before every upgrade.** Before it stops anything, the upgrade takes a `COPY_ONLY` backup of
+  the database and reads it back with `RESTORE VERIFYONLY`, and copies the settings file and the site folder. A backup
+  that doesn't read back stops the upgrade with nothing deployed ([UPGRADE.md, step 3](UPGRADE.md#upgrading-with-upgrade-tideps1)).
+  The exceptions are yours to choose or fix: `-SkipDbBackup`, and an account without `CREATE DATABASE`, whose backup is
+  written `WITH CHECKSUM` but not read back, with a warning.
+- **A failed upgrade rolls itself back.** If a deploy step fails, or `/health` doesn't answer `Healthy` within 11
+  minutes, it puts the previous build back and starts it. It deliberately doesn't when the database now records a
+  migration the previous build doesn't know, or when it can't tell: the old build would start on a schema it doesn't
+  understand. It then leaves the app pool stopped and names the backup to restore (`Get-TideRollbackDecision` in
+  [deploy/lib/TideUpgrade.ps1](../deploy/lib/TideUpgrade.ps1), [backup-and-recovery.md](operations/backup-and-recovery.md#upgrade-tideps1)).
+- **The restore drill proves the backups.** `Test-TideRestore.ps1`, scheduled every fourth Sunday, restores the newest
+  set into a scratch database, runs `DBCC CHECKDB`, checks the installed build runs on it, and checks the files and the
+  key ring are in the set ([backup-and-recovery.md](operations/backup-and-recovery.md#test-tiderestoreps1)). With the
+  scheduled backups above, the **recovery point is 15 minutes**: a log backup every 15 minutes, each also copying the
+  files added since (`Backup-Tide.ps1 -Log`). The scripts promise **no fixed recovery time**: each drill records how
+  long its database restore took (`restoreSeconds` in `restore-check-<time>.json`), and that, plus copying the files
+  back and starting the pool ([Restoring](operations/backup-and-recovery.md#restoring)), is this install's. A failed
+  upgrade is rolled back as soon as its probe gives up, at most 11 minutes after the new build starts.
 
 ## Troubleshooting
 

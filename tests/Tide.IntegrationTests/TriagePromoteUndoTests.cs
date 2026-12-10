@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Undo of Promote and keep triaging: it takes back only what the promote made, never work done on the draft
 /// since, in whatever table that work went.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriagePromoteUndoTests(StayApp app) : IClassFixture<StayApp>
 {
     private async Task<Guid[]> Seed(string key, int count, FeedItemStatus status = FeedItemStatus.New)

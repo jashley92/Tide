@@ -25,6 +25,7 @@ public sealed class PullApp : TideApp
 }
 
 /// <summary>Triage's Sources tab as the page draws it: the polled sources, the failing count, and Pull now.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageSourcesTabTests(PullApp app) : IClassFixture<PullApp>
 {
     private static readonly ComponentHarness.SignIn Analyst = new("dev:analyst", "Analyst", "Analyst");

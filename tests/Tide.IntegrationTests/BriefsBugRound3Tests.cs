@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// Bug round 3, the briefs slice: a draft deleted as a brief takes it (either way round), and an article added to a
 /// brief after its meeting ended, then sent with it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefsBugRound3Tests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// "What readers get" beside the article editor (ReaderPreview): the article as each edition carries it, with what's left
 /// out and what's missing shown to the writer only, never to readers.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
 {
     private static Article NewArticle(TlpLevel tlp = TlpLevel.Clear, Action<Article>? fill = null)

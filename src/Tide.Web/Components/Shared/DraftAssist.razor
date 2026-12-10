@@ -277,7 +277,7 @@
             catch (InvalidOperationException) { _marked = null; }
             _markedFor = key;
         }
-        return _marked is { } marked && marked.Marking.Level > status.InputTlp ? marked : null;
+        return _marked is { } marked && Tlp.Above(marked.Marking.Level, status.InputTlp) ? marked : null;
     }
 
     private object?[]? _markedFor;
@@ -573,7 +573,7 @@
     {
         var why = Form.WhyItMatters?.TrimEnd() ?? "";
         Form.WhyItMatters = why.Length == 0 ? text : why + "\n\n" + text;
-        if (Form.WhyItMattersTlp < Tide.Domain.Enums.TlpLevel.Amber) Form.WhyItMattersTlp = Tide.Domain.Enums.TlpLevel.Amber;
+        Form.WhyItMattersTlp = Form.WhyItMattersTlp.Higher(TlpLevel.Amber);
     }
 
     private void AddRecommended(string text)

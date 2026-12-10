@@ -149,6 +149,7 @@ public sealed class MisbehavingSmtpServer : IDisposable
 /// A clear refusal stays Failed. Every sender path treats Unknown the same way: the brief's send is settled by hand, a
 /// reminder or an escalation step is marked as gone, and the run's note says to check whether it arrived.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailOutcomeTests : IDisposable
 {
     private readonly TestDb _db = new();

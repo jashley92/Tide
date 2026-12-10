@@ -24,6 +24,7 @@ namespace Tide.IntegrationTests;
 /// Both rails read what the profile's page reads, to the same people, never show its notes (AMBER), and change it only
 /// through the profile page's own, audited calls, for those who keep the profiles.
 /// </summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AdversaryRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:ar-viewer", "Val Viewer", "Viewer");

@@ -8,6 +8,7 @@ namespace Tide.IntegrationTests;
 /// then the picker doesn't render at all (the box already shows what's typed), so the matrix isn't diffed per letter.
 /// When it does render, what was typed isn't written back to the box, so newer keystrokes aren't lost; a clear is.
 /// </summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AttackMatrixPickerTypingTests
 {
     [Fact]

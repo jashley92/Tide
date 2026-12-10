@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// Tracking status; hand-offs and splits; a parent's rollup and the parent filter; a part's prefill; external teams (who
 /// keeps them, where they're left out) and their reminder emails.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class HandoffsAndExternalTeamsTests : IDisposable
 {
     private readonly TestDb _db = new();

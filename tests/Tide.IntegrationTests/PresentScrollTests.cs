@@ -10,6 +10,7 @@ using static Tide.IntegrationTests.PresentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>The presenter's scroll in the meeting's state: kept, passed on at once, clamped, reset on a new slide.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class LiveMeetingsScrollTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 2);
@@ -126,6 +127,7 @@ public sealed class LiveMeetingsScrollTests : IDisposable
 }
 
 /// <summary>A follower's following of the presenter's scroll, and the shortcuts list's word on the paging keys.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class ScrollFollowTests
 {
     [Fact]
@@ -182,6 +184,7 @@ public sealed class ScrollFollowTests
 }
 
 /// <summary>Present mode's scroll in a live meeting: the presenter's shared, a follower's own look, the markup.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentScrollTests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Owner = new("dev:scroll-owner", "Olive Owner", "ActionOwner");

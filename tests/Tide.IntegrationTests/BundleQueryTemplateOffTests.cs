@@ -7,6 +7,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>A query template an administrator turned off travels in the config bundle.</summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class BundleQueryTemplateOffTests : IDisposable
 {
     private readonly TestDb _source = new();
