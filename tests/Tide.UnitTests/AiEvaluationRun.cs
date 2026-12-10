@@ -1,4 +1,3 @@
-using AwesomeAssertions;
 using System.Globalization;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tide.Application.Assist;
@@ -19,7 +18,7 @@ public class AiEvaluationRun(ITestOutputHelper output)
     public const string Variable = "TIDE_AI_EVAL";
 
     /// <summary>The evaluation set, from the source folder: it's data for developers, not shipped with TIDE.</summary>
-    public static EvaluationSet ReadTheSet() =>
+    internal static EvaluationSet ReadTheSet() =>
         EvaluationSet.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "AiEvaluation", "evaluation-set.json")));
 
     [AiEvaluationFact]
@@ -37,9 +36,7 @@ public class AiEvaluationRun(ITestOutputHelper output)
         using var provider = new AzureOpenAiAssistant(new StaticOptionsMonitor<AiOptions>(ai), new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()),
             NullLogger<AzureOpenAiAssistant>.Instance);
 
-        provider.Configured.Should().BeTrue("the AI provider must be set up in the Ai__* variables (Ai__Provider and its settings)");
-
-        var result = await AiEvaluation.RunAsync(new(provider.Provider, provider.Model, provider.AnswerAsync), ReadTheSet());
+        var result = await AiEvaluation.RunAsync(provider, ReadTheSet());
 
         var markdown = result.ToMarkdown();
         var file = Path.Combine(Environment.GetEnvironmentVariable("TIDE_AI_EVAL_OUT") is { Length: > 0 } dir ? dir : Path.GetTempPath(),

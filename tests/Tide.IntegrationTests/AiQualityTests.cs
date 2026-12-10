@@ -5,6 +5,7 @@ using Tide.Application.Security;
 using Tide.Application.Trends;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.Web.Components.Pages.Admin;
 
 namespace Tide.IntegrationTests;
 
@@ -69,6 +70,22 @@ public class AiQualityTests : IDisposable
         report.Rows[3].Total.UnknownNumbers.Should().Be(2);
         report.Rows[3].Total.UnsupportedShare.Should().BeNull("a report assessment has no bullets");
         (report.Total.Drafts, report.Total.Accepted, report.Total.Rejected).Should().Be((5, 10, 6));
+        (report.Total.Checked, report.Total.PartlyChecked).Should().Be((3, true), "two drafts were made before check results were kept");
+        (azure.Checked, azure.PartlyChecked).Should().Be((2, false));
+    }
+
+    [Fact]
+    public async Task NoBulletsChecked_IsTold_FromNoChecksKept()
+    {
+        await Seed(Draft(1, offered: 1, bullets: 0, unsupported: 0, dropped: 0), Draft(2, version: 1, offered: 1));
+
+        var report = await _db.AiQuality().BuildAsync();
+
+        var (none, unkept) = (report.Rows[0].Total, report.Rows[1].Total);
+        (none.Checked, none.Bullets, none.UnsupportedShare).Should().Be((1, 0, null));
+        (unkept.Checked, unkept.Bullets).Should().Be((0, null));
+        AiQualityAdmin.Flagged(none).Should().Be("0 bullets");
+        AiQualityAdmin.Flagged(unkept).Should().Be("—");
     }
 
     [Fact]
@@ -97,11 +114,11 @@ public class AiQualityTests : IDisposable
 
         var csv = AiQualityService.ToCsv(await _db.AiQuality().BuildAsync(days: 30)).Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
-        csv[0].Should().Be("month,kind,provider,model,prompt_version,drafts,offered,accepted,rejected,acceptance_percent,bullets,unsupported_bullets,"
+        csv[0].Should().Be("month,kind,provider,model,prompt_version,drafts,offered,accepted,rejected,acceptance_percent,checked_drafts,bullets,unsupported_bullets,"
             + "unsupported_percent,dropped,unknown_numbers");
-        csv.Should().Contain("2026-12,Article,AzureOpenAI,gpt-5-mini,2,1,7,3,1,75,6,2,33.3,1,");
-        csv.Should().Contain("2026-12,TitleLine,AzureOpenAI,'=cmd,1,1,1,1,0,100,,,,,1", "a model's name can't start a formula");
-        csv.Should().Contain("2026-11,Article,AzureOpenAI,gpt-5-mini,2,0,0,0,0,,,,,,", "every month of the window has its row");
+        csv.Should().Contain("2026-12,Article,AzureOpenAI,gpt-5-mini,2,1,7,3,1,75,1,6,2,33.3,1,");
+        csv.Should().Contain("2026-12,TitleLine,AzureOpenAI,'=cmd,1,1,1,1,0,100,1,,,,,1", "a model's name can't start a formula");
+        csv.Should().Contain("2026-11,Article,AzureOpenAI,gpt-5-mini,2,0,0,0,0,,0,,,,,", "every month of the window has its row");
     }
 
     [Theory]

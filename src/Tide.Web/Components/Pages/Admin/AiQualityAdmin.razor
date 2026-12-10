@@ -118,8 +118,9 @@ else
             undecided counts neither way. <em>Bullets flagged</em> are article bullets that cite no source, or quote a phrase
             the cited source doesn't have. <em>Dropped</em> are suggestions the checks left out: a technique not in the
             ATT&amp;CK catalog, a tag that isn't configured, an indicator that couldn't be read. <em>Numbers not found</em>
-            are figures in a report assessment or title slide line that the material didn't give. Drafts made before the
-            checks were counted show a dash there.
+            are figures in a report assessment or title slide line that the material didn't give. These three count only the
+            drafts that kept their check results: drafts made before they were kept show a dash, and a group with some of
+            each says under its drafts how many have checks. <em>0 bullets</em> means the checked drafts had none.
         </p>
     </section>
 }
@@ -162,8 +163,13 @@ else
 
     private static string Percent(double? p) => p is { } v ? Words.Num(v) + "%" : "—";
 
-    // "2 of 10 (20%)", or a dash where no bullets were counted.
-    private static string Flagged(AiQualityFigures f) => f.Bullets is > 0 ? $"{f.UnsupportedBullets ?? 0} of {f.Bullets} ({Percent(f.UnsupportedShare)})" : "—";
+    // "2 of 10 (20%)"; "0 bullets" when drafts were checked and had none; a dash where no draft kept its bullet count.
+    internal static string Flagged(AiQualityFigures f) => f.Bullets switch
+    {
+        null => "—",
+        0 => "0 bullets",
+        var n => $"{f.UnsupportedBullets ?? 0} of {n} ({Percent(f.UnsupportedShare)})",
+    };
 
     private static string ProviderName(string provider) => provider == SuggestionPipeline.Pasted ? "Pasted from an approved tool" : provider;
 
@@ -197,7 +203,13 @@ else
 
     private static RenderFragment FigureCells(AiQualityFigures f) => __builder =>
     {
-        <td class="tide-table-num">@f.Drafts</td>
+        <td class="tide-table-num">
+            @f.Drafts
+            @if (f.PartlyChecked)
+            {
+                <span class="d-block small tide-muted">@f.Checked with checks</span>
+            }
+        </td>
         <td class="tide-table-num">@f.Offered</td>
         <td class="tide-table-num">@f.Accepted</td>
         <td class="tide-table-num">@f.Rejected</td>

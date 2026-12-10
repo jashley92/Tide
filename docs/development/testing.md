@@ -411,8 +411,9 @@ to `QueryBudgetTests.MeasureAsync` and gets its budget the same way: until it ha
 ## The AI evaluation set
 
 A prompt or model change is judged on numbers before it ships (epic 18.3). `tests/Tide.UnitTests/AiEvaluation/evaluation-set.json`
-holds 30 TLP:CLEAR articles, each with the bullets an analyst approved for it, and the scorecard tags the prompts offer.
-`AiEvaluation.RunAsync` drafts each one with the editor's own prompt (`DraftPrompt`) and checks the answer with
+holds 30 TLP:CLEAR articles, each with approved bullets (the bullets a good draft of it would have), and the scorecard
+tags the prompts offer. The evaluation lives in the test project (`tests/Tide.UnitTests/AiEvaluation/AiEvaluation.cs`),
+so it never ships in TIDE's assemblies. `AiEvaluation.RunAsync` drafts each one with the editor's own prompt (`DraftPrompt`) and checks the answer with
 `DraftChecks`, as the editor would, then reports, over the set and for each article:
 
 | Measure | What it is |
@@ -423,15 +424,17 @@ holds 30 TLP:CLEAR articles, each with the bullets an analyst approved for it, a
 | Approved bullets matched | The share of approved bullets that a drafted bullet has at least half the words of (`AiEvaluation.MatchAt`; words of three letters or more, common ones aside). |
 | Mean overlap | For each approved bullet, the most of its words any drafted bullet has, averaged. |
 
-The set holds TLP:CLEAR only: `EvaluationSet.Parse` refuses a case marked higher, or whose title or text carries a
-higher marking (`TlpMarkings`), and `RunAsync` checks again before anything is sent. Today's cases are synthetic: the
-companies, products, groups and CVE numbers are fictional, and the addresses and domains are reserved for
-documentation. Refresh the set each quarter from public TLP:CLEAR articles, with an analyst approving the bullets, and
-raise nothing above CLEAR into it.
+The set holds TLP:CLEAR only: `EvaluationSet.Parse` refuses a case marked higher, or whose title, source, text or the
+set's tags carry a higher marking (`TlpMarkings`), and `RunAsync` checks again before anything is sent.
 
-`RunAsync` is handed the model to score (`EvaluatedModel`: provider, model and how it answers) rather than an
-`IThreatIntelAssistant`: in `src`, only `SuggestionPipeline` names the provider (`ArchitectureTests`), and the
-evaluation records nothing, so it doesn't go through the pipeline.
+Today's cases are synthetic, and so are their approved bullets: the companies, products, groups and CVE numbers are
+fictional, the addresses and domains are reserved for documentation, and the bullets were written with the set, not
+reviewed by an analyst. That's a gap: the scores say how a model does against those bullets, not yet against an
+analyst's judgment. Replace the set from public TLP:CLEAR articles, with an analyst approving the bullets, refresh it
+each quarter, and raise nothing above CLEAR into it.
+
+`RunAsync` takes an `IThreatIntelAssistant` directly and records nothing; it doesn't go through `SuggestionPipeline`,
+which is the one route to a provider in the app (`ArchitectureTests` scans `src` for it, and the evaluation isn't there).
 
 The run calls a real model, so it's never part of a normal test run. `AiEvaluationRun` is skipped unless
 `TIDE_AI_EVAL=1`, and refused (it fails, sending nothing) in CI (`CI`, `GITHUB_ACTIONS` or `TF_BUILD` set) and wherever

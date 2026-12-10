@@ -21,8 +21,33 @@ public class AiEvaluationTests
         set.Cases.Count.Should().BeInRange(28, 40);
         set.Cases.Select(c => c.Id).Should().OnlyHaveUniqueItems();
         set.Cases.Should().OnlyContain(c => c.Tlp == TlpLevel.Clear && c.Approved.Count >= 3 && c.Text.Length > 200);
-        set.Cases.Select(c => TlpMarkings.Highest(c.Title + "\n" + c.Text)).Should().OnlyContain(m => m == null || m.Level == TlpLevel.Clear);
+        set.Cases.Should().OnlyContain(c => EvaluationSet.AboveClear(c) == null);
         set.Tags.Should().NotBeEmpty();
+        set.TagsAboveClear().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData("TLP:AMBER blog", "Ransomware")]
+    [InlineData("A blog", "TLP:RED Ransomware")]
+    public void AMarkingAboveClear_InTheSourceOrTheTags_IsRefusedToo(string source, string tag)
+    {
+        var json = JsonSerializer.Serialize(new
+        {
+            version = 1, tags = new[] { tag },
+            cases = new[] { new { id = "x", title = "A report", source, tlp = "CLEAR", text = new string('a', 300), approved = new[] { "a", "b", "c" } } },
+        });
+
+        FluentActions.Invoking(() => EvaluationSet.Parse(json)).Should().Throw<ArgumentException>().WithMessage("*CLEAR only*");
+    }
+
+    [Fact]
+    public async Task ACaseWithNoApprovedBullets_ScoresZero_RatherThanThrowing()
+    {
+        var set = new EvaluationSet(["Ransomware"], [TheSet.Cases[0] with { Approved = [] }]);
+
+        var result = await AiEvaluation.RunAsync(new EchoingAssistant(TheSet, misquote: false), set);
+
+        result.Cases.Single().Should().Match<CaseResult>(c => c.Error == null && c.Overlap == 0 && c.Matched == 0);
     }
 
     [Theory]
@@ -45,7 +70,7 @@ public class AiEvaluationTests
         var set = TheSet;
         var ai = new EchoingAssistant(set, misquote: false);
 
-        var result = await AiEvaluation.RunAsync(new(ai.Provider, ai.Model, ai.AnswerAsync), set);
+        var result = await AiEvaluation.RunAsync(ai, set);
 
         result.Provider.Should().Be("Fake");
         result.PromptVersion.Should().Be(DraftPrompt.Version);
@@ -64,7 +89,7 @@ public class AiEvaluationTests
         var set = TheSet;
         var ai = new EchoingAssistant(set, misquote: true) { FailFirst = true };
 
-        var result = await AiEvaluation.RunAsync(new(ai.Provider, ai.Model, ai.AnswerAsync), set);
+        var result = await AiEvaluation.RunAsync(ai, set);
 
         (result.Answered, result.Failed).Should().Be((set.Cases.Count - 1, 1));
         result.Cases[0].Error.Should().Be("The provider failed.");

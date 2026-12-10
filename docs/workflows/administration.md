@@ -356,7 +356,9 @@ the address as `?days=`, the drafts are summed per kind (article, report assessm
 - the acceptance rate: accepted, of the suggestions decided on (one left undecided counts neither way);
 - beside it, what the checks caught, so an easy acceptance of bland suggestions isn't read alone: the article bullets
   flagged by the quote check (as "2 of 10 (20%)"), the items the checks dropped, and the numbers in a report assessment
-  or title slide line that the material didn't give. Drafts made before these were kept (epic 18.2) show a dash.
+  or title slide line that the material didn't give. These count only the drafts that kept their check results (epic
+  18.2): drafts made before show a dash, a group with some of each says under its drafts how many have checks (the
+  CSV's `checked_drafts`), and *0 bullets* means the checked drafts had none.
 
 *By month* gives the same figures for each month of the window, in the organization's time zone, and *CSV*
 (`/admin/ai-quality/export.csv?days=`) a row per month for each group. Administrators only, by the page's policy, the

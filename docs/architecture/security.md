@@ -615,10 +615,11 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   its checks went as counts (flagged bullets, dropped items, numbers not found); the source text isn't kept. Drafting
   is analysts only (`WriteArticles`). **AI quality** (Administration) sums those counts for administrators only
   (`AiQualityService` checks `Administer`, as do the page and its CSV); it reads no suggestion or text.
-- **The evaluation set** sends only its own TLP:CLEAR text (`EvaluationSet` refuses a case marked higher) and runs on a
-  developer's machine only: `AiEvaluation.Refusal` stops it in CI and wherever the environment isn't Development. It
-  takes the model it scores from the developer's run (`EvaluatedModel`, built in `tests/`), never from the app's
-  services, and records nothing, so the one-route rule above still holds in the app.
+- **The evaluation set** lives in the test project (`tests/Tide.UnitTests/AiEvaluation`), so it never ships: no TIDE
+  assembly holds it, and nothing on a server can run it. It sends only its own TLP:CLEAR text (`EvaluationSet` refuses a
+  case, or tags, marked higher) and records nothing. Its script, `AiEvaluationRun`, is skipped unless asked for and
+  checks `AiEvaluation.Refusal` before it builds a provider, failing in CI and wherever the environment isn't
+  Development.
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the
   report's counts, cut at the lower of `Ai:MaxTlp` and the team edition's ceiling, so nothing above either is read. The
   counts go at the page's marking (AMBER), so below an AMBER cut nothing from the report goes at all. Every number in the answer is checked against the material (`ReportDraftChecks.Numbers`). Only whoever

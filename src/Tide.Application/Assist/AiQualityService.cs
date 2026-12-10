@@ -14,12 +14,17 @@ namespace Tide.Application.Assist;
 public sealed record AiQualityKey(AiDraftKind Kind, string Provider, string Model, int PromptVersion);
 
 /// <summary>
-/// One group of drafts, summed. The check counts (epic 18.2) are null when no draft in the group kept them: a kind with
-/// nothing of the sort to check, or drafts made before they were kept.
+/// One group of drafts, summed. The check counts (epic 18.2) are summed over the <see cref="Checked"/> drafts that kept
+/// them, and are null when none did: a kind with nothing of the sort to check, or drafts made before they were kept. A
+/// group can mix the two, so the counts describe the checked drafts only, not all <see cref="Drafts"/>.
 /// </summary>
-public sealed record AiQualityFigures(int Drafts, int Offered, int Accepted, int Rejected, int? Bullets, int? UnsupportedBullets, int? Dropped, int? UnknownNumbers)
+public sealed record AiQualityFigures(int Drafts, int Offered, int Accepted, int Rejected, int Checked, int? Bullets, int? UnsupportedBullets, int? Dropped,
+    int? UnknownNumbers)
 {
-    public static readonly AiQualityFigures None = new(0, 0, 0, 0, null, null, null, null);
+    public static readonly AiQualityFigures None = new(0, 0, 0, 0, 0, null, null, null, null);
+
+    /// <summary>Whether some drafts were made before check results were kept, so the counts cover only part of the group.</summary>
+    public bool PartlyChecked => Checked > 0 && Checked < Drafts;
 
     /// <summary>The share of the suggestions decided on that were accepted, in percent; null when none was decided on.</summary>
     public double? AcceptanceRate => Percent(Accepted, Accepted + Rejected);
@@ -28,7 +33,8 @@ public sealed record AiQualityFigures(int Drafts, int Offered, int Accepted, int
     public double? UnsupportedShare => Bullets is > 0 ? Percent(UnsupportedBullets ?? 0, Bullets.Value) : null;
 
     internal static AiQualityFigures Of(IReadOnlyCollection<AiQualityService.Counts> drafts) => drafts.Count == 0 ? None : new(drafts.Count,
-        drafts.Sum(d => d.Offered), drafts.Sum(d => d.Accepted), drafts.Sum(d => d.Rejected), Sum(drafts, d => d.Bullets),
+        drafts.Sum(d => d.Offered), drafts.Sum(d => d.Accepted), drafts.Sum(d => d.Rejected),
+        drafts.Count(d => d.Bullets is not null || d.Dropped is not null || d.UnknownNumbers is not null), Sum(drafts, d => d.Bullets),
         Sum(drafts, d => d.UnsupportedBullets), Sum(drafts, d => d.Dropped), Sum(drafts, d => d.UnknownNumbers));
 
     private static int? Sum(IReadOnlyCollection<AiQualityService.Counts> drafts, Func<AiQualityService.Counts, int?> of) =>
@@ -108,13 +114,13 @@ public sealed class AiQualityService(IAppDbContextFactory dbs, ICurrentUser user
     /// <summary>The report as CSV: a row per month for each group, every month of the window, so a spreadsheet can chart it.</summary>
     public static string ToCsv(AiQualityReport report)
     {
-        var sb = new StringBuilder("month,kind,provider,model,prompt_version,drafts,offered,accepted,rejected,acceptance_percent,bullets,"
+        var sb = new StringBuilder("month,kind,provider,model,prompt_version,drafts,offered,accepted,rejected,acceptance_percent,checked_drafts,bullets,"
             + "unsupported_bullets,unsupported_percent,dropped,unknown_numbers\n");
         foreach (var row in report.Rows)
             foreach (var (month, f) in row.ByMonth)
                 sb.Append(month.Key).Append(',').Append(row.Key.Kind).Append(',').Append(Csv.Cell(row.Key.Provider)).Append(',')
                     .Append(Csv.Cell(row.Key.Model)).Append(',').Append(row.Key.PromptVersion.ToString(CultureInfo.InvariantCulture)).Append(',')
-                    .AppendJoin(',', new double?[] { f.Drafts, f.Offered, f.Accepted, f.Rejected, f.AcceptanceRate, f.Bullets, f.UnsupportedBullets,
+                    .AppendJoin(',', new double?[] { f.Drafts, f.Offered, f.Accepted, f.Rejected, f.AcceptanceRate, f.Checked, f.Bullets, f.UnsupportedBullets,
                         f.UnsupportedShare, f.Dropped, f.UnknownNumbers }.Select(n => Words.Num(n)))
                     .Append('\n');
         return sb.ToString();

@@ -68,12 +68,13 @@ a model the organization has approved, if at all.
     accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it the flagged bullets, the
     dropped items and the numbers not found, so a bland suggestion's easy acceptance isn't read alone. It reads the
     drafts' counts only: nothing new is collected, and no draft's suggestions or source text are read.
-  - *The evaluation set (18.3).* Thirty TLP:CLEAR articles with analyst-approved bullets, in the repository, that a
-    developer scores a provider or prompt on before it ships: each is drafted with the editor's own prompt and checks,
-    and the run reports the quote-check pass rate, the items dropped and the overlap with the approved bullets. It holds
-    nothing above TLP:CLEAR (the set is refused otherwise). It runs on a developer's machine only: it's skipped unless
-    asked for, and refused in CI and wherever the environment isn't Development, so a server never calls a model for it.
-    Tests score it with a fake provider. See [testing.md](../development/testing.md#the-ai-evaluation-set).
+  - *The evaluation set (18.3).* Thirty TLP:CLEAR articles with approved bullets that a developer scores a provider
+    or prompt on before it ships: each is drafted with the editor's own prompt and checks, and the run reports the
+    quote-check pass rate, the items dropped and the overlap with the approved bullets. It holds nothing above
+    TLP:CLEAR (the set is refused otherwise). The set and its code live in the test project, so they never ship and a
+    server can't run them; the run is skipped unless asked for, and refused in CI and wherever the environment isn't
+    Development. Tests score it with a fake provider. For now the articles and their approved bullets are synthetic,
+    not reviewed by an analyst; replacing them with public CLEAR articles and analyst-approved bullets is still to do. See [testing.md](../development/testing.md#the-ai-evaluation-set).
 
 ## Amendment (November 2026): the report's assessments and the title slide line
 
