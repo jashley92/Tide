@@ -72,7 +72,7 @@ These are checked on every build, so a change that breaks one fails CI rather th
 | **Dependencies point inward.** Domain references none of our projects; Application references Domain only, and no signature in it uses an Infrastructure or Web type; Infrastructure doesn't reference Web | Services stay testable on SQLite and portable to another host | `ArchitectureTests` (reflection over the built assemblies) |
 | **Pages never touch the database.** No component injects `IAppDbContext`, `IAppDbContextFactory`, a `DbContext` or `IDbContextFactory<>`, as a property or a constructor parameter | A page calls a service, and the service checks the user and the TLP ceiling. A query in a page skips both | `ArchitectureTests.No_component_injects_the_database` |
 | **One TLP comparison.** Markings are compared only with `Tlp.Within`, `Above`, `Below`, `AtLeast`, `Higher` and `Lower` ([TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs)); unmarked is within every ceiling. The predicates work in EF queries | No exit depends on the enum's order or on remembering what null means | `TlpComparisonTests` (a source scan), `TlpQueryTests` |
-| **Every service checks the user** before it reads or writes articles or actions, and the API refuses what the page refuses | Defense in depth: the page's policy is the first check, never the only one ([security](security.md)) | `ServiceCheckTests`, `ApiParityTests` |
+| **Every service checks the user** before it reads or writes articles or actions, and the API refuses what the page refuses | Defense in depth: the page's policy is the first check, never the only one ([security](security.md)) | `ServiceCheckTests`; the API tests in `ApiTests.cs`, `VisitorAppTests` and `ActionOwnerOverHttpTests` |
 
 ### Deliberate non-goals
 

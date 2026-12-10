@@ -111,6 +111,17 @@ public class VisitorAppTests(VisitorApp app) : IClassFixture<VisitorApp>
     private LiveMeetings Meetings => app.Services.GetRequiredService<LiveMeetings>();
 
     [Theory]
+    [InlineData("/api/v1/actions", "/actions")]
+    [InlineData("/api/v1/stack", "/stack")]
+    [InlineData("/api/v1/metrics", "/metrics")]
+    public async Task TheApi_RefusesAVisitor_WhereThePageDoes(string api, string page)
+    {
+        var client = app.CreateClient(new() { AllowAutoRedirect = false });
+        (await client.GetAsync(page)).StatusCode.Should().BeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.Redirect], $"{page} is refused to a Visitor");
+        (await client.GetAsync(api)).StatusCode.Should().Be(HttpStatusCode.Forbidden, $"{api} refuses what {page} refuses");
+    }
+
+    [Theory]
     [InlineData("/")]
     [InlineData("/briefs")]
     [InlineData("/articles")]

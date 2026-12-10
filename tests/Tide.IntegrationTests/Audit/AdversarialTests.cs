@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
 using System.Security.Claims;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
@@ -310,6 +311,44 @@ public class AnalystOverHttpTests(AnalystApp app) : IClassFixture<AnalystApp>
 
 public class ActionOwnerOverHttpTests(ActionOwnerApp app) : IClassFixture<ActionOwnerApp>
 {
+    private static readonly ComponentHarness.SignIn Owner = new("dev:owner-parity", "Owen Owner", "ActionOwner");
+
+    // Roadmap 26.3: the API refuses an Action owner from another team what the action page (ActionService) refuses.
+    [Fact]
+    public async Task TheApi_RefusesAnActionOwnerFromAnotherTeam_AsThePageDoes()
+    {
+        int number;
+        await using (var s = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var team = await s.ServiceProvider.GetRequiredService<TeamService>().AddAsync("Parity: another team", null, null);
+            number = await s.ServiceProvider.GetRequiredService<ActionService>().CreateAsync(new ActionForm { Title = "Not theirs", TeamId = team });
+        }
+
+        var client = app.CreateClient(new() { AllowAutoRedirect = false });
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{number}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        (await client.GetAsync($"/api/v1/actions/{number}/files/{Guid.NewGuid()}")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
+
+        await using var owner = ComponentHarness.SignedIn(app, Owner);
+        var actions = owner.ServiceProvider.GetRequiredService<ActionService>();
+        var id = (await actions.GetAsync(number))!.Action.Id;
+        await FluentActions.Invoking(() => actions.SetStatusAsync(id, ActionStatus.InProgress, ActionOutcome.None, null, null))
+            .Should().ThrowAsync<ForbiddenException>("the page's path refuses the same person the same way");
+    }
+
+    // Roadmap 26.3 and 23.1: an Action owner reads a RED article today ("RED is team-wide", owner decision 2026-11-03).
+    [Fact]
+    public async Task AnActionOwner_ReadsARedArticle_Today()
+    {
+        Guid id;
+        await using (var s = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            id = await s.ServiceProvider.GetRequiredService<ArticleService>().CreateAsync("Parity: a RED report", "Vendor", null, TlpLevel.Red);
+
+        await using var owner = ComponentHarness.SignedIn(app, Owner);
+        var article = await owner.ServiceProvider.GetRequiredService<ArticleService>().GetAsync(id);
+        article.Should().NotBeNull("RED is team-wide: an Action owner reads it in the team's view");
+        article!.Tlp.Should().Be(TlpLevel.Red);
+    }
+
     [Theory]
     [InlineData("/triage")]
     [InlineData("/admin")]
