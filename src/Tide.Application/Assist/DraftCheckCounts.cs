@@ -12,8 +12,8 @@ public static class DraftCheckCounts
     public static AiDraft WithChecks(this AiDraft draft, Suggestions checkedDraft)
     {
         draft.Bullets = checkedDraft.Bullets.Count;
-        draft.UnsupportedBullets = checkedDraft.Bullets.Count(b => !b.Supported);
-        draft.Dropped = checkedDraft.DroppedTechniques + checkedDraft.DroppedTags + checkedDraft.DroppedIndicators;
+        draft.UnsupportedBullets = checkedDraft.UnsupportedBullets;
+        draft.Dropped = checkedDraft.Dropped;
         return draft;
     }
 

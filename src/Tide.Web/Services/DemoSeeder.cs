@@ -778,7 +778,7 @@ public static class DemoSeeder
         // A season of AI drafts for AI quality (Administration): article drafts by the provider on two prompt versions and
         // one pasted, and report assessments, with what their checks caught. Dated across the last three months; written
         // straight to the rows, as the save would date them now.
-        private async Task AiDraftsAsync(IAppDbContext db, Guid articleId, CancellationToken ct)
+        private static async Task AiDraftsAsync(IAppDbContext db, Guid articleId, CancellationToken ct)
         {
             var rng = new Random(18);   // its own, so the draws after it are as they were
             var drafts = new List<(AiDraft Draft, int DaysAgo)>();

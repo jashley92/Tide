@@ -21,7 +21,7 @@ public class AiEvaluationTests
         set.Cases.Count.Should().BeInRange(28, 40);
         set.Cases.Select(c => c.Id).Should().OnlyHaveUniqueItems();
         set.Cases.Should().OnlyContain(c => c.Tlp == TlpLevel.Clear && c.Approved.Count >= 3 && c.Text.Length > 200);
-        set.Cases.Should().OnlyContain(c => TlpMarkings.Highest(c.Title + "\n" + c.Text) == null || TlpMarkings.Highest(c.Title + "\n" + c.Text)!.Level == TlpLevel.Clear);
+        set.Cases.Select(c => TlpMarkings.Highest(c.Title + "\n" + c.Text)).Should().OnlyContain(m => m == null || m.Level == TlpLevel.Clear);
         set.Tags.Should().NotBeEmpty();
     }
 

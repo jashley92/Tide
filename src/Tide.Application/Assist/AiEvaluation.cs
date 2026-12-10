@@ -76,7 +76,7 @@ public sealed record EvaluationResult(string Provider, string Model, int PromptV
     /// <summary>Of each approved bullet, the most of its words any drafted bullet has, averaged over the answered cases, in percent.</summary>
     public double? MeanOverlap => Answered == 0 ? null : Math.Round(100 * Answers.Average(c => c.Overlap), 1);
 
-    private static double? Percent(int part, int whole) => whole == 0 ? null : Math.Round(100.0 * part / whole, 1);
+    private static double? Percent(int part, int whole) => AiQualityFigures.Percent(part, whole);
 
     /// <summary>The results as Markdown: the totals, then each case.</summary>
     public string ToMarkdown()
@@ -132,15 +132,17 @@ public static partial class AiEvaluation
         if (set.Cases.FirstOrDefault(c => EvaluationSet.AboveClear(c) is not null) is { } above)
             throw new InvalidOperationException($"Case “{above.Id}” is above TLP:CLEAR, so nothing is sent.");
         var ran = (time ?? TimeProvider.System).GetUtcNow();
-        var tags = set.Tags.Select(t => (Guid.NewGuid(), t)).ToList();
+        // What every case's answer is checked against but its sources: the set's tags, and an article with nothing yet.
+        var context = new DraftContext([], false, set.Tags.Select(t => (Guid.NewGuid(), t)).ToList(),
+            new HashSet<string>(), new HashSet<Guid>(), new HashSet<string>(), new HashSet<string>());
         var results = new List<CaseResult>();
         foreach (var c in set.Cases)
-            results.Add(await ScoreAsync(ai, c, set.Tags, tags, ct));
+            results.Add(await ScoreAsync(ai, c, set.Tags, context, ct));
         return new(ai.Provider, ai.Model, DraftPrompt.Version, ran, results);
     }
 
-    private static async Task<CaseResult> ScoreAsync(IThreatIntelAssistant ai, EvaluationCase c, IReadOnlyList<string> tagNames,
-        IReadOnlyList<(Guid, string)> tags, CancellationToken ct)
+    private static async Task<CaseResult> ScoreAsync(IThreatIntelAssistant ai, EvaluationCase c, IReadOnlyList<string> tagNames, DraftContext context,
+        CancellationToken ct)
     {
         var input = new DraftInput(c.Title, [new DraftSource(c.Source.Length > 0 ? c.Source : "the article", c.Text, "evaluation set")], null, [], [], tagNames);
         var answer = await ai.AnswerAsync(DraftPrompt.For(input), ct);
@@ -148,14 +150,14 @@ public static partial class AiEvaluation
         Suggestions drafted;
         try
         {
-            drafted = DraftChecks.Check(answer.Json, new DraftContext(DraftPrompt.Numbered(input).Select(s => s.Text).ToList(), false, tags,
-                new HashSet<string>(), new HashSet<Guid>(), new HashSet<string>(), new HashSet<string>()));
+            drafted = DraftChecks.Check(answer.Json, context with { Sources = DraftPrompt.Numbered(input).Select(s => s.Text).ToList() });
         }
         catch (ArgumentException ex) { return Failed(c, ex.Message); }
 
-        var best = c.Approved.Select(a => drafted.Bullets.Select(b => Overlap(a, b.Text)).DefaultIfEmpty(0).Max()).ToList();
-        return new(c.Id, null, drafted.Bullets.Count, drafted.Bullets.Count(b => b.Supported),
-            drafted.DroppedTechniques + drafted.DroppedTags + drafted.DroppedIndicators, c.Approved.Count, best.Count(o => o >= MatchAt), best.Average());
+        var bullets = drafted.Bullets.Select(b => Words(b.Text)).ToList();
+        var best = c.Approved.Select(a => Words(a) is var want && want.Count > 0 ? bullets.Select(have => Share(want, have)).DefaultIfEmpty(0).Max() : 0).ToList();
+        return new(c.Id, null, drafted.Bullets.Count, drafted.Bullets.Count - drafted.UnsupportedBullets, drafted.Dropped, c.Approved.Count,
+            best.Count(o => o >= MatchAt), best.Average());
     }
 
     private static CaseResult Failed(EvaluationCase c, string error) => new(c.Id, error, 0, 0, 0, c.Approved.Count, 0, 0);
@@ -165,10 +167,10 @@ public static partial class AiEvaluation
     public static double Overlap(string approved, string suggested)
     {
         var want = Words(approved);
-        if (want.Count == 0) return 0;
-        var have = Words(suggested);
-        return (double)want.Count(have.Contains) / want.Count;
+        return want.Count == 0 ? 0 : Share(want, Words(suggested));
     }
+
+    private static double Share(HashSet<string> want, HashSet<string> have) => (double)want.Count(have.Contains) / want.Count;
 
     private static HashSet<string> Words(string text) =>
         Word().Matches(text.ToLowerInvariant()).Select(m => m.Value).Where(w => w.Length >= 3 && !Common.Contains(w)).ToHashSet(StringComparer.Ordinal);

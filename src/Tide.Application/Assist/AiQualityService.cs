@@ -34,7 +34,8 @@ public sealed record AiQualityFigures(int Drafts, int Offered, int Accepted, int
     private static int? Sum(IReadOnlyCollection<AiQualityService.Counts> drafts, Func<AiQualityService.Counts, int?> of) =>
         drafts.Any(d => of(d) is not null) ? drafts.Sum(d => of(d) ?? 0) : null;
 
-    private static double? Percent(int part, int whole) => whole == 0 ? null : Math.Round(100.0 * part / whole, 1);
+    /// <summary><paramref name="part"/> of <paramref name="whole"/> in percent, to one place; null of nothing. The evaluation uses it too.</summary>
+    internal static double? Percent(int part, int whole) => whole == 0 ? null : Math.Round(100.0 * part / whole, 1);
 }
 
 /// <summary>A group's figures over the whole window, and month by month.</summary>
@@ -57,16 +58,16 @@ public sealed class AiQualityService(IAppDbContextFactory dbs, ICurrentUser user
     /// <summary>The page's address, as Administration lists it.</summary>
     public const string Href = "admin/ai-quality";
 
-    /// <summary>The windows offered, in days ending today; <see cref="DefaultDays"/> unless another is asked for.</summary>
-    public static readonly IReadOnlyList<int> Windows = [30, 90, 180, 365];
+    /// <summary>The windows offered, in days ending today: the reports' own (<see cref="TeamScorecardService.Windows"/>).</summary>
+    public static IReadOnlyList<int> Windows => TeamScorecardService.Windows;
 
-    public const int DefaultDays = 90;
+    public const int DefaultDays = TeamScorecardService.DefaultDays;
 
     /// <summary><paramref name="days"/> when it's one of the <see cref="Windows"/>, else the default.</summary>
-    public static int WindowOrDefault(int? days) => days is { } d && Windows.Contains(d) ? d : DefaultDays;
+    public static int WindowOrDefault(int? days) => TeamScorecardService.WindowOrDefault(days);
 
-    /// <summary>One draft's counts, as read.</summary>
-    internal sealed record Counts(AiDraftKind Kind, string Provider, string Model, int PromptVersion, DateTimeOffset CreatedAtUtc,
+    /// <summary>One draft's counts, as read, and the month it was made in (in the organization's time zone).</summary>
+    internal sealed record Counts(AiDraftKind Kind, string Provider, string Model, int PromptVersion, Period Month,
         int Offered, int Accepted, int Rejected, int? Bullets, int? UnsupportedBullets, int? Dropped, int? UnknownNumbers);
 
     /// <summary>The drafts made in the last <paramref name="days"/> days (one of <see cref="Windows"/>), today included.</summary>
@@ -75,20 +76,24 @@ public sealed class AiQualityService(IAppDbContextFactory dbs, ICurrentUser user
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can see AI quality.");
         var window = WindowOrDefault(days);
         var to = clock.Today;
-        var from = to.AddDays(1 - window);
+        var from = Actions.ActionQueries.LastDaysFrom(to, window);
         var since = clock.StartOfDay(from);
         await using var db = await dbs.CreateAsync(ct);
-        var drafts = await db.AiDrafts.AsNoTracking().Where(d => d.CreatedAtUtc >= since)
-            .Select(d => new Counts(d.Kind, d.Provider, d.Model, d.PromptVersion, d.CreatedAtUtc, d.Offered, d.Accepted, d.Rejected,
-                d.Bullets, d.UnsupportedBullets, d.Dropped, d.UnknownNumbers))
-            .ToListAsync(ct);
+        // The counts only: never a draft's suggestions or what it was based on.
+        var drafts = (await db.AiDrafts.AsNoTracking().Where(d => d.CreatedAtUtc >= since)
+                .Select(d => new { d.Kind, d.Provider, d.Model, d.PromptVersion, d.CreatedAtUtc, d.Offered, d.Accepted, d.Rejected,
+                    d.Bullets, d.UnsupportedBullets, d.Dropped, d.UnknownNumbers })
+                .ToListAsync(ct))
+            .Select(d => new Counts(d.Kind, d.Provider, d.Model, d.PromptVersion, Period.Of(PeriodKind.Month, clock.DayOf(d.CreatedAtUtc)),
+                d.Offered, d.Accepted, d.Rejected, d.Bullets, d.UnsupportedBullets, d.Dropped, d.UnknownNumbers))
+            .ToList();
 
         var months = new List<Period>();
         for (var m = Period.Of(PeriodKind.Month, from); m.Start <= to; m = m.Next) months.Add(m);
-        // Each month in the organization's time zone, as the other reports count them; a month with no drafts counts zero.
+        // Every month of the window, as the other reports count them; a month with no drafts counts zero.
         IReadOnlyList<(Period, AiQualityFigures)> Monthly(IEnumerable<Counts> some)
         {
-            var byMonth = some.ToLookup(d => Period.Of(PeriodKind.Month, clock.DayOf(d.CreatedAtUtc)));
+            var byMonth = some.ToLookup(d => d.Month);
             return months.Select(m => (m, AiQualityFigures.Of(byMonth[m].ToList()))).ToList();
         }
 
