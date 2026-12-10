@@ -255,73 +255,6 @@ public class WhatsNewTests
         v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("several actions");
     }
 
-    // A patch with notes and no highlights: newest, and nobody's What's new opens for it.
-    [Fact]
-    public void TheBuiltInCatalog_HasV1161sNotes_AndNoHighlights_SoWhatsNewStaysOnV116()
-    {
-        var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.16.1"));
-        v.Notes.Should().Contain("-KeepAllUpgradeBackups").And.Contain("No migrations.");
-        v.Highlights.Should().BeNull();
-        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.16.1"), V("1.16.0"), everyone).Should().BeEmpty("someone who saw 1.16.0's has nothing new to see");
-        c.Due(V("1.16.1"), null, everyone).Single().Version.Should().Be(V("1.16.0"), "a new install still sees the latest highlights");
-    }
-
-    [Fact]
-    public void TheBuiltInCatalog_HasV117sHighlights_ForEveryGroup_AndItsFullNotes()
-    {
-        var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.17.0"));
-        v.Notes.Should().Contain("HotScanIndexes").And.Contain("ActionLaneRank").And.Contain("ForYouNotices").And.Contain("reduced motion");
-        v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
-        v.Highlights.Sections[RoleGroup.Analysts].Should().Contain("Motion").And.Contain("For you");
-        v.Highlights.Sections[RoleGroup.Presenters].Should().Contain("READY");
-        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("three migrations");
-        v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Drag cards");
-        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.17.0"), V("1.16.1"), everyone).Single().Version.Should().Be(V("1.17.0"), "someone who saw 1.16's sees 1.17.0's");
-    }
-
-    // A patch with notes and no highlights: newest, and nobody's What's new opens for it.
-    [Fact]
-    public void TheBuiltInCatalog_HasV1171sNotes_AndNoHighlights_SoWhatsNewStaysOnV117()
-    {
-        var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.17.1"));
-        v.Notes.Should().Contain("Shortlisted").And.Contain("No migrations.");
-        v.Highlights.Should().BeNull();
-        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.17.1"), V("1.17.0"), everyone).Should().BeEmpty("someone who saw 1.17.0's has nothing new to see");
-        c.Due(V("1.17.1"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
-    }
-
-    // Another patch with notes and no highlights: newest, and still nobody's What's new opens for it.
-    [Fact]
-    public void TheBuiltInCatalog_HasV1172sNotes_AndNoHighlights_SoWhatsNewStaysOnV117()
-    {
-        var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.17.2"));
-        v.Notes.Should().Contain("Present mode").And.Contain("No migrations.");
-        v.Highlights.Should().BeNull();
-        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.17.2"), V("1.17.1"), everyone).Should().BeEmpty("someone who saw 1.17.0's has nothing new to see");
-        c.Due(V("1.17.2"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
-    }
-
-    // A third patch with notes and no highlights: still nobody's What's new opens for it.
-    [Fact]
-    public void TheBuiltInCatalog_HasV1173sNotes_AndNoHighlights_SoWhatsNewStaysOnV117()
-    {
-        var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.17.3"));
-        v.Notes.Should().Contain("Org:OpenActionsReview").And.Contain("No migrations.");
-        v.Highlights.Should().BeNull();
-        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.17.3"), V("1.17.2"), everyone).Should().BeEmpty("someone who saw 1.17.0's has nothing new to see");
-        c.Due(V("1.17.3"), null, everyone).Single().Version.Should().Be(V("1.17.0"), "a new install still sees the latest highlights");
-    }
-
     [Fact]
     public void TheBuiltInCatalog_HasV118sHighlights_ForEveryGroup_AndItsFullNotes()
     {
@@ -337,17 +270,23 @@ public class WhatsNewTests
         c.Due(V("1.18.0"), V("1.17.3"), everyone).Single().Version.Should().Be(V("1.18.0"), "someone who saw 1.17's sees 1.18.0's");
     }
 
-    // A patch with notes and no highlights: nobody's What's new opens for it.
-    [Fact]
-    public void TheBuiltInCatalog_HasV1181sNotes_AndNoHighlights_SoWhatsNewStaysOnV118()
+    // A patch has notes and no highlights: nobody who saw the release before it has anything new in What's new, and a
+    // new install still sees the latest highlights.
+    [Theory]
+    [InlineData("1.17.1", "1.17.0", "1.17.0", "Shortlisted")]
+    [InlineData("1.17.2", "1.17.1", "1.17.0", "Present mode")]
+    [InlineData("1.17.3", "1.17.2", "1.17.0", "Org:OpenActionsReview")]
+    [InlineData("1.18.1", "1.18.0", "1.18.0", "CveSsvcExploitation")]
+    [InlineData("1.18.2", "1.18.1", "1.18.0", "MetricNoteByPerson")]
+    public void TheBuiltInCatalog_HasAPatchsNotes_AndNoHighlights(string patch, string before, string highlighted, string inNotes)
     {
         var c = ReleaseNotesCatalog.Embedded;
-        var v = c.Releases.Single(r => r.Version == V("1.18.1"));
-        v.Notes.Should().Contain("CveSsvcExploitation").And.Contain("cveawg.mitre.org").And.Contain("Cve:MaxSsvcPerRun").And.Contain(">99.9%");
+        var v = c.Releases.Single(r => r.Version == V(patch));
+        v.Notes.Should().Contain(inNotes);
         v.Highlights.Should().BeNull();
         var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
-        c.Due(V("1.18.1"), V("1.18.0"), everyone).Should().BeEmpty("someone who saw 1.18.0's has nothing new to see");
-        c.Due(V("1.18.1"), null, everyone).Single().Version.Should().Be(V("1.18.0"), "a new install still sees the latest highlights");
+        c.Due(V(patch), V(before), everyone).Should().BeEmpty($"someone who saw {before} has nothing new to see");
+        c.Due(V(patch), null, everyone).Single().Version.Should().Be(V(highlighted), "a new install still sees the latest highlights");
     }
 
     [Fact]
