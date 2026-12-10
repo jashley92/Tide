@@ -7,6 +7,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Static assets are fingerprinted by the build (app.MapStaticAssets and @Assets in App.razor): a changed file
 /// gets a new address, so no one bumps a ?v= by hand, and the address a page links is cached for good.</summary>
+[Trait(Areas.Trait, Areas.Platform)]
 public partial class StaticAssetTests(StaticAssetTests.CachingApp app) : IClassFixture<StaticAssetTests.CachingApp>
 {
     /// <summary>The app with the caching it has in production: Development serves every asset uncached, for hot reload.</summary>

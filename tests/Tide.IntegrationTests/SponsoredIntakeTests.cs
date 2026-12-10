@@ -5,6 +5,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>Sponsored items on a poll (<c>Intake:SkipSponsored</c>): left out and counted as filtered out, or kept with the switch off.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SponsoredIntakeTests : IDisposable
 {
     private readonly TestDb _db = new();

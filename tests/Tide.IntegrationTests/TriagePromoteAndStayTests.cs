@@ -52,6 +52,7 @@ public sealed class StayApp : TideApp
 
 /// <summary>Promote and keep triaging (Shift+Enter in the promote form): the draft is made, the inbox stays with the next
 /// item selected, and a toast offers Write it and Undo. "Add to today's brief" puts the draft on the brief.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriagePromoteAndStayTests(StayApp app) : IClassFixture<StayApp>
 {
     // Each test that ticks "Add to today's brief" signs in as someone of its own: the tick is remembered per person.

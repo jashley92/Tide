@@ -17,6 +17,7 @@ using Tide.Web.Components.Shared;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class AssistServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -249,6 +250,7 @@ public class AssistServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class AzureOpenAiAssistantTests
 {
     private sealed class Answering(HttpStatusCode status, string body) : HttpMessageHandler
@@ -348,6 +350,7 @@ public class AzureOpenAiAssistantTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

@@ -23,6 +23,7 @@ namespace Tide.IntegrationTests;
 /// own, never in the audit trail, used where the server's configuration leaves one blank (which always wins), in force at
 /// once, and said to be unreadable when the database comes back without its keys.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public sealed class StoredSecretsTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -138,6 +139,7 @@ public sealed class StoredSecretsTests : IDisposable
 }
 
 /// <summary>The Secrets page, and Server configuration and Setting sources naming a secret saved there.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class StoredSecretsPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

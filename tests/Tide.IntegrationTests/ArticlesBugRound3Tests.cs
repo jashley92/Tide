@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// Bug round 3 (articles, intake): proposals through the API to a retired source, at once from a new caller, or of the
 /// same address twice at once; a prune racing a colleague's promotion; an API source "polled".
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesBugRound3Tests : IDisposable
 {
     private TestDb _db = new();

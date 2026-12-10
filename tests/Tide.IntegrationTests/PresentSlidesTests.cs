@@ -22,6 +22,7 @@ namespace Tide.IntegrationTests;
 /// last brief, and a number not yet entered, are dealt with on their slides by the presenter, and by no one else. Its
 /// own app, since metrics are global.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentSlidesTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:slides-owner", "Olive Owner", "ActionOwner");

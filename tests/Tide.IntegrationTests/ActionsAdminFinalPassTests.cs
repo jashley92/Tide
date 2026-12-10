@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// address takes the names a link uses for a view; Add article says what it offers; and the running order's count agrees
 /// with its noun.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsAdminFinalPassTests : IDisposable
 {
     private readonly TestDb _db = new();

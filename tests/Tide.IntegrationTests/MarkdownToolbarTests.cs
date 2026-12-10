@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// brief's opening note for those who can edit them, with a named toolbar and named buttons, and not drawn for a reader
 /// of the same page. The page loads its script by a relative address, so it works under a sub-path.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class MarkdownToolbarTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:mdtb-owner", "Olive Owner", "ActionOwner");

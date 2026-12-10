@@ -27,6 +27,7 @@ public sealed class LateMeetingApp : TideApp
 }
 
 /// <summary>A meeting that runs past midnight: what's raised in it and its end are its own day's.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentPastMidnightTests(LateMeetingApp app) : IClassFixture<LateMeetingApp>
 {
     [Fact]
@@ -66,6 +67,7 @@ public class PresentPastMidnightTests(LateMeetingApp app) : IClassFixture<LateMe
 }
 
 /// <summary>A note keeps the article it was begun on when the presenter moves on as it's written.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentNoteTargetTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:round-robin", "Robin Analyst", "Analyst");

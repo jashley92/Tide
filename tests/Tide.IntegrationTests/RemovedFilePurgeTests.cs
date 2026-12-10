@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// The removed-file byte purge (<see cref="RemovedFilePurge"/>): off unless set, at least 30 days, and only a file every
 /// use of which has been gone that long; the row and hash stay, the action's removed files say so, and it can't be restored.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class RemovedFilePurgeTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 23, 12, 0, 0, TimeSpan.Zero);

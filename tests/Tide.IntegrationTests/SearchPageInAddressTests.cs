@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The page of a kind of hit reached with its pager is in Search's address, so Back from a hit, a reload or a
 /// copied link opens the search on that page, as the app's other paged lists do.</summary>
+[Trait(Areas.Trait, Areas.Search)]
 public class SearchPageInAddressTests(FollowLinkApp app) : IClassFixture<FollowLinkApp>
 {
     [Fact]

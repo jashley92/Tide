@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// The article editor (/articles/{id}), as drawn for the dev user, and the fixes from the analyst walkthrough
 /// (docs/analyst-walkthrough-2026-10.md) that live in it, so moving its markup about can't quietly undo them.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class ArticleEditorTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(Action<Domain.Entities.Article>? fill = null)

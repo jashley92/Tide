@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// ten to a slide, soonest due first, an external team's left out; never, at every meeting or on chosen weekdays; the
 /// presenter records what the room says of each, and can skip it for one meeting.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public partial class PresentActionsReviewTests
 {
     private const string RollTable = "<table class=\"tide-slide-open tide-slide-roll\"";

@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// The action page: its status as one row of buttons that applies on a click (closing asks for the outcome in place),
 /// the facts strip, and empty sections drawn as the buttons that start them.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:page-owner", "Owner", "ActionOwner");

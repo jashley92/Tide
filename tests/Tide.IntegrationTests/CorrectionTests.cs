@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// Corrections after a send (ADR 0015): a short frozen email to the send's recipients, cut like a send so it never holds
 /// anything above its ceiling, and a TLP slip that withdraws a company-wide send from what Readers see.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class CorrectionTests : IDisposable
 {
     private TestDb _db = new();

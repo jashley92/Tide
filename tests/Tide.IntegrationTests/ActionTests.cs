@@ -11,6 +11,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -969,6 +970,7 @@ public class ActionServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Actions)]
 public class ReminderTests : IDisposable
 {
     private TestDb _db = new();
