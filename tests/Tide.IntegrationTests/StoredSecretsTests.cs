@@ -76,6 +76,17 @@ public sealed class StoredSecretsTests : IDisposable
     }
 
     [Fact]
+    public async Task ARedAiLimit_BoundFromTheServersConfiguration_IsReadAsAmberStrict_WithASavedKeyToo()
+    {
+        using var sp = Rig(new() { ["Ai:MaxTlp"] = "Red" });
+        var ai = sp.GetRequiredService<IOptionsMonitor<AiOptions>>();
+        (ai.CurrentValue.MaxTlp, ai.CurrentValue.MaxTlpProblem).Should().Be((TlpLevel.AmberStrict, "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT."));
+
+        await sp.CreateScope().ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Ai:ApiKey", "ai-key-456");
+        (ai.CurrentValue.ApiKey, ai.CurrentValue.MaxTlp).Should().Be(("ai-key-456", TlpLevel.AmberStrict), "the saved key's overlay keeps the clamp");
+    }
+
+    [Fact]
     public async Task ASavedSecret_FillsInWhatTheServerLeavesBlank_AtOnce_AndClearingItTakesItAway()
     {
         var cve = _sp.GetRequiredService<IOptionsMonitor<CveOptions>>();

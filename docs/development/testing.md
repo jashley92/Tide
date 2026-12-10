@@ -46,7 +46,7 @@ mocking library.
 | Indicator extraction and normalization | `IndicatorTests.cs` |
 | Exports (STIX and CSV golden files) | `ExportTests.cs` |
 | Search text, history formatting, audit log kinds, email templates | `SearchTextTests.cs`, `HistoryFormatterTests.cs`, `AuditLogTests.cs`, `EmailTemplateTests.cs` |
-| AI assist and article cleanup | `AssistTests.cs`, `ArticleCleanupTests.cs` |
+| AI assist, TLP markings in source text, and article cleanup | `AssistTests.cs`, `TlpMarkingsTests.cs`, `ArticleCleanupTests.cs` |
 | Markdown safety and the toolbar's output; root-relative links under a sub-path and in email | `MarkdownToolbarOutputTests.cs`, `Audit/AdversarialTests.cs` (`MarkdownInjectionTests`), `RootRelativeLinkTests.cs` (the page side in `Tide.IntegrationTests/RootRelativeLinkPageTests.cs`) |
 | Hostile input: CSV injection, extraction timing on hostile text, hostile XML | `Audit/AdversarialTests.cs`, `Audit/SecurityAuditTests.cs`, `Audit/BackendAuditTests.cs` |
 | The deploy scripts, run in PowerShell; the install answers file; release versions; release signing, the SBOM and the bundle checks; Authenticode signing of the scripts | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployScriptSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
@@ -314,7 +314,7 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 

@@ -550,4 +550,18 @@ public class AiOptionsTests
         new AiOptions { Provider = "AzureOpenAI", Endpoint = "https://x", Deployment = "d", ApiKey = " " }.Configured.Should().BeFalse();
         new AiOptions().MaxTlp.Should().Be(TlpLevel.Green);
     }
+
+    [Fact]
+    public void Red_IsNeverTheLimit_ItsReadAsAmberStrict_AndSaidSo()
+    {
+        var red = new AiOptions { MaxTlp = TlpLevel.Red };
+        red.MaxTlp.Should().Be(TlpLevel.AmberStrict);
+        red.MaxTlpProblem.Should().Be("Ai:MaxTlp RED isn't allowed; using AMBER+STRICT.");
+
+        foreach (var allowed in new[] { TlpLevel.Clear, TlpLevel.Green, TlpLevel.Amber, TlpLevel.AmberStrict })
+        {
+            var o = new AiOptions { MaxTlp = allowed };
+            (o.MaxTlp, o.MaxTlpProblem).Should().Be((allowed, (string?)null));
+        }
+    }
 }

@@ -218,8 +218,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         var o = options.CurrentValue;
         var input = Tlp.Checked(articleTlp);
         if (source is not null) input = Tlp.Higher(input, source.DefaultTlp);
-        var blocked = Tlp.Above(input, o.MaxTlp)
-            ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
+        var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
+            : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
             Tlp.Within(NotesTlp, o.MaxTlp), blocked);
@@ -248,8 +248,15 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (summary is not null) feedTlps.Add(summary.DefaultTlp);
         var status = Status(feedTlps.Append(form.Tlp).Max(), source);
         if (status.Blocked is { } why) throw new InvalidOperationException(why);
-
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
+        // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
+        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking.
+        if (Marked(form.Title, sources, summary?.Excerpt) is { } marked)
+        {
+            if (marked.Refusal(status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
+            status = status with { InputTlp = Tlp.Higher(status.InputTlp, marked.Marking.Level) };
+        }
+
         var texts = sources.Where(x => !string.IsNullOrWhiteSpace(x.Text))
             .Select(x => x with { Text = x.Text.Trim() is var t && t.Length > ArticleText.MaxChars ? t[..ArticleText.MaxChars] : t }).ToList();
         var excerpt = summary?.Excerpt;
@@ -273,6 +280,24 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
     }
 
+    /// <summary>
+    /// The highest TLP marking written in a draft's material (the title, the sources' text and the feed summary), with
+    /// where it is when that isn't plain: there are several sources, or it's the title or the summary. The whole text is
+    /// read, not only what's sent. The editor shows it before a draft is asked for, and <c>PrepareAsync</c> holds to it.
+    /// </summary>
+    public static TextMarking? Marked(string? title, IReadOnlyList<DraftSource> sources, string? excerpt = null)
+    {
+        var texts = sources.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
+        TextMarking? best = null;
+        void Consider(string? text, string where)
+        {
+            if (TlpMarkings.Highest(text) is { } m && (best is null || Tlp.Above(m.Level, best.Marking.Level))) best = new(m, where);
+        }
+        Consider(title, " of the title");
+        foreach (var s in texts) Consider(s.Text, texts.Count > 1 ? " of " + s.Name : "");
+        Consider(excerpt, " of the feed summary");
+        return best;
+    }
     /// <summary>The most sources one draft is made from.</summary>
     public const int MaxSources = 8;
 
