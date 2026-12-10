@@ -323,9 +323,23 @@ Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `A
 and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
 ceiling. The helpers work inside EF queries: the context rewrites each call into the plain comparison before
 translation, so the SQL is unchanged (`TlpQueryTests`). `TlpComparisonTests` scans `src` and fails, naming the file and
-line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling, `teamMax` and its kin,
-`Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a marking held in a
-variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same rule.
+line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling,
+`teamMax` and its kin, `Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a
+marking held in a variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same
+rule.
+
+The other rules around every exit are tested too ([codebase map](../architecture/codebase-map.md#rules-the-tests-hold)).
+Two notes on how:
+
+- `ServiceCheckTests` probes each service that reads or writes articles or actions (the `Built` map) as a signed-in
+  user with no role. Its arguments name real rows, seeded first (an action and its comment, checklist item, indicator,
+  hunt, file and email; an article; a team), and pass validation, so each method gets as far as its check and must
+  refuse with `ForbiddenException`. A method that checks nothing because it holds nothing of the kind, or a download
+  that refuses by answering nothing, is in `Reviewed` by its full signature, with that outcome pinned and why it's
+  safe. Static methods aren't probed: they hold no database or file store. Probe a new service by adding it to `Built`.
+- The API tests (`ApiHttpTests.EveryEndpoint_NamesTheScopeATokenNeeds`, `…ATokenWithoutTheEndpointsScope_IsRefusedEverywhere`,
+  `VisitorAppTests.TheApi_RefusesAVisitor_OnEveryRoute_AsThePagesDo`) find every `/api/v1` route from the app's
+  endpoints, so a new route is covered as soon as it's mapped.
 
 ## The scale harness
 
