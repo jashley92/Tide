@@ -243,7 +243,9 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (status.Blocked is { } why) throw new InvalidOperationException(why);
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
         // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
-        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking.
+        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking. The pipeline
+        // refuses the same material again (SuggestionPipeline.Guard); refusing here too, on purpose, says so before the
+        // picked-TLP checks and the lookups below, and the raise is what those checks build on.
         var material = Material(form.Title, sources, summary?.Excerpt);
         if (SuggestionPipeline.Marked(material) is { } marked)
         {

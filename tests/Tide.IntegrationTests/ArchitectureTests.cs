@@ -73,10 +73,22 @@ public class ArchitectureTests
     [Theory]
     [InlineData("public sealed class Planted(IThreatIntelAssistant ai)", true)]
     [InlineData("var ai = services.GetRequiredService<Tide.Application.Assist.IThreatIntelAssistant>();", true)]
+    [InlineData("services.AddSingleton<AzureOpenAiAssistant>(); public sealed class Planted(AzureOpenAiAssistant ai)", true)]
     [InlineData("public sealed class Planted(SuggestionPipeline pipeline)", false)]
     public void The_provider_scan_would_catch_a_direct_call(string source, bool caught) => NamesTheProvider(source).Should().Be(caught);
 
-    private static bool NamesTheProvider(string source) => source.Contains(nameof(Application.Assist.IThreatIntelAssistant), StringComparison.Ordinal);
+    // The interface and every type implementing it, so a concrete provider (epic 17's local one too) can't be injected
+    // around the pipeline either.
+    private static readonly string[] ProviderNames =
+    [
+        nameof(Application.Assist.IThreatIntelAssistant),
+        .. new[] { App, Infrastructure, Web }
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t is { IsClass: true, IsAbstract: false } && typeof(Application.Assist.IThreatIntelAssistant).IsAssignableFrom(t))
+            .Select(t => t.Name),
+    ];
+
+    private static bool NamesTheProvider(string source) => ProviderNames.Any(n => source.Contains(n, StringComparison.Ordinal));
 
     private static bool IsDatabase(Type t) =>
         t == typeof(IAppDbContext) || t == typeof(IAppDbContextFactory) || typeof(DbContext).IsAssignableFrom(t)
