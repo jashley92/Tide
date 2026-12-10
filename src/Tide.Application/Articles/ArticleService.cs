@@ -155,10 +155,11 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             var end = f.To is { } d2 && d2 < DateOnly.MaxValue ? clock.StartOfDay(d2.AddDays(1)) : DateTimeOffset.MaxValue;
             // Each test starts from the article's brief items (indexed by article) and reads the brief's date from there.
             // Starting from Briefs instead made SQLite scan every brief for every article: seconds, not milliseconds.
-            var briefed = db.BriefItems.Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, b.BriefDate });
+            // A flash counts as a brief does (ADR 0032).
+            var briefed = ArticleDates.SentDays(db);
             q = q.Where(a =>
-                (briefed.Any(x => x.ArticleId == a.Id && x.BriefDate >= from && x.BriefDate <= to)
-                 && !briefed.Any(x => x.ArticleId == a.Id && x.BriefDate < from))
+                (briefed.Any(x => x.ArticleId == a.Id && x.Day >= from && x.Day <= to)
+                 && !briefed.Any(x => x.ArticleId == a.Id && x.Day < from))
                 || (!briefed.Any(x => x.ArticleId == a.Id) && a.Status != ArticleStatus.Draft
                     && a.CreatedAtUtc >= start && a.CreatedAtUtc < end));
         }

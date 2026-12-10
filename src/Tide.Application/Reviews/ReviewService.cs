@@ -261,7 +261,16 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     internal static async Task RequireApprovedAsync(IAppDbContext db, DateOnly day, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
     {
         if (articles.Count == 0) return;
-        var required = (await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList();
+        Refuse((await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList(), before);
+    }
+
+    /// <summary>The EP-80 hold on articles that aren't on a brief (a flash's, ADR 0032): refused as a brief's send would be
+    /// when an administrator requires review and one of them has no current approval.</summary>
+    internal static async Task RequireApprovedArticlesAsync(IAppDbContext db, IReadOnlyList<Guid> articles, string before, CancellationToken ct) =>
+        Refuse((await GapsOfAsync(db, articles, ct)).Where(g => g.Required).ToList(), before);
+
+    private static void Refuse(IReadOnlyList<ReviewGap> required, string before)
+    {
         if (required.Count > 0)
             throw new InvalidOperationException($"Review is required before {before}: " + string.Join("; ", required.Select(g => $"“{g.Title}” ({g.Why})")) + ".");
     }
@@ -271,13 +280,20 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         // In the brief's running order.
         var ids = await db.BriefItems.AsNoTracking().Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, i.SortOrder, b.BriefDate })
             .Where(x => x.BriefDate == day).OrderBy(x => x.SortOrder).Select(x => x.ArticleId).ToListAsync(ct);
+        return await GapsOfAsync(db, ids, ct);
+    }
+
+    /// <summary>What hasn't had a current approval among <paramref name="ids"/>, in their order.</summary>
+    internal static async Task<IReadOnlyList<ReviewGap>> GapsOfAsync(IAppDbContext db, IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
         if (ids.Count == 0) return [];
         var rule = await RuleAsync(db, ct);
         var articles = await WithContent(db).Where(a => ids.Contains(a.Id)).ToListAsync(ct);
         var reviews = (await db.ArticleReviews.AsNoTracking().Where(r => ids.Contains(r.ArticleId) && r.Status != ReviewStatus.Withdrawn).ToListAsync(ct))
             .GroupBy(r => r.ArticleId).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.RequestedAtUtc).First());
         var gaps = new List<ReviewGap>();
-        foreach (var a in articles.OrderBy(a => ids.IndexOf(a.Id)))
+        var order = ids.ToList();
+        foreach (var a in articles.OrderBy(a => order.IndexOf(a.Id)))
         {
             var r = reviews.GetValueOrDefault(a.Id);
             var changed = r is { Status: not (ReviewStatus.Asked or ReviewStatus.ChangesAsked), ReviewedVersion: not null } && !Unchanged(r, a);

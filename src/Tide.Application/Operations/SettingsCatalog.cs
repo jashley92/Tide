@@ -94,6 +94,8 @@ public static class SettingsCatalog
         new("Distribution", "Team edition ceiling", "Distribution:TeamMaxTlp", EditedIn: "admin/access"),
         new("Distribution", "Team edition recipients", "Distribution:TeamRecipients", EditedIn: "admin/access"),
         new("Distribution", "Company-wide edition recipients", "Distribution:PublicRecipients", EditedIn: "admin/access"),
+        new("Distribution", "Team edition urgent list (flashes)", "Distribution:TeamUrgentRecipients", EditedIn: "admin/access"),
+        new("Distribution", "Company-wide edition urgent list (flashes)", "Distribution:PublicUrgentRecipients", EditedIn: "admin/access"),
         new("Distribution", "SharePoint posting required", OperationalSettings.RequireSharePoint, EditedIn: "admin/access"),
         new("Distribution", "Organization's email domains", OperationalSettings.OrganizationDomains, EditedIn: "admin/access"),
         new("Distribution", "Review required before send", ReviewService.RuleKey, EditedIn: "admin/access"),

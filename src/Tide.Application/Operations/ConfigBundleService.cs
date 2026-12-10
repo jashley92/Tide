@@ -31,6 +31,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     private static readonly HashSet<string> AddressLists = new(StringComparer.OrdinalIgnoreCase)
     {
         Settings.DistributionSettings.TeamRecipientsKey, Settings.DistributionSettings.PublicRecipientsKey,
+        Settings.DistributionSettings.TeamUrgentRecipientsKey, Settings.DistributionSettings.PublicUrgentRecipientsKey,
         Rotation.RotationService.ManagerEmailsKey, OperationalSettings.BriefNotReadyRecipients,
     };
 
@@ -179,6 +180,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             DistributionSettings.PublicMaxTlpKey => d.PublicMaxTlp.ToString(),
             DistributionSettings.TeamRecipientsKey => string.Join("; ", d.TeamRecipients ?? []),
             DistributionSettings.PublicRecipientsKey => string.Join("; ", d.PublicRecipients ?? []),
+            DistributionSettings.TeamUrgentRecipientsKey => string.Join("; ", d.TeamUrgentRecipients ?? []),
+            DistributionSettings.PublicUrgentRecipientsKey => string.Join("; ", d.PublicUrgentRecipients ?? []),
             OperationalSettings.BriefNotReadyRecipients => string.Join("; ", r.BriefNotReady.Recipients ?? []),
             OperationalSettings.ExternalReminders => r.ExternalReminders.Enabled ? "true" : "false",
             OperationalSettings.Escalation => r.Escalation.Enabled ? "true" : "false",
@@ -192,6 +195,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     {
         [DistributionSettings.TeamRecipientsKey] = "the team edition",
         [DistributionSettings.PublicRecipientsKey] = "the company-wide edition",
+        [DistributionSettings.TeamUrgentRecipientsKey] = "the team edition's flashes",
+        [DistributionSettings.PublicUrgentRecipientsKey] = "the company-wide edition's flashes",
         [OperationalSettings.BriefNotReadyRecipients] = "those told when there's no brief",
         [Rotation.RotationService.ManagerEmailsKey] = "the managers told about rotation swaps",
     };

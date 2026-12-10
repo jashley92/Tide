@@ -307,16 +307,19 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
     /// </summary>
     private static IQueryable<CountedArticle> CountedIn(IAppDbContext db, DateOnly first, DateOnly last, DateTimeOffset start, DateTimeOffset end)
     {
+        // Briefed means on a brief, or flashed (ADR 0032): a flash is when the organization first heard of it.
+        var sent = ArticleDates.SentDays(db);
         var onABrief = db.Briefs.Where(b => b.BriefDate >= first && b.BriefDate <= last)
-            .Join(db.BriefItems, b => b.Id, i => i.BriefId, (b, i) => i.ArticleId);
-        var firstBriefs = db.BriefItems.Where(i => onABrief.Contains(i.ArticleId))
-            .Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, b.BriefDate })
-            .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.BriefDate) })
+            .Join(db.BriefItems, b => b.Id, i => i.BriefId, (b, i) => i.ArticleId)
+            .Concat(db.BriefSends.Where(s => s.FlashArticleId != null && !s.IsTest && s.Status == SendStatus.Sent && s.BriefDate >= first && s.BriefDate <= last)
+                .Select(s => s.FlashArticleId!.Value));
+        var firstBriefs = sent.Where(d => onABrief.Contains(d.ArticleId))
+            .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.Day) })
             .Where(f => f.Day >= first);
         var briefed = db.Articles.AsNoTracking().Join(firstBriefs, a => a.Id, f => f.ArticleId, (a, f) => new CountedArticle
             { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = f.Day });
         var written = db.Articles.AsNoTracking()
-            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft && !db.BriefItems.Any(i => i.ArticleId == a.Id))
+            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft && !sent.Any(d => d.ArticleId == a.Id))
             .Select(a => new CountedArticle
                 { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = null });
         return briefed.Concat(written);

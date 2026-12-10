@@ -86,6 +86,36 @@ public class TrendsServiceTests : IDisposable
         report.CountedOn[updated.Id].Should().Be(new DateOnly(2026, 9, 2));
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnArticleFirstSentAsAFlash_CountsOnce_InThePeriodOfTheFlash(string provider)
+    {
+        _db = _db.On(provider);
+        // Flashed Aug 31, then on the brief of Sep 1 (ADR 0032): counted in August, once. A flash the relay refused, or a
+        // test, doesn't count.
+        var flashed = Article("Flashed, then briefed");
+        var refused = Article("Flash refused");
+        await Add(flashed, refused, Briefed(new DateOnly(2026, 9, 1), flashed, refused),
+            Flashed(flashed, new DateOnly(2026, 8, 31), SendStatus.Sent), Flashed(refused, new DateOnly(2026, 8, 31), SendStatus.Failed));
+        await Written(flashed.Id, Noon(8, 30));
+        await Written(refused.Id, Noon(8, 30));
+
+        var report = await Trends().ReportAsync(Sep);
+
+        var all = report.Find("articles:all")!;
+        all.Ids[^2].Should().Equal(flashed.Id);
+        all.Ids[^1].Should().Equal(refused.Id);
+        report.CountedOn[flashed.Id].Should().Be(new DateOnly(2026, 8, 31));
+        var august = await _db.Articles().PageAsync(new ArticleFilter { From = new DateOnly(2026, 8, 1), To = new DateOnly(2026, 8, 31) }, ArticleSort.Written, false, 10);
+        august.Rows.Select(a => a.Id).Should().Equal(flashed.Id);
+    }
+
+    private static BriefSend Flashed(Article a, DateOnly day, SendStatus status) => new()
+    {
+        BriefDate = day, FlashArticleId = a.Id, Edition = Edition.Public, Status = status, SentAtUtc = new DateTimeOffset(day, new TimeOnly(19, 0), TimeSpan.Zero),
+        Subject = "flash", FlashReason = "urgent",
+    };
+
     [Fact]
     public async Task Tags_RollUpToTheirCategory_CountingEachArticleOnce()
     {
