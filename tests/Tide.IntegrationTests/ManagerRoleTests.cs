@@ -6,6 +6,7 @@ using Tide.Web.Security;
 namespace Tide.IntegrationTests;
 
 /// <summary>The Manager role: what it holds, and that it's named, mapped and signed in like the others.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class ManagerRoleTests
 {
     [Fact]

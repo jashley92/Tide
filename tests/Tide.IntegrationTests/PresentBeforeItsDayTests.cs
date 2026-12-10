@@ -22,6 +22,7 @@ public sealed class SaturdayApp : TideApp
 /// meeting can start rather than offering Start and refusing it: Start is disabled with the day beside it, and there's no
 /// End to press. It can still be rehearsed, as today's brief.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentBeforeItsDayTests(SaturdayApp app) : IClassFixture<SaturdayApp>
 {
     private static readonly DateOnly Monday = new(2026, 11, 16);

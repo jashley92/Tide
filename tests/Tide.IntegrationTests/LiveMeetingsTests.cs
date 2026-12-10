@@ -5,6 +5,7 @@ using Tide.Web.Services;
 namespace Tide.IntegrationTests;
 
 /// <summary>A brief meeting several people are in: following the presenter, hands, hand-off, takeover, ending.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class LiveMeetingsTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

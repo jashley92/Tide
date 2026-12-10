@@ -11,6 +11,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>A new order starts on its first page with its first row selected, as a filter change does.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageSortSelectionTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

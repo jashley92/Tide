@@ -21,6 +21,7 @@ public class BugPass9Tests : IDisposable
     private static string Group(string name, string id, params string[] aliases) =>
         $$"""{ "type": "intrusion-set", "name": "{{name}}", "aliases": [{{string.Join(", ", aliases.Prepend(name).Select(a => $"\"{a}\""))}}], "external_references": [ { "source_name": "mitre-attack", "external_id": "{{id}}" } ] }""";
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AProfileListingMitresNameAmongItsOtherNames_GetsThatGroup()
     {
@@ -33,6 +34,7 @@ public class BugPass9Tests : IDisposable
         all.Should().ContainSingle().Which.Should().Match<Tide.Domain.Entities.Adversary>(a => a.Name == "Sandworm" && a.MitreId == "G0034");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task WhichProfileAGroupTakes_DoesntDependOnTheBundlesOrder()
     {
@@ -46,6 +48,7 @@ public class BugPass9Tests : IDisposable
         all.Single(a => a.Name == "Lotus Blossom").MitreId.Should().Be("G0030");
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
     [Theory]
     [InlineData("payload at evil[.]com/24", "evil.com")]
     [InlineData("served from evil[.]com/404", "evil.com")]

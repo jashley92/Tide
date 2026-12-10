@@ -12,6 +12,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>The article editor's adversary picker, as AdversaryService searches for it: a few at a time, best first.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AdversaryPickSearchTests : IDisposable
 {
     private TestDb _db = new();
@@ -197,6 +198,7 @@ public class AdversaryPickSearchTests : IDisposable
 }
 
 /// <summary>The picker on the article's adversary card, as an analyst (and a reader) sees it.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AdversaryPickerRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<(Guid Article, Dictionary<string, Guid> Ids)> Setup(string title, params (string Name, string? Aliases, bool Retired)[] profiles)

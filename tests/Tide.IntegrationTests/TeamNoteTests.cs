@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// The team's opening note: carried from the previous brief when one starts, written by analysts and administrators until
 /// the brief is sent, in the audit trail, and in the team email as it was sent, never in the company-wide edition.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class TeamNoteTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -9,6 +9,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 1, actions: the board says how long ago a card was opened in the organization's days.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound1RenderTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

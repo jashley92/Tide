@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Today, the start page: today's brief as the analyst, action owner and reader each get it, and the other days
 /// at /briefs/{day}. The sample data has today's brief with three articles, one of them TLP:AMBER.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public partial class TodayTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;
@@ -251,6 +252,7 @@ public partial class TodayTests(TideApp app) : IClassFixture<TideApp>
     private static partial Regex ArticleHref();
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ActionOwnerTodayTests(ActionOwnerApp app) : IClassFixture<ActionOwnerApp>
 {
     [Fact]
@@ -290,6 +292,7 @@ public class ActionOwnerTodayTests(ActionOwnerApp app) : IClassFixture<ActionOwn
 /// Today's team queue, for whoever works actions: the open actions of their teams that are theirs or nobody's, theirs
 /// first, with Take it. An action owner gets it first; an analyst on a team keeps the whole brief, with it beside.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class TeamQueueTodayTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly ComponentHarness.SignIn Owner = new("dev:queue-owner", "Queue Owner", "ActionOwner");
@@ -439,6 +442,7 @@ public class TeamQueueTodayTests(TideApp app) : IClassFixture<TideApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ActionOwnerSendTests(ActionOwnerApp app) : IClassFixture<ActionOwnerApp>
 {
     [Fact]
@@ -455,6 +459,7 @@ public class ActionOwnerSendTests(ActionOwnerApp app) : IClassFixture<ActionOwne
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ReaderTodayTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     [Fact]
@@ -467,6 +472,7 @@ public class ReaderTodayTests(ReaderApp app) : IClassFixture<ReaderApp>
 }
 
 /// <summary>Today's Send step: the Send dialog, with a test copy first and each edition's own confirmation.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class SendFromTodayTests(TideApp app) : IClassFixture<TideApp>
 {
     // A day whose brief can be sent now: today's, or on a weekend the last business day's (a brief isn't sent early).
@@ -544,6 +550,7 @@ public class SendFromTodayTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>A real send from Today's dialog, in its own app: the step strip then says one edition is left.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class SendFromTodayRealSendTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

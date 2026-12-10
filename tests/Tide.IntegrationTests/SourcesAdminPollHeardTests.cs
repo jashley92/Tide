@@ -30,6 +30,7 @@ public sealed class FeedsAppNoPoller : FeedsApp
 
 /// <summary>Administration › Sources bringing items in by hand: open Triage inboxes and the sidebar's count must hear it,
 /// as they do for Triage's Pull now and Pull all.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SourcesAdminPollHeardTests(FeedsAppNoPoller app) : IClassFixture<FeedsAppNoPoller>
 {
     private static string Feed(string key) => $"https://{key}.example.com/feed";

@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// <summary>The day's numbers form with many groups (MetricEntry): the progress bar's counts and chips, each group's panel,
 /// and finished groups folding once they're left. Its own app, so the counts are only this class's metrics; each test
 /// enters numbers on a day of its own.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricEntryGroupsTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly ComponentHarness.SignIn Robin = new("dev:robin", "Robin", "Analyst");

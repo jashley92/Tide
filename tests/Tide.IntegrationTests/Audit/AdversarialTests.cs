@@ -3031,6 +3031,7 @@ public class IndicatorBackfillChallengeTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class RoleMappingRound7ChallengeTests : IAsyncLifetime
 {
     private ServiceWorld _w = null!;

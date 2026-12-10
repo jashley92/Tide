@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// <c>selected</c>, <c>aria-current</c> and the list's tab stop, J and K moving it and stopping at the ends of the only
 /// page, and the reading pane following it. (J and K across pages are in <c>PagingAndFiltersPageTests</c>.)
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageSelectionTests(TideApp app) : IClassFixture<TideApp>
 {
     // Dismissed items of a source of their own, newest first as numbered, so a test's rows are only its own.

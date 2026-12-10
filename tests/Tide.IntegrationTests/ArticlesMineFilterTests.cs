@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// authored, by id; either goes with
 /// the other filters, and an id nobody has lists nothing rather than everything.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesMineFilterTests : IDisposable
 {
     private readonly TestDb _db = new();

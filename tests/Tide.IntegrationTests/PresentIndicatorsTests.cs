@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// opens the larger card over the slide (by type, with their notes), and the presenter's opens for everyone following, as
 /// a product's card does. The slide links to the source.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentIndicatorsTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:iocs-owner", "Olive Owner", "ActionOwner");

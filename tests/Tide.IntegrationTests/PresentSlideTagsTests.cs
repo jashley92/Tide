@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// The "Tags and ATT&amp;CK" section of an article's slide: its scorecard tags by category and its ATT&amp;CK techniques by tactic in kill-chain order, each
 /// edition showing only what that edition's email and web copy show.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public partial class PresentSlideTagsTests(TideApp app) : IClassFixture<TideApp>
 {
     // Read once: a test that straddles midnight mustn't see two days.

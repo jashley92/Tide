@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// The Actions list after a colleague's change: the row the person selected stays selected, as on Triage, the board and
 /// the other lists, rather than whichever action now sits at its place.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsListLiveSelectionTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

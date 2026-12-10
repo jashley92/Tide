@@ -10,6 +10,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Stepping the editor to another article while the last step is still reading: the article it left is dropped.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     private async Task<Guid> NewArticle(string title)

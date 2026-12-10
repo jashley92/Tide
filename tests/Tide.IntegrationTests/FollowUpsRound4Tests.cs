@@ -35,6 +35,7 @@ public class FollowUpsRound4Tests : IDisposable
         return (await _db.Intake().SourcesAsync(includeRetired: true)).Single(s => s.Id == id);
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task ASourcesForm_SavedAfterAnotherAdministratorsSave_IsRefused_AndTheirsKept()
     {
@@ -57,6 +58,7 @@ public class FollowUpsRound4Tests : IDisposable
         (await _db.Intake().SourcesAsync()).Single(s => s.Id == source.Id).LicenseNote.Should().Be("Members only.");
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task ASourcesForm_OpenedBeforeItWasPaused_CantTurnPollingBackOn()
     {
@@ -69,6 +71,7 @@ public class FollowUpsRound4Tests : IDisposable
         (await _db.Intake().SourcesAsync()).Single(s => s.Id == source.Id).Enabled.Should().BeFalse();
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task ASourcesForm_IsntMadeStaleByAPoll()
     {
@@ -93,6 +96,7 @@ public class FollowUpsRound4Tests : IDisposable
         await ctx.SaveChangesAsync();
     }
 
+    [Trait(Areas.Trait, Areas.Administration)]
     [Fact]
     public async Task MovingATeamUp_PastAColleagueAddedAtTheSameMoment_MovesItOnePlace()
     {
@@ -128,6 +132,7 @@ public class FollowUpsRound4Tests : IDisposable
 
     private static Guid[] Mine(IEnumerable<Guid> ids) => ids.Where(id => id == Before || id == TwinAddedFirst || id == TwinAddedSecond).ToArray();
 
+    [Trait(Areas.Trait, Areas.Administration)]
     [Fact]
     public async Task TwoTeamsOfOneNameInOnePlace_MoveAsShown()
     {
@@ -141,6 +146,7 @@ public class FollowUpsRound4Tests : IDisposable
         Mine((await teams.ListAsync()).Select(t => t.Id)).Should().Equal(Before, shown[2], shown[1]);
     }
 
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Fact]
     public async Task MovingAMetricGroupUp_PastItsTwinInTheSamePlace_MovesItOnePlace()
     {
@@ -154,6 +160,7 @@ public class FollowUpsRound4Tests : IDisposable
         Mine((await metrics.ListAsync(includeRetired: true)).Select(g => g.Id)).Should().Equal(Before, shown[2], shown[1]);
     }
 
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Fact]
     public async Task MovingAScorecardCategoryUp_PastItsTwinInTheSamePlace_MovesItOnePlace()
     {
@@ -167,6 +174,7 @@ public class FollowUpsRound4Tests : IDisposable
         Mine((await scorecard.ListAsync(includeRetired: true)).Select(c => c.Id)).Should().Equal(Before, shown[2], shown[1]);
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task TwoCardRulesOfOneLabelInOnePlace_AreReadInOneOrder(string provider)
@@ -209,6 +217,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         return await scope.ServiceProvider.GetRequiredService<AdversaryService>().SaveAsync(new AdversaryForm { Name = name + " " + Guid.NewGuid().ToString("N")[..6] });
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AProfilesTypedForm_KeepsWhatsTyped_SaysWhoSavedItMeanwhile_AndReloadTakesTheirs()
     {
@@ -240,6 +249,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         page.Component.Form.Notes.Should().BeNull("what was typed goes");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task MergingIntoAProfileAColleagueRetiredMeanwhile_SaysItsGone_AndKeepsWhatsTyped()
     {
@@ -260,6 +270,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         page.Component.Detail!.Adversary.IsRetired.Should().BeFalse("nothing was merged");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AnUntouchedProfile_TakesAColleaguesChange_AndAnotherProfilesChangeIsQuiet()
     {
@@ -282,6 +293,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         Toasts(page).Count.Should().Be(toasts, "the topic is every profile's: only a change to this one is told");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task TheList_ShowsAProfileAColleagueWatched_KeepingWhatsTypedInAdd()
     {
@@ -303,6 +315,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
 
     private static IReadOnlyList<Change> TeamsByRobin() => [new Change(ChangeFeed.Teams, Colleague.UserId, Colleague.Name, Guid.NewGuid())];
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task ExternalTeams_ShowsATeamAColleagueAdded_KeepingWhatsTypedInAdd()
     {
@@ -320,6 +333,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         Toasts(page).Select(t => t.Message).Should().Contain("Robin updated External teams.");
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task ExternalTeams_ATeamRetiredWhileItsEdited_ClosesTheEdit_AndSaysSo()
     {
@@ -337,6 +351,7 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
         Toasts(page).Select(t => t.Message).Should().Contain("Robin retired or removed the team you were editing.");
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task ASourcesFormRefusedAsStale_StaysWithABanner_AndReloadShowsTheirs()
     {
