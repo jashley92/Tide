@@ -29,3 +29,6 @@ Keeping two hand-edited copies invites a restricted bullet leaking into the publ
 
 - One function decides what an audience sees, and its tests are the leak tests.
 - An analyst marks content once, where it's written, and never edits a copy.
+- **Amended 2026-12-10 (ADR [0032](0032-a-flash-is-a-one-article-send.md)): a flash is a third thing cut from the
+  model.** `BriefEditions.Flash` makes a brief of one article and hands it to `Build`, so a flash is cut per edition
+  exactly as the brief is; its leak tests are in the same table.

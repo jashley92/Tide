@@ -127,11 +127,12 @@ past an edition that leaves it out. The API's brief and the SharePoint copy neve
 |---|---|---|---|
 | Real send, test send, email preview, send plan | Team or Public | That edition's | `DistributionService.EditionAsync` (also cuts the overdue list: `ActionService.Outstanding` at the team ceiling) |
 | SharePoint copy and its image zip | Public | Company-wide | `DistributionService.SharePointAsync`, `SharePointImagesZipAsync` |
-| The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles |
+| The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles; a company-wide flash is listed beside the edition |
 | Present mode (slides) | Team (default) or Public, chosen | That edition's | `Present.razor` (`BriefEditions.Build`) |
 | The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`) |
 | The edition check (running order, Today) | Both | Each edition's | `EditionChecks.Rows` (`BuildArticle`) |
 | The editor's reader preview, review page | Both | Each edition's | `ArticlePreview.Build` on the unsaved form (`ArticleForm.ToPreview`) |
+| Flash send, its preview and plan (ADR 0032) | Team or Public, each ticked | That edition's | `DistributionService.FlashEditionAsync` (`BriefEditions.Flash`, a one-article brief handed to `Build`) |
 | Corrections after a send | The send's | Lower of the send's and the current | `CorrectionService` |
 | API `GET /briefs/{day}` | Team | Lower of the token's and the team's | `ApiService.BriefAsync` |
 | Outreach emails | Team (for indicators) | The template's | `OutreachFill.Cut` (`BuildArticle`) |

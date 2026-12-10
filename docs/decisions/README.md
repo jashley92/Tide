@@ -35,3 +35,4 @@ contributor; supersede one rather than editing it once it's accepted.
 | [0028](0028-pull-all-pulls-one-source-at-a-time.md) | Pull all pulls one source at a time, and stops with its page |
 | [0029](0029-the-layout-check-runs-in-slices-and-waits-for-stillness.md) | The layout check runs in slices side by side, and waits for the page to be still |
 | [0031](0031-an-article-has-an-author-and-a-writer.md) | An article has an author and a writer (Proposed) |
+| [0032](0032-a-flash-is-a-one-article-send.md) | A flash is a one-article send (Proposed) |
