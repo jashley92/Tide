@@ -22,6 +22,7 @@ Start with the question you have.
 | Which rules I must not break, and why | [reference/business-rules.md](reference/business-rules.md) |
 | Why something was built the way it was | [decisions/](decisions/README.md) |
 | What's fragile, limited or missing | [reference/known-issues.md](reference/known-issues.md) |
+| What we plan to build next, and why (epics, stories, WSJF) | [roadmap/](roadmap/README.md) |
 | Performance limits and bounds | [reference/performance.md](reference/performance.md) |
 | How to get it running on my machine | [development/getting-started.md](development/getting-started.md) |
 | How to add a field, page, permission, setting, API endpoint… | [development/recipes.md](development/recipes.md) |
@@ -67,6 +68,7 @@ docs/
   operations/             configuration, integrations, backup and recovery, troubleshooting
   reference/              business rules, glossary, known issues, performance
   decisions/              architecture decision records
+  roadmap/                the planned backlog: evaluation, epics and stories, WSJF scores
   screenshots/            generated images (tools/screenshots/capture.mjs; see MAINTAINING-DOCS.md)
   API.md, INSTALL.md, UPGRADE.md
                           kept at these paths because the app, the deploy scripts and tests link to them
