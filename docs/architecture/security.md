@@ -603,8 +603,12 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
   cross-checks indicators against the deterministic extractor, reduces Markdown links to text, and verifies cited
   quotes. The analyst accepts or rejects each suggestion.
-- **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`; the
-  source text isn't kept. Drafting is analysts only (`WriteArticles`).
+- **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`, and how
+  its checks went as counts (flagged bullets, dropped items, numbers not found); the source text isn't kept. Drafting
+  is analysts only (`WriteArticles`). **AI quality** (Administration) sums those counts for administrators only
+  (`AiQualityService` checks `Administer`, as do the page and its CSV); it reads no suggestion or text.
+- **The evaluation set** sends only its own TLP:CLEAR text (`EvaluationSet` refuses a case marked higher) and runs on a
+  developer's machine only: `AiEvaluation.Refusal` stops it in CI and wherever the environment isn't Development.
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the
   report's counts, cut at the lower of `Ai:MaxTlp` and the team edition's ceiling, so nothing above either is read. The
   counts go at the page's marking (AMBER), so below an AMBER cut nothing from the report goes at all. Every number in the answer is checked against the material (`ReportDraftChecks.Numbers`). Only whoever

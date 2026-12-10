@@ -855,8 +855,10 @@ A comment on one part of an article under review. The author resolves it. Cascad
 
 One AI draft ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): of an article, a report section's
 assessment or a brief's title slide line. It records who asked, which provider and model answered, a hash of the prompt
-and its TLP, and the suggestions that passed the checks. The source text itself is never kept. Written by
-`AssistService` (articles) and `ProseAssistService` (the other kinds).
+and its TLP, the suggestions that passed the checks, and how the checks went, as counts. The source text itself is never
+kept. Written by `AssistService` (articles) and `ProseAssistService` (the other kinds); the check counts are set through
+`DraftCheckCounts.WithChecks` as the row is built. Read, as counts only, by `AiQualityService` (Administration › AI
+quality).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -872,6 +874,10 @@ and its TLP, and the suggestions that passed the checks. The source text itself 
 | `BasedOn` | nvarchar(1000) | no | What the draft was based on, as the editor showed it. |
 | `Suggestions` | nvarchar(max) | no | JSON, at most 60,000 characters. |
 | `Offered`, `Accepted`, `Rejected` | int | no | Counted as the analyst decides. |
+| `Bullets` | int | yes | An article draft's bullets, as checked. Null for the other kinds, and for drafts made before epic 18.2. |
+| `UnsupportedBullets` | int | yes | Of those, the ones flagged: citing no source, or quoting a phrase the cited source doesn't have. |
+| `Dropped` | int | yes | An article draft's suggestions the checks left out: techniques not in the ATT&CK catalog, tags not configured, indicators that couldn't be read. |
+| `UnknownNumbers` | int | yes | A report assessment's or title slide line's numbers the material didn't give. Null for article drafts. |
 | stamps | | | **S** columns. |
 
 ## Briefs and meetings

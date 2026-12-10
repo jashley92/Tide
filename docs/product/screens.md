@@ -450,7 +450,9 @@ a blank form:
 - **With no provider.** **Copy a prompt** gives the text to run in an AI tool your organisation has approved, and its
   pasted answer goes through the same checks.
 
-Every draft is recorded with its provider, model, prompt version and a hash of what was sent. The rules are in
+Every draft is recorded with its provider, model, prompt version and a hash of what was sent, and with how its checks
+went (how many bullets were flagged, how many items were dropped), never its text. Administrators read those records,
+summed, on **AI quality** (Administration › Intelligence). The rules are in
 [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md).
 
 ### Tagging products and threat actors
@@ -1353,6 +1355,7 @@ Every page, by tab (from `AdminLayout.Groups`):
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |
 | Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, and CVE enrichment. |
 | Intelligence | Source health | `/admin/source-health` | How much each source sends and how much of it the team uses, with feeds worth pausing. |
+| Intelligence | AI quality | `/admin/ai-quality` | Whether AI drafting helps, over the last 30, 90 (the default), 180 or 365 days: for each kind of draft, provider, model and prompt version, the drafts made, suggestions offered, accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it what the checks caught (bullets flagged by the quote check, items dropped, numbers not found). The same by month, and as CSV. Counted from the drafts' records alone. |
 | Intelligence | Scorecard tags | `/admin/scorecard` | The categories and tags articles are counted by on the board scorecard. |
 | Intelligence | Detection rules | `/admin/detections` | The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage. |
 | Intelligence | Query templates | `/admin/queries` | How hunt queries are written for each SIEM and kind of indicator. |

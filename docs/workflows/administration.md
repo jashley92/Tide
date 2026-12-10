@@ -15,6 +15,7 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 - [The configuration bundle](#the-configuration-bundle)
 - [The audit log page](#the-audit-log-page)
 - [Source health](#source-health)
+- [AI quality](#ai-quality)
 - [Update checks](#update-checks)
 - [Edge cases](#edge-cases)
 - [Where it lives in code](#where-it-lives-in-code)
@@ -48,6 +49,7 @@ role holds it; an administrator also holds every other permission
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
 | Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now | `IntakeService`, `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Source health | `/admin/source-health` | nothing but *Pause polling* | `IntakeService.SourceHealthAsync` | |
+| Intelligence › AI quality | `/admin/ai-quality` | nothing: the AI drafts summed, and their CSV | `AiQualityService` | |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
 | Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
@@ -343,6 +345,24 @@ A source that has been on for 60 days and sent at least 10 items in that time, n
 suggested for pausing. *Pause polling* turns the source off; its items stay. The triage side of this learning is in
 [intake-and-triage.md](intake-and-triage.md).
 
+## AI quality
+
+Intelligence › AI quality (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
+records (`AiDrafts`) and nothing else: no draft's text is read. Over the last 30, 90 (the default), 180 or 365 days, in
+the address as `?days=`, the drafts are summed per kind (article, report assessment, title slide line), provider (or
+*Pasted from an approved tool*), model and prompt version:
+
+- drafts made, and the suggestions offered, accepted and rejected;
+- the acceptance rate: accepted, of the suggestions decided on (one left undecided counts neither way);
+- beside it, what the checks caught, so an easy acceptance of bland suggestions isn't read alone: the article bullets
+  flagged by the quote check (as "2 of 10 (20%)"), the items the checks dropped, and the numbers in a report assessment
+  or title slide line that the material didn't give. Drafts made before these were kept (epic 18.2) show a dash.
+
+*By month* gives the same figures for each month of the window, in the organization's time zone, and *CSV*
+(`/admin/ai-quality/export.csv?days=`) a row per month for each group. Administrators only, by the page's policy, the
+CSV's and the service. A prompt or model change is judged before it ships with the offline evaluation set
+([testing.md](../development/testing.md#the-ai-evaluation-set)).
+
 ## Update checks
 
 System › Updates (`UpdateCheckService`) says whether a newer TIDE release is published, and how to upgrade.
@@ -389,5 +409,6 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Configuration bundle | `src/Tide.Application/Operations/ConfigBundle.cs`, `ConfigBundleService.cs`; endpoints in `src/Tide.Web/Program.cs` |
 | Audit log | `src/Tide.Application/History/AuditLogService.cs`, `HistoryService.cs` (`HistoryFormatter`) |
 | Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`) |
+| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityAdmin.razor`; the CSV in `src/Tide.Web/Program.cs` |
 | Update check | `src/Tide.Application/Operations/UpdateCheckService.cs`, `UpdateSettings.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Diagnostics | `src/Tide.Web/Services/SystemDiagnostics.cs` |

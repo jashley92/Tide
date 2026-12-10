@@ -364,6 +364,11 @@ The limit also holds against a TLP marking written in the title or the text: pas
 `TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
 is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
 
+No setting turns on **AI quality** (Administration): it reads the drafts already recorded, whichever provider made them.
+The offline evaluation set reads the same keys as environment variables (`Ai__Provider`, `Ai__Endpoint`,
+`Ai__Deployment`, `Ai__ApiKey`, `Ai__TimeoutSeconds`) on a developer's machine only, never from a server's
+configuration ([testing.md](../development/testing.md#the-ai-evaluation-set)).
+
 ### Updates
 
 | Key | Default | Allowed values | Where | Effect |

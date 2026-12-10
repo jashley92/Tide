@@ -442,6 +442,7 @@ All use `AdminLayout` and the `Administer` policy.
 | `/admin/card-rules` | `CardRulesAdmin` | Card colours and labels, and the rules offered as filters. |
 | `/admin/sources` | `SourcesAdmin` | Sources, intake switches, sponsored filter, grouping words, CVE enrichment. |
 | `/admin/source-health` | `SourceHealthAdmin` | Each source's yield, with feeds worth pausing. |
+| `/admin/ai-quality` | `AiQualityAdmin` | AI drafts summed per kind, provider, model and prompt version, by month, with a CSV. |
 | `/admin/scorecard` | `ScorecardAdmin` | Scorecard categories and tags. |
 | `/admin/detections` | `DetectionsAdmin` | Detection rule imports for Coverage. |
 | `/admin/queries` | `QueryTemplatesAdmin` | Hunt query templates per dialect and indicator kind. |
