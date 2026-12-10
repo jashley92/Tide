@@ -483,3 +483,16 @@ public enum NoticeKind
     /// <summary>Their cover or swap request was approved or declined.</summary>
     RotationDecided = 5,
 }
+
+/// <summary>The body a webhook is posted as. Stored as its number.</summary>
+public enum WebhookFormat
+{
+    /// <summary>TIDE's own JSON: the event, its id and its data, for a SOAR or a ticket queue.</summary>
+    Json = 0,
+
+    /// <summary>An Adaptive Card, as a Teams Workflows "post to a channel" trigger takes it.</summary>
+    Teams = 1,
+
+    /// <summary>Slack blocks, as a Slack incoming webhook takes them.</summary>
+    Slack = 2,
+}

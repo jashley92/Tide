@@ -138,7 +138,8 @@ past an edition that leaves it out. The API's brief and the SharePoint copy neve
 
 Three ways out apply the same rule without calling `Build`, because they carry whole articles, not editions:
 `ExportService.GatherAsync` (articles above the chosen ceiling left out whole), `ApiService.WithheldArticlesAsync` and
-`WebhookService.DeliverDueAsync` (actions from an article above the ceiling left out).
+`WebhookService.DeliverDueAsync` (actions from an article above the team ceiling left out; above the webhook's own,
+posted without their title, or left out).
 
 ### One article, cut for each audience
 
@@ -172,7 +173,7 @@ GREEN and an outreach template at CLEAR:
 | Company-wide edition, SharePoint, `/published` | GREEN | Bullet 1, screenshot; 2 parts withheld; no indicators, no actions | Left out | Yes | No | GREEN |
 | API token `briefs:read` | GREEN (lower of GREEN and AMBER+STRICT) | Bullet 1, indicators, A-12 (the API brief carries no screenshots); 2 parts withheld | Left out | Yes | No | GREEN |
 | API token `actions:read` | GREEN | A-12 listed | A-13 withheld | n/a | n/a | n/a |
-| Webhook `action.raised` | AMBER+STRICT (team) | A-12 posted, marked GREEN | A-13 never posted | n/a | n/a | n/a |
+| Webhook `action.raised` | The webhook's own (GREEN by default), at most the team's | A-12 posted, marked GREEN | A-13 never posted | n/a | n/a | n/a |
 | Outreach email from A-12 | CLEAR (template) | Left out whole, its indicators with it, and said so | n/a | n/a | n/a | n/a |
 | Export `?tlp=green` | GREEN (chosen) | Its indicators, marked GREEN | Left out | n/a | n/a | n/a |
 | Export with no `tlp` | none: refused (400) | Nothing | Nothing | n/a | n/a | n/a |
@@ -184,7 +185,7 @@ GREEN and an outreach template at CLEAR:
 | Company-wide edition | `Distribution:PublicMaxTlp` | Administrator, in the app | GREEN | `DistributionSettings` |
 | Team edition, the meeting, a Visitor's slides | `Distribution:TeamMaxTlp` | Administrator, in the app | AMBER+STRICT | `DistributionSettings` |
 | An API token | `ApiToken.MaxTlp`, capped by the team ceiling | Administrator, per token | Chosen at issue | `ApiTokenService`, `ApiService` |
-| Webhooks | The team ceiling | (follows it) | AMBER+STRICT | `WebhookService` |
+| A webhook | `Webhook.MaxTlp`, capped by the team ceiling; never RED | Administrator, per webhook | GREEN (a webhook carried over on upgrade: the team ceiling then) | `WebhookService` |
 | An outreach email | `OutreachTemplate.Ceiling` | Whoever works actions, per template | Chosen | `OutreachFill.Cut` |
 | An indicator export | `?tlp=` (required) | The person exporting | CLEAR in the Export panel; none on the address (refused) | `ExportService.GatherAsync` |
 | AI drafting | `Ai:MaxTlp` | Server configuration | GREEN | `AssistService` ([security.md](security.md#ai-data-handling)) |
@@ -212,6 +213,14 @@ ceiling allows it. A person calling the API (Windows sign-in, no token ceiling) 
 
 `WebhookService.DeliverDueAsync` posts `action.raised` and `action.overdue` only for actions with no article or whose
 article is at or below the team edition's ceiling, and marks each posted action with its article's TLP.
+
+Each webhook then has its own ceiling (`Webhook.MaxTlp`, [ADR 0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md)):
+GREEN for a new one, set no higher than the team ceiling, never RED, and held to the lower of its own and the team
+ceiling when the team's is lowered later. An action or a brief send above it (`Tlp.Above`) is posted redacted, with
+`redacted: true` and without its title, priority or subject, so the post says only which team, which number and where
+to look ("A-123 raised for Network, marked AMBER: open TIDE"). A webhook set to post nothing above its ceiling
+(`SkipAboveCeiling`) has those left out of its queries (`Tlp.Within`), as the team ceiling leaves them out of every
+webhook's. The Teams and Slack formats are built from the same redacted notice, so no format carries more than another.
 
 ### Outreach templates
 
@@ -293,6 +302,7 @@ lists only the rows that aren't whole or carry a warning (`EditionChecks.Excepti
 | Corrections never repeat a line now above the ceiling | `CorrectionTests.CompanyWideCorrection_NeverRepeatsAPartRaisedToAmberSinceTheSend_OnEitherSide`, `AfterTheCeilingIsLowered_ACorrection_RepeatsNoLineThatWentAboveIt_EvenOnceDeletedOrLowered` |
 | The API cuts at the lower ceiling and withholds actions | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld` |
 | Webhooks hold to the team ceiling | `ApiTests.Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
+| Webhooks hold to their own ceiling, in every event and format | `WebhookCeilingTests.AnAmberItem_IsInAPost_OnlyWhereTheHooksCeilingAllowsIt`, `AHookAtGreen_PostsAnAmberAction_WithoutItsTitle_OrNotAtAll_AsItsSet`, `ABriefSentAboveTheHooksCeiling_NamesTheDayAndEdition_WithoutItsSubject` |
 | Outreach holds to the template's ceiling | `tests/Tide.UnitTests/OutreachFillTests.cs` `AnArticleAboveTheCeiling_IsLeftOutWhole_IndicatorsWithIt_AndSaidSo`, `APartAboveTheCeiling_IsLeftOutAlone_ByItsOwnTlp_AsTheEditionsCutIt` |
 | Exports leave out articles above the ceiling | `tests/Tide.IntegrationTests/ExportTests.cs` `Brief_InRunningOrder_LeavesOutArticlesAboveTheCeiling` |
 | Present mode's product card names only articles within the team ceiling | `StackTests.APresentModeCard_LeavesOutArticlesAboveTheTeamEditionsCeiling`; `CommentsAndStackDecisionServiceTests.AProductsPage_NamesEveryArticleAndAction_ToTheTeamEditionsReaders_AndNoneToAReader` |

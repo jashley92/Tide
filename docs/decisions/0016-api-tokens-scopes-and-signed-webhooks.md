@@ -35,9 +35,31 @@ machine could drive. Every new way in is attack surface, and TLP has to hold exa
   `X-Tide-Timestamp` value, a dot and the body. Each event has a stable id (`id` in the body, `X-Tide-Event-Id`),
   the same when it's posted again, so a receiver drops repeats. The secret is shown once and kept encrypted with the server's data
   protection keys. Addresses must be https; redirects aren't followed. A webhook is held to the team edition's
-  ceiling, as its receiver (a SOAR, a ticket queue) is at least as wide as that edition's list: an action raised from
-  an article above it is never posted, and each action posted carries its article's TLP as `marking` (null when it
-  has no article), as the reminder emails mark their lists.
+  ceiling: an action raised from an article above it is never posted, and each action posted carries its article's
+  TLP as `marking` (null when it has no article), as the reminder emails mark their lists. *(Amended 2026-12-10, below:
+  a webhook also has its own ceiling.)*
+
+## Amended 2026-12-10: a webhook has its own ceiling
+
+The decision assumed a receiver is at least as narrow as the team edition's list. The receivers other teams wire up
+(a Teams channel, a partner's ticket queue, a cloud SOAR) are often wider, and an `action.raised` post carries the
+action's title. So, as an API token does:
+
+- **Each webhook has its own TLP ceiling** (`Webhook.MaxTlp`): GREEN for a new one, set by an administrator no higher
+  than the team edition's ceiling, and never RED. It's applied with `Tlp.Within`/`Tlp.Above`, and a webhook is held to
+  the lower of its own and the team edition's should that be lowered later.
+- **An event above it is redacted, or not posted**, as the webhook is set: a redacted post says which team, which
+  number and where to look ("A-123 raised for Network, marked AMBER: open TIDE"), with `redacted: true` and without the
+  action's title and priority or the brief's subject. Redacted is the default, so the receiver still learns something
+  happened. Above the team edition's ceiling, nothing is posted, as before.
+- **Existing webhooks carry over** with a ceiling equal to the team edition's at upgrade time, so nothing changes until
+  an administrator lowers it; the page asks for a review until the webhook is saved.
+- **A webhook can post as a Microsoft Teams Adaptive Card or as Slack blocks**, besides TIDE's JSON, and can be filtered
+  to owning teams. The channel formats are built from the same redacted notice as the JSON, and their links name only a
+  record. Teams and Slack don't check the signature; it's still sent, and the docs advise a secret address and the
+  channel's own access controls. These are notifications about TIDE's own records, not outreach, so
+  [ADR 0019](0019-outreach-emails-are-written-never-sent.md) is unaffected.
+- Not done: a second administrator's approval for a webhook above GREEN.
 
 ## Consequences
 

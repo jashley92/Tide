@@ -37,11 +37,33 @@ public class ApiToken : AuditableEntity
 
 /// <summary>
 /// An address TIDE posts to when something happens (an action raised or overdue, a brief sent), signed with HMAC-SHA256
-/// so the receiver can tell it's from TIDE. The secret is kept encrypted (data protection) and shown once.
+/// so the receiver can tell it's from TIDE. The secret is kept encrypted (data protection) and shown once. It carries
+/// nothing above its own ceiling (<see cref="MaxTlp"/>), whatever the team edition's.
 /// </summary>
 public class Webhook : AuditableEntity
 {
+    /// <summary>The most owning teams one hook may be filtered to.</summary>
+    public const int MaxTeams = 30;
+
     public string Url { get; set; } = string.Empty;
+
+    /// <summary>The highest TLP whose content it carries: never RED, and held to the team edition's ceiling too. An
+    /// event above it is posted without its content (no title, no subject), or not at all when <see cref="SkipAboveCeiling"/>.</summary>
+    public TlpLevel MaxTlp { get; set; } = TlpLevel.Green;
+
+    /// <summary>Nothing is posted for an event above <see cref="MaxTlp"/>, rather than a post without its content.</summary>
+    public bool SkipAboveCeiling { get; set; }
+
+    /// <summary>Its ceiling was set from the team edition's when TIDE was upgraded to per-hook ceilings, and no
+    /// administrator has saved the hook since: the page asks for a review.</summary>
+    public bool CeilingCarriedOver { get; set; }
+
+    /// <summary>The body it's posted as.</summary>
+    public WebhookFormat Format { get; set; }
+
+    /// <summary>The owning teams whose actions it's sent, space-separated ids; null for every team. A brief sent isn't
+    /// any one team's, so it isn't filtered.</summary>
+    public string? Teams { get; set; }
 
     /// <summary>The events it's sent, space-separated ("action.raised brief.sent").</summary>
     public string Events { get; set; } = string.Empty;

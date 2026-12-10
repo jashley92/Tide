@@ -248,7 +248,9 @@ public class ApiServiceTests : IDisposable
     public async Task Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp(string provider)
     {
         _db = _db.On(provider);
-        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised, WebhookService.ActionOverdue]);
+        // A hook set as wide as a hook may be: the team edition's ceiling.
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised, WebhookService.ActionOverdue],
+            new WebhookSetup(TlpLevel.AmberStrict));
         var team = await _db.Teams().AddAsync("Network", null, null);
         var red = await _db.Articles().CreateAsync("Partner RED report", "Partner", null, TlpLevel.Red);
         var amber = await _db.Articles().CreateAsync("ISAC note", "ISAC", null, TlpLevel.Amber);
@@ -267,7 +269,8 @@ public class ApiServiceTests : IDisposable
             .Which.Data.GetProperty("marking").GetString().Should().Be("TLP:AMBER");
         posts.Single(p => p.Data.GetProperty("number").GetInt32() == plain).Data.GetProperty("marking").ValueKind.Should().Be(JsonValueKind.Null);
 
-        // With a RED team ceiling, an action raised from the RED article goes, marked RED.
+        // With a RED team ceiling, an action raised from the RED article goes, marked RED, but without its title: a hook
+        // never carries RED.
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
         await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Red);
         var redAction = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the RED indicators", TeamId = team, ArticleId = red });
@@ -276,6 +279,7 @@ public class ApiServiceTests : IDisposable
         var data = JsonElement.Parse(_db.Posts.Posted.Single().Body).GetProperty("data");
         data.GetProperty("number").GetInt32().Should().Be(redAction);
         data.GetProperty("marking").GetString().Should().Be("TLP:RED");
+        (data.GetProperty("redacted").GetBoolean(), data.TryGetProperty("title", out _)).Should().Be((true, false));
     }
 }
 

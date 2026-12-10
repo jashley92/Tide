@@ -395,6 +395,13 @@ ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md) records t
   for it, the host is checked before the post instead. A refused post reports
   `Refused: <host> is <kind of address>, which webhooks aren't sent to.`, with nothing about the connection.
 - Actions raised from an article above the team edition's ceiling are never posted.
+- Each webhook has its own TLP ceiling (`Webhook.MaxTlp`): GREEN for a new one, no higher than the team edition's,
+  never RED. An event above it is posted redacted (no title, priority or subject; `redacted: true`) or not at all, as
+  the webhook is set. A webhook made before per-webhook ceilings carried the team edition's ceiling over on upgrade and
+  is marked for review on the page.
+- Microsoft Teams and Slack receivers don't check the signature (it's still sent). Their address is the credential:
+  anyone holding it can post to the channel. The docs advise keeping it secret and relying on the channel's own access
+  controls; the same ceiling and redaction apply to those formats, and their links carry no content.
 
 ## HTTP protections
 
@@ -739,7 +746,7 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Permissions and roles | `src/Tide.Application/Security/Security.cs` (`RoleDefinitions`, `Policies`), `Capabilities.cs`, `AppClaimTypes.cs`, `StoredRoles.cs` | `CapabilitiesTests.cs`, `ViewerVisitorRoleTests.cs` |
 | Visitor window | `src/Tide.Application/Briefs/MeetingsInProgress.cs` (`MeetingAccess`), `src/Tide.Web/Services/LiveMeetings.cs` | `ViewerVisitorRoleTests.cs`, `ViewerVisitorAppTests.cs` |
 | API tokens | `src/Tide.Application/Api/ApiTokens.cs`, `src/Tide.Web/Security/ApiTokenAuthentication.cs`, `src/Tide.Web/Api/ApiEndpoints.cs` | `ApiTests.cs` (`AToken_IsStoredOnlyAsAHash_AndStopsWhenRevokedOrExpired`, `AScopeNotHeld_IsRefused_AndABadTokenIsntSignedIn`) |
-| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`) |
+| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`); `WebhookCeilingTests.cs` (each webhook's own ceiling, in every event and format) |
 | Headers and origin | `src/Tide.Web/Security/SecurityHeadersMiddleware.cs`, `CircuitOriginMiddleware.cs`, `Program.cs` (`EmailPage`) | `Audit/SecurityAuditTests.cs` (`AForeignOrigin_GetsNoConnection`, `TheOriginRule`) |
 | Markdown | `src/Tide.Application/Content/MarkdownService.cs` | `tests/Tide.UnitTests/Audit/SecurityAuditTests.cs` (`AnUnsafeLinkScheme_HoweverItIsSpelled_IsNeutralised`, `AProtocolRelativeLink_IsNotALinkToAnotherHost`) |
 | Email | `src/Tide.Application/Distribution/EmailComposer.cs`, `BriefRenderer.cs`, `EmailTemplates.cs` | `tests/Tide.UnitTests/BriefRendererTests.cs` (`Email_EscapesWhatAnalystsTyped`), `EmailTemplateTests.cs` |

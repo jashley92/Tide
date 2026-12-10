@@ -313,6 +313,7 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
+| A webhook's own ceiling | `WebhookCeilingTests.AnAmberItem_IsInAPost_OnlyWhereTheHooksCeilingAllowsIt` (every event, `action.raised`, `action.overdue` and `brief.sent`, at every ceiling a webhook can have, CLEAR to AMBER+STRICT, in every format, JSON, Teams and Slack, redacted or not posted: the title or subject is in the post exactly when AMBER is within the ceiling), `AHookAtGreen_PostsAnAmberAction_WithoutItsTitle_OrNotAtAll_AsItsSet`, `ABriefSentAboveTheHooksCeiling_NamesTheDayAndEdition_WithoutItsSubject` |
 | Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
