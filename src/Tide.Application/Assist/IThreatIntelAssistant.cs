@@ -22,8 +22,28 @@ public sealed class AiOptions
 
     public string ApiKey { get; set; } = "";
 
-    /// <summary>The highest TLP that may be sent. GREEN by default; above it, nothing is sent and the editor says why.</summary>
-    public TlpLevel MaxTlp { get; set; } = TlpLevel.Green;
+    /// <summary>The most any model is ever sent, whatever <see cref="MaxTlp"/> says: RED never goes.</summary>
+    public const TlpLevel Highest = TlpLevel.AmberStrict;
+
+    /// <summary>What's said wherever material above <see cref="Highest"/> is refused: no limit lets it go.</summary>
+    public static string NeverSent(TlpLevel level) => $"{Tlp.Label(level)} is never sent to a model.";
+
+    private TlpLevel _maxTlp = TlpLevel.Green;
+
+    /// <summary>
+    /// The highest TLP that may be sent. GREEN by default; above it, nothing is sent and the editor says why. Never above
+    /// <see cref="Highest"/>: a RED setting is read as AMBER+STRICT, and <see cref="MaxTlpProblem"/> says so.
+    /// </summary>
+    public TlpLevel MaxTlp
+    {
+        get => Tlp.Lower(_maxTlp, Highest);
+        set => _maxTlp = value;
+    }
+
+    /// <summary>Why the configured <see cref="MaxTlp"/> isn't the one used (RED), for System diagnostics; null when it is.</summary>
+    public string? MaxTlpProblem => Tlp.Above(_maxTlp, Highest)
+        ? $"Ai:MaxTlp {(Enum.IsDefined(_maxTlp) ? TlpMarkings.Bare(_maxTlp) : _maxTlp.ToString())} isn't allowed; using {TlpMarkings.Bare(Highest)}."
+        : null;
 
     /// <summary>
     /// Whether, when TIDE can't fetch an article from a source marked Open, the provider may look it up with its web
