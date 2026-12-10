@@ -312,6 +312,20 @@ public partial class DeployScriptTests
         script.Should().Contain("-Filter 'migrations-sqlserver.txt'").And.Contain("tide-$Version.zip").And.Contain(@"src\Tide.Migrations.SqlServer\Migrations");
     }
 
+    [Fact]
+    public void No_signing_secret_reaches_a_tag_before_the_tag_is_checked_to_be_on_main()
+    {
+        // The version job checks the tag's form and that its commit is on main; every job that holds a signing secret
+        // needs it, so a tag on an unreviewed commit never gets its scripts signed or its signing script the certificate.
+        var release = Read(".github", "workflows", "release.yml").ReplaceLineEndings("\n");
+        var version = release[release.IndexOf("\n  version:\n", StringComparison.Ordinal)..release.IndexOf("\n  sign-scripts:\n", StringComparison.Ordinal)];
+        version.Should().Contain("git merge-base --is-ancestor \"$GITHUB_SHA\" origin/main").And.Contain("fetch-depth: 0")
+            .And.NotContain("secrets.", "the check itself holds no secret");
+        release.Should().Contain("  sign-scripts:\n    needs: [version, gates]\n", "the Authenticode certificate is used only on a tag on main")
+            .And.Contain("  release:\n    needs: [version, gates, sign-scripts]\n", "and the release key");
+        release.Should().Contain("CODE_SIGNING_CERTIFICATE: ${{ secrets.CODE_SIGNING_CERTIFICATE }}");
+    }
+
     [GeneratedRegex(@"function\s+Get-TideServerSettingPaths\s*\{\s*return\s+@\(([^)]*)\)", RegexOptions.None, 1000)]
     private static partial Regex ServerSettingPaths();
 

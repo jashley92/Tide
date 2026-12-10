@@ -97,7 +97,8 @@ question of each script: is it Authenticode-signed by a publisher this machine t
 `RemoteSigned` running scripts from a downloaded zip, runs them only then. So the Release workflow can sign every
 `deploy/**/*.ps1` with a code-signing certificate, in its `sign-scripts` job on a Windows runner
 (`tools/signing/Set-DeployScriptSignatures.ps1`, SHA-256 and an RFC 3161 timestamp, each signature read back as
-`Valid`), and the bundle carries the signed copies. The `.psd1` answers template isn't signed: operators edit it, and
+`Valid`), and the bundle carries the signed copies. The job runs only once the workflow's `version` job has found the
+tag on a commit on main, so a tag on an unreviewed commit never gets its scripts signed. The `.psd1` answers template isn't signed: operators edit it, and
 it's read as data, never run.
 
 **It's off until a certificate is set up.** Without the `CODE_SIGNING_CERTIFICATE` secret the job signs nothing, says
