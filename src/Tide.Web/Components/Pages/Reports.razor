@@ -309,7 +309,7 @@ else
     internal void UseDraft(string section, ProseDraft draft)
     {
         _notes[section] = draft.Text;
-        if (draft.InputTlp > _tlps.GetValueOrDefault(section, ReportService.NumbersTlp)) _tlps[section] = draft.InputTlp;
+        _tlps[section] = Tlp.Higher(draft.InputTlp, _tlps.GetValueOrDefault(section, ReportService.NumbersTlp));
     }
 
     /// <summary>Whether <paramref name="section"/>'s box differs from its saved assessment.</summary>

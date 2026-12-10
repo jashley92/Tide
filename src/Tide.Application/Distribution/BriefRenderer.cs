@@ -276,7 +276,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             sb.Append(Invariant, $"<ul style=\"margin:0 0 10px;padding-left:22px;\">");
             foreach (var b in ea.Bullets)
             {
-                var mark = a.Effective(b.Tlp) > a.Tlp ? " " + TlpLabel(a.Effective(b.Tlp), 10) : "";
+                var mark = Tlp.Above(b.Tlp, a.Tlp) ? " " + TlpLabel(b.Tlp, 10) : "";
                 sb.Append(Invariant, $"<li style=\"margin:0 0 5px;font-size:15px;line-height:1.5;color:{Palette.Text};\">{InlineStyles(markdown.ToInlineHtml(b.Text, ctx.Links))}{mark}</li>");
             }
             sb.Append("</ul>");
@@ -338,7 +338,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     }
 
     // A part's TLP label, when it's raised above its article's.
-    private static string RaisedMark(Article a, TlpLevel part) => a.Effective(part) > a.Tlp ? " " + TlpLabel(a.Effective(part), 10) : "";
+    private static string RaisedMark(Article a, TlpLevel part) => Tlp.Above(part, a.Tlp) ? " " + TlpLabel(part, 10) : "";
 
     private static string MoreIndicators(int total) =>
         $"Showing {MaxIndicatorsShown} of {total}. Export the brief's indicators from TIDE for the full list.";
@@ -390,14 +390,14 @@ public sealed class BriefRenderer(IMarkdownService markdown)
                 sb.Append("<ul>\n");
                 foreach (var b in ea.Bullets)
                 {
-                    var mark = a.Effective(b.Tlp) > a.Tlp ? $" <strong>({Esc(Tlp.Label(a.Effective(b.Tlp)))})</strong>" : "";
+                    var mark = Tlp.Above(b.Tlp, a.Tlp) ? $" <strong>({Esc(Tlp.Label(b.Tlp))})</strong>" : "";
                     sb.Append(Invariant, $"<li>{Plain(markdown.ToInlineHtml(b.Text, ctx.Links))}{mark}</li>\n");
                 }
                 sb.Append("</ul>\n");
             }
             if (ea.ShowWhy)
             {
-                var mark = a.Effective(a.WhyItMattersTlp) > a.Tlp ? $" ({Esc(Tlp.Label(a.Effective(a.WhyItMattersTlp)))})" : "";
+                var mark = Tlp.Above(a.WhyItMattersTlp, a.Tlp) ? $" ({Esc(Tlp.Label(a.WhyItMattersTlp))})" : "";
                 sb.Append(Invariant, $"<h3>Why it matters to us{mark}</h3>\n").Append(Plain(markdown.ToHtml(a.WhyItMatters, ctx.Links)));
             }
             if (!string.IsNullOrWhiteSpace(a.RecommendedActions)) sb.Append("<h3>Recommended actions</h3>\n").Append(Plain(markdown.ToHtml(a.RecommendedActions, ctx.Links)));

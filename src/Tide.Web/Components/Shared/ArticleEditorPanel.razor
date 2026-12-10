@@ -1181,7 +1181,7 @@ else
     public async Task FixAsync(ArticleFix fix)
     {
         if (_form is null || !_canWrite || fix != ArticleFix.WhyItMattersAmber) return;
-        _form.WhyItMattersTlp = _form.Tlp > TlpLevel.Amber ? _form.Tlp : TlpLevel.Amber;
+        _form.WhyItMattersTlp = Article.DefaultWhyItMattersTlp(Classification.Threat, _form.Tlp);
         await Touch();
         Toasts.Show($"Why it matters is marked {Tlp.Label(_form.WhyItMattersTlp)}. Save to keep it.");
         await Jump(ArticlePart.WhyItMatters, null);

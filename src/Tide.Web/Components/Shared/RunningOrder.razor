@@ -28,13 +28,13 @@
                     <TlpBadge Level="a.Tlp" />
                     <StatusBadge Status="@a.Status.ToString()" />
                     <span>@a.AuthorName</span>
-                    @if (a.HighestTlp > a.Tlp)
+                    @if (Tlp.Above(a.HighestTlp, a.Tlp))
                     {
                         <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="a.HighestTlp" /></span>
                     }
                     <span>@Ui.Plural(a.Bullets.Count, "bullet")</span>
                     @if (a.Screenshots.Count > 0) { <span>@Ui.Plural(a.Screenshots.Count, "screenshot")</span> }
-                    @if (a.Tlp > PublicMax) { <span title="Left out of the company-wide edition"><span class="bi bi-eye-slash" aria-hidden="true"></span> team only</span> }
+                    @if (Tlp.Above(a.Tlp, PublicMax)) { <span title="Left out of the company-wide edition"><span class="bi bi-eye-slash" aria-hidden="true"></span> team only</span> }
                     @if (ShowDiscussed)
                     {
                         <span class="@(item.Discussed ? "tide-discussed-yes" : "tide-muted")"><span class="bi @(item.Discussed ? "bi-check2-circle" : "bi-dash-circle")" aria-hidden="true"></span> @(item.Discussed ? "discussed" : "not discussed")</span>

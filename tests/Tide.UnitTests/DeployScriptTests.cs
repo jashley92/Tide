@@ -22,6 +22,18 @@ public partial class DeployScriptTests
 
     internal static string Deploy => Path.Combine(RepoRoot(), "deploy");
 
+    /// <summary>
+    /// The hand-written source under src with one of <paramref name="extensions"/> (".cs", ".razor"): no build output and
+    /// no generated migrations. For the source-scan tests.
+    /// </summary>
+    internal static IEnumerable<string> SourceFiles(params string[] extensions)
+    {
+        var sep = Path.DirectorySeparatorChar;
+        return extensions.SelectMany(e => Directory.EnumerateFiles(Path.Combine(RepoRoot(), "src"), "*" + e, SearchOption.AllDirectories))
+            .Where(p => !p.Contains($"{sep}bin{sep}", StringComparison.Ordinal) && !p.Contains($"{sep}obj{sep}", StringComparison.Ordinal)
+                && !p.Contains($"{sep}Migrations{sep}", StringComparison.Ordinal));
+    }
+
     // With line endings as LF, so a check that spans lines holds on a Windows checkout too (core.autocrlf writes CRLF).
     private static string Read(params string[] parts) => File.ReadAllText(Path.Combine([RepoRoot(), .. parts])).ReplaceLineEndings("\n");
 
