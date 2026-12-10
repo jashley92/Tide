@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
@@ -109,6 +110,35 @@ public class VisitorAppTests(VisitorApp app) : IClassFixture<VisitorApp>
     private static readonly SignIn Visitor = new("dev:visitor-vic", "Vic Visitor", "Visitor");
 
     private LiveMeetings Meetings => app.Services.GetRequiredService<LiveMeetings>();
+
+    // Roadmap 26.3: a Visitor is refused by every API route, found from the app's endpoints, so a new route gets this
+    // check as soon as it's mapped. A route that answers otherwise is listed with what it answers and why that's safe.
+    private static readonly Dictionary<string, (HttpStatusCode Status, string Why)> NotRefusedToAVisitor = new()
+    {
+        ["GET /api/v1/openapi.json"] = (HttpStatusCode.OK, "the API's description: no data"),
+        ["POST /api/v1/metrics"] = (HttpStatusCode.BadRequest, "the probe's empty body is refused as invalid before the save's check; a valid one is refused (ServiceCheckTests: ApiService.SetMetricAsync)"),
+    };
+
+    [Fact]
+    public async Task TheApi_RefusesAVisitor_OnEveryRoute_AsThePagesDo()
+    {
+        var client = app.CreateClient(new() { AllowAutoRedirect = false });
+        foreach (var page in new[] { "/actions", "/stack", "/metrics" })
+            (await client.GetAsync(page)).StatusCode.Should().BeOneOf([HttpStatusCode.Forbidden, HttpStatusCode.Redirect], $"{page} is refused to a Visitor");
+
+        var routes = ApiHttpTests.ApiRoutes(app.Services);
+        routes.Should().HaveCountGreaterThan(5, "the API's routes were found");
+        var leaks = new List<string>();
+        foreach (var (method, path, _) in routes)
+        {
+            var res = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path) { Content = method == "GET" ? null : JsonContent.Create(new { }) });
+            var ok = NotRefusedToAVisitor.TryGetValue($"{method} {path}", out var listed)
+                ? res.StatusCode == listed.Status
+                : res.StatusCode is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden;
+            if (!ok) leaks.Add($"{method} {path}: {(int)res.StatusCode}");
+        }
+        leaks.Should().BeEmpty("the API refuses a Visitor everywhere the pages do");
+    }
 
     [Theory]
     [InlineData("/")]

@@ -1,16 +1,22 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
 using Tide.Application.Api;
 using Tide.Application.Articles;
+using Tide.Application.Org;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.Web.Api;
 
 namespace Tide.IntegrationTests;
 
@@ -281,8 +287,12 @@ public class ApiServiceTests : IDisposable
 
 /// <summary>EP-75 over HTTP: a bearer token signs in, held to its scopes; people sign in as before.</summary>
 [Trait(Areas.Trait, Areas.Api)]
-public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
+public partial class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
 {
+    // A route's parameter: {name} or {name:constraint}.
+    [GeneratedRegex(@"\{(\w+)(?::(\w+))?\}")]
+    private static partial Regex Placeholder();
+
     private async Task<string> Token(params string[] scopes)
     {
         await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
@@ -301,6 +311,48 @@ public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
         await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
         var team = (await scope.ServiceProvider.GetRequiredService<TeamService>().ListAsync())[0].Id;
         return await scope.ServiceProvider.GetRequiredService<ActionService>().CreateAsync(new ActionForm { Title = title, TeamId = team });
+    }
+
+    private IReadOnlyList<(string Method, string Path, string? Scope)> Routes() => ApiRoutes(app.Services);
+
+    // Every API route, as (method, a callable path, the scope it names or null): found from the app's endpoints, so a
+    // new one is covered as soon as it's mapped (roadmap 26.3, the kind of gap #528 was). Shared with VisitorAppTests.
+    internal static IReadOnlyList<(string Method, string Path, string? Scope)> ApiRoutes(IServiceProvider services)
+    {
+        var day = services.GetRequiredService<OrgClock>().CurrentBriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string Fill(Match m) => m.Groups[2].Value switch { "int" => "1", "guid" => Guid.NewGuid().ToString(), _ => m.Groups[1].Value == "day" ? day : "x" };
+        return services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => (
+                Method: m,
+                Path: Placeholder().Replace(e.RoutePattern.RawText!, Fill),
+                Scope: e.Metadata.GetMetadata<ApiScopeAttribute>()?.Scope)))
+            .ToList();
+    }
+
+    [Fact]
+    public void EveryEndpoint_NamesTheScopeATokenNeeds()
+    {
+        var routes = Routes();
+        routes.Should().HaveCountGreaterThan(5, "the API's routes were found");
+        routes.Where(r => r.Scope is null && !r.Path.EndsWith("/openapi.json", StringComparison.Ordinal))
+            .Select(r => $"{r.Method} {r.Path}").Should().BeEmpty("a token is held to a scope on every endpoint but the description");
+    }
+
+    [Fact]
+    public async Task ATokenWithoutTheEndpointsScope_IsRefusedEverywhere()
+    {
+        // As a Visitor is refused on the pages: a token holding only some other scope gets nothing.
+        var stack = Client(await Token(ApiScopes.StackRead));
+        var metrics = Client(await Token(ApiScopes.MetricsRead));
+        var leaks = new List<string>();
+        foreach (var (method, path, scope) in Routes().Where(r => r.Scope is not null))
+        {
+            var client = scope == ApiScopes.StackRead ? metrics : stack;
+            var res = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path) { Content = method == "GET" ? null : JsonContent.Create(new { }) });
+            if (res.StatusCode != HttpStatusCode.Forbidden) leaks.Add($"{method} {path}: {(int)res.StatusCode}");
+        }
+        leaks.Should().BeEmpty();
     }
 
     [Fact]

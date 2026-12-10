@@ -237,6 +237,73 @@ public class AssistServiceTests : IDisposable
     }
 
     [Fact]
+    public void TheTextsTlp_StartsAtTheArticles_OrAtAHigherMarkingInIt()
+    {
+        AssistService.TextFloor(TlpLevel.Green, null).Should().Be(TlpLevel.Green);
+        AssistService.TextFloor(TlpLevel.Green, "Unmarked text.").Should().Be(TlpLevel.Green);
+        AssistService.TextFloor(TlpLevel.Clear, MarkedAmber).Should().Be(TlpLevel.Amber, "the marking is higher");
+        AssistService.TextFloor(TlpLevel.AmberStrict, MarkedAmber).Should().Be(TlpLevel.AmberStrict, "the article is higher");
+    }
+
+    [Fact]
+    public async Task TheTextsTlp_CantBeLoweredBelowTheArticlesOrItsMarking_EvenByAHandMadeRequest()
+    {
+        var (article, _) = await Promoted();
+        var form = await Form(article);
+        form.Tlp = TlpLevel.Green;
+        var assist = _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber });
+
+        await FluentActions.Invoking(() => assist.DraftAsync(article, form, [new DraftSource("News", MarkedAmber, Tlp: TlpLevel.Green)]))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("This text can't go below TLP:AMBER*");
+        await FluentActions.Invoking(() => assist.PromptAsync(article, form, [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Clear)]))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("This text can't go below TLP:GREEN*");
+        await FluentActions.Invoking(() => assist.FromPastedAsync(article, form, [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Clear)], """{ "bottomLine": "x" }"""))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("This text can't go below TLP:GREEN*");
+
+        _db.Ai.Asked.Should().BeEmpty();
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task TheTlpPickedForTheText_RaisesTheDraft_AndIsRecorded()
+    {
+        var (article, _) = await Promoted();
+        _db.Ai.Json = """{ "bottomLine": "Attackers chain two Ivanti flaws." }""";
+        var assist = _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber });
+
+        await assist.DraftAsync(article, await Form(article), [new DraftSource("News", "Unmarked text from a partner.", Tlp: TlpLevel.Amber)]);
+        await assist.FromPastedAsync(article, await Form(article), [new DraftSource("News", "TLP:CLEAR\nThe text.", Tlp: TlpLevel.Green)], """{ "bottomLine": "x" }""");
+        (await assist.PromptAsync(article, await Form(article), [new DraftSource("News", "The text.", Tlp: TlpLevel.Amber)])).Should().Contain("The text.");
+
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.OrderBy(d => d.CreatedAtUtc).Select(d => d.InputTlp).ToListAsync()).Should().Equal(TlpLevel.Amber, TlpLevel.Green);
+    }
+
+    [Fact]
+    public async Task ATlpPickedAboveTheLimit_IsNeverSent_NorCopied_NorChecked()
+    {
+        var (article, _) = await Promoted();
+        _db.Ai.Configured = true;
+        var assist = _db.Assist();
+        DraftSource[] picked = [new DraftSource("News", "Unmarked text from a partner.", Tlp: TlpLevel.Amber)];
+        const string why = "You picked TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent.";
+
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), picked)).Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), picked)).Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+        await FluentActions.Invoking(async () => await assist.FromPastedAsync(article, await Form(article), picked, """{ "bottomLine": "x" }"""))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+
+        await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red }).PromptAsync(article, await Form(article),
+                [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Red)]))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("You picked TLP:RED for this text, and TLP:RED is never sent to a model.");
+
+        _db.Ai.Asked.Should().BeEmpty();
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
     public async Task ARedArticle_IsNeverSent_WhateverTheLimit()
     {
         var (article, _) = await Promoted(TlpLevel.Red);
@@ -486,6 +553,60 @@ public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
         var html = await page.Html();
 
         html.Should().Contain("Other reports (1)").And.Contain("Fetch it").And.Contain("every claim says which it came from");
+    }
+
+    private static readonly System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+
+    // The pane for a new GREEN article, with the given text in its box as if pasted.
+    private async Task<ComponentHarness.Rendered<DraftAssist>> Pasted(string text, string link)
+    {
+        Guid id;
+        ArticleForm form;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            id = await articles.CreateAsync("Paste TLP test", "Vendor", link, TlpLevel.Green);
+            form = ArticleForm.From((await articles.GetAsync(id))!);
+        }
+        var pane = await ComponentHarness.RenderAsync<DraftAssist>(app, $"/articles/{id}", new() { ["ArticleId"] = id, ["Form"] = form });
+        await pane.Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            typeof(DraftAssist).GetField("_sourceText", Private)!.SetValue(pane.Component, text);
+            pane.Component.TextEdited();
+            typeof(DraftAssist).GetField("_open", Private)!.SetValue(pane.Component, true);
+            typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", Private)!.Invoke(pane.Component, []);
+        });
+        return pane;
+    }
+
+    [Fact]
+    public async Task PastedText_GetsATlpPicker_AtTheArticlesTlp_OrAHigherMarking()
+    {
+        await using var plain = await Pasted("Unmarked text from a partner.", "https://vendor.example.com/paste-plain");
+        plain.Component.TextTlp.Should().Be(TlpLevel.Green);
+        var html = await plain.Html();
+        html.Should().Contain("id=\"draft-text-tlp\"").And.Contain("The text's TLP");
+        html.Should().NotContain(">TLP:CLEAR</option>", "nothing below the article's TLP is offered");
+
+        await using var marked = await Pasted("Vendor report\nTLP:AMBER\nAttackers chained two flaws.", "https://vendor.example.com/paste-marked");
+        marked.Component.TextTlp.Should().Be(TlpLevel.Amber, "the marking is higher than the article");
+        (await marked.Html()).Should().NotContain(">TLP:GREEN</option>").And.Contain("This text is marked TLP:AMBER").And.Contain("above the GREEN ceiling");
+    }
+
+    [Fact]
+    public async Task ThePickedTlp_CanBeRaised_NotLowered_AndGoesWithTheText()
+    {
+        await using var pane = await Pasted("Unmarked text from a partner.", "https://vendor.example.com/paste-raise");
+        await pane.Renderer.Dispatcher.InvokeAsync(() => pane.Component.PickTlp(TlpLevel.Amber));
+        pane.Component.TextTlp.Should().Be(TlpLevel.Amber);
+        pane.Component.Sources().Single().Tlp.Should().Be(TlpLevel.Amber);
+        await pane.Renderer.Dispatcher.InvokeAsync(() =>
+            typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", Private)!.Invoke(pane.Component, []));
+        (await pane.Html()).Should().Contain("Raised from TLP:GREEN.").And.Contain("You picked TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent.");
+
+        await pane.Renderer.Dispatcher.InvokeAsync(() => pane.Component.PickTlp(TlpLevel.Clear));
+        pane.Component.TextTlp.Should().Be(TlpLevel.Green, "the article is GREEN, so the text can't go lower");
+        pane.Component.Sources().Single().Tlp.Should().Be(TlpLevel.Green);
     }
 }
 
