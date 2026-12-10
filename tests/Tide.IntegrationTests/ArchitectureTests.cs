@@ -9,7 +9,7 @@ namespace Tide.IntegrationTests;
 /// <summary>
 /// The layering rules, checked rather than remembered (docs/architecture/codebase-map.md): the domain depends on nothing
 /// of ours, the application on the domain only, and pages never touch the database; they call a service, which checks
-/// the user and the TLP ceiling.
+/// the user and the TLP ceiling; and only the suggestion pipeline calls the AI provider.
 /// </summary>
 public class ArchitectureTests
 {
@@ -43,6 +43,46 @@ public class ArchitectureTests
     {
         Injected(typeof(PlantedPage)).Where(IsDatabase).Should().HaveCount(2);
         Injected(typeof(PlantedConstructorPage)).Where(IsDatabase).Should().ContainSingle();
+    }
+
+    // The files that may name the AI provider: its interface, the pipeline (the one route to it), the implementation and
+    // its registration. Anything else goes through SuggestionPipeline, which holds every AI use to the TLP guard and records it.
+    private static readonly string[] MayNameTheProvider =
+    [
+        "src/Tide.Application/Assist/IThreatIntelAssistant.cs",
+        "src/Tide.Application/Assist/SuggestionPipeline.cs",
+        "src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs",
+        "src/Tide.Infrastructure/DependencyInjection.cs",
+    ];
+
+    [Fact]
+    public void Only_the_suggestion_pipeline_calls_the_AI_provider()
+    {
+        var root = Root();
+        var sep = Path.DirectorySeparatorChar;
+        var offenders = new[] { "*.cs", "*.razor" }
+            .SelectMany(e => Directory.EnumerateFiles(Path.Combine(root, "src"), e, SearchOption.AllDirectories))
+            .Where(p => !p.Contains($"{sep}bin{sep}", StringComparison.Ordinal) && !p.Contains($"{sep}obj{sep}", StringComparison.Ordinal))
+            .Select(p => Path.GetRelativePath(root, p).Replace(sep, '/'))
+            .Where(p => !MayNameTheProvider.Contains(p) && NamesTheProvider(File.ReadAllText(Path.Combine(root, p))))
+            .ToList();
+        offenders.Should().BeEmpty("an AI feature builds a SuggestionSpec and goes through SuggestionPipeline, never the provider itself (ADR 0004)");
+        MayNameTheProvider.Should().OnlyContain(p => File.Exists(Path.Combine(root, p)), "each allowed file is still there");
+    }
+
+    [Theory]
+    [InlineData("public sealed class Planted(IThreatIntelAssistant ai)", true)]
+    [InlineData("var ai = services.GetRequiredService<Tide.Application.Assist.IThreatIntelAssistant>();", true)]
+    [InlineData("public sealed class Planted(SuggestionPipeline pipeline)", false)]
+    public void The_provider_scan_would_catch_a_direct_call(string source, bool caught) => NamesTheProvider(source).Should().Be(caught);
+
+    private static bool NamesTheProvider(string source) => source.Contains(nameof(Application.Assist.IThreatIntelAssistant), StringComparison.Ordinal);
+
+    private static string Root()
+    {
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Tide.sln"))) dir = dir.Parent;
+        return dir!.FullName;
     }
 
     private static bool IsDatabase(Type t) =>

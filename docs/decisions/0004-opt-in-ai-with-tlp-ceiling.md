@@ -1,6 +1,7 @@
 # 0004. AI help is opt-in, capped by TLP, and always accepted by a person
 
-- **Status:** Accepted. Built in November 2026 (EP-70 Option A): drafting help in the article editor.
+- **Status:** Accepted. Built in November 2026 (EP-70 Option A): drafting help in the article editor. Amended December
+  2026 (epic 16.4): one suggestion pipeline, below.
 - **Recorded:** 2026-10-25
 
 ## Context
@@ -54,7 +55,7 @@ a model the organization has approved, if at all.
   wins). One above `Ai:MaxTlp` refuses the draft, the copied prompt and a pasted answer, quoting the marking and its
   line; one within it raises the draft's recorded `InputTlp`. `Ai:MaxTlp` is clamped to AMBER+STRICT (`AiOptions.MaxTlp`),
   so RED is never sent to a model, by any AI use, whatever the setting; Diagnostics says so when it's set to RED. The
-  fuller amendment (every AI output a recorded suggestion through one pipeline) comes with epic 16.4.
+  fuller amendment (every AI output a recorded suggestion through one pipeline, epic 16.4) is below.
 
 ## Amendment (November 2026): the report's assessments and the title slide line
 
@@ -83,6 +84,29 @@ chooses to.
 - **The record.** `AiDrafts.Kind` says what a draft was for (`Article`, `ReportAssessment`, `TitleLine`); `ArticleId` is
   null for the new kinds, and `Subject` holds the report section (`2026-10/headlines`) or the brief's id. Each kind's
   prompt has its own version (`ProsePrompt`).
+
+## Amended (December 2026): every AI output goes through one suggestion pipeline
+
+The Decision above holds; this states it as a rule for every AI feature, present and future, and says where it lives.
+
+- **Every AI output is a recorded suggestion that passes a deterministic check and a person accepts.** Nothing a model
+  writes is saved, sent or acted on by itself: it's checked by code that doesn't use a model, stored as an `AiDraft`
+  (its kind, provider, model, prompt version, the input's hash and TLP, what it was based on, and the suggestions that
+  passed), and a person accepts or rejects it.
+- **RED is never sent.** No setting, cap or marking lets RED material reach a model, by the provider or a copied prompt.
+- **One route.** `SuggestionPipeline` (`src/Tide.Application/Assist/SuggestionPipeline.cs`) is the only code that calls
+  `IThreatIntelAssistant`. A feature supplies a `SuggestionSpec`: its material already cut to the TLP cap (with any
+  ceiling of its own below `Ai:MaxTlp`, as the report and title line use the team edition's), the texts to read for
+  markings, a versioned prompt and JSON schema, a deterministic check, and a new `AiDraftKind`. The pipeline gives it
+  the rest, the same way on all three routes (the provider, *Copy a prompt*, a pasted answer): the TLP guard (RED
+  refused, nothing above the ceiling, a marking above it refused and quoted, one within it raising the recorded TLP),
+  the provider call, the check and the record. Its routes are internal to the application layer, so a page can't
+  reach them; the feature checks who may ask before it builds the spec.
+- **Held by a test.** `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` scans the source and fails
+  if any file outside the pipeline, the interface, its implementation and their registration names
+  `IThreatIntelAssistant`.
+- **The existing uses moved onto it** with no change, except one tightening: a marking written in an article's title or
+  bottom line now counts for a report assessment and the title slide line, as it already did in the editor.
 
 ## Consequences
 

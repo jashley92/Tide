@@ -284,7 +284,8 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
   buttons (`ProseAssistService.ReportBlockedAsync`); an administrator can raise `Ai:MaxTlp`. With no provider, *Copy a prompt* copies the instructions,
   the answer's JSON schema and that material to run in an approved tool, and the JSON answer is pasted back. Either way
   every number the answer states is checked against the material (`ReportDraftChecks.Numbers`), and any it didn't give
-  is named under the draft. *Use it* puts the draft in the box, unsaved, marked at least as high as the articles it read;
+  is named under the draft. A TLP marking written in a counted article's title or bottom line counts as it does in the
+  editor (refused above the cut, quoted; raising the draft's TLP within it). *Use it* puts the draft in the box, unsaved, marked at least as high as the articles it read;
   the lead edits and saves it as their own. Each draft is recorded in `AiDrafts` (`Kind` ReportAssessment). Only whoever
   writes assessments can draft one.
 
