@@ -275,6 +275,7 @@ in a row) …"), with an event id of its own per job, for an alert rule on one j
 | Search index | `SearchIndexHostedService` | Every 10 seconds | Rebuilds the search text of articles edited since; after an upgrade, every article's, a run at a time. Its work is recorded as one run every 5 minutes |
 | Daily statistics | `SystemStatsHostedService` | Every 5 minutes | Once a day: a snapshot of the tables', files' and disk's sizes (`SystemStats`) for Data & retention on Diagnostics. Every pass: reads the newest backup `Backup-Tide.ps1` recorded, and warns of a low disk (7203) or a stale backup (7205) |
 | API token expiry warnings | `TokenExpiryHostedService` | Hourly, from 5 minutes after start-up | Only when a token used in the last 30 days expires within 14 days: one email to administrators, and another within 3 days |
+| Local model host (Diagnostics' line, not a job) | `LocalModelProbe` | 30 seconds after start, then every 5 minutes | Only with a local model set up (`Ai:Providers:Local`): a GET of its model list |
 | Purging removed files' bytes | `FilePurgeHostedService` | Daily, from an hour after start-up | Only with `Files:PurgeRemovedAfterDays` set: the bytes of files removed (or on actions deleted) longer ago, used nowhere else; rows and hashes stay |
 
 ### Timers and periodic work in the request path

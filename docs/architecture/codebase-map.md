@@ -169,7 +169,8 @@ also lives here, so unit tests can reach it without a database.
 | `Storage/MetricDropFolder.cs` | The metrics drop folder ([ADR 0014](../decisions/0014-metric-values-from-csv.md)): settle time, move to `processed`, `rejected` or `failed`, and delete after 90 days. | |
 | `Notifications/` | SMTP sending (`EmailSender`, `SmtpClientFactory`, `EmailOptions`), the outbound circuit breaker (`OutboundCircuit`), recipient address rules (`AddressPolicy`), and the one guarded outbound HTTP client for feeds, CVE services, article pages and release checks (`OutboundHttp`). | `EmailSender`, `OutboundHttp` |
 | `Security/` | `RoleDirectory` (a cached snapshot of role mappings) and `UserDirectory` (the `Users` mirror and display names). | |
-| `Assist/AzureOpenAiAssistant.cs` | The Azure OpenAI implementation of `IThreatIntelAssistant`. | |
+| `Assist/AzureOpenAiAssistant.cs` | The Azure OpenAI implementation of `IThreatIntelAssistant` (Responses API, web search for grounding). | |
+| `Assist/LocalModelAssistant.cs` | The OpenAI-compatible implementation of `IThreatIntelAssistant` (Chat Completions on a server of our own; no web search), its address rule, and `LocalModelProbe`, which checks the server every 5 minutes into `AiHostHealth`. | `Refusal`, `ProbeAsync` |
 
 **Belongs here:** anything that talks to something outside the process (database, disk, SMTP relay, HTTP, AD, the AI
 provider) behind an interface from `Tide.Application`.

@@ -188,7 +188,7 @@ GREEN and an outreach template at CLEAR:
 | A webhook | `Webhook.MaxTlp`, capped by the team ceiling; never RED | Administrator, per webhook | GREEN (a webhook carried over on upgrade: the team ceiling then) | `WebhookService` |
 | An outreach email | `OutreachTemplate.Ceiling` | Whoever works actions, per template | Chosen | `OutreachFill.Cut` |
 | An indicator export | `?tlp=` (required) | The person exporting | CLEAR in the Export panel; none on the address (refused) | `ExportService.GatherAsync` |
-| AI drafting | `Ai:MaxTlp` | Server configuration | GREEN | `AssistService` ([security.md](security.md#ai-data-handling)) |
+| AI drafting | `Ai:MaxTlp`, lowered per provider by `Ai:Providers:*:MaxTlp` (AMBER+STRICT only to a provider on our network) | Server configuration | GREEN | `AssistService`, `SuggestionPipeline` ([security.md](security.md#ai-data-handling)) |
 
 ### The edition ceilings
 

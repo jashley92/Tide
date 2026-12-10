@@ -239,6 +239,27 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### Unreleased
+
+Notes for the next release, kept here until it's tagged.
+
+- **AI settings move under `Ai:Providers` (epic 17).** Azure OpenAI's `Ai:Endpoint` and `Ai:Deployment` are now
+  `Ai:Providers:Azure:Endpoint` and `Ai:Providers:Azure:Deployment`. The old keys are still read for this release where
+  the new ones are blank, and **Diagnostics** says to move them; move them before the next. Azure's key may stay as it
+  is: a key saved in **Administration › Secrets**, or `Ai__ApiKey`, is still read (`Ai:Providers:Azure:ApiKey` wins
+  when set).
+- **A local model can draft (epic 17.1).** `Ai:Providers:Local` points TIDE at an OpenAI-compatible server of your own
+  (`BaseUrl`, `Model`, an optional `ApiKey`, and `InternalHosts`). `Ai:Provider` now names the preferred provider
+  (`AzureOpenAI` or `Local`); with it blank, nothing is sent, as before. Nothing to do unless you want one: see
+  [integrations.md](operations/integrations.md#a-local-model-server).
+- **The local model's health (epic 17.4).** With a local model set up, Diagnostics shows a *Local model host* line,
+  checked every 5 minutes. The host guide is in [integrations.md](operations/integrations.md#running-a-local-model-host).
+- **A ceiling per provider (epic 17.2).** `Ai:Providers:Azure:MaxTlp` and `Ai:Providers:Local:MaxTlp` lower
+  `Ai:MaxTlp` for one provider; they never raise it. **AMBER+STRICT now goes only to a provider on our network**, so an
+  install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI now sends Azure AMBER at most: AMBER+STRICT drafts are refused
+  there with a note to copy a prompt, and **Diagnostics** says so. A local model takes AMBER+STRICT only with
+  `Ai:Providers:Local:OnOurNetwork` on and its host loopback or in `InternalHosts`.
+
 ### v1.18.2
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds one migration, `MetricNoteByPerson` (a column on
