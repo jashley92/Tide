@@ -177,8 +177,9 @@ public sealed class FakeWebhookPoster : Tide.Application.Api.IWebhookPoster
 public sealed class FakeAssistant : Tide.Application.Assist.IThreatIntelAssistant
 {
     public bool Configured { get; set; } = true;
-    public string Provider => Tide.Application.Assist.AiOptions.AzureOpenAI;
-    public string Model => "fake-model";
+    public string Provider { get; set; } = Tide.Application.Assist.AiOptions.AzureOpenAI;
+    public string Model { get; set; } = "fake-model";
+    public bool SearchesWeb { get; set; } = true;
 
     /// <summary>The next answer's JSON; null answers with <see cref="Error"/>.</summary>
     public string? Json { get; set; } = "{}";
@@ -650,7 +651,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     /// <summary>The one route to <see cref="Ai"/>, held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
     public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
+        new(this, [Ai], new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
 
     public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null)
     {

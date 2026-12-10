@@ -349,10 +349,21 @@ public sealed class SystemDiagnostics(
         catch (Exception ex) when (ex is not OperationCanceledException) { return new SourceHealth(0, 0, []); }
     }
 
-    /// <summary>The AI limit, when the one configured isn't the one used: RED is read as AMBER+STRICT (ADR 0004).</summary>
+    /// <summary>
+    /// The AI settings that aren't doing what they say: a limit that isn't the one used (RED is read as AMBER+STRICT, ADR
+    /// 0004), a local model that can't be used and why, and Azure settings still under the keys they've moved from.
+    /// </summary>
     internal static IEnumerable<HealthItem> AiChecks(AiOptions ai)
     {
-        if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, "admin/system/server");
+        const string server = "admin/system/server";
+        if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, server);
+        if (ai.Providers.Local.Problem is { } local)
+            yield return new("Local model", CheckLevel.Attention, local + " It isn't used until that's fixed.", server);
+        else if (ai.Providers.Local.Ready && !ai.On)
+            yield return new("Local model", CheckLevel.Info, "Ai:Providers:Local is set, but Ai:Provider is blank, so no model is called.", server);
+        if (string.IsNullOrWhiteSpace(ai.Providers.Azure.Endpoint + ai.Providers.Azure.Deployment) && !string.IsNullOrWhiteSpace(ai.Endpoint + ai.Deployment))
+            yield return new("AI settings", CheckLevel.Info,
+                "Azure OpenAI is set with Ai:Endpoint and Ai:Deployment, which are read for one more release. Move them to Ai:Providers:Azure.", server);
     }
 
     /// <summary>

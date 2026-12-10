@@ -864,7 +864,7 @@ and its TLP, and the suggestions that passed the checks. The source text itself 
 | `Kind` | int | no | `AiDraftKind`: 0 Article, 1 ReportAssessment, 2 TitleLine. |
 | `ArticleId` | uniqueidentifier | yes | The article drafted; FK → `Articles`, **cascade**. Indexed. Null for the other kinds. |
 | `Subject` | nvarchar(64) | yes | For the other kinds: the report section (`2026-10/headlines`) or the brief's id. |
-| `Provider` | nvarchar(40) | no | `AzureOpenAI`, or `Pasted` for an answer from an approved tool pasted back. |
+| `Provider` | nvarchar(40) | no | `AzureOpenAI`, `Local` (an OpenAI-compatible server of our own), or `Pasted` for an answer from an approved tool pasted back. |
 | `Model` | nvarchar(100) | no | Empty for a pasted answer. |
 | `PromptVersion` | int | no | |
 | `InputHash` | nvarchar(64) | no | SHA-256 of the prompt as sent. |
@@ -1498,7 +1498,8 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 ### `StoredSecrets` (S, A)
 
 A secret an administrator saved in Administration › Secrets in place of the server's configuration: the mail relay
-password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`) or the Azure OpenAI key (`Ai:ApiKey`). Written by
+password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`), the Azure OpenAI key (`Ai:ApiKey`) or the local model
+server's key (`Ai:Providers:Local:ApiKey`). Written by
 `StoredSecretService`; read into memory by `StoredSecrets` at start-up and after each change, and laid into the options
 only where the server's configuration leaves the secret blank (the server's always wins).
 

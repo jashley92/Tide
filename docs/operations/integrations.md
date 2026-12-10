@@ -80,6 +80,7 @@ Dotted lines are copy and paste: TIDE has no connection to the SIEM or SharePoin
 | KEV, EPSS, NVD, CVE.org (CISA SSVC) | Out | HTTPS GET | Yes | `Cve:*` |
 | MITRE TAXII | Out | HTTPS GET, TAXII 2.1 | On demand | An analyst's click |
 | Azure OpenAI | Out | HTTPS POST | Yes | `Ai:*` |
+| Local model server (OpenAI-compatible) | Out | HTTP(S) POST | Yes | `Ai:Provider`, `Ai:Providers:Local:*` |
 | GitHub releases | Out | HTTPS GET | Yes | `Updates:*` |
 | Webhook receivers | Out | HTTPS POST | Yes (none added) | Administration › API access |
 | API callers | In | HTTPS | Yes (no tokens) | Administration › API access |
@@ -90,7 +91,8 @@ Dotted lines are copy and paste: TIDE has no connection to the SIEM or SharePoin
 ## The outbound HTTP client
 
 Feeds, article pages, the CVE services, MITRE's TAXII server and the update check all go through one client,
-`OutboundHttp` (`IOutboundHttp`). Azure OpenAI and webhooks have their own clients, described in their sections.
+`OutboundHttp` (`IOutboundHttp`). Azure OpenAI, the local model and webhooks have their own clients, described in
+their sections.
 
 | Rule | Detail |
 |---|---|
@@ -232,8 +234,8 @@ download; nothing is sent.
 | | |
 |---|---|
 | **Direction** | Outbound. |
-| **Protocol** | HTTPS POST to `{Ai:Endpoint}/openai/v1/responses` (the v1 Responses API) with the `api-key` header. Its own `HttpClient`, through `Intake:Proxy` if set. Not through `AddressPolicy`. |
-| **Config** | `Ai:Provider`, `Endpoint`, `Deployment`, `ApiKey`, `MaxTlp`, `WebGrounding`, `TimeoutSeconds` (server); per-source article fetch (Sources). ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md). |
+| **Protocol** | HTTPS POST to `{Ai:Providers:Azure:Endpoint}/openai/v1/responses` (the v1 Responses API) with the `api-key` header. Its own `HttpClient`, through `Intake:Proxy` if set. Not through `AddressPolicy`. |
+| **Config** | `Ai:Provider`, `Ai:Providers:Azure:Endpoint`, `Deployment`, `ApiKey` (the older `Ai:Endpoint`, `Ai:Deployment` and `Ai:ApiKey` are still read), `Ai:MaxTlp`, `WebGrounding`, `TimeoutSeconds` (server); per-source article fetch (Sources). ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md). |
 | **What leaves** | For a draft: the article's sources' text, its title and fields, and (only when `MaxTlp` is Amber or higher) the team's "We run" notes, which count as AMBER. Never anything above `Ai:MaxTlp`: the input's TLP is the article's or its feed's, whichever is higher. With `store: false`. For grounding: only the article's address and title. |
 
 Two kinds of request:
@@ -255,6 +257,25 @@ title, a source's text or the feed summary) is refused the same way, quoting it:
 ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." RED is never sent, whatever `Ai:MaxTlp` says: a
 RED article or marking is refused with "TLP:RED is never sent to a model", and a RED limit is read as AMBER+STRICT. With
 no provider, **Copy a prompt** produces the prompt for an approved tool, also refused in each of these cases.
+
+## A local model server
+
+| | |
+|---|---|
+| **Direction** | Outbound, to a server of our own. |
+| **Protocol** | HTTP(S) POST to `{Ai:Providers:Local:BaseUrl}/chat/completions` (OpenAI Chat Completions), with `Authorization: Bearer` when a key is set. Its own `HttpClient`: direct (never `Intake:Proxy`), redirects off, each connection checked by `AddressGuard` with the configured host's exception (loopback when the base address names this machine, a private address for a host in `InternalHosts`). Plain `http` only to such a host. |
+| **Config** | `Ai:Provider`, `Ai:Providers:Local:BaseUrl`, `Model`, `ApiKey`, `InternalHosts`; `Ai:MaxTlp`, `Ai:TimeoutSeconds`. |
+| **What leaves** | What a draft sends to Azure, under the same TLP rules, to the server named. Never a web lookup: it has no web search, so `Ai:WebGrounding` applies to Azure only. |
+
+A draft is one request with a strict JSON schema (`response_format: json_schema`, `strict: true`) and no tools; its
+answer goes through the same checks as Azure's. Any server that speaks the OpenAI API and supports structured outputs
+will do: Ollama, vLLM, llama.cpp's `llama-server`, LM Studio.
+
+**Failure behaviour.** Never thrown. A server that doesn't answer in `Ai:TimeoutSeconds` gives "The local model didn't
+answer; copy a prompt instead."; one that can't be reached says so too; a refused key (401, 403), an unknown model or
+address (404) and a refused request (400: the model may not support a strict schema) are named. Nothing is recorded as a
+draft unless an answer passed the checks. An address the rule refuses gives "Refused: {host} is a private address. List
+it in Ai:Providers:Local:InternalHosts if it's ours."
 
 ## GitHub releases (update check)
 
@@ -355,7 +376,7 @@ The exporting account needs modify access to `metrics-inbox` alone, not the data
 | Article text | `src/Tide.Application/Assist/ArticleText.cs`, `ArticleCleanup.cs`; `src/Tide.Application/Intake/ReadingService.cs` |
 | CVE enrichment | `src/Tide.Application/Intake/CveService.cs` (`CveService`, `CveParsers`) |
 | MITRE import | `src/Tide.Application/Adversaries/AdversaryService.cs` (`ImportFromMitreAsync`, `ImportMitreAsync`) |
-| AI drafting | `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`; `src/Tide.Application/Assist/AssistService.cs`, `IThreatIntelAssistant.cs` |
+| AI drafting | `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`, `LocalModelAssistant.cs`; `src/Tide.Application/Assist/AssistService.cs`, `IThreatIntelAssistant.cs` |
 | Update check | `src/Tide.Application/Operations/ReleaseFeed.cs`, `UpdateCheckService.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Webhooks | `src/Tide.Application/Api/Webhooks.cs` (`WebhookService`); `src/Tide.Web/Api/WebhookServices.cs` |
 | API | `src/Tide.Web/Api/ApiEndpoints.cs`, `OpenApi.cs`; `src/Tide.Application/Api/ApiService.cs`, `ApiTokens.cs` |

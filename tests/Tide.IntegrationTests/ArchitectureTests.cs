@@ -45,13 +45,14 @@ public class ArchitectureTests
         Injected(typeof(PlantedConstructorPage)).Where(IsDatabase).Should().ContainSingle();
     }
 
-    // The files that may name the AI provider: its interface, the pipeline (the one route to it), the implementation and
-    // its registration. Anything else goes through SuggestionPipeline, which holds every AI use to the TLP guard and records it.
+    // The files that may name the AI provider: its interface, the pipeline (the one route to it), the implementations and
+    // their registration. Anything else goes through SuggestionPipeline, which holds every AI use to the TLP guard and records it.
     private static readonly string[] MayNameTheProvider =
     [
         "src/Tide.Application/Assist/IThreatIntelAssistant.cs",
         "src/Tide.Application/Assist/SuggestionPipeline.cs",
         "src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs",
+        "src/Tide.Infrastructure/Assist/LocalModelAssistant.cs",
         "src/Tide.Infrastructure/DependencyInjection.cs",
     ];
 

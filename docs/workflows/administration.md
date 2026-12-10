@@ -59,7 +59,7 @@ role holds it; an administrator also holds every other permission
 | System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs | `SystemDiagnostics` | |
 | System › Server configuration | `/admin/system/server` | nothing: what's set on the server, secrets shown only as set or not | `SystemSettings` | |
 | System › Setting sources | `/admin/system/sources` | nothing: where each setting's value comes from now | `SystemSettings` | |
-| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key and the Azure OpenAI key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
+| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
 | System › Configuration bundle | `/admin/system/bundle` | imports another TIDE's setup; downloads this one's and the install answers file | `ConfigBundleService` | many |
 | System › Audit log | `/admin/system/audit` | nothing: every change saved, with a CSV export | `AuditLogService` | `AuditLog` |
 | System › Updates | `/admin/system/updates` | the update check's switch and interval | `UpdateCheckService`, `UpdateSettings` | `Settings` |

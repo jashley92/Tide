@@ -73,7 +73,9 @@ public static class DependencyInjection
         services.AddSingleton<IEmailSender>(sp => new CopyingEmailSender(sp.GetRequiredService<EmailSender>(), sp.GetRequiredService<EmailCopyStore>(),
             sp.GetRequiredService<EmailBoundary>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<CopyingEmailSender>>()));
         services.AddSingleton<IOutboundHttp, OutboundHttp>();
+        // The AI providers, as the interface only: SuggestionPipeline takes them all and picks one per request.
         services.AddSingleton<IThreatIntelAssistant, AzureOpenAiAssistant>();
+        services.AddSingleton<IThreatIntelAssistant, LocalModelAssistant>();
         services.AddScoped<DatabaseInitializer>();
         return services;
     }

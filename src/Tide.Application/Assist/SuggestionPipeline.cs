@@ -46,24 +46,31 @@ public sealed record SuggestionSpec<T>(AiDraftKind Kind, AssistRequest Request, 
 /// and is recorded as an <see cref="AiDraft"/>: a suggestion a person accepts or rejects. Nothing is saved anywhere else.
 /// Who may ask is the feature's to check, before it builds the spec: the routes are internal, so a page can't reach them.
 /// </summary>
-public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IThreatIntelAssistant ai, IOptionsMonitor<AiOptions> options)
+public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<IThreatIntelAssistant> providers, IOptionsMonitor<AiOptions> options)
 {
+    private readonly IThreatIntelAssistant[] _providers = [.. providers];
+
     /// <summary>The provider recorded for an answer run in an approved tool and pasted back.</summary>
     public const string Pasted = "Pasted";
 
     public const string NoProvider = "No AI provider is set up. Copy a prompt to run in an approved tool instead.";
 
     /// <summary>Whether a provider is set up: without one, only "Copy a prompt" is offered.</summary>
-    public bool ProviderReady => ai.Configured;
+    public bool ProviderReady => Ready.Any();
 
-    /// <summary>The provider's name ("AzureOpenAI"), or null when none is set up.</summary>
-    public string? Provider => ai.Configured ? ai.Provider : null;
+    /// <summary>The name of the provider that answers ("AzureOpenAI", "Local"), or null when none is set up.</summary>
+    public string? Provider => Ready.FirstOrDefault()?.Provider;
 
-    /// <summary>Sends the request to the provider, checks the answer and records it.</summary>
+    // The providers set up, the preferred one (Ai:Provider) first.
+    private IEnumerable<IThreatIntelAssistant> Ready =>
+        _providers.Where(p => p.Configured).OrderBy(p => string.Equals(p.Provider, options.CurrentValue.Provider.Trim(), StringComparison.OrdinalIgnoreCase) ? 0 : 1);
+
+    /// <summary>Sends the request to the provider (the preferred one, when more than one is set up), checks the answer and
+    /// records it. A provider's failure is thrown with its reason, and nothing is recorded.</summary>
     internal async Task<Recorded<T>> AskAsync<T>(SuggestionSpec<T> spec, CancellationToken ct)
     {
         var tlp = Guard(spec);
-        if (!ai.Configured) throw new InvalidOperationException(NoProvider);
+        var ai = Ready.FirstOrDefault() ?? throw new InvalidOperationException(NoProvider);
         var answer = await ai.AnswerAsync(spec.Request, ct);
         if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
         return await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct);
@@ -86,10 +93,11 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IThreatIntelAss
 
     /// <summary>
     /// The article's text found by the provider's web search, sent only its address and title, and only for TLP:CLEAR with
-    /// <c>Ai:WebGrounding</c> on; null when it may not be asked (no provider, grounding off, or above CLEAR).
+    /// <c>Ai:WebGrounding</c> on; null when it may not be asked (no provider with web search, grounding off, or above CLEAR).
     /// </summary>
     internal async Task<FoundArticle?> FindArticleAsync(string url, string? title, TlpLevel inputTlp, CancellationToken ct) =>
-        ai.Configured && options.CurrentValue.WebGrounding && inputTlp == TlpLevel.Clear ? await ai.FindArticleAsync(url, title, ct) : null;
+        options.CurrentValue.WebGrounding && inputTlp == TlpLevel.Clear && Ready.FirstOrDefault(p => p.SearchesWeb) is { } ai
+            ? await ai.FindArticleAsync(url, title, ct) : null;
 
     /// <summary>The prompt as one text, to run in an approved tool: the instructions, the rules for the answer, the schema
     /// it must fit, and the material.</summary>

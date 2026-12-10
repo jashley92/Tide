@@ -319,7 +319,8 @@ The team edition lists each article's indicators. They can be exported as STIX o
 
 ## Draft from the sources (AI)
 
-Optional, and off until an administrator sets up a provider (`Ai:Provider`, Azure OpenAI today). ADR
+Optional, and off until an administrator sets up a provider (`Ai:Provider`: Azure OpenAI, or an OpenAI-compatible
+model on a server of our own). ADR
 [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md) is the decision; the settings are on
 [operations/configuration.md](../operations/configuration.md) and the provider on
 [operations/integrations.md](../operations/integrations.md).

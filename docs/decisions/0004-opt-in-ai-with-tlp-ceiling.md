@@ -1,7 +1,7 @@
 # 0004. AI help is opt-in, capped by TLP, and always accepted by a person
 
 - **Status:** Accepted. Built in November 2026 (EP-70 Option A): drafting help in the article editor. Amended December
-  2026 (epic 16.4): one suggestion pipeline, below.
+  2026 (epic 16.4): one suggestion pipeline; and (epic 17): a local provider, below.
 - **Recorded:** 2026-10-25
 
 ## Context
@@ -107,6 +107,26 @@ The Decision above holds; this states it as a rule for every AI feature, present
   `IThreatIntelAssistant`.
 - **The existing uses moved onto it** with no change, except one tightening: a marking written in an article's title or
   bottom line now counts for a report assessment and the title slide line, as it already did in the editor.
+
+## Amended (December 2026): a provider of our own
+
+The Decision above holds for a second provider: an OpenAI-compatible server the organization runs (Ollama, vLLM,
+llama.cpp's server, LM Studio), so drafting can use a model that never leaves our network.
+
+- **Still off by default.** `Ai:Provider` now names the *preferred* provider, `AzureOpenAI` or `Local`; blank means
+  none, and nothing is sent by any. Each provider has its own section, `Ai:Providers:Azure` and `Ai:Providers:Local`,
+  and every one that's set up can answer. Azure's settings moved there from `Ai:Endpoint` and `Ai:Deployment`, which are
+  read for one more release; Azure's key saved in the app stays under `Ai:ApiKey`.
+- **The same route and the same checks.** `LocalModelAssistant` is registered as `IThreatIntelAssistant` and reached
+  only through `SuggestionPipeline`; a draft is one Chat Completions request with a strict JSON schema and no tools, and
+  its answer goes through the same deterministic checks and record. It has no web search, so looking an article up stays
+  Azure's alone.
+- **The same address rule.** The server is reached direct, with redirects off, through `AddressGuard`: loopback only
+  when the base address names this machine, a private address only for a host the administrator lists in
+  `Ai:Providers:Local:InternalHosts`, and plain `http` only to one of those. A base address that breaks the rule leaves
+  the provider unconfigured, and Diagnostics says why.
+- **The same ceiling.** Nothing goes to the local model above `Ai:MaxTlp`, and RED never. Letting a model of our own
+  take more than the cloud is decided per provider below the global ceiling, never above it.
 
 ## Consequences
 

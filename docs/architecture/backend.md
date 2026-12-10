@@ -345,7 +345,10 @@ Two other clients exist, each for one purpose. Webhooks post through the `webhoo
 (`HttpWebhookPoster`: 15-second time-out, redirects off), which doesn't use `Intake:Proxy` but checks each connection
 with the same `AddressGuard.ConnectAsync` and `AddressPolicy`, private ranges following `Webhooks:AllowPrivateNetworks`
 (on by default) instead of the intake setting. The
-Azure OpenAI client (`src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`) has its own `HttpClient`.
+Azure OpenAI client (`src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`) has its own `HttpClient`, and so does the
+local model's (`LocalModelAssistant.cs`): direct, redirects off, each connection checked by `AddressGuard.ConnectAsync`
+with the configured host's exception (loopback when the base address names this machine, private ranges for a host in
+`Ai:Providers:Local:InternalHosts`).
 
 ## Email sending
 
