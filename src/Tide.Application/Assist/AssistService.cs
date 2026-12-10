@@ -1,7 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
-using System.Text;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
@@ -18,12 +15,32 @@ namespace Tide.Application.Assist;
 /// <summary>
 /// Where drafting stands for an article: whether a provider is set, the TLP of what would be sent against the limit,
 /// how its page may be fetched, and whether our internal notes can go with it. <see cref="Blocked"/> says why nothing
-/// can be sent, when that's so.
+/// can be sent, when that's so. <see cref="Routes"/> are the providers set up, preferred first, each with its ceiling.
 /// </summary>
-public sealed record AssistStatus(bool ProviderReady, string? Provider, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch, string? SourceName,
-    bool SendsOurNotes, string? Blocked)
+public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Routes, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch,
+    string? SourceName, string? Blocked)
 {
+    /// <summary>Our notes on what we run are internal context: AMBER, whatever the article's marking.</summary>
+    public const TlpLevel NotesTlp = TlpLevel.Amber;
+
     public bool CanDraft => ProviderReady && Blocked is null;
+
+    /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
+    public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
+
+    /// <summary>Whether our notes go with a draft whose material is at <paramref name="tlp"/>: see <see cref="NotesStay"/>.</summary>
+    public bool SendsOurNotes(TlpLevel tlp) => NotesStay(tlp) is null;
+
+    /// <summary>
+    /// Why our notes (<see cref="NotesTlp"/>) stay out of a draft whose material is at <paramref name="tlp"/>: they're above
+    /// <c>Ai:MaxTlp</c>, or above the ceiling of the provider that would answer that material. Notes never move a draft to
+    /// another provider: a GREEN article goes to the preferred provider without them, not to another one with them. Null
+    /// when they go.
+    /// </summary>
+    public string? NotesStay(TlpLevel tlp) =>
+        Tlp.Above(NotesTlp, MaxTlp) ? $"above the {TlpMarkings.Bare(MaxTlp)} limit"
+        : RouteFor(tlp) is { } route && Tlp.Above(NotesTlp, route.Ceiling) ? $"above what {route.Name} is sent ({TlpMarkings.Bare(route.Ceiling)})"
+        : null;
 }
 
 /// <summary>The article's text from "Fetch the article", with where it came from ("fetched by TIDE: the page's article
@@ -35,26 +52,25 @@ public sealed record FetchedText(string? Text, string? Origin, string? Problem =
 public sealed record OtherSource(string Url, string Name, string? Text, string? Origin);
 
 /// <summary>A draft's checked suggestions, the stored draft they're counted against, what it was based on, the model that
-/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.</summary>
+/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
 public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string BasedOn, string Model = "", IReadOnlyList<string>? SourceNames = null)
 {
     public IReadOnlyList<string> SourceNames { get; init; } = SourceNames ?? [];
+    public string? SentTo { get; init; }
 }
 
 /// <summary>
 /// The editor's drafting help (ADR 0004, EP-70): fetching the article's text, drafting from it with the AI provider or
 /// from an answer pasted back from an approved tool, and counting what the analyst accepts. Analysts only. Nothing is
 /// sent above <see cref="AiOptions.MaxTlp"/>; our notes on what we run are internal (AMBER) and go only when the limit
-/// allows it. Every draft is stored with its provider, model, prompt version and a hash of what was sent; the source
-/// text itself isn't kept.
+/// allows it. Drafts go through <see cref="SuggestionPipeline"/>, which records each with its provider, model, prompt
+/// version and a hash of what was sent; the source text itself isn't kept.
 /// </summary>
-public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, IThreatIntelAssistant ai, IOutboundHttp http,
+public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOutboundHttp http,
     IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake)
 {
-    public const string Pasted = "Pasted";
-
-    // Our notes on what we run are internal context: AMBER, whatever the article's marking.
-    private const TlpLevel NotesTlp = TlpLevel.Amber;
+    private const TlpLevel NotesTlp = AssistStatus.NotesTlp;
 
     public async Task<AssistStatus> StatusAsync(Guid articleId, TlpLevel articleTlp, CancellationToken ct = default)
     {
@@ -83,11 +99,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (extracted is { Usable: true }) return new(extracted.Text, "fetched by TIDE: " + extracted.How);
         var problem = extracted?.Problem ?? got.Error ?? "The page couldn't be read.";
 
-        var o = options.CurrentValue;
-        var status = Status(articleTlp, source);
-        if (source?.ArticleFetch == ArticleFetch.Open && o.WebGrounding && ai.Configured && status.InputTlp == TlpLevel.Clear)
+        if (source?.ArticleFetch == ArticleFetch.Open && await pipeline.FindArticleAsync(address, title, Status(articleTlp, source).InputTlp, ct) is { } found)
         {
-            var found = await ai.FindArticleAsync(address, title, ct);
             if (found.Text is { Length: >= ArticleText.MinChars } text)
                 return new(text.Length > ArticleText.MaxChars ? text[..ArticleText.MaxChars] : text, "found by the AI provider's web search");
             problem += " The AI provider's web search didn't find it either" + (found.Error is { } e ? $" ({e.TrimEnd('.')})." : ".");
@@ -165,14 +178,9 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     public async Task<DraftResult> DraftAsync(Guid articleId, ArticleForm form, IReadOnlyList<DraftSource> sources, CancellationToken ct = default)
     {
         RequireWrite();
-        if (!ai.Configured) throw new InvalidOperationException("No AI provider is set up. Copy a prompt to run in an approved tool instead.");
-        var (input, context, status, basedOn) = await PrepareAsync(articleId, form, sources, ct);
-        var request = DraftPrompt.For(input);
-        var answer = await ai.AnswerAsync(request, ct);
-        if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
-        var suggestions = DraftChecks.Check(answer.Json, context);
-        var id = await StoreAsync(articleId, ai.Provider, ai.Model, Hash(request.Instructions + request.Input), status, basedOn, suggestions, ct);
-        return new(id, suggestions, basedOn, ai.Model, Names(input));
+        if (!pipeline.ProviderReady) throw new InvalidOperationException(SuggestionPipeline.NoProvider);
+        var (spec, input) = await PrepareAsync(articleId, form, sources, ct);
+        return Result(await pipeline.AskAsync(spec, ct), input);
     }
 
     /// <summary>The whole prompt for "Copy a prompt", to run in a tool the organization has approved. Refused above the TLP limit.</summary>
@@ -182,8 +190,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     public async Task<string> PromptAsync(Guid articleId, ArticleForm form, IReadOnlyList<DraftSource> sources, CancellationToken ct = default)
     {
         RequireWrite();
-        var (input, _, _, _) = await PrepareAsync(articleId, form, sources, ct);
-        return DraftPrompt.ForCopy(input);
+        var (spec, _) = await PrepareAsync(articleId, form, sources, ct);
+        return pipeline.Prompt(spec);
     }
 
     /// <summary>Checks an answer pasted back from an approved tool, exactly as a provider's is, and stores the draft.</summary>
@@ -194,11 +202,12 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         RequireWrite();
         if (string.IsNullOrWhiteSpace(answer)) throw new ArgumentException("Paste the tool's answer first.");
-        var (input, context, status, basedOn) = await PrepareAsync(articleId, form, sources, ct);
-        var suggestions = DraftChecks.Check(answer, context);
-        var id = await StoreAsync(articleId, Pasted, "", Hash(DraftPrompt.ForCopy(input)), status, basedOn, suggestions, ct);
-        return new(id, suggestions, basedOn, "", Names(input));
+        var (spec, input) = await PrepareAsync(articleId, form, sources, ct);
+        return Result(await pipeline.PastedAsync(spec, answer, ct), input);
     }
+
+    private static DraftResult Result(Recorded<Suggestions> r, DraftInput input) =>
+        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo };
 
     /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, int count = 1, CancellationToken ct = default)
@@ -220,8 +229,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
             : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
-        return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            Tlp.Within(NotesTlp, o.MaxTlp), blocked);
+        return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
+            blocked);
     }
 
     // The article's TLP, raised to its own feed's default.
@@ -231,14 +240,13 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         return source is null ? tlp : Tlp.Higher(tlp, source.DefaultTlp);
     }
 
-    private static IReadOnlyList<string> Names(DraftInput input) => DraftPrompt.Numbered(input).Select(x => x.Name).ToList();
-
     // The article's own text as its one source, named after its outlet.
     private static IReadOnlyList<DraftSource> One(ArticleForm form, string? text, string? origin) =>
         string.IsNullOrWhiteSpace(text) ? [] : [new DraftSource(form.SourceName is { Length: > 0 } n ? n : "the article", text, origin)];
 
-    // The material for a draft, what its answer is checked against, and the line that says what it was based on.
-    private async Task<(DraftInput, DraftContext, AssistStatus, string)> PrepareAsync(Guid articleId, ArticleForm form, IReadOnlyList<DraftSource> sources,
+    // The draft as the pipeline takes it (its material, the check its answer goes through, its TLP and what it was based
+    // on), and the material itself, for the sources' names.
+    private async Task<(SuggestionSpec<Suggestions> Spec, DraftInput Input)> PrepareAsync(Guid articleId, ArticleForm form, IReadOnlyList<DraftSource> sources,
         CancellationToken ct)
     {
         if (form.Id != articleId) throw new ArgumentException("That draft is for another article.");
@@ -256,8 +264,11 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (status.Blocked is { } why) throw new InvalidOperationException(why);
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
         // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
-        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking.
-        if (Marked(form.Title, sources, summary?.Excerpt) is { } marked)
+        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking. The pipeline
+        // refuses the same material again (SuggestionPipeline.Guard); refusing here too, on purpose, says so before the
+        // picked-TLP checks and the lookups below, and the raise is what those checks build on.
+        var material = Material(form.Title, sources, summary?.Excerpt);
+        if (SuggestionPipeline.Marked(material) is { } marked)
         {
             if (marked.Refusal(status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
             status = status with { InputTlp = Tlp.Higher(status.InputTlp, marked.Marking.Level) };
@@ -283,7 +294,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         var cves = cveIds.Count == 0 ? [] : await db.CveRecords.AsNoTracking().Where(c => cveIds.Contains(c.CveId)).ToListAsync(ct);
 
         var products = new List<OurProduct>();
-        if (status.SendsOurNotes)
+        if (status.SendsOurNotes(status.InputTlp))
         {
             var ours = await stack.ForArticleAsync(articleId, ct);
             products = ours.Tagged.Concat(ours.Suggested).DistinctBy(p => p.Id).Select(p => new OurProduct(p.Name, p.Versions, p.Notes)).ToList();
@@ -296,7 +307,13 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             form.Indicators.Select(i => DraftChecks.IndicatorKey(i.Type, Domain.Observables.IocObservable.Normalize(i.Type, i.Value))).ToHashSet(StringComparer.Ordinal),
             cveIds.ToHashSet(StringComparer.Ordinal));
         if (products.Count > 0 && Tlp.Below(status.InputTlp, NotesTlp)) status = status with { InputTlp = NotesTlp };
-        return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
+        var spec = new SuggestionSpec<Suggestions>(AiDraftKind.Article, DraftPrompt.For(input), DraftPrompt.Version,
+            Checks(context), status.InputTlp, BasedOn(texts, excerpt, cves, products, status))
+        {
+            ArticleId = articleId,
+            Material = material,
+        };
+        return (spec, input);
     }
 
     /// <summary>
@@ -304,31 +321,33 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// where it is when that isn't plain: there are several sources, or it's the title or the summary. The whole text is
     /// read, not only what's sent. The editor shows it before a draft is asked for, and <c>PrepareAsync</c> holds to it.
     /// </summary>
-    public static TextMarking? Marked(string? title, IReadOnlyList<DraftSource> sources, string? excerpt = null)
+    public static TextMarking? Marked(string? title, IReadOnlyList<DraftSource> sources, string? excerpt = null) =>
+        SuggestionPipeline.Marked(Material(title, sources, excerpt));
+
+    // What's read for markings, and where each is named when that isn't plain.
+    private static List<MarkedText> Material(string? title, IReadOnlyList<DraftSource> sources, string? excerpt)
     {
         var texts = sources.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
-        TextMarking? best = null;
-        void Consider(string? text, string where)
-        {
-            if (TlpMarkings.Highest(text) is { } m && (best is null || Tlp.Above(m.Level, best.Marking.Level))) best = new(m, where);
-        }
-        Consider(title, " of the title");
-        foreach (var s in texts) Consider(s.Text, texts.Count > 1 ? " of " + s.Name : "");
-        Consider(excerpt, " of the feed summary");
-        return best;
+        return [new(title, " of the title"), .. texts.Select(s => new MarkedText(s.Text, texts.Count > 1 ? " of " + s.Name : "")), new(excerpt, " of the feed summary")];
     }
 
-    /// <summary>
-    /// The lowest TLP a text given to the assistant can go at: the article's (<paramref name="articleTlp"/>, with its
-    /// feed's), or the highest marking written in it when that's higher. The editor's picker starts here and offers
-    /// nothing below it.
-    /// </summary>
+    private static Func<string, Checked<Suggestions>> Checks(DraftContext context) => json =>
+    {
+        var s = DraftChecks.Check(json, context);
+        return new(s, s.Count);
+    };
+
     /// <summary>Why a text the analyst picked <paramref name="picked"/> for can't be sent under <paramref name="max"/>; null when it can.</summary>
     public static string? PickRefusal(TlpLevel picked, TlpLevel max) =>
         Tlp.Above(picked, AiOptions.Highest) ? $"You picked {Tlp.Label(picked)} for this text, and {AiOptions.NeverSent(picked)}"
         : Tlp.Above(picked, max) ? $"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
         : null;
 
+    /// <summary>
+    /// The lowest TLP a text given to the assistant can go at: the article's (<paramref name="articleTlp"/>, with its
+    /// feed's), or the highest marking written in it when that's higher. The editor's picker starts here and offers
+    /// nothing below it.
+    /// </summary>
     public static TlpLevel TextFloor(TlpLevel articleTlp, string? text) =>
         TlpMarkings.Highest(text) is { } m ? Tlp.Higher(articleTlp, m.Level) : articleTlp;
 
@@ -346,31 +365,9 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (excerpt is not null) parts.Add("feed summary");
         if (cves.Count > 0) parts.Add(string.Join(", ", cves.Select(c => c.CveId)));
         if (products.Count > 0) parts.Add("our notes on " + string.Join(", ", products.Select(p => p.Name)));
-        else if (!status.SendsOurNotes) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, above the limit)");
+        else if (status.NotesStay(status.InputTlp) is { } why) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, {why})");
         var line = parts.Count == 0 ? "the title only" : string.Join(" · ", parts);
         return Content.Words.Ellipsis(line, AiDraft.MaxBasedOn);
-    }
-
-    private async Task<Guid> StoreAsync(Guid articleId, string provider, string model, string hash, AssistStatus status, string basedOn,
-        Suggestions suggestions, CancellationToken ct)
-    {
-        await using var db = await dbs.CreateAsync(ct);
-        var json = JsonSerializer.Serialize(suggestions);
-        var draft = new AiDraft
-        {
-            ArticleId = articleId,
-            Provider = provider,
-            Model = model.Length > 100 ? model[..100] : model,
-            PromptVersion = DraftPrompt.Version,
-            InputHash = hash,
-            InputTlp = status.InputTlp,
-            BasedOn = basedOn,
-            Suggestions = json.Length > AiDraft.MaxSuggestions ? "{}" : json,
-            Offered = suggestions.Count,
-        };
-        db.AiDrafts.Add(draft);
-        await db.SaveChangesAsync(ct);
-        return draft.Id;
     }
 
     private async Task<Source?> SourceOfAsync(Guid articleId, CancellationToken ct, string? url = null)
@@ -392,8 +389,6 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         return await db.FeedItems.AsNoTracking().Where(i => i.ArticleId == articleId).OrderByDescending(i => i.Url == own)
             .Select(i => i.Source).FirstOrDefaultAsync(ct);
     }
-
-    internal static string Hash(string text) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
 
     private void RequireWrite()
     {

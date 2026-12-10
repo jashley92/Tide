@@ -222,6 +222,7 @@ enums in `src/Tide.Domain/Enums/AppEnums.cs`.
 | 8 | `MeetingNotes` | Add notes to a meeting, and change or delete one's own. |
 | 9 | `JoinMeetings` | Join and follow a live meeting in present mode, and raise a hand. |
 | 10 | `ManagePeople` | See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo that). |
+| 11 | `ReadAuditLog` | Read the audit log's rows (who, when, what kind of change to which record, never the values) through `GET /api/v1/audit`; granted to a token by the `audit:read` scope. |
 
 ### Roles and their bundles
 
@@ -241,6 +242,7 @@ permission added later.
 | `MeetingNotes` | Yes | Yes | Yes | Yes | Yes | No | No |
 | `JoinMeetings` | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | `ManagePeople` | Yes | No | Yes | No | No | No | No |
+| `ReadAuditLog` | Yes | No | No | No | No | No | No |
 
 What each role is (`RoleDefinitions.Describe`): an **Analyst** is the CTI team; an **Action owner** is another team's
 member who reads the team edition and works their team's actions; a **Reader** is anyone else in the company; a
@@ -571,15 +573,21 @@ one client, `IOutboundHttp` (`src/Tide.Infrastructure/Notifications/OutboundHttp
 
 Email goes to the configured SMTP relay only (`SmtpClientFactory`, backed off by `OutboundCircuit`). Webhooks use their
 own client with the same address check on each connection, but with their own private-network setting,
-`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `Ai:Endpoint` with its own client, through
-`Intake:Proxy` when set, but not through `AddressPolicy`.
+`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `https` resource with its own client, through
+`Intake:Proxy` when set, but not through `AddressPolicy`. The local model (`LocalModelAssistant`) is reached direct, never
+through a proxy, with redirects off, and every connection goes through `AddressGuard.ConnectAsync` with one exception for
+the configured host: loopback only when `Ai:Providers:Local:BaseUrl` names this machine, and a private address only for a
+host in `Ai:Providers:Local:InternalHosts`. Link-local and cloud metadata addresses are refused whatever is listed, and
+plain `http` is accepted only for such a host.
 
 ## AI data handling
 
 AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)).
 
-- **Off by default.** With `Ai:Provider` blank nothing is ever sent. The one provider today is Azure OpenAI
-  (`AzureOpenAiAssistant`): one request with a strict JSON schema, no tools, `store: false`.
+- **Off by default.** With `Ai:Provider` blank nothing is ever sent. Two providers: Azure OpenAI
+  (`AzureOpenAiAssistant`: one Responses request with a strict JSON schema, no tools, `store: false`), and an
+  OpenAI-compatible server of our own (`LocalModelAssistant`: one Chat Completions request with a strict JSON schema
+  and no tools, and no web search).
 - **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. `AssistService.Status` takes the highest of the
   article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the ceiling nothing is sent and the
   editor says why (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway.
@@ -598,11 +606,22 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
 - **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then
   counts as AMBER.
+- **One route.** Every AI use goes through `SuggestionPipeline`, which repeats the guard on each route (the provider,
+  the copied prompt, a pasted answer) whatever the feature checked first: RED refused, nothing above `Ai:MaxTlp` or the
+  feature's own cap, and the markings in the feature's material (for a report assessment or the title slide line, each
+  article's title and bottom line). Its routes are internal to `Tide.Application`, and
+  `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if anything else names
+  `IThreatIntelAssistant`.
 - **Web lookup** by the provider happens only when TIDE's own fetch failed, the source is marked Open, the input is
   TLP:CLEAR and `Ai:WebGrounding` is on, and only the address and title are sent.
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
   cross-checks indicators against the deterministic extractor, reduces Markdown links to text, and verifies cited
   quotes. The analyst accepts or rejects each suggestion.
+- **A ceiling per provider.** Each provider is sent at most the lower of `Ai:MaxTlp` and its own `MaxTlp`, and
+  AMBER+STRICT only when it's on our network (`AiOptions.Ceiling`): Azure never is, and a local model is only when the
+  administrator says so and its host is this machine or listed in `InternalHosts`. A provider's ceiling never raises
+  `Ai:MaxTlp`. `SuggestionPipeline.AskAsync` sends a draft only to a provider whose ceiling takes it, and to none
+  otherwise; the editor says which ("Sent to gpu01 (on our network) at AMBER").
 - **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`; the
   source text isn't kept. Drafting is analysts only (`WriteArticles`).
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the
@@ -636,6 +655,14 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (`/admin/system/config-bundle.json`, `/admin/system/tide.config.psd1`) and the audit log's own CSV. The row is
   written before the answer is sent, so a download the log can't record isn't sent. A refusal, a redirect or a "not
   found" isn't recorded as a download.
+- **Security events.** For a SOC, `SecurityEventLog` (`src/Tide.Application/Security/SecurityEvents.cs`, singleton)
+  writes access denials, token sign-in failures, tokens issued and revoked, role mapping and ceiling changes, exports
+  above GREEN, file downloads and refused circuit origins, each under a fixed event id (7301 to 7309, listed in
+  [troubleshooting.md](../operations/troubleshooting.md#security-events)), with who, what and when and never content.
+  They go to the log (`Tide.Security`, Information) and, through `WindowsEventLogSink`, to the Application event log
+  under the source `TIDE` the installer registers. Role mapping and ceiling changes come from
+  `SecurityEventInterceptor`, so every path that saves them is heard. A failure is held to one event a minute for each
+  person, token hint or origin, with a count.
 - **Edits are versioned.** Articles, briefs and other edited records carry an `EditVersion` concurrency token; a save
   from a stale copy is refused with `StaleEditException`.
 
@@ -698,6 +725,7 @@ flowchart LR
 | `Email:SmtpPassword` | The mail relay account's password | `Tide.Secrets.SmtpPassword.v1` |
 | `Cve:NvdApiKey` | The NVD API key, for CVE enrichment | `Tide.Secrets.NvdApiKey.v1` |
 | `Ai:ApiKey` | The Azure OpenAI key, for drafting help | `Tide.Secrets.AiApiKey.v1` |
+| `Ai:Providers:Local:ApiKey` | The local model server's key, if it needs one | `Tide.Secrets.LocalAiApiKey.v1` |
 <!-- stored-secrets:end -->
 
 ## Release integrity and authenticity
@@ -758,7 +786,7 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Email | `src/Tide.Application/Distribution/EmailComposer.cs`, `BriefRenderer.cs`, `EmailTemplates.cs` | `tests/Tide.UnitTests/BriefRendererTests.cs` (`Email_EscapesWhatAnalystsTyped`), `EmailTemplateTests.cs` |
 | Files | `src/Tide.Application/Files/FileRisk.cs`, `ImageSniffer.cs`, `ScreenshotService.cs`, `src/Tide.Web/Security/FileDownloads.cs` | `ActionFilesTests.cs` (`ThePlainFile_IsAnAttachment_NeverSniffed_AndSandboxed`, `ARiskyFile_DownloadsInAZip_ThatOpensWithThePasswordInfected`), `Audit/SecurityAuditTests.cs` (`AReader_SeesNoScreenshotThatWasNeverPublished_ByAnyRoute`) |
 | Outbound | `src/Tide.Infrastructure/Notifications/AddressPolicy.cs`, `AddressGuard.cs`, `OutboundHttp.cs`, `OutboundCircuit.cs`, `src/Tide.Web/Api/WebhookServices.cs` (`HttpWebhookPoster`) | `OutboundHttpTests.cs` (`Get_ALoopbackAddress_IsRefusedByDefault_BeforeAnyRequest`, `Get_ARedirectToARefusedAddress_IsNotFollowed`), `Audit/InfraAuditTests.cs` (`WebhookAddressGuardTests`) |
-| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
+| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`, `LocalModelAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
 | Download records and zip first | `src/Tide.Web/Api/ExportEndpoints.cs` (`Recorded`, `AsExport`, `AuditedWhen`), `src/Tide.Application/History/DownloadAudit.cs`, `src/Tide.Web/Program.cs` (`/files/{id}/download`) | `AccessAuditTests.cs` (`DownloadAuditTests`) |
 | Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/Settings/StoredSecrets.cs`, `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
 | Release signing, the SBOM and provenance | `.github/workflows/release.yml` (SBOM, Sign the bundle and the SBOM, Build provenance), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Invoke-TideSbomCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`, `Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys`) |

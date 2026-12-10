@@ -51,7 +51,7 @@ snapshot is right.
 | **Human numbers** | Actions also carry `Number` (`A-42`), which is unique and never reused. `ActionService` assigns it as the highest number plus one. When two creates take the same number, the unique index refuses one of them and the service retries, up to three attempts. |
 | **People are strings** | A row stores a person as their stable user id plus the display name they had at the time, as a pair of columns: `AuthorId`/`AuthorName`, `AssigneeId`/`AssigneeName`, `SentById`/`SentByName` and so on. `AppDbContext.Person` maps each pair as `nvarchar(256)`. The id is whatever `CurrentUser.IdOf` returns for the principal: the `NameIdentifier` claim (the dev sign-in's id, or `api:<token id>` for an API token), otherwise the UPN, otherwise the account name. `CreatedBy` and `ModifiedBy` hold that id, or `system` for unattended work. There are **no foreign keys to `Users`**. That table is a mirror for display names and pickers. **Needs verification:** which claim a production Windows (Negotiate) sign-in supplies first. `CurrentUser.IdOf`'s comment says the SID, but nothing in `src/Tide.Web/Security` adds a `NameIdentifier` claim for Windows principals. Signing in on IIS and reading `Users.Sid` would confirm it. |
 | **Enums are integers** | EF has no value conversions for enums, so every enum column is `int`. Each enum's comment says "Stored; append, never renumber." Add new members at the end, and never renumber or remove one. Two things are stored **by name** instead: `AppRole` names in `RoleMappings.RoleName` and `Users.RolesCsv`. Never rename an `AppRole` member. |
-| **TLP** | `TlpLevel` is stored as `int`: 0 CLEAR, 1 GREEN, 2 AMBER, 3 AMBER+STRICT, 4 RED. The order matters because editions compare markings numerically (`part > ceiling`). `Tlp.Checked` (`src/Tide.Domain/Enums/TlpLevel.cs`) refuses an undefined value before it's stored, because one would compare below every ceiling. TLP columns: `Articles.Tlp`, `WhyItMattersTlp` and `ConfidenceBasisTlp`, `ArticleBullets.Tlp`, `ArticleScreenshots.Tlp`, `Briefs.IntroTlp`, `Sources.DefaultTlp`, `BriefSends.Ceiling`/`Marking`, `BriefCorrections.Ceiling`/`Marking`, `AiDrafts.InputTlp`, `ApiTokens.MaxTlp`, `OutreachTemplates.Ceiling` and `OutreachMessages.Tlp`. [editions-and-tlp.md](editions-and-tlp.md) explains how editions are cut. |
+| **TLP** | `TlpLevel` is stored as `int`: 0 CLEAR, 1 GREEN, 2 AMBER, 3 AMBER+STRICT, 4 RED. The order matters because editions compare markings numerically (`part > ceiling`). `Tlp.Checked` (`src/Tide.Domain/Enums/TlpLevel.cs`) refuses an undefined value before it's stored, because one would compare below every ceiling. TLP columns: `Articles.Tlp`, `WhyItMattersTlp` and `ConfidenceBasisTlp`, `ArticleBullets.Tlp`, `ArticleScreenshots.Tlp`, `Briefs.IntroTlp`, `Sources.DefaultTlp`, `BriefSends.Ceiling`/`Marking`, `BriefCorrections.Ceiling`/`Marking`, `AiDrafts.InputTlp` and `Ceiling`, `ApiTokens.MaxTlp`, `OutreachTemplates.Ceiling` and `OutreachMessages.Tlp`. [editions-and-tlp.md](editions-and-tlp.md) explains how editions are cut. |
 | **Times are UTC** | Every moment is a `DateTimeOffset` named `…AtUtc`. It's `datetimeoffset` on SQL Server. SQLite can't order or compare `DateTimeOffset`, so on SQLite `OnModelCreating` stores UTC ticks (`long`) and the offset is lost. Code writes UTC from `TimeProvider` or `DateTimeOffset.UtcNow`. |
 | **Text sorts as SQL Server's does** | Case-insensitive sorts write `.ToLower()` (or `NameOrder`), which is `LOWER()` under SQL Server's collation. SQLite's own `lower()` folds A to Z only and orders by bytes, so "Égout" sorted apart from "éclair" and after "Zebra". On SQLite, `SqliteText` (`src/Tide.Infrastructure/Persistence/SqliteText.cs`, from `AppDbContext.OnConfiguring`) gives every connection a `lower()` that folds every letter and a `unicode_ci` collation (`NameOrder.Compare`), and translates `ToLower()` to `lower(x) COLLATE unicode_ci`. Nothing in the schema uses them. `EF.Functions.Like` (search, and the name checks) ignores case for every letter too: SQLite's own LIKE folds A to Z only, so on SQLite it translates to `x LIKE p ESCAPE e OR (needs_unicode(p) AND ulike(p, x, e))` (`SqliteLike.cs`). SQLite's LIKE does the work for a pattern with no letter beyond ASCII; `ulike`, the same matching with every letter's case ignored but accents counted, runs only for a pattern with one, and `needs_unicode(p)` runs once a query. SQLite's `like()` itself is unchanged. |
 | **Org dates are `date`** | Business days are `DateOnly` (`date`) in the organization's time zone, never UTC: `Briefs.BriefDate`, `MetricValues.BriefDate`, `Actions.DueDate`/`RaisedOn`/`ClosedDate`, `Holidays.Date`, `RotationWeeks.WeekStart`, `RotationOverrides.Date`, `RotationChanges.GiveFrom`/`GiveTo`/`TakeFrom`/`TakeTo`, `StackProducts.CheckedOn`, `Webhooks.OverdueSentFor`, and the KEV dates on `CveRecords`. `OrgClock` (`src/Tide.Application/Org/OrgClock.cs`) works out "today" from `Org:TimeZone`, so the brief for "today" doesn't change at UTC midnight. |
@@ -867,11 +867,13 @@ and its TLP, and the suggestions that passed the checks. The source text itself 
 | `Kind` | int | no | `AiDraftKind`: 0 Article, 1 ReportAssessment, 2 TitleLine. |
 | `ArticleId` | uniqueidentifier | yes | The article drafted; FK → `Articles`, **cascade**. Indexed. Null for the other kinds. |
 | `Subject` | nvarchar(64) | yes | For the other kinds: the report section (`2026-10/headlines`) or the brief's id. |
-| `Provider` | nvarchar(40) | no | `AzureOpenAI`, or `Pasted` for an answer from an approved tool pasted back. |
+| `Provider` | nvarchar(40) | no | `AzureOpenAI`, `Local` (an OpenAI-compatible server of our own), or `Pasted` for an answer from an approved tool pasted back. |
 | `Model` | nvarchar(100) | no | Empty for a pasted answer. |
 | `PromptVersion` | int | no | |
 | `InputHash` | nvarchar(64) | no | SHA-256 of the prompt as sent. |
 | `InputTlp` | int | no | The highest TLP of what was sent. |
+| `OnOurNetwork` | bit | yes | Whether the provider counted as on our network when it answered. Null for a pasted answer and for drafts made before epic 17. |
+| `Ceiling` | int | yes | The highest TLP that provider was allowed then (`AiOptions.Ceiling`). Null as `OnOurNetwork` is. |
 | `BasedOn` | nvarchar(1000) | no | What the draft was based on, as the editor showed it. |
 | `Suggestions` | nvarchar(max) | no | JSON, at most 60,000 characters. |
 | `Offered`, `Accepted`, `Rejected` | int | no | Counted as the analyst decides. |
@@ -1496,12 +1498,15 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 | `ExpiresAtUtc` | datetimeoffset | no | |
 | `RevokedAtUtc`, `LastUsedAtUtc` | datetimeoffset | yes | |
 | `Calls` | bigint | no | Incremented with `ExecuteUpdateAsync`, so not audited. |
+| `AllowedAddresses` | nvarchar(400) | yes | Space-separated IPs and CIDR ranges it may call from (roadmap 22.6); null for anywhere. |
+| `TeamIds` | nvarchar(1000) | yes | Space-separated team ids whose actions it may change (roadmap 22.6); null for every team's. |
 | stamps | | | **S** columns. |
 
 ### `StoredSecrets` (S, A)
 
 A secret an administrator saved in Administration › Secrets in place of the server's configuration: the mail relay
-password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`) or the Azure OpenAI key (`Ai:ApiKey`). Written by
+password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`), the Azure OpenAI key (`Ai:ApiKey`) or the local model
+server's key (`Ai:Providers:Local:ApiKey`). Written by
 `StoredSecretService`; read into memory by `StoredSecrets` at start-up and after each change, and laid into the options
 only where the server's configuration leaves the secret blank (the server's always wins).
 

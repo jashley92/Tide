@@ -159,7 +159,7 @@ These are choices, not gaps. Each has a decision record.
 | Files | Screenshots and action files on disk under `Files:RootPath`, outside the web root ([ADR 0003](../decisions/0003-files-on-disk.md)) |
 | Email | An SMTP relay through `System.Net.Mail` (`SmtpClientFactory`); images embedded as `cid:` parts |
 | Libraries | Markdig (Markdown, raw HTML off), AngleSharp (reading an article's page for drafting), SharpZipLib (the password-protected zip for risky files) |
-| AI (optional) | Azure OpenAI (`AzureOpenAiAssistant`), behind `IThreatIntelAssistant` |
+| AI (optional) | Azure OpenAI (`AzureOpenAiAssistant`) or an OpenAI-compatible server of our own (`LocalModelAssistant`), behind `IThreatIntelAssistant` |
 | Tests | xUnit, AwesomeAssertions, `Microsoft.AspNetCore.Mvc.Testing` for the whole app over HTTP |
 | Hosting | Windows Server and IIS, installed and upgraded by the PowerShell scripts in `deploy/` |
 

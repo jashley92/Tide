@@ -24,11 +24,11 @@ public sealed class UserMirrorMiddleware
         _directoryLog = loggers.CreateLogger(DirectoryLog.Category);
     }
 
-    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, ICurrentUser currentUser)
+    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, ICurrentUser currentUser, SecurityEventLog events)
     {
         // The request's user and this host's access and error logs are ambient for the rest of the pipeline (a page
         // prerendering, an endpoint), for a refusal or a failure logged where it's shown.
-        using var ambient = AmbientUser.Begin(currentUser, _accessLog, _errorLog);
+        using var ambient = AmbientUser.Begin(currentUser, _accessLog, _errorLog, events);
         // The process-long directory lookups log through the serving host.
         DirectoryLog.Use(_directoryLog);
         var principal = context.User;

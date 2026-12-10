@@ -78,7 +78,7 @@ sequenceDiagram
 
 1. The callers: each token's name and last four characters, its scopes, expiry and last use.
 2. Each token's own TLP ceiling (*Reads up to*).
-3. *Revoke* stops a token at once.
+3. *Renew* issues a new token like it (the old one keeps working until it expires); *Revoke* stops a token at once.
 4. *Issue a token*: name the caller, choose the ceiling, the days it lasts, and only the scopes it needs.
 5. The token is shown once, when issued. Only its hash is kept.
 
@@ -95,8 +95,11 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Caller | A name of 1 to 100 characters, such as "XSOAR playbooks". It's the name the audit log, triage sources and detection sets show. |
 | Scopes | At least one, from [the scopes table](#scopes). Unknown names are dropped. |
 | TLP ceiling | "Reads up to": the highest TLP the token reads. **GREEN by default.** |
-| Expiry | 1 to 366 days from issue; the page proposes 90. There's no renewal: issue a new token under the same name and revoke the old one. |
+| Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**. |
+| Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
+| Addresses | Optional, *Only from*: IPs or CIDR ranges (`10.20.0.0/16 192.0.2.7`). A call from anywhere else is refused with 401 and is a security event (7301). Renewal keeps them. |
+| Teams | Optional, for `actions:write`: the teams whose actions it may change. `PATCH /actions/{number}` on another team's action is refused with 403 (and is a security event). None ticked: every team's. Renewal keeps them. |
 | Use counts | Each successful sign-in adds one to `Calls` and sets `LastUsedAtUtc`, without touching the audit columns. The page shows both. |
 
 A token never has a role. The AD-group claims transformer never runs for it. The handler gives the principal:
@@ -159,6 +162,7 @@ an action as an analyst would (it grants `WriteArticles` as well as `WorkActions
 | `stack:read` | `GET /stack` | Read Our stack | ReadTeamEdition |
 | `triage:propose` | `POST /triage` | Propose an item for triage (an analyst still decides it) | WriteArticles |
 | `detections:write` | `POST /detections` | Push the SOC's detection rules (names and ATT&CK tags) for Coverage | WriteArticles |
+| `audit:read` | `GET /audit` | Read the audit log since a point in time: who, when, what kind of change to which record, never the values | ReadAuditLog |
 
 `GET /openapi.json` needs no scope. Give each token only what its job needs: a Power BI refresh needs `metrics:read`
 alone.
@@ -241,6 +245,7 @@ Paths below are relative to `/api/v1`. All are in `src/Tide.Web/Api/ApiEndpoints
 | POST | `/metrics` | `metrics:write` | Enter a day's value for one metric |
 | POST | `/triage` | `triage:propose` | Propose an item for the triage inbox |
 | POST | `/detections` | `detections:write` | Replace the caller's detection rules |
+| GET | `/audit` | `audit:read` | The audit log after a point in time, oldest first, paged (`AuditFeedService`) |
 | GET | `/openapi.json` | none | The OpenAPI 3.1 description |
 
 ### GET /briefs/{day}
@@ -634,6 +639,39 @@ the same name. A push is one audit entry with its counts.
 ```
 
 **Status codes:** 200; 400 when no rule has a name; 403.
+
+### GET /audit
+
+The audit log after a point in time, oldest first, for a SIEM to keep (`AuditFeedService`, roadmap 22.4). Each row
+says who, when, the action, the kind and record changed and the **names** of the fields it changed. Never their
+values: the log holds every field at every TLP, so the values stay on the audit log page (decided for 22.4: no
+content in the feed).
+
+| Parameter | Rules |
+|---|---|
+| `since` | ISO 8601, such as `2026-12-01T00:00:00Z` (no offset means UTC). Rows written after it. Required on the first page. |
+| `limit` | Rows a page: 500 by default, 1 to 1000. |
+| `cursor` | The `next` of the page before. It carries on exactly where that page stopped, rows written in the same instant included; `since` is then ignored. |
+
+**Response 200:**
+
+```json
+{
+  "rows": [
+    { "id": "6f1c…", "atUtc": "2026-12-01T08:14:03.512+00:00", "userId": "S-1-5-21-…-1107", "userName": "Ann Analyst",
+      "action": "Modified", "kind": "Article", "recordType": "Article", "recordKey": "3b0e…", "fields": ["Tlp", "Title"] }
+  ],
+  "next": "639003812435120000.1"
+}
+```
+
+`next` is null when the page reached the end: keep the last page's `next`, or the last row's `atUtc`, and ask again
+later. **Status codes:** 200; 400 without `since`, or with a cursor this API didn't give; 403 without `audit:read`
+(a security event, 7301).
+
+Rows are read in the order they were stamped, not committed. A change saved in a transaction that commits after a page
+was read, but stamped at or before that page's last row, isn't on a later page; in the rarer case of two rows stamped
+in the very same instant, one of them can come twice. Key on `id` to drop a repeat.
 
 ### GET /openapi.json
 

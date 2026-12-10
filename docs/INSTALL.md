@@ -256,6 +256,12 @@ The installer:
   own sign-ins and live pages. The background jobs run in one process whatever the pool says: the processes on one
   database share a lease (the `JobLeases` table), and only its holder runs them (see
   [backup-and-recovery.md](operations/backup-and-recovery.md#hosted-services-inside-the-app)).
+- **Started with no visitor.** The background jobs (intake, reminders, escalation, webhooks) run inside the app, which
+  IIS otherwise starts only at the first request: after a reboot or a recycle, nothing would run until someone opened
+  TIDE. So the installer installs IIS **Application Initialization** (`Install-WindowsFeature Web-AppInit`; on Windows
+  10/11 `Enable-WindowsOptionalFeature -Online -FeatureName IIS-ApplicationInit -All`), sets the pool's start mode to
+  `AlwaysRunning` and the application's `preloadEnabled` to true. `Upgrade-Tide.ps1` sets the same on an install made
+  before, and `Verify-Install.ps1` fails without any of the three.
 - **Site.** Creates the site with its host name and, given a certificate, an SNI binding on 443. Windows
   Authentication is on and Anonymous off, except `/health` for monitors (Windows off there) and `/api/v1` for API
   tokens (Windows left on, so a gMSA still signs in).
@@ -472,15 +478,17 @@ analysts can still copy a prompt to run in an AI tool your organisation has appr
 
 | Key | What it does |
 |---|---|
-| `Ai:Provider` | `AzureOpenAI`, or blank for none. |
-| `Ai:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
-| `Ai:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
-| `Ai:ApiKey` | Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Provider` | The preferred provider, `AzureOpenAI` or `Local`; blank for none. |
+| `Ai:Providers:Azure:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
+| `Ai:Providers:Azure:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
+| `Ai:ApiKey` | Azure's key. Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Providers:Local:BaseUrl`, `Model`, `InternalHosts` | An OpenAI-compatible server of your own (Ollama, vLLM, llama.cpp, LM Studio): its API address before `/chat/completions`, the model's name, and the host names on your network it may be reached at over a private address or plain `http`. See [integrations.md](operations/integrations.md#a-local-model-server). |
 | `Ai:MaxTlp` | The highest TLP ever sent: `Green` by default. Our notes on what we run count as AMBER, so they go with a draft only at `Amber` or above. |
 | `Ai:WebGrounding` | `false` by default. When `true`, and TIDE can't fetch an article from a source marked Open, Azure's web search looks it up. Only the article's address and title are sent, and only for TLP:CLEAR articles. It uses Grounding with Bing, which is billed separately and handles data **outside** your Azure compliance and geographic boundary, so check it with whoever approves your data flows. |
 | `Ai:TimeoutSeconds` | How long a draft may take (default 120). |
 
-Requests go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them (`store: false`).
+Requests to Azure go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them
+(`store: false`). A local model is reached direct.
 **Administration › Sources** sets, per source, whether articles may be fetched (TIDE only, Open, or Never), and an
 optional CSS selector for the article body, with a Test.
 
@@ -521,6 +529,12 @@ fails unexpectedly, its message ends with a shorter reference, such as `(referen
 `Tide.Errors` entry with that reference names who it happened to and holds the full exception. An error inside a page
 (the "Something went wrong on this page" card) has no reference; it's logged as `Unhandled exception rendering
 component`, so look for it by time.
+
+**Security events** are written to the same Application log under their own source, `TIDE`, at Information, whatever
+the level above, each with a fixed event id (7301 to 7309: access denials, token failures, token and role changes,
+exports above GREEN, file downloads). The installer registers the source. Point the SOC's agent (Windows Event
+Forwarding, the Splunk forwarder, the Azure Monitor or XSIAM agent) at source `TIDE` in the Application log; the ids are
+in [troubleshooting.md](operations/troubleshooting.md#security-events).
 
 To keep more, set the level for the event log alone in `appsettings.Production.json`, so the console's stays as it is:
 

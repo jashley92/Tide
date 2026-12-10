@@ -354,7 +354,8 @@ The team edition lists each article's indicators. They can be exported as STIX o
 
 ## Draft from the sources (AI)
 
-Optional, and off until an administrator sets up a provider (`Ai:Provider`, Azure OpenAI today). ADR
+Optional, and off until an administrator sets up a provider (`Ai:Provider`: Azure OpenAI, or an OpenAI-compatible
+model on a server of our own). ADR
 [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md) is the decision; the settings are on
 [operations/configuration.md](../operations/configuration.md) and the provider on
 [operations/integrations.md](../operations/integrations.md).
@@ -395,6 +396,11 @@ is a numbered source, each cut to a fair share, at most 8 (`AssistService.MaxSou
 article's TLP, the source's default TLP, and the default TLP of every feed a source text came from; one AMBER report
 keeps the whole draft at AMBER. Our notes on what we run (Our stack) are AMBER, so they go only when the limit allows
 AMBER; the "based on" line says when they stayed behind.
+
+**Which provider.** With more than one provider set up, the pane says which one the draft goes to and at what TLP
+("Sent to gpu01 (on our network) at AMBER"), and the draft says it again. The preferred provider answers unless its own
+ceiling is below the draft's TLP; then another that can take it answers, and when none can, the pane says so and
+offers only *Copy a prompt* ([configuration.md](../operations/configuration.md#ai-drafting)).
 
 **The text's TLP.** Once the article-text box has text, a picker (*The text's TLP*, the shared `TlpSelect`) says what
 that text really is. It starts at the article's TLP (with its feed's), or at the highest TLP marking written in the text

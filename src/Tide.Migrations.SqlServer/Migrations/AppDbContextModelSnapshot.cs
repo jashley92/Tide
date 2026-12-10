@@ -686,6 +686,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -720,6 +723,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<int>("Offered")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("OnOurNetwork")
+                        .HasColumnType("bit");
+
                     b.Property<int>("PromptVersion")
                         .HasColumnType("int");
 
@@ -751,6 +757,10 @@ namespace Tide.Migrations.SqlServer.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllowedAddresses")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
 
                     b.Property<long>("Calls")
                         .HasColumnType("bigint");
@@ -801,6 +811,10 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("TeamIds")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.HasKey("Id");
 

@@ -105,7 +105,7 @@ failure and counts, not content.
   intervals, at least 15 minutes), or failing (its last 3 or more runs failed: `Degraded`).
 - **Where to look:** Diagnostics › Health checks › "Background jobs" names the job and why; the jobs table shows its
   last error and the recent failures. The log has a Warning per failed run, "Background job … failed (N in a row)",
-  under the job's event id (7101 to 7114, listed in
+  under the job's event id (7101 to 7115, listed in
   [backup-and-recovery.md](backup-and-recovery.md#hosted-services-inside-the-app)).
 - **Fix:** fix what the error names (the relay for reminders, the proxy for feeds and the CVE data). A hung job
   usually waits on a host that never answers: recycle the pool to start it again. Overdue with no failures means the
@@ -135,6 +135,31 @@ jobs. Run it there." on such a server.
   down cleanly. A brief alarm during a recycle needs nothing.
 
 ## Sign-in and access
+
+### Security events
+
+TIDE writes these to the Windows **Application** log under the source `TIDE` (the installer registers it;
+`SecurityEvents:EventLogSource` in [configuration.md](configuration.md#security-events)) and to its own log under
+`Tide.Security`, at Information, for a SOC's agent to collect. Each says who, what and when, and never an article's
+content. A failure (7301, 7302, 7309) is written at most once a minute for each person, token hint or origin: the
+first at once, and the rest in that minute as one event with `Count:`, the number it stands for, written within
+about 15 seconds of the minute's end (or as TIDE stops).
+
+| Event id | Name | Written when |
+|---|---|---|
+| 7301 | AccessDenied | A person or a token is refused: a page or an endpoint's policy, a token's missing scope, a service's check |
+| 7302 | TokenSignInFailed | A bearer token that's unknown, expired or revoked reaches the API (named by its last four characters) |
+| 7303 | TokenIssued | An administrator issues an API token, or renews one |
+| 7304 | TokenRevoked | An administrator revokes an API token |
+| 7305 | RoleMappingChanged | An AD group is given a role or loses one (Role mappings, or a configuration bundle) |
+| 7306 | CeilingChanged | An edition's TLP ceiling changes |
+| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN is sent |
+| 7308 | FileDownloaded | A stored file (a screenshot, an action's file) is downloaded |
+| 7309 | CircuitOriginRefused | A page of another site asks for a circuit ([below](#the-page-goes-grey-with-a-reconnect-message-or-refused-a-circuit-request--from-origin--in-the-log)) |
+
+- **Nothing under `TIDE` in the Application log:** Diagnostics › "Security events" says why. Usually the source
+  isn't registered: run `Upgrade-Tide.ps1` (or, elevated, `New-EventLog -LogName Application -Source TIDE`) and
+  recycle the pool.
 
 ### 401 for everyone
 
@@ -346,7 +371,8 @@ jobs. Run it there." on such a server.
 - **Where to look:** errors like "couldn't be found (DNS)" or "couldn't be reached (ConnectionError)" on every source;
   Setting sources for `Intake:Proxy`.
 - **Fix:** set `Intake:Proxy` (`http://proxy.example.org:8080`) and recycle. Allow the app pool's account through the
-  proxy. The same proxy serves the CVE services, MITRE, the update check and Azure OpenAI.
+  proxy. The same proxy serves the CVE services, MITRE, the update check and Azure OpenAI (not a local model, which is
+  reached direct).
 
 ### "… is a private address, which TIDE doesn't fetch from"
 
@@ -412,14 +438,31 @@ jobs. Run it there." on such a server.
     "[TLP-AMBER]" written that way is. Text marked TLP:RED says "and TLP:RED is never sent to a model" instead.
   - Diagnostics says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." RED is never sent to a model; set
     `Ai:MaxTlp` to `AmberStrict` or lower to clear it.
-  - "No AI provider is set up." `Ai:Provider`, an `https` `Ai:Endpoint`, `Ai:Deployment` and `Ai__ApiKey` are all
-    needed (`AiOptions.Configured`).
-  - "refused the key (Ai:ApiKey)" (401, 403), "no deployment by that name (Ai:Deployment)" (404), "busy (rate
+  - "No AI provider is set up." `Ai:Provider`, and for Azure an `https` `Ai:Providers:Azure:Endpoint`, a deployment
+    and a key (`AiOptions.AzureConfigured`); for a local model a base address and a model that pass the address rule
+    (`AiOptions.LocalConfigured`; **Diagnostics** names what's wrong with one that's set).
+  - "The local model didn't answer; copy a prompt instead." The server took longer than `Ai:TimeoutSeconds` (a model
+    that's loading, or one too large for the host), or "couldn't be reached": check it's running, and its
+    firewall. "Refused: {host} is a private address": list the host in `Ai:Providers:Local:InternalHosts`.
+  - "refused the key (Ai:Providers:Azure:ApiKey)" (401, 403), "no deployment by that name (Ai:Providers:Azure:Deployment)" (404), "busy (rate
     limited)" (429), "refused the request… filtered, or the model may not support this" (400: the deployment must
     support structured outputs), "didn't answer within N seconds", "couldn't be reached".
   - "Articles from {source} aren't fetched": the source's article fetch is Never. Paste the text.
   - Web grounding didn't help: it runs only with `Ai:WebGrounding`, a source marked Open, and a TLP:CLEAR article.
-- **Where to look:** the editor's message; the log's "Azure OpenAI answered HTTP {Status}" or "couldn't be reached".
+- **Where to look:** the editor's message; the log's "Azure OpenAI answered HTTP {Status}", "The local model answered
+  HTTP {Status}" or "couldn't be reached".
+
+### The local model host is unreachable
+
+- **Symptom:** Diagnostics shows *Local model host* as a Problem, "unreachable: … (3 checks in a row)", and drafts say
+  "The local model didn't answer; copy a prompt instead." or "couldn't be reached".
+- **Cause:** the server isn't running (an app that stopped when its user signed out), it's still loading a model, its
+  firewall doesn't let the TIDE server in, it listens on loopback only (Ollama without `OLLAMA_HOST`), or the address
+  rule refuses it ("is a private address": the host isn't in `Ai:Providers:Local:InternalHosts`).
+- **Where to look:** the line's reason; from the TIDE server, `Invoke-RestMethod <BaseUrl>/models`; the server's own log.
+- **Fix:** run it as a service ([integrations.md](integrations.md#running-a-local-model-host)), open its port to the
+  TIDE server, list the host. The line turns Ok at the next check (5 minutes) or the next draft it answers. *Attention*,
+  "doesn't list the model": pull the model on the host, or correct `Ai:Providers:Local:Model`.
 
 ## Metrics drop folder: files aren't imported
 

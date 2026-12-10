@@ -211,7 +211,9 @@ Alert on a task's last result, not only on its running.
 
 Each runs in the app pool's process, reports to `JobMonitor` (shown on Diagnostics), logs a failure, and tries again
 at its next pass. None stops the app. An IIS pool that idles out would stop them too, so `Install-Tide.ps1` sets the
-pool's `startMode` to `AlwaysRunning` and its idle timeout to zero. Don't change either.
+pool's `startMode` to `AlwaysRunning` and its idle timeout to zero, and an app IIS hasn't started runs none of them, so
+it also installs IIS Application Initialization and sets the application's `preloadEnabled` (the upgrade sets them on
+an older install). Don't change any of them: `Verify-Install.ps1` fails without them.
 
 **One process runs them.** Every process on the database asks for one lease (the `JobLeases` table) before each pass:
 the holder runs the jobs, and any other (a web garden, an overlapping recycle, a standby server started by mistake)
@@ -255,6 +257,7 @@ in a row) …"), with an event id of its own per job, for an alert rule on one j
 | 7112 | Checking stored files |
 | 7113 | Archiving the audit log |
 | 7114 | Purging removed files' bytes |
+| 7115 | API token expiry warnings |
 
 | Job (Diagnostics name) | Service | How often | When it does something |
 |---|---|---|---|
@@ -271,6 +274,8 @@ in a row) …"), with an event id of its own per job, for an alert rule on one j
 | Keying stored indicators | `IndicatorKeyFillHostedService` | Once the app is listening, a run a second apart | After an upgrade, until every older indicator has its lookup keys; then it stops |
 | Search index | `SearchIndexHostedService` | Every 10 seconds | Rebuilds the search text of articles edited since; after an upgrade, every article's, a run at a time. Its work is recorded as one run every 5 minutes |
 | Daily statistics | `SystemStatsHostedService` | Every 5 minutes | Once a day: a snapshot of the tables', files' and disk's sizes (`SystemStats`) for Data & retention on Diagnostics. Every pass: reads the newest backup `Backup-Tide.ps1` recorded, and warns of a low disk (7203) or a stale backup (7205) |
+| API token expiry warnings | `TokenExpiryHostedService` | Hourly, from 5 minutes after start-up | Only when a token used in the last 30 days expires within 14 days: one email to administrators, and another within 3 days |
+| Local model host (Diagnostics' line, not a job) | `LocalModelProbe` | 30 seconds after start, then every 5 minutes | Only with a local model set up (`Ai:Providers:Local`): a GET of its model list |
 | Purging removed files' bytes | `FilePurgeHostedService` | Daily, from an hour after start-up | Only with `Files:PurgeRemovedAfterDays` set: the bytes of files removed (or on actions deleted) longer ago, used nowhere else; rows and hashes stay |
 
 ### Timers and periodic work in the request path
@@ -340,7 +345,7 @@ page's connection and everyone's since start); and whether a newer release is ou
 | "A database command took …", event id 7201 | Application log | A command ran past `Diagnostics:SlowSqlMs`. A few are normal (a big export); many point at an index, statistics or a busy server. Diagnostics › Performance lists the last 20 with their SQL. |
 | "An event on … took …", event id 7202 | Application log | A click or keystroke on that page took past `Diagnostics:SlowEventMs`. |
 | Performance on Diagnostics | The page | Requests, page events and database commands in the last hour and day (median, 95th percentile, slowest), memory and the thread pool. Open pages are under Connections. |
-| "Background job … failed", event ids 7101 to 7114 | Application log | A background job failed (see [troubleshooting.md](troubleshooting.md)). |
+| "Background job … failed", event ids 7101 to 7115 | Application log | A background job failed (see [troubleshooting.md](troubleshooting.md)). |
 | Disk on the data root and SQL log volume | Your monitor | Files grow with screenshots; the log grows without log backups. |
 | "The weekly check of stored files found problems", event id 7112 | Application log | A file the database names is missing (restore it from the newest set), a file has no row (left by a failed delete or an older database: harmless), or a file's bytes changed (disk fault or tampering: restore it and look into the disk). Nothing was changed. |
 | Diagnostics checks not Ok | The page | Anything above, explained, with where to fix it. |

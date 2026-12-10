@@ -114,6 +114,8 @@
                     var picked = string.IsNullOrWhiteSpace(_sourceText) || Tlp.Within(TextTlp, marked) ? (Tide.Domain.Enums.TlpLevel?)null : TextTlp;
                     var sentAt = Tlp.Label(picked ?? marked);
                     var because = picked is not null ? ": you picked it for the text" : raised is null ? "" : $": the text is marked {raised}";
+                    // The provider that takes it (17.2): the preferred one, unless its own ceiling is lower.
+                    var route = _status.RouteFor(picked ?? marked);
                 }
                 @if (raised?.Refusal(_status.MaxTlp) is { } refused)
                 {
@@ -123,9 +125,13 @@
                 {
                     <span class="text-danger">@pickRefused</span>
                 }
-                else if (_status.ProviderReady)
+                else if (_status.ProviderReady && route is null)
                 {
-                    <span>Sent to @_status.Provider at @sentAt@because. @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
+                    <span>No AI provider here is sent @sentAt. Copy a prompt to run in an approved tool instead.</span>
+                }
+                else if (route is not null)
+                {
+                    <span>Sent to @route.Label at @sentAt@because. @(_status.NotesStay(picked ?? marked) is { } stay ? $"Our notes on what we run stay here: they're AMBER, {stay}." : "Our notes on what we run go with it (AMBER).")</span>
                 }
                 else
                 {
@@ -473,7 +479,7 @@
         try
         {
             var r = await Assist.DraftAsync(ArticleId, Form, Sources());
-            Show(r, $"{(_status?.Provider == AiOptions.AzureOpenAI ? "Azure OpenAI" : _status?.Provider)} · {r.Model}");
+            Show(r, $"{r.SentTo} · {r.Model}");
         }
         catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { Done(); }

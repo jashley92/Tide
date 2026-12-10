@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
@@ -18,9 +17,13 @@ namespace Tide.Application.Assist;
 /// <summary>
 /// A checked draft: its text, the numbers it states that the material didn't (each flagged), the highest TLP of what it
 /// was drafted from (a title slide line takes it), what it was based on, the model that answered (empty for a pasted
-/// answer), and the stored draft its decision is counted against.
+/// answer), and the stored draft its decision is counted against. <see cref="SentTo"/> says where it went; null for a
+/// pasted answer.
 /// </summary>
-public sealed record ProseDraft(Guid DraftId, string Text, IReadOnlyList<string> UnknownNumbers, TlpLevel InputTlp, string BasedOn, string Model = "");
+public sealed record ProseDraft(Guid DraftId, string Text, IReadOnlyList<string> UnknownNumbers, TlpLevel InputTlp, string BasedOn, string Model = "")
+{
+    public string? SentTo { get; init; }
+}
 
 /// <summary>
 /// AI help with the two other pieces of prose written on a schedule (ADR 0004): a report section's assessment and a
@@ -28,12 +31,12 @@ public sealed record ProseDraft(Guid DraftId, string Text, IReadOnlyList<string>
 /// <see cref="AiOptions.MaxTlp"/> and the team edition's ceiling, so nothing above either is read: a report's section
 /// numbers (only when their marking, AMBER, is within the cut) and the titles and bottom lines of the articles counted, or
 /// the brief's articles' titles and bottom lines. With a provider it's sent and answered; without one, "Copy a prompt" gives the same prompt to run in an approved
-/// tool and the answer is pasted back. Either way the answer goes through <see cref="ReportDraftChecks"/>, numbers
-/// included, and is stored as an <see cref="AiDraft"/>. Nothing is saved to the report or the brief here: the draft fills
+/// tool and the answer is pasted back. Either way it goes through <see cref="SuggestionPipeline"/>: the answer is checked by
+/// <see cref="ReportDraftChecks"/>, numbers included, and stored as an <see cref="AiDraft"/>. Nothing is saved to the report or the brief here: the draft fills
 /// the box, and the person edits and saves it. Who may draft is who may write the text today: the report's assessors
 /// (<see cref="ReportService.CanAssess"/>), and the brief's writers (analysts, until it's sent).
 /// </summary>
-public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser user, IThreatIntelAssistant ai, IOptionsMonitor<AiOptions> options,
+public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOptionsMonitor<AiOptions> options,
     ReportService reports, DistributionSettings editions)
 {
     /// <summary>The most articles a draft is told about, newest first.</summary>
@@ -43,35 +46,35 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
     private static readonly HashSet<string> WithArticles = new(StringComparer.Ordinal) { "headlines", "topics" };
 
     /// <summary>Whether a provider is set up: without one, only "Copy a prompt" is offered.</summary>
-    public bool ProviderReady => ai.Configured;
+    public bool ProviderReady => pipeline.ProviderReady;
 
     // --- the report's assessments -----------------------------------------------------------------------------------
 
     /// <summary>The whole prompt for <paramref name="section"/>'s assessment, for "Copy a prompt".</summary>
     public async Task<string> ReportPromptAsync(Period period, string section, CancellationToken ct = default) =>
-        ProsePrompt.ForCopy((await PrepareReportAsync(period, section, ct)).Input);
+        pipeline.Prompt(await PrepareReportAsync(period, section, ct));
 
     /// <summary>Drafts <paramref name="section"/>'s assessment with the provider, checks it and stores the draft.</summary>
     public async Task<ProseDraft> DraftReportAsync(Period period, string section, CancellationToken ct = default) =>
-        await AskAsync(await PrepareReportAsync(period, section, ct), ct);
+        Draft(await pipeline.AskAsync(await PrepareReportAsync(period, section, ct), ct));
 
     /// <summary>Checks an answer pasted back from an approved tool, exactly as a provider's is, and stores the draft.</summary>
     public async Task<ProseDraft> ReportFromPastedAsync(Period period, string section, string? answer, CancellationToken ct = default) =>
-        await PastedAsync(await PrepareReportAsync(period, section, ct), answer, ct);
+        Draft(await pipeline.PastedAsync(await PrepareReportAsync(period, section, ct), answer, ct));
 
     // --- the brief's title slide line -------------------------------------------------------------------------------
 
     /// <summary>The whole prompt for the brief's title slide line, for "Copy a prompt".</summary>
     public async Task<string> TitleLinePromptAsync(Guid briefId, CancellationToken ct = default) =>
-        ProsePrompt.ForCopy((await PrepareTitleLineAsync(briefId, ct)).Input);
+        pipeline.Prompt(await PrepareTitleLineAsync(briefId, ct));
 
     /// <summary>Suggests the brief's title slide line with the provider, checks it and stores the draft.</summary>
     public async Task<ProseDraft> DraftTitleLineAsync(Guid briefId, CancellationToken ct = default) =>
-        await AskAsync(await PrepareTitleLineAsync(briefId, ct), ct);
+        Draft(await pipeline.AskAsync(await PrepareTitleLineAsync(briefId, ct), ct));
 
     /// <summary>Checks a title slide line pasted back from an approved tool and stores the draft.</summary>
     public async Task<ProseDraft> TitleLineFromPastedAsync(Guid briefId, string? answer, CancellationToken ct = default) =>
-        await PastedAsync(await PrepareTitleLineAsync(briefId, ct), answer, ct);
+        Draft(await pipeline.PastedAsync(await PrepareTitleLineAsync(briefId, ct), answer, ct));
 
     /// <summary>Counts the person's decision on a draft: used (put in the box) or rejected.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, CancellationToken ct = default)
@@ -87,10 +90,7 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
 
     // --- preparing --------------------------------------------------------------------------------------------------
 
-    /// <summary>A prompt's material and how it's recorded: what it's for, the highest TLP read, and what it was based on.</summary>
-    private sealed record Prepared(ProseInput Input, string Subject, TlpLevel InputTlp, string BasedOn);
-
-    private async Task<Prepared> PrepareReportAsync(Period period, string section, CancellationToken ct)
+    private async Task<SuggestionSpec<CheckedProse>> PrepareReportAsync(Period period, string section, CancellationToken ct)
     {
         Require(AiDraftKind.ReportAssessment);
         var name = ReportService.Sections.Where(s => s.Key == section).Select(s => s.Name).FirstOrDefault()
@@ -104,10 +104,10 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
         var heading = $"{ReportService.Name(period)}{(report.Partial ? " (to date)" : "")}, compared with {period.Previous.Label} · {name}";
         var tlp = articles.Select(a => a.Tlp).Append(SectionMarking).Max();
         var basedOn = $"the {name} numbers" + (withArticles ? $" · {Articles(articles.Count)} (at or under {Tlp.Label(cut)})" : "");
-        return new(new ProseInput(AiDraftKind.ReportAssessment, heading, numbers, articles.Select(a => a.Article).ToList()), $"{period.Key}/{section}", tlp, basedOn);
+        return Spec(new ProseInput(AiDraftKind.ReportAssessment, heading, numbers, articles.Select(a => a.Article).ToList()), $"{period.Key}/{section}", tlp, cut, basedOn);
     }
 
-    private async Task<Prepared> PrepareTitleLineAsync(Guid briefId, CancellationToken ct)
+    private async Task<SuggestionSpec<CheckedProse>> PrepareTitleLineAsync(Guid briefId, CancellationToken ct)
     {
         Require(AiDraftKind.TitleLine);
         await using var db = await dbs.CreateAsync(ct);
@@ -123,7 +123,21 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
                 : $"No article on this brief is at or under {Tlp.Label(cut)}, so there's nothing to suggest a line from.");
         var input = new ProseInput(AiDraftKind.TitleLine, $"the daily brief for {brief.BriefDate.ToString("dddd d MMMM yyyy", CultureInfo.InvariantCulture)}", [],
             shown.Select(a => new ProseArticle(a.Title, a.Bluf)).ToList());
-        return new(input, brief.Id.ToString(), shown.Max(a => a.Tlp), $"{Articles(shown.Count)} on the brief (at or under {Tlp.Label(cut)})");
+        return Spec(input, brief.Id.ToString(), shown.Max(a => a.Tlp), cut, $"{Articles(shown.Count)} on the brief (at or under {Tlp.Label(cut)})");
+    }
+
+    // The draft as the pipeline takes it: held to the cut, the articles' titles and bottom lines read for markings, and
+    // the answer checked against the material as sent, numbers included.
+    private static SuggestionSpec<CheckedProse> Spec(ProseInput input, string subject, TlpLevel tlp, TlpLevel cut, string basedOn)
+    {
+        var prompt = ProsePrompt.For(input.Kind);
+        var request = ProsePrompt.Request(input);
+        return new(input.Kind, request, prompt.Version, json => new(ReportDraftChecks.Check(json, prompt, request.Input), 1), tlp, basedOn)
+        {
+            Subject = subject,
+            Cap = cut,
+            Material = input.Articles.Select(a => new MarkedText(a.Title + "\n" + a.BottomLine, $" of “{a.Title}”")).ToList(),
+        };
     }
 
     // The lower of the AI limit and the team edition's ceiling.
@@ -200,43 +214,8 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
 
     // --- answering and storing --------------------------------------------------------------------------------------
 
-    private async Task<ProseDraft> AskAsync(Prepared p, CancellationToken ct)
-    {
-        if (!ai.Configured) throw new InvalidOperationException("No AI provider is set up. Copy a prompt to run in an approved tool instead.");
-        var request = ProsePrompt.Request(p.Input);
-        var answer = await ai.AnswerAsync(request, ct);
-        if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
-        return await StoreAsync(p, ai.Provider, ai.Model, AssistService.Hash(request.Instructions + request.Input), answer.Json, ct);
-    }
-
-    private async Task<ProseDraft> PastedAsync(Prepared p, string? answer, CancellationToken ct)
-    {
-        if (string.IsNullOrWhiteSpace(answer)) throw new ArgumentException("Paste the tool's answer first.");
-        return await StoreAsync(p, AssistService.Pasted, "", AssistService.Hash(ProsePrompt.ForCopy(p.Input)), answer, ct);
-    }
-
-    private async Task<ProseDraft> StoreAsync(Prepared p, string provider, string model, string hash, string json, CancellationToken ct)
-    {
-        var spec = ProsePrompt.For(p.Input.Kind);
-        var checkedProse = ReportDraftChecks.Check(json, spec, ProsePrompt.Material(p.Input));
-        await using var db = await dbs.CreateAsync(ct);
-        var draft = new AiDraft
-        {
-            Kind = p.Input.Kind,
-            Subject = p.Subject,
-            Provider = provider,
-            Model = model.Length > 100 ? model[..100] : model,
-            PromptVersion = spec.Version,
-            InputHash = hash,
-            InputTlp = p.InputTlp,
-            BasedOn = Words.Ellipsis(p.BasedOn, AiDraft.MaxBasedOn),
-            Suggestions = JsonSerializer.Serialize(checkedProse),
-            Offered = 1,
-        };
-        db.AiDrafts.Add(draft);
-        await db.SaveChangesAsync(ct);
-        return new(draft.Id, checkedProse.Text, checkedProse.UnknownNumbers, p.InputTlp, p.BasedOn, model);
-    }
+    private static ProseDraft Draft(Recorded<CheckedProse> r) =>
+        new(r.DraftId, r.Value.Text, r.Value.UnknownNumbers, r.InputTlp, r.BasedOn, r.Model) { SentTo = r.SentTo };
 
     private static string Articles(int n) => n == 1 ? "1 article's title and bottom line" : $"{n} articles' titles and bottom lines";
 

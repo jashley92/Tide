@@ -82,7 +82,7 @@ flowchart TB
     SQL[("SQL Server<br/>(SQLite in dev)")]
     Disk[("Files:RootPath")]
     AD["Active Directory"]
-    Ext["SMTP relay · feeds · NVD / FIRST / CISA ·<br/>MITRE TAXII · Azure OpenAI · webhook receivers"]
+    Ext["SMTP relay · feeds · NVD / FIRST / CISA ·<br/>MITRE TAXII · Azure OpenAI · a local model · webhook receivers"]
 
     UI <-- "SignalR circuit (WebSocket)" --> Pages
     UI -- "HTTP GET" --> Endpoints
@@ -138,7 +138,7 @@ flowchart LR
     AD["Active Directory"]
     SMTP["SMTP relay"]
     Web["Feeds · NVD · FIRST EPSS · CISA KEV ·<br/>MITRE TAXII · GitHub releases<br/>(via optional proxy)"]
-    AI["Azure OpenAI (optional)"]
+    AI["Azure OpenAI or a local model (optional)"]
     Tools["SOAR · Power BI · SIEM ·<br/>detection pipeline"]
     Hooks["Webhook receivers"]
 

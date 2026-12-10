@@ -80,6 +80,7 @@ Dotted lines are copy and paste: TIDE has no connection to the SIEM or SharePoin
 | KEV, EPSS, NVD, CVE.org (CISA SSVC) | Out | HTTPS GET | Yes | `Cve:*` |
 | MITRE TAXII | Out | HTTPS GET, TAXII 2.1 | On demand | An analyst's click |
 | Azure OpenAI | Out | HTTPS POST | Yes | `Ai:*` |
+| Local model server (OpenAI-compatible) | Out | HTTP(S) POST | Yes | `Ai:Provider`, `Ai:Providers:Local:*` |
 | GitHub releases | Out | HTTPS GET | Yes | `Updates:*` |
 | Webhook receivers | Out | HTTPS POST | Yes (none added) | Administration › API access |
 | API callers | In | HTTPS | Yes (no tokens) | Administration › API access |
@@ -90,7 +91,8 @@ Dotted lines are copy and paste: TIDE has no connection to the SIEM or SharePoin
 ## The outbound HTTP client
 
 Feeds, article pages, the CVE services, MITRE's TAXII server and the update check all go through one client,
-`OutboundHttp` (`IOutboundHttp`). Azure OpenAI and webhooks have their own clients, described in their sections.
+`OutboundHttp` (`IOutboundHttp`). Azure OpenAI, the local model and webhooks have their own clients, described in
+their sections.
 
 | Rule | Detail |
 |---|---|
@@ -232,8 +234,8 @@ download; nothing is sent.
 | | |
 |---|---|
 | **Direction** | Outbound. |
-| **Protocol** | HTTPS POST to `{Ai:Endpoint}/openai/v1/responses` (the v1 Responses API) with the `api-key` header. Its own `HttpClient`, through `Intake:Proxy` if set. Not through `AddressPolicy`. |
-| **Config** | `Ai:Provider`, `Endpoint`, `Deployment`, `ApiKey`, `MaxTlp`, `WebGrounding`, `TimeoutSeconds` (server); per-source article fetch (Sources). ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md). |
+| **Protocol** | HTTPS POST to `{Ai:Providers:Azure:Endpoint}/openai/v1/responses` (the v1 Responses API) with the `api-key` header. Its own `HttpClient`, through `Intake:Proxy` if set. Not through `AddressPolicy`. |
+| **Config** | `Ai:Provider`, `Ai:Providers:Azure:Endpoint`, `Deployment`, `ApiKey` (the older `Ai:Endpoint`, `Ai:Deployment` and `Ai:ApiKey` are still read), `Ai:MaxTlp`, `WebGrounding`, `TimeoutSeconds` (server); per-source article fetch (Sources). ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md). |
 | **What leaves** | For a draft: the article's sources' text, its title and fields, and (only when `MaxTlp` is Amber or higher) the team's "We run" notes, which count as AMBER. Never anything above `Ai:MaxTlp`: the input's TLP is the article's or its feed's, whichever is higher. With `store: false`. For grounding: only the article's address and title. |
 
 Two kinds of request:
@@ -255,6 +257,62 @@ title, a source's text or the feed summary) is refused the same way, quoting it:
 ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." RED is never sent, whatever `Ai:MaxTlp` says: a
 RED article or marking is refused with "TLP:RED is never sent to a model", and a RED limit is read as AMBER+STRICT. With
 no provider, **Copy a prompt** produces the prompt for an approved tool, also refused in each of these cases.
+
+## A local model server
+
+| | |
+|---|---|
+| **Direction** | Outbound, to a server of our own. |
+| **Protocol** | HTTP(S) POST to `{Ai:Providers:Local:BaseUrl}/chat/completions` (OpenAI Chat Completions), with `Authorization: Bearer` when a key is set. Its own `HttpClient`: direct (never `Intake:Proxy`), redirects off, each connection checked by `AddressGuard` with the configured host's exception (loopback when the base address names this machine, a private address for a host in `InternalHosts`). Plain `http` only to such a host. |
+| **Config** | `Ai:Provider`, `Ai:Providers:Local:BaseUrl`, `Model`, `ApiKey`, `InternalHosts`; `Ai:MaxTlp`, `Ai:TimeoutSeconds`. |
+| **What leaves** | What a draft sends to Azure, under the same TLP rules, to the server named. Never a web lookup: it has no web search, so `Ai:WebGrounding` applies to Azure only. |
+
+A draft is one request with a strict JSON schema (`response_format: json_schema`, `strict: true`) and no tools; its
+answer goes through the same checks as Azure's. Any server that speaks the OpenAI API and supports structured outputs
+will do: Ollama, vLLM, llama.cpp's `llama-server`, LM Studio.
+
+**Health.** `LocalModelProbe` checks the server every 5 minutes while it's set up (`GET {BaseUrl}/models`, the key
+only). **Administration › System › Diagnostics** shows a *Local model host* line: when it last answered (a draft or a
+check) and the model configured, *Attention* when the server doesn't list that model, and *Problem* ("unreachable")
+after three failed checks in a row. Drafts then fall back to *Copy a prompt*.
+
+**Failure behaviour.** Never thrown. A server that doesn't answer in `Ai:TimeoutSeconds` gives "The local model didn't
+answer; copy a prompt instead."; one that can't be reached says so too; a refused key (401, 403), an unknown model or
+address (404) and a refused request (400: the model may not support a strict schema) are named. Nothing is recorded as a
+draft unless an answer passed the checks. An address the rule refuses gives "Refused: {host} is a private address. List
+it in Ai:Providers:Local:InternalHosts if it's ours."
+
+### Running a local model host
+
+The model doesn't run on the TIDE server: a 7B to 14B model on its 4 shared CPUs would take minutes per draft and
+compete with IIS. Run it on a separate host (a GPU workstation or server, or a Linux VM beside TIDE).
+
+**Minimum spec.** For a 7B to 8B instruct model at 4-bit quantization: a GPU with 8 GB of VRAM (or 16 GB of system
+RAM and patience on CPU only), 4 cores, 16 GB RAM, and 20 GB of disk for the server and a couple of models. For a 14B
+model, 12 to 16 GB of VRAM and 32 GB RAM. Drafts send up to about 60,000 characters of source text, so pick a model
+with at least a 32k-token context and set the server's context to match (Ollama's default is smaller: raise
+`num_ctx`, or `OLLAMA_CONTEXT_LENGTH`). Whatever the hardware, the model must support structured outputs (a JSON
+schema), and the organization must approve it for the TLP it will be sent.
+
+**Supported servers.** Any that speaks the OpenAI Chat Completions API with `response_format: json_schema`:
+
+| Server | `BaseUrl` | Notes |
+|---|---|---|
+| Ollama | `http://<host>:11434/v1` | Easiest on Windows; `ollama pull <model>` first. Set `OLLAMA_HOST=0.0.0.0` to listen beyond loopback. |
+| vLLM | `http://<host>:8000/v1` | Linux and NVIDIA; fastest under load. `--api-key` to require a key. |
+| llama.cpp `llama-server` | `http://<host>:8080/v1` | One binary, CPU or GPU; `--api-key` to require a key. |
+| LM Studio | `http://<host>:1234/v1` | A desktop app; its server must be started and set to serve on the network. |
+
+**As a Windows service.** Ollama's Windows installer runs it as a per-user app, not a service. To keep it up with no
+one signed in, register `ollama.exe serve` as a service with a service wrapper the organization already approves (NSSM
+or WinSW, for example), running as a dedicated low-privilege account, with `OLLAMA_HOST` and `OLLAMA_MODELS` set in the
+service's environment and its recovery set to restart. `llama-server.exe` is wrapped the same way. Allow the port
+through the host's firewall from the TIDE server only.
+
+**Point TIDE at it.** Set `Ai:Provider` (`Local`, or keep `AzureOpenAI` as preferred), `Ai:Providers:Local:BaseUrl`,
+`Model`, and `InternalHosts` with the host's name; `OnOurNetwork` and `MaxTlp` say what it may be sent
+([configuration.md](configuration.md#ai-drafting)). Within 5 minutes Diagnostics shows the *Local model host* line;
+judge the model on a few real articles before the team relies on it.
 
 ## GitHub releases (update check)
 
@@ -355,7 +413,7 @@ The exporting account needs modify access to `metrics-inbox` alone, not the data
 | Article text | `src/Tide.Application/Assist/ArticleText.cs`, `ArticleCleanup.cs`; `src/Tide.Application/Intake/ReadingService.cs` |
 | CVE enrichment | `src/Tide.Application/Intake/CveService.cs` (`CveService`, `CveParsers`) |
 | MITRE import | `src/Tide.Application/Adversaries/AdversaryService.cs` (`ImportFromMitreAsync`, `ImportMitreAsync`) |
-| AI drafting | `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`; `src/Tide.Application/Assist/AssistService.cs`, `IThreatIntelAssistant.cs` |
+| AI drafting | `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`, `LocalModelAssistant.cs`; `src/Tide.Application/Assist/AssistService.cs`, `IThreatIntelAssistant.cs` |
 | Update check | `src/Tide.Application/Operations/ReleaseFeed.cs`, `UpdateCheckService.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Webhooks | `src/Tide.Application/Api/Webhooks.cs` (`WebhookService`); `src/Tide.Web/Api/WebhookServices.cs` |
 | API | `src/Tide.Web/Api/ApiEndpoints.cs`, `OpenApi.cs`; `src/Tide.Application/Api/ApiService.cs`, `ApiTokens.cs` |

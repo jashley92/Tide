@@ -251,6 +251,7 @@ public static class UserFacingError
         if (forbidden is not null)
         {
             TryLog(Security.AmbientUser.AccessLog, log => log.LogWarning("Access denied for {User} in {Operation}: {Reason}", who, what, forbidden.Message));
+            Security.AmbientUser.Events?.Record(Application.Security.SecurityEventKind.AccessDenied, who, $"Refused in {what}: {forbidden.Message}");
             return forbidden.Message;
         }
 

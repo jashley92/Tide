@@ -20,6 +20,8 @@ Before changing a rule, read [reference/business-rules.md](../reference/business
 - [Add a webhook event](#add-a-webhook-event)
 - [Add a hunt query dialect](#add-a-hunt-query-dialect)
 - [Add an indicator kind](#add-an-indicator-kind)
+- [Add an AI feature](#add-an-ai-feature)
+- [Add an AI provider](#add-an-ai-provider)
 - [Make a page live (a ChangeFeed topic)](#make-a-page-live)
 - [Add a user preference](#add-a-user-preference)
 - [Add an ADR](#add-an-adr)
@@ -405,6 +407,51 @@ Hunt queries are generated text from templates; TIDE never signs in to a SIEM
    or rename one.
 7. **Tests:** `IndicatorTests` (detection, refang, defang), the golden files (add a fixture row in
    `HuntQueryTests.Fixture` and regenerate), `ExportTests`.
+
+## Add an AI feature
+
+Example: a report section's assessment and the brief's title slide line (`ProseAssistService`). Every AI feature goes
+through `SuggestionPipeline` ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)); never inject
+`IThreatIntelAssistant`.
+
+1. **Its kind.** Append an `AiDraftKind` with an explicit number (`src/Tide.Domain/Enums/AppEnums.cs`). Name the record
+   it's for in `AiDraft.Subject` (or `ArticleId` for an article's), and update
+   [data-model.md](../architecture/data-model.md)'s enum.
+2. **The prompt.** A versioned prompt and strict JSON schema as an `AssistRequest`, as `DraftPrompt` and `ProsePrompt`
+   build theirs. Bump the version whenever the instructions or schema change: drafts record it.
+3. **The check.** A deterministic check of the answer that uses no model (`DraftChecks`, `ReportDraftChecks`): what's
+   kept, what's flagged for the person, and how many suggestions are offered (`Checked<T>`).
+4. **The service.** In the feature's service: check who may ask first (whoever may write the text, never wider), cut
+   the material to the TLP cap (`AiOptions.MaxTlp`, lowered by any ceiling of the feature's own) and build a
+   `SuggestionSpec<T>` with its `InputTlp` (the highest TLP read), the texts to read for markings (`Material`), any
+   `Cap`, and `BasedOn`. Then call the pipeline's `AskAsync`, `Prompt` and `PastedAsync`: they give it the RED stop, the
+   ceiling and markings check, the provider call, *Copy a prompt*, a pasted answer and the `AiDraft` record. Count the
+   person's decision on the draft (`Accepted`, `Rejected`) in the feature's service, behind the same check.
+5. **Nothing saved by the draft.** The page shows the suggestion; the person edits and saves it as before.
+6. **Tests:** the feature's integration tests with `FakeAssistant` (`TestDb.Ai`): above the cap nothing is sent,
+   copied or recorded; a pasted answer is checked the same way; and the permission check.
+   `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if the feature calls the provider itself.
+   Add the rule to [business-rules.md](../reference/business-rules.md) and amend ADR 0004's list of uses.
+
+## Add an AI provider
+
+Example: `LocalModelAssistant` (an OpenAI-compatible server, epic 17). A provider is one implementation of
+`IThreatIntelAssistant`; the pipeline does everything else.
+
+1. **Its settings** under `Ai:Providers:<Name>` (a class on `AiProviderSettings`), with a `Configured` rule on
+   `AiOptions` that's false while `Ai:Provider` is blank. A key is a secret: a `StoredSecretDefinition` and the AI
+   overlay in `src/Tide.Application/DependencyInjection.cs`, `SettingKind.Secret` in `SettingsCatalog`.
+2. **The class** in `src/Tide.Infrastructure/Assist/`: one structured answer with the request's strict JSON schema and
+   no tools; never throw for the provider's failure (say it); no redirects, so a key can't follow one; and its own
+   `Name`, `OnOurNetwork` (false unless the administrator says so for a host that is ours) and `MaxTlp`. Reach anything
+   that isn't a public cloud API through `AddressGuard`.
+3. **Register it as the interface only** in `src/Tide.Infrastructure/DependencyInjection.cs`
+   (`AddSingleton<IThreatIntelAssistant, T>()`), and add its file to `ArchitectureTests.MayNameTheProvider`.
+4. **Tests:** a case in `ProviderContractTests.Cases` (a fake endpoint answering with the provider's own wire format):
+   `EveryProvider_HasAContractCase` fails until there is one. Its own failures and request shape in a test class of its own.
+5. **Docs:** [configuration.md](../operations/configuration.md#ai-drafting),
+   [integrations.md](../operations/integrations.md), [security.md](../architecture/security.md#ai-data-handling) and
+   ADR 0004.
 
 ## Make a page live
 

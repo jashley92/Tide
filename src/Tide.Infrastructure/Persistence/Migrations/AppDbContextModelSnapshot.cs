@@ -681,6 +681,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -715,6 +718,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<int>("Offered")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool?>("OnOurNetwork")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int>("PromptVersion")
                         .HasColumnType("INTEGER");
 
@@ -745,6 +751,10 @@ namespace Tide.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Tide.Domain.Entities.ApiToken", b =>
                 {
                     b.Property<Guid>("Id")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("AllowedAddresses")
+                        .HasMaxLength(400)
                         .HasColumnType("TEXT");
 
                     b.Property<long>("Calls")
@@ -795,6 +805,10 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<string>("Scopes")
                         .IsRequired()
                         .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TeamIds")
+                        .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
