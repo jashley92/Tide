@@ -49,14 +49,8 @@
                     <TlpSelect Id="draft-text-tlp" Class="w-auto" Label="The pasted text's TLP" Value="TextTlp" ValueChanged="PickTlp" Floor="TextFloor" DescribedBy="draft-text-tlp-help" />
                 </div>
                 <div class="form-text" id="draft-text-tlp-help">
-                    @if (TextTlp > _status.MaxTlp)
-                    {
-                        <span class="tide-field-error">That's above the AI limit (@Tlp.Label(_status.MaxTlp)), so nothing is sent.</span>
-                    }
-                    else
-                    {
-                        <span>@(TextFloor > _status.InputTlp ? "Set by the TLP marking written in it." : "The article's TLP.") Raise it when the text came from a more sensitive source.</span>
-                    }
+                    @(TextTlp > TextFloor ? $"Raised from {Tlp.Label(TextFloor)}." : TextFloor > _status.InputTlp ? "Set by the TLP marking written in it." : "The article's TLP.")
+                    Raise it when the text came from a more sensitive source.
                 </div>
             }
             @if (_fetchProblem is not null)
@@ -112,9 +106,26 @@
                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == "prompt")" @onclick="CopyPrompt"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy a prompt</button>
             </div>
             <div class="form-text">
-                @if (_status.ProviderReady)
+                @* A TLP marking written in the text, when it's above what the article and its feeds would send at (16.1), and
+                   the TLP picked for the text when that's higher still (16.3). *@
+                @{
+                    var raised = Raised(_status);
+                    var marked = raised?.Marking.Level ?? _status.InputTlp;
+                    var picked = string.IsNullOrWhiteSpace(_sourceText) || TextTlp <= marked ? (Tide.Domain.Enums.TlpLevel?)null : TextTlp;
+                    var sentAt = Tlp.Label(picked ?? marked);
+                    var because = picked is not null ? ": you picked it for the text" : raised is null ? "" : $": the text is marked {raised}";
+                }
+                @if (raised?.Refusal(_status.MaxTlp) is { } refused)
                 {
-                    <span>Sent to @_status.Provider at @Tlp.Label(SentTlp). @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
+                    <span class="text-danger">@refused</span>
+                }
+                else if (picked is { } p && AssistService.PickRefusal(p, _status.MaxTlp) is { } pickRefused)
+                {
+                    <span class="text-danger">@pickRefused</span>
+                }
+                else if (_status.ProviderReady)
+                {
+                    <span>Sent to @_status.Provider at @sentAt@because. @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
                 }
                 else
                 {
@@ -273,7 +284,12 @@
         {
             var article = _status?.InputTlp ?? Form.Tlp;
             if (!ReferenceEquals(_floorOf.Text, _sourceText) || _floorOf.Article != article)
-                _floorOf = (_sourceText, article, AssistService.TextFloor(article, _sourceText));
+            {
+                Tide.Domain.Enums.TlpLevel floor;
+                try { floor = AssistService.TextFloor(article, _sourceText); }
+                catch (InvalidOperationException) { floor = article; }   // can't be read in time: drafting refuses it and says so
+                _floorOf = (_sourceText, article, floor);
+            }
             return _floorOf.Floor;
         }
     }
@@ -282,9 +298,6 @@
     internal Tide.Domain.Enums.TlpLevel TextTlp => _textTlp > TextFloor ? _textTlp.Value : TextFloor;
 
     internal void PickTlp(Tide.Domain.Enums.TlpLevel level) => _textTlp = level;
-
-    // What the draft goes at, as far as the card can tell: the text's TLP when there's text (never below the article's).
-    private Tide.Domain.Enums.TlpLevel SentTlp => string.IsNullOrWhiteSpace(_sourceText) ? _status!.InputTlp : TextTlp;
 
     // What the draft is made from: the article's own text at its TLP, then each other report that has text and is ticked.
     internal List<DraftSource> Sources()
@@ -295,6 +308,25 @@
         sources.AddRange(_others.Where(o => o.Use && o.Text is not null).Select(o => new DraftSource(o.Name, o.Text!, o.Origin, o.Url)));
         return sources;
     }
+
+    // The highest TLP marking written in the title and the sources, when it's above what the status would send at. Text
+    // that can't be read in time shows nothing here: drafting refuses it and says so. Read again only when the title or a
+    // used source's text changes (each is replaced, never changed in place), not on every render.
+    private TextMarking? Raised(AssistStatus status)
+    {
+        var sources = Sources();
+        object?[] key = [Form.Title, .. sources.Select(s => s.Text)];
+        if (_markedFor is null || !key.SequenceEqual(_markedFor, ReferenceEqualityComparer.Instance))
+        {
+            try { _marked = AssistService.Marked(Form.Title, sources); }
+            catch (InvalidOperationException) { _marked = null; }
+            _markedFor = key;
+        }
+        return _marked is { } marked && marked.Marking.Level > status.InputTlp ? marked : null;
+    }
+
+    private object?[]? _markedFor;
+    private TextMarking? _marked;
 
     // One report fetched, from its own Fetch it (or, as "add", from Add and fetch).
     private async Task FetchOther(Other o, string? from = null)
@@ -429,7 +461,7 @@
         {
             var got = await Assist.FetchAsync(ArticleId, Form.SourceUrl, Form.Title, Form.Tlp);
             if (got.Text is null) _fetchProblem = got.Problem;
-            else (_sourceText, _origin) = (got.Text, got.Origin);
+            else (_sourceText, _origin, _textTlp) = (got.Text, got.Origin, null);   // new text: its TLP is picked afresh
         }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { _fetchProblem = UserFacingError.For(ex); }
         finally { Done(); }

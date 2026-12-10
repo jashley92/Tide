@@ -367,7 +367,8 @@ when that's higher (`AssistService.TextFloor`), and offers nothing below that: t
 text from a sensitive source, never lower it. The pick goes with the text (`DraftSource.Tlp`), and `PrepareAsync`
 checks it again, so a hand-made request can't send it lower either. It raises the draft's input TLP, which is recorded
 on the `AiDraft`; above the limit the draft, the copied prompt and a pasted answer are all refused ("You picked
-TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent."). Emptying the box forgets the pick.
+TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent."; RED is never sent). Emptying the box, or fetching
+the article again, forgets the pick; once raised, the picker says what it was raised from.
 
 **The checks** (`DraftChecks.Check`, before the analyst sees anything):
 

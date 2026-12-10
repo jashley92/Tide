@@ -359,9 +359,10 @@ All server-only, read on each draft through `IOptionsMonitor<AiOptions>`. ADR
 A provider is "configured" (`AiOptions.Configured`) only with provider `AzureOpenAI`, an `https` endpoint, a
 deployment and a key. Otherwise analysts can still copy a prompt to an approved tool.
 
-The limit also holds against a TLP marking written in the text: pasted or fetched text marked `TLP:AMBER` (or
-`TLP: AMBER`, `TLP AMBER`, `TLP:AMBER+STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit,
-and within the limit the draft is recorded at the marking (`TlpMarkings`).
+The limit also holds against a TLP marking written in the title or the text: pasted or fetched text marked
+`TLP:AMBER` (or `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`, `TLP_AMBER`, `TLP/AMBER`, `TLP:AMBER+STRICT`,
+`TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
+is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
 
 ### Updates
 

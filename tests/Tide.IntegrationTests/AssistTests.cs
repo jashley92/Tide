@@ -217,7 +217,7 @@ public class AssistServiceTests : IDisposable
         fetched.Text.Should().Contain("TLP:RED");
 
         await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftAsync(article, await Form(article), fetched.Text, fetched.Origin))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("This text is marked TLP:RED ('…TLP:RED…', line 1), above the AMBER+STRICT ceiling, so nothing is sent.");
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("This text is marked TLP:RED ('…TLP:RED…', line 1), and TLP:RED is never sent to a model.");
         _db.Ai.Asked.Should().BeEmpty();
     }
 
@@ -257,7 +257,7 @@ public class AssistServiceTests : IDisposable
         await FluentActions.Invoking(() => assist.PromptAsync(article, form, [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Clear)]))
             .Should().ThrowAsync<ArgumentException>().WithMessage("This text can't go below TLP:GREEN*");
         await FluentActions.Invoking(() => assist.FromPastedAsync(article, form, [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Clear)], """{ "bottomLine": "x" }"""))
-            .Should().ThrowAsync<ArgumentException>();
+            .Should().ThrowAsync<ArgumentException>().WithMessage("This text can't go below TLP:GREEN*");
 
         _db.Ai.Asked.Should().BeEmpty();
         await using var ctx = _db.Context();
@@ -295,7 +295,7 @@ public class AssistServiceTests : IDisposable
 
         await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red }).PromptAsync(article, await Form(article),
                 [new DraftSource("News", "Unmarked text.", Tlp: TlpLevel.Red)]))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("You picked TLP:RED for this text, above the AMBER+STRICT ceiling, so nothing is sent.");
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("You picked TLP:RED for this text, and TLP:RED is never sent to a model.");
 
         _db.Ai.Asked.Should().BeEmpty();
         await using var ctx = _db.Context();
@@ -310,9 +310,31 @@ public class AssistServiceTests : IDisposable
 
         var status = await assist.StatusAsync(article, TlpLevel.Red);
         status.MaxTlp.Should().Be(TlpLevel.AmberStrict);
-        status.Blocked.Should().Be("This article is TLP:RED and the AI limit is TLP:AMBER+STRICT, so nothing is sent.");
-        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
-        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
+        status.Blocked.Should().Be("This article is TLP:RED, and TLP:RED is never sent to a model.", "no limit would let it go, so none is suggested");
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMarkingInTheFeedSummary_OrTheTitle_CountsToo()
+    {
+        var (article, _) = await Promoted();
+        var titled = await Form(article);
+        titled.Title = "TLP:AMBER+STRICT Ivanti flaws chained";
+        await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber }).PromptAsync(article, titled, "Unmarked text.", null))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER+STRICT ('…TLP:AMBER+STRICT…', line 1 of the title), above the AMBER ceiling, so nothing is sent.");
+
+        await using (var ctx = _db.Context())
+        {
+            var item = await ctx.FeedItems.SingleAsync(i => i.ArticleId == article);
+            item.Excerpt = "Partner bulletin.\n[TLP-AMBER] Two Ivanti flaws are being chained.";
+            await ctx.SaveChangesAsync();
+        }
+        await FluentActions.Invoking(async () => await _db.Assist().PromptAsync(article, await Form(article), "Unmarked text.", null))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER ('…TLP-AMBER…', line 2 of the feed summary), above the GREEN ceiling, so nothing is sent.");
         _db.Ai.Asked.Should().BeEmpty();
     }
 
@@ -565,7 +587,7 @@ public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
 
         await using var marked = await Pasted("Vendor report\nTLP:AMBER\nAttackers chained two flaws.", "https://vendor.example.com/paste-marked");
         marked.Component.TextTlp.Should().Be(TlpLevel.Amber, "the marking is higher than the article");
-        (await marked.Html()).Should().NotContain(">TLP:GREEN</option>").And.Contain("above the AI limit");
+        (await marked.Html()).Should().NotContain(">TLP:GREEN</option>").And.Contain("This text is marked TLP:AMBER").And.Contain("above the GREEN ceiling");
     }
 
     [Fact]
@@ -575,6 +597,9 @@ public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
         await pane.Renderer.Dispatcher.InvokeAsync(() => pane.Component.PickTlp(TlpLevel.Amber));
         pane.Component.TextTlp.Should().Be(TlpLevel.Amber);
         pane.Component.Sources().Single().Tlp.Should().Be(TlpLevel.Amber);
+        await pane.Renderer.Dispatcher.InvokeAsync(() =>
+            typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", Private)!.Invoke(pane.Component, []));
+        (await pane.Html()).Should().Contain("Raised from TLP:GREEN.").And.Contain("You picked TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent.");
 
         await pane.Renderer.Dispatcher.InvokeAsync(() => pane.Component.PickTlp(TlpLevel.Clear));
         pane.Component.TextTlp.Should().Be(TlpLevel.Green, "the article is GREEN, so the text can't go lower");

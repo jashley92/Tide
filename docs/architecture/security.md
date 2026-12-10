@@ -568,10 +568,12 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the ceiling nothing is sent and the
   editor says why (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway.
 - **Markings in the text.** Pasted text has no feed, and a fetched page can be marked higher than its feed, so
-  `PrepareAsync` also reads the TLP markings written in every source's text and the feed summary (`TlpMarkings`: the
-  marking forms only, such as `TLP:AMBER`, `TLP: AMBER`, `TLP AMBER`, `TLP:AMBER+STRICT`, in any case; the highest
-  wins). One above the ceiling refuses the draft, the copied prompt and a pasted answer alike, quoting the marking and
-  its line; one within it raises the draft's recorded `InputTlp`.
+  `PrepareAsync` also reads the TLP markings written in the title, every source's text and the feed summary
+  (`TlpMarkings`: the marking forms only, such as `TLP:AMBER`, `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`,
+  `TLP:AMBER+STRICT` with any whitespace, `+`, `_` or `-` between, in any case; the highest wins). One above the ceiling
+  refuses the draft, the copied prompt and a pasted answer alike, quoting the marking and its line; one within it raises
+  the draft's recorded `InputTlp`, and the editor shows it before a draft is asked for. Text that can't be checked in time
+  is refused, never passed as unmarked.
 - **The TLP the analyst picks.** The editor's picker for the article text (`DraftSource.Tlp`) only raises: it starts at
   `AssistService.TextFloor` (the article's TLP, or a higher marking in the text) and offers nothing lower, and
   `PrepareAsync` refuses a pick below that floor, so a crafted request can't lower it. A pick above the ceiling refuses

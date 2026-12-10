@@ -217,8 +217,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         var o = options.CurrentValue;
         var input = ArticleTlp(articleTlp, source);
-        var blocked = input > o.MaxTlp
-            ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
+        var blocked = input > AiOptions.Highest ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
+            : input > o.MaxTlp ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
             NotesTlp <= o.MaxTlp, blocked);
@@ -257,12 +257,10 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
         // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
         // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking.
-        if (Marked(sources, summary?.Excerpt) is var (marking, where))
+        if (Marked(form.Title, sources, summary?.Excerpt) is { } marked)
         {
-            if (marking.Level > status.MaxTlp)
-                throw new InvalidOperationException($"This text is marked {Tlp.Label(marking.Level)} ('…{marking.Text}…', line {marking.Line}{where}), "
-                    + $"above the {TlpMarkings.Bare(status.MaxTlp)} ceiling, so nothing is sent.");
-            if (marking.Level > status.InputTlp) status = status with { InputTlp = marking.Level };
+            if (marked.Refusal(status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
+            if (marked.Marking.Level > status.InputTlp) status = status with { InputTlp = marked.Marking.Level };
         }
         // The TLP the analyst picked for a text says what it really is, as a marking would: a raise only. The editor never
         // offers lower, and a hand-made request can't send lower either.
@@ -274,8 +272,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (picked < floor)
                 throw new ArgumentException($"This text can't go below {Tlp.Label(floor)}, "
                     + (floor > articleTlp ? "the marking written in it." : "the article's TLP."));
-            if (picked > status.MaxTlp)
-                throw new InvalidOperationException($"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(status.MaxTlp)} ceiling, so nothing is sent.");
+            if (PickRefusal(picked, status.MaxTlp) is { } refused) throw new InvalidOperationException(refused);
             if (picked > status.InputTlp) status = status with { InputTlp = picked };
         }
 
@@ -302,16 +299,20 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
     }
 
-    // The highest TLP marking in the sources' text and the feed summary, with which it's in (" of Vendor PDF") when that
-    // isn't plain: there are several sources, or it's the summary. The whole text is read, not only what's sent.
-    private static (TlpMarking Marking, string Where)? Marked(IReadOnlyList<DraftSource> sources, string? excerpt)
+    /// <summary>
+    /// The highest TLP marking written in a draft's material (the title, the sources' text and the feed summary), with
+    /// where it is when that isn't plain: there are several sources, or it's the title or the summary. The whole text is
+    /// read, not only what's sent. The editor shows it before a draft is asked for, and <c>PrepareAsync</c> holds to it.
+    /// </summary>
+    public static TextMarking? Marked(string? title, IReadOnlyList<DraftSource> sources, string? excerpt = null)
     {
         var texts = sources.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
-        (TlpMarking Marking, string Where)? best = null;
+        TextMarking? best = null;
         void Consider(string? text, string where)
         {
-            if (TlpMarkings.Highest(text) is { } m && (best is not { } b || m.Level > b.Marking.Level)) best = (m, where);
+            if (TlpMarkings.Highest(text) is { } m && (best is null || m.Level > best.Marking.Level)) best = new(m, where);
         }
+        Consider(title, " of the title");
         foreach (var s in texts) Consider(s.Text, texts.Count > 1 ? " of " + s.Name : "");
         Consider(excerpt, " of the feed summary");
         return best;
@@ -322,6 +323,12 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// feed's), or the highest marking written in it when that's higher. The editor's picker starts here and offers
     /// nothing below it.
     /// </summary>
+    /// <summary>Why a text the analyst picked <paramref name="picked"/> for can't be sent under <paramref name="max"/>; null when it can.</summary>
+    public static string? PickRefusal(TlpLevel picked, TlpLevel max) =>
+        picked > AiOptions.Highest ? $"You picked {Tlp.Label(picked)} for this text, and {AiOptions.NeverSent(picked)}"
+        : picked > max ? $"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
+        : null;
+
     public static TlpLevel TextFloor(TlpLevel articleTlp, string? text) =>
         TlpMarkings.Highest(text) is { } m && m.Level > articleTlp ? m.Level : articleTlp;
 
