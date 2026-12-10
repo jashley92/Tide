@@ -1,5 +1,6 @@
 @* A brief's running order: each article with what it still needs inline ("Needs: Bottom line"), and beside a need
-   that has a one-click fix, the button that makes it ("Set to AMBER") for someone who may edit the article. Someone who
+   that has a one-click fix, the button that makes it ("Set to AMBER", or Low, Moderate and High for a missing
+   confidence) for someone who may edit the article. Someone who
    builds briefs can drag a row above or below another (brief-order.js), or use its Move up and Move down buttons (the
    keyboard path; focus stays on the moved row), and take it off. The page does the saving, through the callbacks. *@
 @implements IAsyncDisposable
@@ -61,6 +62,14 @@
                                         aria-label="Keep it: Why it matters on “@a.Title” goes to the company-wide edition at @Tlp.Label(a.Effective(a.WhyItMattersTlp))"
                                         @onclick="() => Fix(item, ArticleFix.KeepWhyItMatters)">Keep it</button>
                             }
+                            else if (CanFix && g.Fix == ArticleFix.PickConfidence)
+                            {
+                                @foreach (var level in Confidences.All)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm tide-need-fix tide-need-level" disabled="@Busy"
+                                            aria-label="Set the confidence on “@a.Title” to @level" @onclick="() => Pick(item, level)">@level</button>
+                                }
+                            }
                         }
                     </div>
                 }
@@ -118,6 +127,9 @@
     /// <summary>Make a need's one-click fix on an article (its id).</summary>
     [Parameter] public EventCallback<(Guid Article, ArticleFix Fix)> OnFix { get; set; }
 
+    /// <summary>Set the confidence on an article (its id), from the picker beside "Needs: Confidence".</summary>
+    [Parameter] public EventCallback<(Guid Article, Confidence Level)> OnConfidence { get; set; }
+
     private ElementReference _root;
     private DotNetObjectReference<RunningOrder>? _self;
     private (Guid Item, string Dir)? _focusAfter;
@@ -125,9 +137,14 @@
     private Guid? _focusTitle;
 
     // The button goes with its warning once the fix is made, so focus moves to the row's title rather than being lost.
-    private async Task Fix(BriefItem item, ArticleFix fix)
+    private Task Fix(BriefItem item, ArticleFix fix) => FocusAfter(item, OnFix.InvokeAsync((item.ArticleId, fix)));
+
+    private Task Pick(BriefItem item, Confidence level) => FocusAfter(item, OnConfidence.InvokeAsync((item.ArticleId, level)));
+
+    // After a one-click fix, focus goes back to the article's title, as the fix's buttons may have gone.
+    private async Task FocusAfter(BriefItem item, Task fix)
     {
-        await OnFix.InvokeAsync((item.ArticleId, fix));
+        await fix;
         _focusTitle = item.Id;
         StateHasChanged();
     }

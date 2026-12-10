@@ -13,7 +13,7 @@
         <BriefStepper ArticleId="Id" EditionKey="@_edition" SideKey="@_side" />
     </Stepper>
     <Aside Context="ed">
-        <ReaderPreview State="ed" EditionKey="@_edition" Side="@_side" EditionChanged="e => _edition = e" SideChanged="s => _side = s" OnFocus="Focus" OnFix="Fix" OnMention="Mention" />
+        <ReaderPreview State="ed" EditionKey="@_edition" Side="@_side" EditionChanged="e => _edition = e" SideChanged="s => _side = s" OnFocus="Focus" OnFix="Fix" OnConfidence="PickConfidence" OnMention="Mention" />
     </Aside>
 </ArticleEditorPanel>
 
@@ -41,4 +41,6 @@
     private Task Fix(ArticleFix fix) => _panel?.FixAsync(fix) ?? Task.CompletedTask;
 
     private Task Mention(string text) => _panel?.MentionAsync(text) ?? Task.CompletedTask;
+
+    private Task PickConfidence(Confidence level) => _panel?.PickConfidenceAsync(level) ?? Task.CompletedTask;
 }

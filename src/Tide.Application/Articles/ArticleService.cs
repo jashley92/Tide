@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Content;
 using Tide.Application.Files;
@@ -37,7 +38,7 @@ public sealed class StaleEditException(string message) : Exception(message);
 
 /// <summary>Writing and reading articles: the analyst's write-ups that briefs are built from.</summary>
 public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, ScreenshotService screenshots, OrgClock clock,
-    Settings.DistributionSettings distribution)
+    Settings.DistributionSettings distribution, IOptionsMonitor<Intake.IntakeOptions> intake)
 {
     public const int MaxTitle = 300;
     public const int MaxBluf = 600;
@@ -275,6 +276,21 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         db.FeedItems.AsNoTracking().Where(i => i.ArticleId == articleId && i.Excerpt != null && i.Excerpt != "")
             .OrderByDescending(i => i.Url == sourceUrl);
 
+    /// <summary>
+    /// The confidence the article's sources suggest (<see cref="ConfidenceTable.Suggest"/>): the feeds it was promoted or
+    /// attached from, each counted once, by the best reliability grade among them, read through the administrator's table.
+    /// Null when it came from no feed (written by hand, or its reports added only as links). A suggestion only: nothing
+    /// is saved, and the editor offers it only while no confidence is set.
+    /// </summary>
+    public async Task<ConfidenceSuggestion?> SuggestConfidenceAsync(Guid id, CancellationToken ct = default)
+    {
+        RequireRead();
+        await using var db = await dbs.CreateAsync(ct);
+        var grades = await db.FeedItems.AsNoTracking().Where(i => i.ArticleId == id && i.Status == FeedItemStatus.Promoted)
+            .Select(i => new { i.SourceId, i.Source!.Reliability }).Distinct().ToListAsync(ct);
+        return ConfidenceTable.Read(intake.CurrentValue.ConfidenceByGrade).Suggest(grades.Select(g => g.Reliability).ToList());
+    }
+
     /// <summary>The other reports of what an article covers, added from triage, oldest first.</summary>
     public async Task<IReadOnlyList<ArticleLink>> LinksAsync(Guid id, CancellationToken ct = default)
     {
@@ -406,6 +422,9 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         a.Bluf = Clean(form.Bluf, MaxBluf);
         a.WhyItMatters = CleanOrNull(form.WhyItMatters, MaxLongText, multiline: true);
         a.WhyItMattersTlp = Tlp.Checked(form.WhyItMattersTlp);
+        a.Confidence = Confidences.Checked(form.Confidence);
+        a.ConfidenceBasis = CleanOrNull(form.ConfidenceBasis, Confidences.MaxBasis);
+        a.ConfidenceBasisTlp = Tlp.Checked(form.ConfidenceBasisTlp);
         a.RecommendedActions = CleanOrNull(form.RecommendedActions, MaxLongText, multiline: true);
         // Not Actors: the free-text "Threat actors" box was retired for the adversary picker. What it held is kept as the
         // earlier note (AdversaryService), never written from the form.
@@ -471,16 +490,19 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
 
     /// <summary>
     /// Whether going from <paramref name="before"/> to <paramref name="after"/> (each as the form saves it) must wait for
-    /// an explicit Save: a marking changed (the article's, "Why it matters"'s, a bullet's, a screenshot's), or a part
+    /// an explicit Save: a marking changed (the article's, "Why it matters"'s, the "based on" line's, a bullet's, a
+    /// screenshot's), or a part
     /// would reach the company-wide edition (under <paramref name="companyCeiling"/>) that didn't before. With the markings
     /// unchanged, the article, its bullets and its screenshots reach it as before (a new bullet or screenshot is a new
     /// marking), so what's left is text written for the first time where it goes to everyone: a bottom line, recommended
-    /// actions, or "Why it matters" at or under the ceiling. Narrowing (a part taken out) and editing what already goes
+    /// actions, or "Why it matters" or the "based on" line at or under the ceiling. The confidence itself counts at the
+    /// article's marking, like the bottom line, but it's a choice from a list rather than text written for everyone, so it
+    /// doesn't wait. Narrowing (a part taken out) and editing what already goes
     /// out don't wait. Indicators carry no marking of their own and never go to the company-wide edition.
     /// </summary>
     internal static bool NeedsExplicitSave(Article before, Article after, TlpLevel companyCeiling)
     {
-        if (before.Tlp != after.Tlp || before.WhyItMattersTlp != after.WhyItMattersTlp) return true;
+        if (before.Tlp != after.Tlp || before.WhyItMattersTlp != after.WhyItMattersTlp || before.ConfidenceBasisTlp != after.ConfidenceBasisTlp) return true;
         // Bullets have no identity across a save: their markings may only lose members (a bullet taken out), never change.
         var left = before.Bullets.GroupBy(b => b.Tlp).ToDictionary(g => g.Key, g => g.Count());
         foreach (var b in after.Bullets)
@@ -491,7 +513,8 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         if (Tlp.Above(after.Tlp, companyCeiling)) return false;
         static bool New(string? now, string? was) => !string.IsNullOrWhiteSpace(now) && string.IsNullOrWhiteSpace(was);
         return New(after.Bluf, before.Bluf) || New(after.RecommendedActions, before.RecommendedActions)
-               || (New(after.WhyItMatters, before.WhyItMatters) && after.Effective(after.WhyItMattersTlp).Within(companyCeiling));
+               || (New(after.WhyItMatters, before.WhyItMatters) && after.Effective(after.WhyItMattersTlp).Within(companyCeiling))
+               || (New(after.ConfidenceBasis, before.ConfidenceBasis) && after.Effective(after.ConfidenceBasisTlp).Within(companyCeiling));
     }
 
     /// <summary>
@@ -509,6 +532,25 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
 
         a.WhyItMattersTlp = TlpLevel.Amber;
         a.ForgetLapsedKeep();
+        a.EditVersion = Guid.NewGuid();
+        await SaveCheckedAsync(db, ct);
+        return true;
+    }
+
+    /// <summary>
+    /// Sets an article's confidence from the running order of <paramref name="briefId"/>: the one-click picker for
+    /// <see cref="ArticleChecks.NoConfidence"/>. Checked as <see cref="OnOpenBriefAsync"/> says, so a colleague's save in
+    /// between is refused, not written over. It only fills a confidence that isn't set: one set meanwhile is left as it is
+    /// and it returns false. The save is the article's own, so it is audited and heard like any other, and moves the edit
+    /// version.
+    /// </summary>
+    public async Task<bool> SetConfidenceAsync(Guid id, Guid editVersion, Guid briefId, Confidence confidence, CancellationToken ct = default)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        var a = await OnOpenBriefAsync(db, id, editVersion, briefId, ct);   // the caller's permission first
+        if (a.Confidence is not null) return false;
+
+        a.Confidence = Confidences.Checked(confidence);
         a.EditVersion = Guid.NewGuid();
         await SaveCheckedAsync(db, ct);
         return true;

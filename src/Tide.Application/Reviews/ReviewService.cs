@@ -112,9 +112,14 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         _ => false,
     };
 
-    /// <summary>The highest TLP of anything an article holds: itself, why it matters, its bullets and screenshots.</summary>
+    /// <summary>The highest TLP of anything an article holds: itself, why it matters, the "based on" line, its bullets and
+    /// screenshots.</summary>
     public static TlpLevel Marking(Article a) =>
-        new[] { a.Tlp, string.IsNullOrWhiteSpace(a.WhyItMatters) ? TlpLevel.Clear : a.WhyItMattersTlp }
+        new[]
+            {
+                a.Tlp, string.IsNullOrWhiteSpace(a.WhyItMatters) ? TlpLevel.Clear : a.WhyItMattersTlp,
+                string.IsNullOrWhiteSpace(a.ConfidenceBasis) ? TlpLevel.Clear : a.ConfidenceBasisTlp,
+            }
             .Concat(a.Bullets.Select(b => b.Tlp)).Concat(a.Screenshots.Select(s => s.Tlp)).Max();
 
     /// <summary>
@@ -134,9 +139,14 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
             a.Indicators.Select(i => $"{i.Type}:{i.Value}:{i.Note}").Order(StringComparer.Ordinal),
             a.Cves.Select(c => c.CveId).Order(StringComparer.Ordinal),
             a.Techniques.Select(t => t.TechniqueId).Order(StringComparer.Ordinal),
-        });
+        }.Concat(ConfidenceContent(a)));
         return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(content)).AsSpan(0, 16));
     }
+
+    // The confidence and its "based on" line, only when either is set: an article without them fingerprints as it did
+    // before they existed, so an upgrade doesn't put every approval out of date.
+    private static object?[] ConfidenceContent(Article a) =>
+        a.Confidence is null && string.IsNullOrWhiteSpace(a.ConfidenceBasis) ? [] : [a.Confidence, a.ConfidenceBasis, a.ConfidenceBasisTlp];
 
     // Whether a review's recorded version is the article as it is now. A review decided on 0.1.0-alpha.9 recorded the
     // article's EditVersion instead of its content version; that one still holds while the article is unsaved since and

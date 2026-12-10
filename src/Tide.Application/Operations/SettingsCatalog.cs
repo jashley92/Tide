@@ -170,6 +170,7 @@ public static class SettingsCatalog
         new("Intake", "Custom user agent", OperationalSettings.CustomUserAgent, EditedIn: SourcesPage),
         new("Intake", "How far apart two reports of one event can be (hours)", OperationalSettings.GroupWindowHours, EditedIn: SourcesPage),
         new("Intake", "Extra words triage grouping ignores", OperationalSettings.GroupIgnoredWords, EditedIn: SourcesPage),
+        new("Intake", "Confidence each source grade suggests", OperationalSettings.ConfidenceByGrade, EditedIn: SourcesPage),
 
         new("CVE enrichment", "Enrichment", OperationalSettings.CveEnabled, EditedIn: SourcesPage),
         new("CVE enrichment", "Refresh (hours)", OperationalSettings.CveRefreshHours, EditedIn: SourcesPage),

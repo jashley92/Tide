@@ -287,7 +287,9 @@ A brief as the team edition shows it, cut at the lower of the team edition's cei
         { "number": 21, "title": "Sweep DNS logs for the loader's domains", "team": "Cyber Defense", "dueDate": "2026-11-07", "status": "Open" }
       ],
       "sourceUrl": "https://news.example.org/loader-campaign",
-      "withheldParts": 1
+      "withheldParts": 1,
+      "confidence": "Moderate",
+      "confidenceBasis": null
     }
   ],
   "withheldArticles": 1,
@@ -308,7 +310,9 @@ A brief as the team edition shows it, cut at the lower of the team edition's cei
 | `articles[].whyItMatters` | Null when it's blank or above the ceiling. |
 | `articles[].indicators[].type` | `Account`, `Host`, `IpAddress`, `Domain`, `Url`, `FileHash`, `FileName`, `EmailAddress`, `Process`, `RegistryKey`, `Other`, `CommandLine` or `CryptoWallet`. |
 | `articles[].actions` | The actions raised from the article, cancelled ones left out. |
-| `articles[].withheldParts` | Bullets, screenshots and "why it matters" left out for the ceiling. |
+| `articles[].withheldParts` | Bullets, screenshots, "why it matters" and the confidence's "based on" line left out for the ceiling. |
+| `articles[].confidence` | `Low`, `Moderate` or `High`: how sure the team is of the assessment. Null when none is set. |
+| `articles[].confidenceBasis` | What the confidence is based on. Null when it's blank or above the ceiling (it has its own TLP). |
 | `withheldArticles` | Articles left out whole. |
 | `finishedAs` | For a Sent brief: `emailed`, `distributed` (marked distributed with email off) or `notSent` (finished as not sent). One emailed after either reads `emailed`. Null until it's Sent. |
 

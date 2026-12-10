@@ -46,11 +46,13 @@ Decisions: ADR [0005](../decisions/0005-editions-from-one-model.md) (editions fr
 | A bullet (key point) | `ArticleBullet.Tlp` | The article's |
 | A screenshot (and its caption) | `ArticleScreenshot.Tlp` | AMBER, or the article's when higher, when added (see below) |
 | "Why it matters to us" | `Article.WhyItMattersTlp` | See below |
+| The confidence's "based on" line | `Article.ConfidenceBasisTlp` | The article's (it counts at the article's when that's higher) |
 | The brief's title slide line | `Brief.IntroTlp` | CLEAR for briefs written before it existed |
 | A feed source | `Source.DefaultTlp` | Set by an administrator; what promoted items start at |
 
-Not marked of their own: an article's indicators, CVEs and techniques (they count at the article's TLP), and an
-action (it counts at the article it was raised from). The team's opening note (`Brief.TeamNote`) has no marking
+Not marked of their own: an article's indicators, CVEs, techniques and confidence level (they count at the article's
+TLP, so the level goes wherever the article goes), and an action (it counts at the article it was raised from). The
+confidence's "based on" line can name a sensitive source, so it carries its own marking. The team's opening note (`Brief.TeamNote`) has no marking
 because it never leaves the team edition (below).
 
 ### Effective marking
@@ -59,8 +61,8 @@ A part counts at its own marking or its article's, whichever is higher:
 
 - `Article.Effective(partTlp)` returns `max(partTlp, Article.Tlp)`. Marking a whole article AMBER can't be undone by
   leaving a bullet at CLEAR.
-- `Article.HighestTlp` is the highest of the article, its non-empty "why it matters", and every bullet and screenshot,
-  each taken at its effective marking.
+- `Article.HighestTlp` is the highest of the article, its non-empty "why it matters" and "based on" line, and every
+  bullet and screenshot, each taken at its effective marking.
 - In the editor, raising the article's TLP pulls every part below it up to match (`ArticleForm.SetTlp`); lowering it
   leaves the parts where they are. A part stored below its article from before that rule loads at the article's TLP
   (`ArticleForm.From`).
@@ -104,8 +106,10 @@ edition, the published archive, the SharePoint copy). Both are cut from one mode
   ceiling: the article is left out whole, its title, bullets, screenshots, captions, indicators and actions with it.
   Otherwise it keeps the bullets and screenshots whose effective marking is at or below the ceiling, shows "why it
   matters" only if it's non-empty and its effective marking is within the ceiling (`ShowWhy`), and counts what it left
-  out (`WithheldParts`). The team edition also carries the article's indicators and the actions raised from it; the
-  company-wide edition never does.
+  out (`WithheldParts`). It carries the confidence's "based on" line only if it's non-empty and its effective marking
+  is within the ceiling (`ShowBasis`; renderings read it through `EditionArticle.Basis`, null when left out), and counts
+  it as a withheld part otherwise. The confidence level itself shows wherever the article does. The team edition also
+  carries the article's indicators and the actions raised from it; the company-wide edition never does.
 - **`BriefEditions.Build(brief, edition, ceiling, actions)`** runs `BuildArticle` over the brief's items in running
   order, counts the articles left out (`WithheldArticles`), and shows the title slide line only if it's non-empty and
   `Brief.IntroTlp` is within the ceiling (`ShowIntro`).
@@ -278,6 +282,11 @@ The edition check itself is the edition's own cut (`BuildArticle`), so what it s
 sent: each article is In, Part ("2 parts above TLP:GREEN left out") or Left out ("The article is TLP:RED"). Today
 lists only the rows that aren't whole or carry a warning (`EditionChecks.Exceptions`); the counts are of every row.
 
+A P1 or P2 threat with no confidence is warned about too (`ArticleChecks.NoConfidence`, not blocking), with a
+one-click picker (`ArticleFix.PickConfidence`: a Low, Moderate and High button). The editor sets its form; the running
+order saves at once (`ArticleService.SetConfidenceAsync`), refusing a stale edit version and a sent brief, and only ever
+filling an empty value.
+
 ## The leak tests
 
 `BriefEditions.Build` is the one function that decides what an audience sees, so its tests are the leak tests
@@ -289,6 +298,7 @@ lists only the rows that aren't whole or carry a warning (`EditionChecks.Excepti
 | Restricted bullets and screenshots, captions included, are left out | `BriefEditionTests.Build_Public_LeavesOutRestrictedBulletsAndScreenshots_IncludingCaptions` |
 | A part counts at its article's TLP when higher | `BriefEditionTests.Build_APartCountsAtItsArticlesTlp_WhenThatsHigher`; `tests/Tide.UnitTests/Audit/BackendAuditTests.cs` `Editions_FilterAndMarkParts_AtTheEffectiveTlp_NeverTheStoredOne` |
 | "Why it matters" has its own TLP and is withheld above the ceiling | `BriefEditionTests.Build_WhyItMatters_HasItsOwnTlp_AndIsWithheldAboveTheCeiling`; `BackendAuditTests.ARestrictedWhyItMatters_IsLeftOutOfThePublicEdition` |
+| The confidence's "based on" line has its own TLP and never appears above the ceiling | `tests/Tide.UnitTests/ConfidenceTests.cs` `TheCut_LeavesOutABasisAboveTheCeiling_CountsIt_AndKeepsTheConfidence`, `TheEmailAndSharePointCopy_ShowTheConfidence_AndNeverABasisAboveTheCeiling`; `tests/Tide.IntegrationTests/ConfidenceTests.cs` `TheApiAndTheSharePointCopy_CarryTheConfidence_ButNeverABasisAboveTheirCeiling`; `CorrectionTests.cs` `CompanyWideCorrection_NeverRepeatsAConfidenceBasisRaisedToAmberSinceTheSend_OnEitherSide`; `PresentConfidenceTests.cs` `TheSlide_ShowsTheConfidence_InBothEditions_AndTheAmberBasis_OnlyOnTheTeams`; the golden file's `confident` rows |
 | Indicators and actions are on the team edition only | `BriefEditionTests.Build_IndicatorsAndActions_AreOnTheTeamEditionOnly`; `BackendAuditTests.TheTeamEmail_ListsIndicatorsDefanged_AndFollowUpActions_ThePublicOneNeither` |
 | The title slide line is cut and marks the edition | `BriefEditionTests.Build_TheOpeningNote_IsLeftOutAboveTheCeiling_AndMarksTheEditionsThatCarryIt` |
 | The editor's unsaved preview cuts as `Build` does | `BriefEditionTests.BuildArticle_OnTheEditorsUnsavedCopy_CutsAsBuildDoes` |

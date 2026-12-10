@@ -379,6 +379,14 @@ story and similar articles follow. On a phone an Edit / Preview switch shows it.
 ‹ Previous Next ›") walks to the article before or after it, and J and K press it. Someone who can't write articles
 sees the reader preview, with the article's actions, as the whole page.
 
+**Confidence.** The Assessment card's first row has a *Confidence* list (Not set, Low, Moderate, High). Once a level
+is set, a *Confidence based on* line with its own TLP shows under the row. While none is set, the list suggests one
+from the sources' reliability grades ("Not set (suggested: High)", and "High: suggested, 2 sources, best A" among the
+choices); nothing is saved until it's picked. A P1 or P2 threat with none
+gets a readiness warning, *No confidence set*, with Low, Moderate and High buttons, in the preview and in the brief's
+running order (where a click saves it). Readers see "Confidence: High" under the bottom line, with the "based on"
+line where its marking allows.
+
 **Keys for writing** (listed under `?`): G then B, U, W, R, I or T goes to the bottom line, bullets, why it matters,
 recommended actions, indicators or tags; N goes to the next gap the readiness checks find, round to the first, or says
 "No gaps"; Ctrl+Shift+Enter saves and marks the article ready, then opens the next one on today's brief. The letters
@@ -1376,7 +1384,7 @@ Every page, by tab (from `AdminLayout.Groups`):
 | Organization | Brief rotation | `/admin/rotation` | Who presents the brief, the weekly rota (a week's days already presented keep their presenter unless *Correct past days* is ticked), and who's told about swaps and cover. |
 | Actions | Card rules | `/admin/card-rules` | Which actions are coloured and labelled on the board and list, and which rules the Actions filter bar offers. |
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |
-| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, and CVE enrichment. |
+| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, the confidence each reliability grade suggests, and CVE enrichment. |
 | Intelligence | Source health | `/admin/source-health` | How much each source sends and how much of it the team uses, with feeds worth pausing. |
 | Intelligence | AI quality | `/admin/ai-quality` | Whether AI drafting helps, over the last 30, 90 (the default), 180 or 365 days: for each kind of draft, provider, model and prompt version, the drafts made, suggestions offered, accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it what the checks caught (bullets flagged by the quote check, items dropped, numbers not found). The same by month, and as CSV. Counted from the drafts' records alone. |
 | Intelligence | Scorecard tags | `/admin/scorecard` | The categories and tags articles are counted by on the board scorecard. |

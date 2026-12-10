@@ -102,6 +102,8 @@
 /* Its quiet partner, "Keep it", right after it: no frame, only the link colour, so the fix stays the obvious choice. */
 .tide-need-fix:has(+ .tide-need-keep) { margin-right: 0; }
 .tide-need-keep { text-decoration: none; }
+/* The confidence picker's three buttons sit close together, as one choice. */
+.tide-need-level { margin-right: var(--tide-space-1); }
 .tide-need-keep:hover { text-decoration: underline; }
 
 /* The edition check: Included, Partly included or Left out for each part of the brief, per edition. */

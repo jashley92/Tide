@@ -927,6 +927,16 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<int>("Classification")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Confidence")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConfidenceBasis")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("ConfidenceBasisTlp")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 

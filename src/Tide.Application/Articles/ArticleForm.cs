@@ -25,6 +25,9 @@ public sealed class ArticleForm
     public string Bluf { get; set; } = "";
     public string? WhyItMatters { get; set; }
     public TlpLevel WhyItMattersTlp { get; set; } = TlpLevel.Clear;
+    public Confidence? Confidence { get; set; }
+    public string? ConfidenceBasis { get; set; }
+    public TlpLevel ConfidenceBasisTlp { get; set; } = TlpLevel.Clear;
     public string? RecommendedActions { get; set; }
     public string? Sectors { get; set; }
 
@@ -62,9 +65,9 @@ public sealed class ArticleForm
     }
 
     /// <summary>
-    /// Sets the article's TLP. Raising it pulls any bullet, screenshot or "why it matters" below it up to match, since a
-    /// part never counts lower than its article; lowering it leaves the parts where they are. Returns how many parts it
-    /// pulled up (an empty "why it matters" isn't counted).
+    /// Sets the article's TLP. Raising it pulls any bullet, screenshot, "why it matters" or "based on" line below it up to
+    /// match, since a part never counts lower than its article; lowering it leaves the parts where they are. Returns how
+    /// many parts it pulled up (an empty "why it matters" or "based on" line isn't counted).
     /// </summary>
     public int SetTlp(TlpLevel tlp)
     {
@@ -120,6 +123,9 @@ public sealed class ArticleForm
             Bluf = ArticleService.Tidy(Bluf),
             WhyItMatters = ArticleService.TidyOrNull(WhyItMatters, multiline: true),
             WhyItMattersTlp = Domain.Enums.Tlp.Checked(WhyItMattersTlp),
+            Confidence = Confidences.Checked(Confidence),
+            ConfidenceBasis = ArticleService.TidyOrNull(ConfidenceBasis),
+            ConfidenceBasisTlp = Domain.Enums.Tlp.Checked(ConfidenceBasisTlp),
             RecommendedActions = ArticleService.TidyOrNull(RecommendedActions, multiline: true),
             Sectors = ArticleService.TidyOrNull(Sectors),
             WhyItMattersKeptHash = WhyItMattersKeptHash,
@@ -151,6 +157,11 @@ public sealed class ArticleForm
             WhyItMattersTlp = Tlp;
             if (!string.IsNullOrWhiteSpace(WhyItMatters)) raised++;
         }
+        if (ConfidenceBasisTlp.Below(Tlp))
+        {
+            ConfidenceBasisTlp = Tlp;
+            if (!string.IsNullOrWhiteSpace(ConfidenceBasis)) raised++;
+        }
         return raised;
     }
 
@@ -168,6 +179,9 @@ public sealed class ArticleForm
         Bluf = a.Bluf,
         WhyItMatters = a.WhyItMatters,
         WhyItMattersTlp = a.WhyItMattersTlp,
+        Confidence = a.Confidence,
+        ConfidenceBasis = a.ConfidenceBasis,
+        ConfidenceBasisTlp = a.ConfidenceBasisTlp,
         RecommendedActions = a.RecommendedActions,
         Sectors = a.Sectors,
         WhyItMattersKeptHash = a.WhyItMattersKeptHash,
@@ -230,6 +244,9 @@ public enum ArticleFix
 
     /// <summary>Keep "Why it matters" at its marking: it is meant for the company-wide edition. Changes no marking.</summary>
     KeepWhyItMatters,
+
+    /// <summary>Set the confidence: the fix offers each level (<see cref="Confidences.All"/>) as a button of its own.</summary>
+    PickConfidence,
 }
 
 /// <summary>
@@ -258,6 +275,7 @@ public static class ArticleChecks
         if (string.IsNullOrWhiteSpace(a.Bluf)) checks.Add(new("Add the bottom line (BLUF).", true, ArticlePart.BottomLine, "Bottom line"));
         if (!a.Bullets.Any(b => !string.IsNullOrWhiteSpace(b.Text))) checks.Add(new("Add at least one bullet.", true, ArticlePart.Bullets, "A bullet"));
         if (a.Classification == Classification.Threat && a.Priority is null) checks.Add(new("A threat needs a priority.", true, ArticlePart.Assessment, "Priority"));
+        if (NeedsConfidence(a)) checks.Add(new(NoConfidence, false, ArticlePart.Assessment, "Confidence", ArticleFix.PickConfidence));
         if (a.Classification == Classification.Threat && string.IsNullOrWhiteSpace(a.RecommendedActions))
             checks.Add(new("A threat should say what to do (recommended actions).", false, ArticlePart.Recommended, "Recommended actions"));
         if (a.Tags.Count == 0) checks.Add(new("Add a scorecard tag.", false, ArticlePart.Tags, "Scorecard tag"));
@@ -268,6 +286,20 @@ public static class ArticleChecks
         if (companyCeiling is { } ceiling && WhyReachesCompany(a, ceiling) is { } why) checks.Add(why);
         return checks;
     }
+
+    /// <summary>The warning for a P1 or P2 threat with no confidence set.</summary>
+    public const string NoConfidence = "No confidence set.";
+
+    /// <summary>
+    /// Whether <paramref name="a"/> should say how sure we are and doesn't: a P1 or P2 threat with no confidence. The
+    /// leadership reader weighs those first, so the readiness checks warn, with a one-click picker
+    /// (<see cref="ArticleFix.PickConfidence"/>). It doesn't block: every other article's confidence is optional.
+    /// </summary>
+    public static bool NeedsConfidence(Article a) => NeedsConfidence(a.Classification, a.Priority, a.Confidence);
+
+    /// <summary>As <see cref="NeedsConfidence(Article)"/>, for a form on screen.</summary>
+    public static bool NeedsConfidence(Classification classification, Priority? priority, Confidence? confidence) =>
+        classification == Classification.Threat && priority is Priority.P1 or Priority.P2 && confidence is null;
 
     /// <summary>Why an article can't be marked Ready: its first blocking check, as "It isn't ready yet: Add the bottom line
     /// (BLUF)."; null when nothing blocks it. The editor says it beside its Mark ready button, and the service refuses with it.</summary>

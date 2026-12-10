@@ -33,6 +33,22 @@
     {
         <p class="tide-bluf mb-1">@a.Bluf</p>
     }
+    @* How sure we are, beside the bottom line, and its "based on" line where the edition carries it (the editor's
+       preview says where it's left out). *@
+    @if (a.Confidence is not null || Article.Basis is not null || (LeftOut is not null && !string.IsNullOrWhiteSpace(a.ConfidenceBasis)))
+    {
+        <div class="tide-confidence small mb-1">
+            @if (a.Confidence is { } c) { <strong>@Confidences.Line(c)</strong> }
+            @if (Article.Basis is { } basis)
+            {
+                <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }
+            }
+            else if (LeftOut is not null && !string.IsNullOrWhiteSpace(a.ConfidenceBasis))
+            {
+                @LeftOut(a.Effective(a.ConfidenceBasisTlp))
+            }
+        </div>
+    }
     @if (Article.Bullets.Count > 0 || (LeftOut is not null && a.Bullets.Count > 0))
     {
         <ul>
