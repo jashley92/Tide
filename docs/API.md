@@ -78,7 +78,7 @@ sequenceDiagram
 
 1. The callers: each token's name and last four characters, its scopes, expiry and last use.
 2. Each token's own TLP ceiling (*Reads up to*).
-3. *Revoke* stops a token at once.
+3. *Renew* issues a new token like it (the old one keeps working until it expires); *Revoke* stops a token at once.
 4. *Issue a token*: name the caller, choose the ceiling, the days it lasts, and only the scopes it needs.
 5. The token is shown once, when issued. Only its hash is kept.
 
@@ -95,7 +95,8 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Caller | A name of 1 to 100 characters, such as "XSOAR playbooks". It's the name the audit log, triage sources and detection sets show. |
 | Scopes | At least one, from [the scopes table](#scopes). Unknown names are dropped. |
 | TLP ceiling | "Reads up to": the highest TLP the token reads. **GREEN by default.** |
-| Expiry | 1 to 366 days from issue; the page proposes 90. There's no renewal: issue a new token under the same name and revoke the old one. |
+| Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**. |
+| Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
 | Use counts | Each successful sign-in adds one to `Calls` and sets `LastUsedAtUtc`, without touching the audit columns. The page shows both. |
 

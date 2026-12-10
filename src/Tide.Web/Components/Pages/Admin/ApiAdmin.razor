@@ -47,7 +47,7 @@
     {
         <TableScroll LabelledBy="api-callers">
             <table class="table table-sm align-middle">
-                <thead><tr><th scope="col">Caller</th><th scope="col">Scopes</th><th scope="col">Reads up to</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Revoke</span></th></tr></thead>
+                <thead><tr><th scope="col">Caller</th><th scope="col">Scopes</th><th scope="col">Reads up to</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Renew or revoke</span></th></tr></thead>
                 <tbody>
                     @foreach (var t in _tokens)
                     {
@@ -56,9 +56,9 @@
                             <td><strong>@t.Name</strong> <span class="tide-data small">····@t.Hint</span></td>
                             <td class="small">@string.Join(" ", t.Scopes)</td>
                             <td><TlpBadge Level="t.MaxTlp" /></td>
-                            <td class="small">@(t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= Time.GetUtcNow() ? "expired" : Ui.When(Clock, t.ExpiresAtUtc))</td>
-                            <td class="small">@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "never")</td>
-                            <td class="text-end">@if (active) { <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Revoke(t)">Revoke</button> }</td>
+                            <td class="small">@(t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= Time.GetUtcNow() ? "expired" : Ui.When(Clock, t.ExpiresAtUtc))@if (t.ExpiryStage(Time.GetUtcNow()) is not null) { <span class="badge text-bg-warning ms-1">expires soon</span> }</td>
+                            <td class="small">@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "never")@if (t.Unused(Time.GetUtcNow())) { <span class="badge text-bg-secondary ms-1">unused</span> }</td>
+                            <td class="text-end text-nowrap">@if (active) { <button type="button" class="btn btn-sm btn-outline-secondary me-1" @onclick="() => Renew(t)">Renew</button><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Revoke(t)">Revoke</button> }</td>
                         </tr>
                     }
                 </tbody>
@@ -216,6 +216,23 @@
         }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+    }
+
+    // Roadmap 22.2: the same name, scopes and ceiling, for as long as the old one; shown once. The old one keeps working.
+    internal async Task Renew(ApiTokenRow t)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var issued = await Tokens.RenewAsync(t.Id);
+            _issued = new Shown(t.Name, issued.Token);
+            Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.");
+        }
+        catch (KeyNotFoundException) { Toasts.Show($"The token for {t.Name} no longer exists."); }
+        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+        await Load();
     }
 
     internal async Task Revoke(ApiTokenRow t)

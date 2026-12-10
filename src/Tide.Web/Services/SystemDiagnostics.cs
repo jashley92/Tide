@@ -127,6 +127,7 @@ public sealed class SystemDiagnostics(
         checks.InsertRange(1, connectionChecks);
         checks.InsertRange(1 + connectionChecks.Count, SignInChecks(signIn));
         checks.InsertRange(checks.FindIndex(c => c.Label == "Sources") + 1, JobChecks(states, leaseStatus, jobHealth));
+        if (database.Reachable && await TokenCheckAsync(ct) is { } tokens) checks.Add(tokens);
         return new DiagnosticsReport(time.GetUtcNow(), build, database, states, mail, storage, sources, cveLog.Last, checks, connection,
             leaseStatus, jobHealth, history, signIn);
     }
@@ -332,6 +333,30 @@ public sealed class SystemDiagnostics(
     {
         try { return Directory.Exists(path) ? $"{Directory.GetFiles(path, "key-*.xml").Length} key(s)" : null; }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return null; }
+    }
+
+    // Roadmap 22.2: API tokens in use that expire within 14 days (Attention), and live ones nobody has used in 30 days (Info).
+    private async Task<HealthItem?> TokenCheckAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            var now = time.GetUtcNow();
+            var live = await db.ApiTokens.AsNoTracking().Where(t => t.RevokedAtUtc == null && t.ExpiresAtUtc > now).ToListAsync(ct);
+            return TokenCheck([.. live.Select(t => (t.Name, t.ExpiresAtUtc, t.LastUsedAtUtc))], now);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
+    }
+
+    internal static HealthItem? TokenCheck(IReadOnlyList<(string Name, DateTimeOffset ExpiresUtc, DateTimeOffset? LastUsedUtc)> live, DateTimeOffset now)
+    {
+        var soon = live.Where(t => Tide.Application.Api.TokenExpiry.Stage(t.ExpiresUtc, null, t.LastUsedUtc, now) is not null).OrderBy(t => t.ExpiresUtc).ToList();
+        if (soon.Count > 0)
+            return new("API tokens", CheckLevel.Attention, "Expiring soon and still in use: "
+                + string.Join(", ", soon.Select(t => $"{t.Name} (in {Math.Max(0, (int)Math.Ceiling((t.ExpiresUtc - now).TotalDays))} day(s))"))
+                + ". Renew each, put the new token in the integration, then revoke the old one.", "admin/api");
+        var unused = live.Count(t => !Tide.Application.Api.TokenExpiry.InUse(t.LastUsedUtc, now));
+        return unused > 0 ? new("API tokens", CheckLevel.Info, $"{unused} live token(s) not used in 30 days: revoke any no integration needs.", "admin/api") : null;
     }
 
     private async Task<SourceHealth> SourcesAsync(CancellationToken ct)

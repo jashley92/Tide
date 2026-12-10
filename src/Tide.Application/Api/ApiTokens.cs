@@ -54,6 +54,35 @@ public sealed record ApiTokenRow(Guid Id, string Name, string Hint, IReadOnlyLis
     DateTimeOffset? RevokedAtUtc, DateTimeOffset? LastUsedAtUtc, long Calls, string CreatedBy)
 {
     public bool Active(DateTimeOffset now) => RevokedAtUtc is null && ExpiresAtUtc > now;
+
+    /// <summary>A live token not used in <see cref="TokenExpiry.InUseWithin"/>: listed as unused, never warned about.</summary>
+    public bool Unused(DateTimeOffset now) => Active(now) && !TokenExpiry.InUse(LastUsedAtUtc, now);
+
+    /// <summary>The warning it's due (14 or 3 days before it expires), or null; see <see cref="TokenExpiry.Stage"/>.</summary>
+    public int? ExpiryStage(DateTimeOffset now) => TokenExpiry.Stage(ExpiresAtUtc, RevokedAtUtc, LastUsedAtUtc, now);
+}
+
+/// <summary>
+/// When a token in use is about to expire (roadmap 22.2): administrators are warned 14 days before and again 3 days
+/// before, by email (<c>TokenExpiryWarnings</c>) and on Diagnostics. A token not used in the last 30 days isn't warned
+/// about: it's listed as unused instead.
+/// </summary>
+public static class TokenExpiry
+{
+    public static readonly TimeSpan InUseWithin = TimeSpan.FromDays(30);
+
+    /// <summary>The warnings, in days before expiry, latest last.</summary>
+    public static readonly int[] Stages = [14, 3];
+
+    public static bool InUse(DateTimeOffset? lastUsedUtc, DateTimeOffset now) => lastUsedUtc is { } u && now - u <= InUseWithin;
+
+    /// <summary>The nearest warning a token is within (3 inside 3 days, else 14 inside 14), when it's live and in use; null otherwise.</summary>
+    public static int? Stage(DateTimeOffset expiresUtc, DateTimeOffset? revokedUtc, DateTimeOffset? lastUsedUtc, DateTimeOffset now)
+    {
+        if (revokedUtc is not null || expiresUtc <= now || !InUse(lastUsedUtc, now)) return null;
+        var left = expiresUtc - now;
+        return Stages.Where(d => left <= TimeSpan.FromDays(d)).Select(d => (int?)d).LastOrDefault();
+    }
 }
 
 /// <summary>A token just issued: the only time <see cref="Token"/> is shown.</summary>
@@ -102,6 +131,22 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         events?.Record(SecurityEventKind.TokenIssued, Who(),
             $"Issued the API token {Describe(row)}, scopes {row.Scopes}, reading up to {row.MaxTlp}, expiring {row.ExpiresAtUtc.UtcDateTime:yyyy-MM-dd}.");
         return new IssuedToken(row.Id, token);
+    }
+
+    /// <summary>
+    /// A new token for the same caller (roadmap 22.2): the same name, scopes and ceiling, for as long as the old one was
+    /// issued for (1 to <see cref="MaxDays"/> days). The old one keeps working until its own expiry, so the integration
+    /// can be moved over; revoke it after.
+    /// </summary>
+    public async Task<IssuedToken> RenewAsync(Guid id, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        ApiToken old;
+        await using (var db = await dbs.CreateAsync(ct))
+            old = await db.ApiTokens.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException("That token no longer exists.");
+        if (old.RevokedAtUtc is not null) throw new ArgumentException("That token was revoked: issue a new one instead.");
+        var days = (int)Math.Clamp(Math.Round((old.ExpiresAtUtc - old.CreatedAtUtc).TotalDays), 1, MaxDays);
+        return await IssueAsync(old.Name, ApiScopes.Parse(old.Scopes), old.MaxTlp, days, ct);
     }
 
     public async Task RevokeAsync(Guid id, CancellationToken ct = default)

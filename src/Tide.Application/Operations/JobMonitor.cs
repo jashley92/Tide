@@ -77,7 +77,10 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
     public static readonly JobDefinition Statistics = new("statistics", "Daily statistics", "every 5 minutes; a snapshot of the data's size once a day",
         TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30), 7111);
 
-    public static readonly IReadOnlyList<JobDefinition> All = [FeedPoll, CveRefresh, Prune, Reminders, MetricDropFolder, UpdateCheck, Webhooks, UrlHashes, IndicatorKeys, SearchIndex, FileSweep, AuditArchive, Statistics, FilePurge];
+    public static readonly JobDefinition TokenExpiry = new("token-expiry", "API token expiry warnings", "hourly: emails administrators 14 and 3 days before a token in use expires",
+        TimeSpan.FromHours(1), TimeSpan.FromMinutes(15), 7115);
+
+    public static readonly IReadOnlyList<JobDefinition> All = [FeedPoll, CveRefresh, Prune, Reminders, MetricDropFolder, UpdateCheck, Webhooks, UrlHashes, IndicatorKeys, SearchIndex, FileSweep, AuditArchive, Statistics, FilePurge, TokenExpiry];
 
     private readonly ConcurrentDictionary<string, JobState> _states = new(
         All.Select(j => KeyValuePair.Create(j.Key, new JobState(j, false, null, null, null, null, null, null, null, false))));
