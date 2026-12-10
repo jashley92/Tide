@@ -61,19 +61,17 @@ flowchart LR
    than the type name. Only bookkeeping rows nobody edits go in `AuditInterceptor.NotAudited`.
 4. **Live updates.** If an open page shows the rows, map the entity to its topic in `ChangeInterceptor.TopicsOf`
    (`src/Tide.Infrastructure/Persistence/ChangeInterceptor.cs`): see [Make a page live](#make-a-page-live).
-5. **Migrations, both providers.** From the repository root, after `dotnet tool restore`, with the same `<Name>`:
+5. **Migrations, both providers.** One command adds `<Name>` to both sets, then runs CI's "no un-migrated model
+   changes" check for each:
 
-   ```bash
-   # SQLite (development and tests)
-   dotnet ef migrations add <Name> --project src/Tide.Infrastructure --startup-project src/Tide.Web --context AppDbContext --output-dir Persistence/Migrations
-
-   # SQL Server (production)
-   TIDE_MIGRATIONS_PROVIDER=SqlServer dotnet ef migrations add <Name> --project src/Tide.Migrations.SqlServer --startup-project src/Tide.Web --context AppDbContext --output-dir Migrations
+   ```powershell
+   .\tools\new-migration.ps1 -Name <Name>      # or, in bash: tools/new-migration.sh <Name>
    ```
 
-   In PowerShell, set `$env:TIDE_MIGRATIONS_PROVIDER = 'SqlServer'` for the second command and remove it after
-   (`Remove-Item Env:\TIDE_MIGRATIONS_PROVIDER`). `AppDbContextFactory` (design time) reads it; no database is
-   contacted. Read both generated files: they should make the same change.
+   It restores `dotnet-ef`, adds the SQLite migration (`src/Tide.Infrastructure`, development and tests) and the SQL
+   Server one (`src/Tide.Migrations.SqlServer`, production, made with `TIDE_MIGRATIONS_PROVIDER=SqlServer`, which
+   `AppDbContextFactory` reads at design time), and clears the variable when it ends, even after a failed step. No
+   database is contacted. Read both generated files: they should make the same change.
 6. **Existing rows.** A new NOT NULL column on a table with rows needs a default. A migration that also moves data
    (an `UPDATE` in `Up`) gets a case in `tests/Tide.IntegrationTests/MigrationFillTests.cs`.
 7. **Never edit a released migration.** A migration that shipped in any `v*` tag is never edited, removed, renamed or
