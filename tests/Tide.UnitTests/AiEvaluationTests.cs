@@ -136,6 +136,10 @@ public class AiEvaluationTests
         public string Provider => "Fake";
         public string Model => "echo";
         public bool Configured => true;
+        public bool SearchesWeb => false;
+        public string Name => "Echo";
+        public bool OnOurNetwork => true;
+        public TlpLevel? MaxTlp => null;
         public bool FailFirst { get; init; }
         public List<AssistRequest> Asked { get; } = [];
 

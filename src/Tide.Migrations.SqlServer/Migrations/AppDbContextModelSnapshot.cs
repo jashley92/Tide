@@ -689,6 +689,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<int?>("Bullets")
                         .HasColumnType("int");
 
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -725,6 +728,9 @@ namespace Tide.Migrations.SqlServer.Migrations
 
                     b.Property<int>("Offered")
                         .HasColumnType("int");
+
+                    b.Property<bool?>("OnOurNetwork")
+                        .HasColumnType("bit");
 
                     b.Property<int>("PromptVersion")
                         .HasColumnType("int");

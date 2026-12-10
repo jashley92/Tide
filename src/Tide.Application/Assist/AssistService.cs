@@ -15,12 +15,32 @@ namespace Tide.Application.Assist;
 /// <summary>
 /// Where drafting stands for an article: whether a provider is set, the TLP of what would be sent against the limit,
 /// how its page may be fetched, and whether our internal notes can go with it. <see cref="Blocked"/> says why nothing
-/// can be sent, when that's so.
+/// can be sent, when that's so. <see cref="Routes"/> are the providers set up, preferred first, each with its ceiling.
 /// </summary>
-public sealed record AssistStatus(bool ProviderReady, string? Provider, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch, string? SourceName,
-    bool SendsOurNotes, string? Blocked)
+public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Routes, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch,
+    string? SourceName, string? Blocked)
 {
+    /// <summary>Our notes on what we run are internal context: AMBER, whatever the article's marking.</summary>
+    public const TlpLevel NotesTlp = TlpLevel.Amber;
+
     public bool CanDraft => ProviderReady && Blocked is null;
+
+    /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
+    public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
+
+    /// <summary>Whether our notes go with a draft whose material is at <paramref name="tlp"/>: see <see cref="NotesStay"/>.</summary>
+    public bool SendsOurNotes(TlpLevel tlp) => NotesStay(tlp) is null;
+
+    /// <summary>
+    /// Why our notes (<see cref="NotesTlp"/>) stay out of a draft whose material is at <paramref name="tlp"/>: they're above
+    /// <c>Ai:MaxTlp</c>, or above the ceiling of the provider that would answer that material. Notes never move a draft to
+    /// another provider: a GREEN article goes to the preferred provider without them, not to another one with them. Null
+    /// when they go.
+    /// </summary>
+    public string? NotesStay(TlpLevel tlp) =>
+        Tlp.Above(NotesTlp, MaxTlp) ? $"above the {TlpMarkings.Bare(MaxTlp)} limit"
+        : RouteFor(tlp) is { } route && Tlp.Above(NotesTlp, route.Ceiling) ? $"above what {route.Name} is sent ({TlpMarkings.Bare(route.Ceiling)})"
+        : null;
 }
 
 /// <summary>The article's text from "Fetch the article", with where it came from ("fetched by TIDE: the page's article
@@ -32,10 +52,12 @@ public sealed record FetchedText(string? Text, string? Origin, string? Problem =
 public sealed record OtherSource(string Url, string Name, string? Text, string? Origin);
 
 /// <summary>A draft's checked suggestions, the stored draft they're counted against, what it was based on, the model that
-/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.</summary>
+/// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
 public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string BasedOn, string Model = "", IReadOnlyList<string>? SourceNames = null)
 {
     public IReadOnlyList<string> SourceNames { get; init; } = SourceNames ?? [];
+    public string? SentTo { get; init; }
 }
 
 /// <summary>
@@ -48,8 +70,7 @@ public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string B
 public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOutboundHttp http,
     IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake)
 {
-    // Our notes on what we run are internal context: AMBER, whatever the article's marking.
-    private const TlpLevel NotesTlp = TlpLevel.Amber;
+    private const TlpLevel NotesTlp = AssistStatus.NotesTlp;
 
     public async Task<AssistStatus> StatusAsync(Guid articleId, TlpLevel articleTlp, CancellationToken ct = default)
     {
@@ -186,7 +207,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     private static DraftResult Result(Recorded<Suggestions> r, DraftInput input) =>
-        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList());
+        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo };
 
     /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, int count = 1, CancellationToken ct = default)
@@ -208,8 +229,8 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
             : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
-        return new(pipeline.ProviderReady, pipeline.Provider, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            Tlp.Within(NotesTlp, o.MaxTlp), blocked);
+        return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
+            blocked);
     }
 
     // The article's TLP, raised to its own feed's default.
@@ -273,7 +294,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         var cves = cveIds.Count == 0 ? [] : await db.CveRecords.AsNoTracking().Where(c => cveIds.Contains(c.CveId)).ToListAsync(ct);
 
         var products = new List<OurProduct>();
-        if (status.SendsOurNotes)
+        if (status.SendsOurNotes(status.InputTlp))
         {
             var ours = await stack.ForArticleAsync(articleId, ct);
             products = ours.Tagged.Concat(ours.Suggested).DistinctBy(p => p.Id).Select(p => new OurProduct(p.Name, p.Versions, p.Notes)).ToList();
@@ -344,7 +365,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (excerpt is not null) parts.Add("feed summary");
         if (cves.Count > 0) parts.Add(string.Join(", ", cves.Select(c => c.CveId)));
         if (products.Count > 0) parts.Add("our notes on " + string.Join(", ", products.Select(p => p.Name)));
-        else if (!status.SendsOurNotes) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, above the limit)");
+        else if (status.NotesStay(status.InputTlp) is { } why) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, {why})");
         var line = parts.Count == 0 ? "the title only" : string.Join(" · ", parts);
         return Content.Words.Ellipsis(line, AiDraft.MaxBasedOn);
     }

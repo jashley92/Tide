@@ -542,12 +542,16 @@ public class DraftPromptTests
 public class AiOptionsTests
 {
     [Fact]
-    public void Configured_NeedsAzureAnHttpsEndpointADeploymentAndAKey()
+    public void AzureConfigured_NeedsAProviderAnHttpsEndpointADeploymentAndAKey()
     {
-        new AiOptions().Configured.Should().BeFalse();
-        new AiOptions { Provider = "azureopenai", Endpoint = "https://x.openai.azure.com", Deployment = "gpt-5-mini", ApiKey = "k" }.Configured.Should().BeTrue();
-        new AiOptions { Provider = "AzureOpenAI", Endpoint = "http://x.openai.azure.com", Deployment = "d", ApiKey = "k" }.Configured.Should().BeFalse();
-        new AiOptions { Provider = "AzureOpenAI", Endpoint = "https://x", Deployment = "d", ApiKey = " " }.Configured.Should().BeFalse();
+        new AiOptions().AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "azureopenai", Endpoint = "https://x.openai.azure.com", Deployment = "gpt-5-mini", ApiKey = "k" }.AzureConfigured.Should().BeTrue();
+        new AiOptions { Provider = "AzureOpenAI", Endpoint = "http://x.openai.azure.com", Deployment = "d", ApiKey = "k" }.AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "AzureOpenAI", Endpoint = "https://x", Deployment = "d", ApiKey = " " }.AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "Local", Providers = { Azure = { Endpoint = "https://x", Deployment = "d", ApiKey = "k" } } }.AzureConfigured
+            .Should().BeTrue("Azure answers too when another provider is preferred");
+        new AiOptions { Providers = { Azure = { Endpoint = "https://x", Deployment = "d", ApiKey = "k" } } }.AzureConfigured
+            .Should().BeFalse("nothing is called with Ai:Provider blank");
         new AiOptions().MaxTlp.Should().Be(TlpLevel.Green);
     }
 

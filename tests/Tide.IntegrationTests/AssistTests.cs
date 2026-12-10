@@ -126,7 +126,7 @@ public class AssistServiceTests : IDisposable
         draft.Suggestions.Tags.Should().Equal(new SuggestedTag(edge, "Edge devices"));
         draft.Suggestions.Indicators.Single().InSource.Should().BeTrue();
         draft.Suggestions.DroppedTechniques.Should().Be(1);
-        draft.BasedOn.Should().Be("article text, 34 chars (pasted) · feed summary · not our notes (TLP:AMBER, above the limit)");
+        draft.BasedOn.Should().Be("article text, 34 chars (pasted) · feed summary · not our notes (TLP:AMBER, above the GREEN limit)");
         draft.Model.Should().Be("fake-model");
         var asked = _db.Ai.Asked.Single();
         asked.Input.Should().Contain("Pasted text naming").And.Contain("Two Ivanti flaws are being chained.").And.Contain("SCORECARD TAGS: Edge devices");

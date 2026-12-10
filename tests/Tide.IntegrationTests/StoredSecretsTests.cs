@@ -84,6 +84,9 @@ public sealed class StoredSecretsTests : IDisposable
 
         await sp.CreateScope().ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Ai:ApiKey", "ai-key-456");
         (ai.CurrentValue.ApiKey, ai.CurrentValue.MaxTlp).Should().Be(("ai-key-456", TlpLevel.AmberStrict), "the saved key's overlay keeps the clamp");
+
+        await sp.CreateScope().ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Ai:Providers:Local:ApiKey", "local-key-7");
+        (ai.CurrentValue.AzureApiKey, ai.CurrentValue.Providers.Local.ApiKey).Should().Be(("ai-key-456", "local-key-7"), "both AI keys are filled in");
     }
 
     [Fact]

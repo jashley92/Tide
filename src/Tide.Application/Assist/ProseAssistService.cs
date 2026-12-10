@@ -17,9 +17,13 @@ namespace Tide.Application.Assist;
 /// <summary>
 /// A checked draft: its text, the numbers it states that the material didn't (each flagged), the highest TLP of what it
 /// was drafted from (a title slide line takes it), what it was based on, the model that answered (empty for a pasted
-/// answer), and the stored draft its decision is counted against.
+/// answer), and the stored draft its decision is counted against. <see cref="SentTo"/> says where it went; null for a
+/// pasted answer.
 /// </summary>
-public sealed record ProseDraft(Guid DraftId, string Text, IReadOnlyList<string> UnknownNumbers, TlpLevel InputTlp, string BasedOn, string Model = "");
+public sealed record ProseDraft(Guid DraftId, string Text, IReadOnlyList<string> UnknownNumbers, TlpLevel InputTlp, string BasedOn, string Model = "")
+{
+    public string? SentTo { get; init; }
+}
 
 /// <summary>
 /// AI help with the two other pieces of prose written on a schedule (ADR 0004): a report section's assessment and a
@@ -213,7 +217,8 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
 
     // --- answering and storing --------------------------------------------------------------------------------------
 
-    private static ProseDraft Draft(Recorded<CheckedProse> r) => new(r.DraftId, r.Value.Text, r.Value.UnknownNumbers, r.InputTlp, r.BasedOn, r.Model);
+    private static ProseDraft Draft(Recorded<CheckedProse> r) =>
+        new(r.DraftId, r.Value.Text, r.Value.UnknownNumbers, r.InputTlp, r.BasedOn, r.Model) { SentTo = r.SentTo };
 
     private static string Articles(int n) => n == 1 ? "1 article's title and bottom line" : $"{n} articles' titles and bottom lines";
 
