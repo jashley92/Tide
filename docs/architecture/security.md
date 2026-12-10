@@ -397,6 +397,13 @@ ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md) records t
   for it, the host is checked before the post instead. A refused post reports
   `Refused: <host> is <kind of address>, which webhooks aren't sent to.`, with nothing about the connection.
 - Actions raised from an article above the team edition's ceiling are never posted.
+- Each webhook has its own TLP ceiling (`Webhook.MaxTlp`): GREEN for a new one, no higher than the team edition's,
+  never RED. An event above it is posted redacted (no title, priority or subject; `redacted: true`) or not at all, as
+  the webhook is set. A webhook made before per-webhook ceilings carried the team edition's ceiling over on upgrade and
+  is marked for review on the page.
+- Microsoft Teams and Slack receivers don't check the signature (it's still sent). Their address is the credential:
+  anyone holding it can post to the channel. The docs advise keeping it secret and relying on the channel's own access
+  controls; the same ceiling and redaction apply to those formats, and their links carry no content.
 
 ## HTTP protections
 
@@ -573,15 +580,21 @@ one client, `IOutboundHttp` (`src/Tide.Infrastructure/Notifications/OutboundHttp
 
 Email goes to the configured SMTP relay only (`SmtpClientFactory`, backed off by `OutboundCircuit`). Webhooks use their
 own client with the same address check on each connection, but with their own private-network setting,
-`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `Ai:Endpoint` with its own client, through
-`Intake:Proxy` when set, but not through `AddressPolicy`.
+`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `https` resource with its own client, through
+`Intake:Proxy` when set, but not through `AddressPolicy`. The local model (`LocalModelAssistant`) is reached direct, never
+through a proxy, with redirects off, and every connection goes through `AddressGuard.ConnectAsync` with one exception for
+the configured host: loopback only when `Ai:Providers:Local:BaseUrl` names this machine, and a private address only for a
+host in `Ai:Providers:Local:InternalHosts`. Link-local and cloud metadata addresses are refused whatever is listed, and
+plain `http` is accepted only for such a host.
 
 ## AI data handling
 
 AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)).
 
-- **Off by default.** With `Ai:Provider` blank nothing is ever sent. The one provider today is Azure OpenAI
-  (`AzureOpenAiAssistant`): one request with a strict JSON schema, no tools, `store: false`.
+- **Off by default.** With `Ai:Provider` blank nothing is ever sent. Two providers: Azure OpenAI
+  (`AzureOpenAiAssistant`: one Responses request with a strict JSON schema, no tools, `store: false`), and an
+  OpenAI-compatible server of our own (`LocalModelAssistant`: one Chat Completions request with a strict JSON schema
+  and no tools, and no web search).
 - **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. `AssistService.Status` takes the highest of the
   article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the ceiling nothing is sent and the
   editor says why (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway.
@@ -611,6 +624,11 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
   cross-checks indicators against the deterministic extractor, reduces Markdown links to text, and verifies cited
   quotes. The analyst accepts or rejects each suggestion.
+- **A ceiling per provider.** Each provider is sent at most the lower of `Ai:MaxTlp` and its own `MaxTlp`, and
+  AMBER+STRICT only when it's on our network (`AiOptions.Ceiling`): Azure never is, and a local model is only when the
+  administrator says so and its host is this machine or listed in `InternalHosts`. A provider's ceiling never raises
+  `Ai:MaxTlp`. `SuggestionPipeline.AskAsync` sends a draft only to a provider whose ceiling takes it, and to none
+  otherwise; the editor says which ("Sent to gpu01 (on our network) at AMBER").
 - **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`; the
   source text isn't kept. Drafting is analysts only (`WriteArticles`).
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the
@@ -714,6 +732,7 @@ flowchart LR
 | `Email:SmtpPassword` | The mail relay account's password | `Tide.Secrets.SmtpPassword.v1` |
 | `Cve:NvdApiKey` | The NVD API key, for CVE enrichment | `Tide.Secrets.NvdApiKey.v1` |
 | `Ai:ApiKey` | The Azure OpenAI key, for drafting help | `Tide.Secrets.AiApiKey.v1` |
+| `Ai:Providers:Local:ApiKey` | The local model server's key, if it needs one | `Tide.Secrets.LocalAiApiKey.v1` |
 <!-- stored-secrets:end -->
 
 ## Release integrity and authenticity
@@ -768,13 +787,13 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Permissions and roles | `src/Tide.Application/Security/Security.cs` (`RoleDefinitions`, `Policies`), `Capabilities.cs`, `AppClaimTypes.cs`, `StoredRoles.cs` | `CapabilitiesTests.cs`, `ViewerVisitorRoleTests.cs` |
 | Visitor window | `src/Tide.Application/Briefs/MeetingsInProgress.cs` (`MeetingAccess`), `src/Tide.Web/Services/LiveMeetings.cs` | `ViewerVisitorRoleTests.cs`, `ViewerVisitorAppTests.cs` |
 | API tokens | `src/Tide.Application/Api/ApiTokens.cs`, `src/Tide.Web/Security/ApiTokenAuthentication.cs`, `src/Tide.Web/Api/ApiEndpoints.cs` | `ApiTests.cs` (`AToken_IsStoredOnlyAsAHash_AndStopsWhenRevokedOrExpired`, `AScopeNotHeld_IsRefused_AndABadTokenIsntSignedIn`) |
-| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`) |
+| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`); `WebhookCeilingTests.cs` (each webhook's own ceiling, in every event and format) |
 | Headers and origin | `src/Tide.Web/Security/SecurityHeadersMiddleware.cs`, `CircuitOriginMiddleware.cs`, `Program.cs` (`EmailPage`) | `Audit/SecurityAuditTests.cs` (`AForeignOrigin_GetsNoConnection`, `TheOriginRule`) |
 | Markdown | `src/Tide.Application/Content/MarkdownService.cs` | `tests/Tide.UnitTests/Audit/SecurityAuditTests.cs` (`AnUnsafeLinkScheme_HoweverItIsSpelled_IsNeutralised`, `AProtocolRelativeLink_IsNotALinkToAnotherHost`) |
 | Email | `src/Tide.Application/Distribution/EmailComposer.cs`, `BriefRenderer.cs`, `EmailTemplates.cs` | `tests/Tide.UnitTests/BriefRendererTests.cs` (`Email_EscapesWhatAnalystsTyped`), `EmailTemplateTests.cs` |
 | Files | `src/Tide.Application/Files/FileRisk.cs`, `ImageSniffer.cs`, `ScreenshotService.cs`, `src/Tide.Web/Security/FileDownloads.cs` | `ActionFilesTests.cs` (`ThePlainFile_IsAnAttachment_NeverSniffed_AndSandboxed`, `ARiskyFile_DownloadsInAZip_ThatOpensWithThePasswordInfected`), `Audit/SecurityAuditTests.cs` (`AReader_SeesNoScreenshotThatWasNeverPublished_ByAnyRoute`) |
 | Outbound | `src/Tide.Infrastructure/Notifications/AddressPolicy.cs`, `AddressGuard.cs`, `OutboundHttp.cs`, `OutboundCircuit.cs`, `src/Tide.Web/Api/WebhookServices.cs` (`HttpWebhookPoster`) | `OutboundHttpTests.cs` (`Get_ALoopbackAddress_IsRefusedByDefault_BeforeAnyRequest`, `Get_ARedirectToARefusedAddress_IsNotFollowed`), `Audit/InfraAuditTests.cs` (`WebhookAddressGuardTests`) |
-| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
+| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`, `LocalModelAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
 | Download records and zip first | `src/Tide.Web/Api/ExportEndpoints.cs` (`Recorded`, `AsExport`, `AuditedWhen`), `src/Tide.Application/History/DownloadAudit.cs`, `src/Tide.Web/Program.cs` (`/files/{id}/download`) | `AccessAuditTests.cs` (`DownloadAuditTests`) |
 | Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/Settings/StoredSecrets.cs`, `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
 | Release signing, the SBOM and provenance | `.github/workflows/release.yml` (SBOM, Sign the bundle and the SBOM, Build provenance), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Invoke-TideSbomCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`, `Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys`) |

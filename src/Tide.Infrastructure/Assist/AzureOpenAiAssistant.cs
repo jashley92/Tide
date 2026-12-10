@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tide.Application.Assist;
 using Tide.Application.Intake;
+using Tide.Domain.Enums;
 using Tide.Infrastructure.Notifications;
 
 namespace Tide.Infrastructure.Assist;
@@ -56,8 +57,12 @@ public sealed class AzureOpenAiAssistant : IThreatIntelAssistant, IDisposable
     }
 
     public string Provider => AiOptions.AzureOpenAI;
-    public string Model => _options.CurrentValue.Deployment.Trim();
-    public bool Configured => _options.CurrentValue.Configured;
+    public string Model => _options.CurrentValue.AzureDeployment;
+    public bool Configured => _options.CurrentValue.AzureConfigured;
+    public bool SearchesWeb => true;
+    public string Name => AiOptions.AzureName;
+    public bool OnOurNetwork => false;
+    public TlpLevel? MaxTlp => _options.CurrentValue.Providers.Azure.MaxTlp;
 
     public async Task<AssistAnswer> AnswerAsync(AssistRequest request, CancellationToken ct = default)
     {
@@ -120,14 +125,14 @@ public sealed class AzureOpenAiAssistant : IThreatIntelAssistant, IDisposable
     private async Task<(JsonDocument?, string?)> SendAsync(JsonObject body, CancellationToken ct)
     {
         var o = _options.CurrentValue;
-        if (!o.Configured) return (null, "No AI provider is set up.");
+        if (!o.AzureConfigured) return (null, "No AI provider is set up.");
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 15, 300)));
-        using var request = new HttpRequestMessage(HttpMethod.Post, o.Endpoint.Trim().TrimEnd('/') + "/openai/v1/responses")
+        using var request = new HttpRequestMessage(HttpMethod.Post, o.AzureEndpoint.TrimEnd('/') + "/openai/v1/responses")
         {
             Content = JsonContent.Create(body),
         };
-        request.Headers.Add("api-key", o.ApiKey.Trim());
+        request.Headers.Add("api-key", o.AzureApiKey);
         try
         {
             using var response = await _client.SendAsync(request, timeout.Token);
@@ -136,8 +141,8 @@ public sealed class AzureOpenAiAssistant : IThreatIntelAssistant, IDisposable
                 _log.LogWarning("Azure OpenAI answered HTTP {Status}.", (int)response.StatusCode);
                 return (null, response.StatusCode switch
                 {
-                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "The AI provider refused the key (Ai:ApiKey).",
-                    HttpStatusCode.NotFound => "The AI provider has no deployment by that name (Ai:Deployment).",
+                    HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => "The AI provider refused the key (Ai:Providers:Azure:ApiKey).",
+                    HttpStatusCode.NotFound => "The AI provider has no deployment by that name (Ai:Providers:Azure:Deployment).",
                     HttpStatusCode.TooManyRequests => "The AI provider is busy (rate limited). Try again in a minute.",
                     HttpStatusCode.BadRequest => "The AI provider refused the request. The content may have been filtered, or the model may not support this.",
                     _ => $"The AI provider answered HTTP {(int)response.StatusCode}.",

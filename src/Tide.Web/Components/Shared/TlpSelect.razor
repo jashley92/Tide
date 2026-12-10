@@ -1,9 +1,10 @@
 @* A TLP picker. Floor (the article's own marking) leaves out the levels below it, since a part never counts lower; a
    value stored below the floor shows as the floor, which is what it counts as. The options are keyed so the
    browser keeps the chosen one selected when the floor moves and options come and go. With an Id, a visible label's
-   for= names it, so it carries no aria-label of its own (which would replace that label's text as its name). *@
+   for= names it, so it carries no aria-label of its own (which would replace that label's text as its name). Ceiling,
+   when set, leaves out the levels above it; a value above it shows as the ceiling. *@
 <select id="@Id" class="form-select form-select-sm @Class" aria-label="@(Id is null ? Label : null)" title="@Label" aria-describedby="@DescribedBy" value="@Shown" @onchange="Changed" disabled="@Disabled">
-    @foreach (var level in Ui.TlpLevels.Where(l => Floor is not { } f || l.AtLeast(f)))
+    @foreach (var level in Ui.TlpLevels.Where(l => (Floor is not { } f || l.AtLeast(f)) && (Ceiling is not { } c || l.Within(c))))
     {
         <option @key="level" value="@level">@Tlp.Label(level)</option>
     }
@@ -13,6 +14,7 @@
     [Parameter] public TlpLevel Value { get; set; }
     [Parameter] public EventCallback<TlpLevel> ValueChanged { get; set; }
     [Parameter] public TlpLevel? Floor { get; set; }
+    [Parameter] public TlpLevel? Ceiling { get; set; }
     [Parameter] public string Label { get; set; } = "TLP";
     [Parameter] public string? Class { get; set; }
     [Parameter] public bool Disabled { get; set; }
@@ -24,7 +26,7 @@
     /// <summary>The id of the help text under it, if any.</summary>
     [Parameter] public string? DescribedBy { get; set; }
 
-    private TlpLevel Shown => Floor is { } f && Value.Below(f) ? f : Value;
+    private TlpLevel Shown => Floor is { } f && Value.Below(f) ? f : Ceiling is { } c && Value.Above(c) ? c : Value;
 
     private async Task Changed(ChangeEventArgs e)
     {

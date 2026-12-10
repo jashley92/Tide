@@ -574,8 +574,11 @@ public class FlashTests : IDisposable
 
         await _db.Webhooks(new ShiftedClock(TimeSpan.FromMinutes(1))).DeliverDueAsync();
 
-        var data = System.Text.Json.JsonDocument.Parse(_db.Posts.Posted.Single().Body).RootElement.GetProperty("data");
+        var body = System.Text.Json.JsonDocument.Parse(_db.Posts.Posted.Single().Body).RootElement;
+        var data = body.GetProperty("data");
         data.GetProperty("flash").GetBoolean().Should().BeTrue();
         data.GetProperty("articleId").GetGuid().Should().Be(id);
+        data.GetProperty("url").GetString().Should().EndWith($"/articles/{id}", "a flash links to its article, as its email does");
+        body.GetProperty("summary").GetString().Should().StartWith("A flash in the security team edition was sent on ");
     }
 }

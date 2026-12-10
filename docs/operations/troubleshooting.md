@@ -371,7 +371,8 @@ about 15 seconds of the minute's end (or as TIDE stops).
 - **Where to look:** errors like "couldn't be found (DNS)" or "couldn't be reached (ConnectionError)" on every source;
   Setting sources for `Intake:Proxy`.
 - **Fix:** set `Intake:Proxy` (`http://proxy.example.org:8080`) and recycle. Allow the app pool's account through the
-  proxy. The same proxy serves the CVE services, MITRE, the update check and Azure OpenAI.
+  proxy. The same proxy serves the CVE services, MITRE, the update check and Azure OpenAI (not a local model, which is
+  reached direct).
 
 ### "… is a private address, which TIDE doesn't fetch from"
 
@@ -437,14 +438,31 @@ about 15 seconds of the minute's end (or as TIDE stops).
     "[TLP-AMBER]" written that way is. Text marked TLP:RED says "and TLP:RED is never sent to a model" instead.
   - Diagnostics says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." RED is never sent to a model; set
     `Ai:MaxTlp` to `AmberStrict` or lower to clear it.
-  - "No AI provider is set up." `Ai:Provider`, an `https` `Ai:Endpoint`, `Ai:Deployment` and `Ai__ApiKey` are all
-    needed (`AiOptions.Configured`).
-  - "refused the key (Ai:ApiKey)" (401, 403), "no deployment by that name (Ai:Deployment)" (404), "busy (rate
+  - "No AI provider is set up." `Ai:Provider`, and for Azure an `https` `Ai:Providers:Azure:Endpoint`, a deployment
+    and a key (`AiOptions.AzureConfigured`); for a local model a base address and a model that pass the address rule
+    (`AiOptions.LocalConfigured`; **Diagnostics** names what's wrong with one that's set).
+  - "The local model didn't answer; copy a prompt instead." The server took longer than `Ai:TimeoutSeconds` (a model
+    that's loading, or one too large for the host), or "couldn't be reached": check it's running, and its
+    firewall. "Refused: {host} is a private address": list the host in `Ai:Providers:Local:InternalHosts`.
+  - "refused the key (Ai:Providers:Azure:ApiKey)" (401, 403), "no deployment by that name (Ai:Providers:Azure:Deployment)" (404), "busy (rate
     limited)" (429), "refused the request… filtered, or the model may not support this" (400: the deployment must
     support structured outputs), "didn't answer within N seconds", "couldn't be reached".
   - "Articles from {source} aren't fetched": the source's article fetch is Never. Paste the text.
   - Web grounding didn't help: it runs only with `Ai:WebGrounding`, a source marked Open, and a TLP:CLEAR article.
-- **Where to look:** the editor's message; the log's "Azure OpenAI answered HTTP {Status}" or "couldn't be reached".
+- **Where to look:** the editor's message; the log's "Azure OpenAI answered HTTP {Status}", "The local model answered
+  HTTP {Status}" or "couldn't be reached".
+
+### The local model host is unreachable
+
+- **Symptom:** Diagnostics shows *Local model host* as a Problem, "unreachable: … (3 checks in a row)", and drafts say
+  "The local model didn't answer; copy a prompt instead." or "couldn't be reached".
+- **Cause:** the server isn't running (an app that stopped when its user signed out), it's still loading a model, its
+  firewall doesn't let the TIDE server in, it listens on loopback only (Ollama without `OLLAMA_HOST`), or the address
+  rule refuses it ("is a private address": the host isn't in `Ai:Providers:Local:InternalHosts`).
+- **Where to look:** the line's reason; from the TIDE server, `Invoke-RestMethod <BaseUrl>/models`; the server's own log.
+- **Fix:** run it as a service ([integrations.md](integrations.md#running-a-local-model-host)), open its port to the
+  TIDE server, list the host. The line turns Ok at the next check (5 minutes) or the next draft it answers. *Attention*,
+  "doesn't list the model": pull the model on the host, or correct `Ai:Providers:Local:Model`.
 
 ## Metrics drop folder: files aren't imported
 

@@ -21,6 +21,7 @@ Before changing a rule, read [reference/business-rules.md](../reference/business
 - [Add a hunt query dialect](#add-a-hunt-query-dialect)
 - [Add an indicator kind](#add-an-indicator-kind)
 - [Add an AI feature](#add-an-ai-feature)
+- [Add an AI provider](#add-an-ai-provider)
 - [Make a page live (a ChangeFeed topic)](#make-a-page-live)
 - [Add a user preference](#add-a-user-preference)
 - [Add an ADR](#add-an-adr)
@@ -365,12 +366,16 @@ Webhooks are posted by `WebhookService.DeliverDueAsync` (`src/Tide.Application/A
    hook's watermark (`SentUpToUtc`) and no later than `upTo` (now less `SettleDelay`, 30 seconds, so an uncommitted
    save isn't passed) to `due`, each with a stable id (`"{event}:{row id}"`) so a receiver can drop a repeat. A daily
    event follows the overdue pattern (`OverdueSentFor`) instead.
-3. **Hold it to the team edition's ceiling.** Leave out anything raised from an article above it, and mark what's
-   posted with its article's TLP, as `Action(a)` does. A receiver is treated as at least as wide as the team edition.
-4. **The payload** is a small record built by a static method beside `Action` and `Sent`. Don't post more than the
-   receiver needs.
+3. **Hold it to the ceilings.** Leave out anything raised from an article above the team edition's ceiling (or, for
+   a hook set to skip, above the hook's: `Chosen` does both for actions, and applies the hook's team filter), and mark
+   what's posted with its article's TLP. Above the hook's own ceiling, build the redacted notice, as `Action` and
+   `Sent` do: which team, which number, the link and the marking, never a title or subject.
+4. **The payload** is a `Notice` built beside `Action` and `Sent`: the JSON `data`, the one-line `summary`, the link
+   and the marking. `WebhookBodies` turns it into TIDE's JSON, a Teams card or Slack blocks, so a new event needs
+   nothing per format. Don't post more than the receiver needs, and keep content out of the link.
 5. **Tests** in `ApiTests.cs` with `FakeWebhookPoster`: posted once, not before it settles, left out above the
-   ceiling, retried after a failure. Make it a provider theory if it orders or compares dates.
+   ceiling, retried after a failure. Make it a provider theory if it orders or compares dates. Add the event to
+   `WebhookCeilingTests.All`, so the leak table covers it at every ceiling and in every format.
 6. **Docs:** [API.md](../API.md#webhooks).
 
 Existing hooks don't start receiving a new event: an administrator adds it.
@@ -431,6 +436,26 @@ through `SuggestionPipeline` ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ce
    copied or recorded; a pasted answer is checked the same way; and the permission check.
    `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if the feature calls the provider itself.
    Add the rule to [business-rules.md](../reference/business-rules.md) and amend ADR 0004's list of uses.
+
+## Add an AI provider
+
+Example: `LocalModelAssistant` (an OpenAI-compatible server, epic 17). A provider is one implementation of
+`IThreatIntelAssistant`; the pipeline does everything else.
+
+1. **Its settings** under `Ai:Providers:<Name>` (a class on `AiProviderSettings`), with a `Configured` rule on
+   `AiOptions` that's false while `Ai:Provider` is blank. A key is a secret: a `StoredSecretDefinition` and the AI
+   overlay in `src/Tide.Application/DependencyInjection.cs`, `SettingKind.Secret` in `SettingsCatalog`.
+2. **The class** in `src/Tide.Infrastructure/Assist/`: one structured answer with the request's strict JSON schema and
+   no tools; never throw for the provider's failure (say it); no redirects, so a key can't follow one; and its own
+   `Name`, `OnOurNetwork` (false unless the administrator says so for a host that is ours) and `MaxTlp`. Reach anything
+   that isn't a public cloud API through `AddressGuard`.
+3. **Register it as the interface only** in `src/Tide.Infrastructure/DependencyInjection.cs`
+   (`AddSingleton<IThreatIntelAssistant, T>()`), and add its file to `ArchitectureTests.MayNameTheProvider`.
+4. **Tests:** a case in `ProviderContractTests.Cases` (a fake endpoint answering with the provider's own wire format):
+   `EveryProvider_HasAContractCase` fails until there is one. Its own failures and request shape in a test class of its own.
+5. **Docs:** [configuration.md](../operations/configuration.md#ai-drafting),
+   [integrations.md](../operations/integrations.md), [security.md](../architecture/security.md#ai-data-handling) and
+   ADR 0004.
 
 ## Make a page live
 

@@ -684,14 +684,27 @@ webhook's last successful run. Nothing in the services changed for them, and a f
 
 In **Administration › API access › Webhooks** (administrators only):
 
-1. **Add a webhook.** Give an `https` address (at most 2,000 characters) and choose one or more events. TIDE shows the
-   **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with the server's
-   data protection keys (`DataProtection:KeyPath`) and can't show it again.
-2. **Send a test.** Posts a `ping` event now and shows the status the address answered.
-3. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
+1. **Add a webhook.** Give an `https` address (at most 2,000 characters) and choose one or more events, then:
+   - **Carries up to**: the highest TLP whose content it carries. GREEN by default; never above the team edition's
+     ceiling, and never RED. See [TLP](#tlp) below.
+   - **Above that**: post the event without its title or subject (the default), or post nothing.
+   - **Format**: TIDE's JSON (for a SOAR or a ticket queue), Microsoft Teams, or Slack. See
+     [Teams and Slack](#teams-and-slack).
+   - **Actions for**: the owning teams whose actions it's sent (at most 30). With none chosen it gets every team's.
+     A `brief.sent` isn't any one team's, so it isn't filtered. A team a webhook is filtered to is retired, not deleted,
+     when an administrator removes it, and the page lists it as "(retired)" so it can be unticked; a filter that names
+     a team gone some other way shows it as "a removed team" to untick. Neither is dropped unseen, which would widen
+     the filter to every team.
+
+   TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
+   the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
+2. **Change** fills the form with the webhook's ceiling, format and teams; **Save the webhook** saves them. The address
+   and events can't be changed: add another webhook instead.
+3. **Send a test.** Posts a `ping` event now, in the webhook's format, and shows the status the address answered.
+4. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
    in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
    nothing, so what it hasn't sent yet is still sent.
-4. **Remove** deletes it.
+5. **Remove** deletes it.
 
 If another administrator removed a webhook after the page listed it, any of these says so in a message and the list
 is read again; a token or secret still on show stays.
@@ -712,20 +725,44 @@ still open, if it takes `action.overdue`.
 | `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
-**TLP.** A webhook is held to the team edition's ceiling: its receiver (a SOAR, a ticket queue) is at least as wide as
-that edition's list. An action raised from an article above the ceiling is never posted, raised or overdue. Each
-action posted carries `marking`, its article's TLP, or null when it has no article. A brief's `marking` is the send's
-own marking.
+### TLP
+
+No receiver gets more than the team edition's readers: an action raised from an article above the team edition's
+ceiling is never posted, raised or overdue. Each webhook then has **its own ceiling**, as its receiver (a Teams
+channel, a partner's ticket queue, a cloud SOAR) may be wider than that edition's list. It's GREEN for a new webhook,
+can be set no higher than the team edition's ceiling, and can never be RED. Should the team edition's ceiling be
+lowered below a webhook's, the webhook is held to the team edition's (the page shows the lower one).
+
+An event above the webhook's ceiling is posted **without its content**, or not at all, as the webhook is set:
+
+| Event | Above the ceiling, the post carries | Left out |
+|---|---|---|
+| `action.raised`, `action.overdue` | `number`, `label`, `status`, `team`, `dueDate`, `url`, `marking`, `redacted: true` | `title`, `priority` |
+| `brief.sent` | `briefDate`, `edition`, `marking`, `sentAtUtc`, `url`, `flash`, `articleId`, `redacted: true` | `subject` |
+
+Its `summary` says which team, which number and where to look: `A-123 raised for Network, marked AMBER: open TIDE`.
+A webhook set to post nothing above its ceiling passes such an event as if it were sent; it isn't posted later.
+
+Each action posted carries `marking`, its article's TLP, or null when it has no article (an unmarked action is never
+above a ceiling). A brief's `marking` is the send's own marking.
+
+**On upgrade** (the `WebhookCeiling` migration), a webhook made before webhooks had their own ceiling is given the
+team edition's ceiling at that moment (the saved one, or AMBER+STRICT), and posts as before. The one exception: where
+the team edition's ceiling is RED, the webhook gets AMBER+STRICT (a webhook never carries RED), so an action raised from
+a RED article, posted whole before, is now posted redacted. The page marks it
+"Ceiling carried over from the team edition: review" until an administrator saves it with **Change**.
 
 ### Payloads
 
-Every body has the same envelope. `sentAtUtc` is when this post was made; a repeat has a later one.
+A webhook in TIDE's JSON format posts the same envelope for every event. `sentAtUtc` is when this post was made; a
+repeat has a later one. `summary` is the event in one line, as a Teams or Slack post shows it.
 
 ```json
 {
   "id": "action.raised:0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
   "event": "action.raised",
   "sentAtUtc": "2026-11-05T09:41:30.2219876+00:00",
+  "summary": "A-21 raised for Cyber Defense: Sweep DNS logs for the loader's domains",
   "data": {
     "number": 21,
     "label": "A-21",
@@ -735,35 +772,76 @@ Every body has the same envelope. `sentAtUtc` is when this post was made; a repe
     "team": "Cyber Defense",
     "dueDate": "2026-11-07",
     "url": "https://tide.example.org/actions/21",
-    "marking": "TLP:GREEN"
+    "marking": "TLP:GREEN",
+    "redacted": false
   }
 }
 ```
 
 `action.overdue` has the same `data`. `url` is built from `App:BaseUrl`; with that setting blank it's a bare path
-(`/actions/21`). `team` and `dueDate` can be null.
+(`/actions/21`). `team` and `dueDate` can be null. Above the webhook's ceiling, `data` is the redacted one in
+[TLP](#tlp):
+
+```json
+{
+  "id": "action.raised:0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+  "event": "action.raised",
+  "sentAtUtc": "2026-11-05T09:41:30.2219876+00:00",
+  "summary": "A-21 raised for Cyber Defense, marked AMBER: open TIDE",
+  "data": {
+    "number": 21,
+    "label": "A-21",
+    "status": "Open",
+    "team": "Cyber Defense",
+    "dueDate": "2026-11-07",
+    "url": "https://tide.example.org/actions/21",
+    "marking": "TLP:AMBER",
+    "redacted": true
+  }
+}
+```
 
 ```json
 {
   "id": "brief.sent:9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
   "event": "brief.sent",
   "sentAtUtc": "2026-11-05T11:05:12.0084512+00:00",
+  "summary": "The security team edition of the 2026-11-05 brief was sent: TIDE brief, Thursday 5 November 2026",
   "data": {
     "briefDate": "2026-11-05",
     "edition": "Team",
     "subject": "TIDE brief, Thursday 5 November 2026",
     "marking": "TLP:AMBER",
     "sentAtUtc": "2026-11-05T11:04:31.5531004+00:00",
+    "url": "https://tide.example.org/briefs/2026-11-05",
     "flash": false,
-    "articleId": null
+    "articleId": null,
+    "redacted": false
   }
 }
 ```
 
 `edition` is `Team` or `Public` (the company-wide edition). `data.sentAtUtc` is when the send began. A flash (one
 article sent out of cycle, ADR 0032) is a `brief.sent` too, with `flash` true and `articleId` the article's id (a GUID);
-its `briefDate` is the day it was flashed and its `subject` names the article. For a brief, `flash` is false and
-`articleId` null.
+its `briefDate` is the day it was flashed, its `subject` names the article, its `url` is the article's
+(`/articles/<id>`), and its `summary` reads `A flash in the security team edition was sent on 2026-11-05: ...`. For a
+brief, `flash` is false and `articleId` null. A `ping` carries `summary` and `data: { "message": "A test from TIDE." }`.
+
+### Teams and Slack
+
+A webhook can post in a channel's own format instead, so a Teams or Slack channel shows "brief sent" and "action raised
+for your team" without a flow to transform TIDE's JSON. Each post is the `summary` line, the marking under it (when
+there is one) and an **Open in TIDE** button. The same ceiling and redaction apply, and the button's link names only
+the record (`/actions/21`, `/briefs/2026-11-05`, a flash's `/articles/<id>`), never its content.
+
+| Format | Receiver | Body |
+|---|---|---|
+| Microsoft Teams | A Teams Workflows flow started by "When a Teams webhook request is received", posting a card to a channel | `{ "type": "message", "attachments": [ { "contentType": "application/vnd.microsoft.card.adaptive", "content": <an Adaptive Card 1.4> } ] }` |
+| Slack | A Slack app's incoming webhook | `{ "text": <the summary>, "blocks": [ section, context (the marking), actions (the button) ] }`, with `&`, `<` and `>` escaped as Slack asks |
+
+Teams and Slack don't check TIDE's signature (it's still sent, with the other headers). Treat the address as a secret,
+since anyone holding it can post to the channel, and use the channel's own controls on who can read it. Those posts are
+notifications about TIDE's own records, in a channel the organization runs.
 
 ### Headers and signing
 

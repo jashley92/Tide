@@ -681,6 +681,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -713,6 +716,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Offered")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("OnOurNetwork")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("PromptVersion")
@@ -3912,6 +3918,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("CeilingCarriedOver")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -3928,6 +3937,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<int>("Format")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("LastAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -3936,6 +3948,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("LastStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int>("MaxTlp")
                         .HasColumnType("INTEGER");
 
                     b.Property<long?>("ModifiedAtUtc")
@@ -3963,6 +3978,13 @@ namespace Tide.Infrastructure.Persistence.Migrations
 
                     b.Property<long>("SentUpToUtc")
                         .HasColumnType("INTEGER");
+
+                    b.Property<bool>("SkipAboveCeiling")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Teams")
+                        .HasMaxLength(1110)
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Url")
                         .IsRequired()

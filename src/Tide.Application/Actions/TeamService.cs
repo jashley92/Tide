@@ -232,9 +232,17 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     internal static (string? Name, string? Email) EscalationContact(string? name, string? email) =>
         (Articles.ArticleService.CleanOrNull(name, Team.MaxContactName), Email(email));
 
-    /// <summary>Retires (or brings back) a team. One that never owned an action, and that no card rule or stack product
-    /// names, is deleted instead (a rule's team can't be deleted from under it, and a product would quietly lose its
-    /// owner). Moves the edit version: a form opened before can't save over the retirement, and one opened on a retired
+    // Whether a webhook's team filter names the team (ids as Guid.ToString writes them, space-separated). Deleted from
+    // under it, the filter would name a team that's gone, and a hook filtered to it alone would quietly get nothing.
+    private static Task<bool> NamedByAWebhookAsync(IAppDbContext db, Guid id, CancellationToken ct)
+    {
+        var text = id.ToString();
+        return db.Webhooks.AnyAsync(w => w.Teams != null && w.Teams.Contains(text), ct);
+    }
+
+    /// <summary>Retires (or brings back) a team. One that never owned an action, and that no card rule, stack product or
+    /// webhook filter names, is deleted instead (a rule's team can't be deleted from under it, a product would quietly
+    /// lose its owner, and a webhook filtered to it would quietly get nothing). Moves the edit version: a form opened before can't save over the retirement, and one opened on a retired
     /// team can't save once it's back.</summary>
     public async Task SetRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
     {
@@ -245,7 +253,8 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         else RequireAdmin();
         // A deleted action counts: it's kept (an administrator may restore it), and its foreign key holds the team.
         if (retired && !await db.Actions.IgnoreQueryFilters([ActionItem.DeletedFilter]).AnyAsync(a => a.TeamId == id || a.HandedFromTeamId == id, ct)
-            && !await db.ActionCardRules.AnyAsync(r => r.TeamId == id, ct) && !await db.StackProducts.AnyAsync(p => p.TeamId == id, ct))
+            && !await db.ActionCardRules.AnyAsync(r => r.TeamId == id, ct) && !await db.StackProducts.AnyAsync(p => p.TeamId == id, ct)
+            && !await NamedByAWebhookAsync(db, id, ct))
             db.Teams.Remove(team);
         else team.IsRetired = retired;
         await SaveMovedAsync(db, team, ct);

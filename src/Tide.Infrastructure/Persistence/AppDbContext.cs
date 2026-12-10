@@ -347,6 +347,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.LastError).HasMaxLength(500);
             e.Property(x => x.MomentCursor).HasMaxLength(64);
             e.Property(x => x.OverdueCursor).HasMaxLength(32);
+            e.Property(x => x.Teams).HasMaxLength(Webhook.MaxTeams * 37);
         });
 
         b.Entity<AiDraft>(e =>

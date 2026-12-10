@@ -38,6 +38,14 @@ public class AiDraft : AuditableEntity
     /// <summary>The highest TLP of what was sent.</summary>
     public TlpLevel InputTlp { get; set; }
 
+    /// <summary>Whether the provider counted as on our network when it answered (the administrator's statement, honoured
+    /// only for a host that is ours); null for a pasted answer, and for drafts made before epic 17.</summary>
+    public bool? OnOurNetwork { get; set; }
+
+    /// <summary>The highest TLP the provider was allowed then (<c>AiOptions.Ceiling</c>); null for a pasted answer, and
+    /// for drafts made before epic 17.</summary>
+    public TlpLevel? Ceiling { get; set; }
+
     /// <summary>What the draft was based on, as the editor showed it ("article text, 4,120 chars (fetched by TIDE) · …").</summary>
     public string BasedOn { get; set; } = string.Empty;
 

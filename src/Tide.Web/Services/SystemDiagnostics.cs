@@ -103,7 +103,7 @@ public sealed class SystemDiagnostics(
     IConfiguration config, IWebHostEnvironment env, IDbContextFactory<AppDbContext> contexts, IAppDbContextFactory dbs, JobMonitor jobs,
     IJobLease lease, IOptionsMonitor<EmailOptions> email, OutboundCircuit circuit, CveRunLog cveLog, IRoleDirectory roles, UpdateCheckService updates,
     TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts,
-    Tide.Web.Security.SignInProtocols signIns, Tide.Web.Security.WindowsEventLogSink eventLog, IOptionsMonitor<AiOptions> ai)
+    Tide.Web.Security.SignInProtocols signIns, Tide.Web.Security.WindowsEventLogSink eventLog, IOptionsMonitor<AiOptions> ai, AiHostHealth aiHost)
 {
     public static readonly TimeSpan DatabaseTimeLimit = TimeSpan.FromSeconds(5);
 
@@ -129,7 +129,7 @@ public sealed class SystemDiagnostics(
         checks.InsertRange(1 + connectionChecks.Count, SignInChecks(signIn));
         checks.InsertRange(checks.FindIndex(c => c.Label == "Sources") + 1, JobChecks(states, leaseStatus, jobHealth));
         if (database.Reachable && await TokenCheckAsync(ct) is { } tokens) checks.Add(tokens);
-        checks.AddRange(AiChecks(ai.CurrentValue));
+        checks.AddRange(AiChecks(ai.CurrentValue, aiHost.Current));
         return new DiagnosticsReport(time.GetUtcNow(), build, database, states, mail, storage, sources, cveLog.Last, checks, connection,
             leaseStatus, jobHealth, history, signIn);
     }
@@ -374,10 +374,58 @@ public sealed class SystemDiagnostics(
         catch (Exception ex) when (ex is not OperationCanceledException) { return new SourceHealth(0, 0, []); }
     }
 
-    /// <summary>The AI limit, when the one configured isn't the one used: RED is read as AMBER+STRICT (ADR 0004).</summary>
-    internal static IEnumerable<HealthItem> AiChecks(AiOptions ai)
+    /// <summary>
+    /// The AI settings that aren't doing what they say: a limit that isn't the one used (RED is read as AMBER+STRICT, ADR
+    /// 0004), a local model that can't be used and why, and Azure settings still under the keys they've moved from; each
+    /// provider's ceiling as used; and, with <paramref name="host"/>, how the local model's server last answered.
+    /// </summary>
+    internal static IEnumerable<HealthItem> AiChecks(AiOptions ai, AiHostHealth.State? host = null)
     {
-        if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, "admin/system/server");
+        const string server = "admin/system/server";
+        if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, server);
+        if (ai.Providers.Local.Problem is { } unusable)
+            yield return new("Local model", CheckLevel.Attention, unusable + " It isn't used until that's fixed.", server);
+        else if (ai.Providers.Local.Ready && !ai.On)
+            yield return new("Local model", CheckLevel.Info, "Ai:Providers:Local is set, but Ai:Provider is blank, so no model is called.", server);
+        if (string.IsNullOrWhiteSpace(ai.Providers.Azure.Endpoint + ai.Providers.Azure.Deployment) && !string.IsNullOrWhiteSpace(ai.Endpoint + ai.Deployment))
+            yield return new("AI settings", CheckLevel.Info,
+                "Azure OpenAI is set with Ai:Endpoint and Ai:Deployment, which are read for one more release. Move them to Ai:Providers:Azure.", server);
+
+        // Each provider's ceiling as it's used (17.2), and a setting that isn't the one used.
+        var local = ai.Providers.Local;
+        if (ai.LocalConfigured && local.OnOurNetwork && !local.Local)
+            yield return new("Local model", CheckLevel.Attention, $"Ai:Providers:Local:OnOurNetwork is on, but {local.Address?.Host} is neither this machine "
+                + "nor listed in Ai:Providers:Local:InternalHosts, so it's treated as outside our network.", server);
+        var routes = new List<string>();
+        foreach (var (on, key, name, own, ours) in new[]
+                 {
+                     (ai.AzureConfigured, "Ai:Providers:Azure:MaxTlp", AiOptions.AzureName, ai.Providers.Azure.MaxTlp, false),
+                     (ai.LocalConfigured, "Ai:Providers:Local:MaxTlp", local.Shown, local.MaxTlp, local.Local),
+                 })
+        {
+            if (!on) continue;
+            if (ai.CeilingProblem(key, name, own, ours) is { } why) yield return new("AI limit", CheckLevel.Attention, why, server);
+            routes.Add(new AiRoute("", name, ours, ai.Ceiling(own, ours)).UpTo);
+        }
+        if (routes.Count > 0) yield return new("AI providers", CheckLevel.Ok, string.Join("; ", routes) + ".");
+        if (ai.LocalConfigured && host is not null) yield return LocalHostCheck(local, host);
+    }
+
+    /// <summary>The local model's server (17.4): when it last answered and its model, or unreachable after
+    /// <see cref="AiHostHealth.Unreachable"/> failed checks in a row.</summary>
+    internal static HealthItem LocalHostCheck(LocalModelSettings local, AiHostHealth.State host)
+    {
+        const string label = "Local model host";
+        var model = local.Model.Trim();
+        var where = $"{local.Shown} ({local.Address?.Host})";
+        var last = host.LastAnswerUtc is { } at ? $"last answered {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : "hasn't answered since TIDE started";
+        if (host.Failures >= AiHostHealth.Unreachable)
+            return new(label, CheckLevel.Problem, $"{where} is unreachable: {host.LastError} ({host.Failures} checks in a row); it {last}. "
+                + "Drafts sent to it fail and say why; copy a prompt instead until it answers.");
+        if (host.LastAnswerUtc is null) return new(label, CheckLevel.Info, $"{where} hasn't been checked yet; it's checked every {Tide.Infrastructure.Assist.LocalModelProbe.Interval.TotalMinutes:0} minutes.");
+        if (host.Models is { Count: > 0 } served && !served.Contains(model, StringComparer.OrdinalIgnoreCase))
+            return new(label, CheckLevel.Attention, $"{where} {last}, but doesn't list the model {model} (it serves {string.Join(", ", served.Take(5))}).");
+        return new(label, CheckLevel.Ok, $"{where} {last}; model {model}.");
     }
 
     /// <summary>
