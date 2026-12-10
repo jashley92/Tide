@@ -98,6 +98,8 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**. |
 | Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
+| Addresses | Optional, *Only from*: IPs or CIDR ranges (`10.20.0.0/16 192.0.2.7`). A call from anywhere else is refused with 401 and is a security event (7301). Renewal keeps them. |
+| Teams | Optional, for `actions:write`: the teams whose actions it may change. `PATCH /actions/{number}` on another team's action is refused with 403 (and is a security event). None ticked: every team's. Renewal keeps them. |
 | Use counts | Each successful sign-in adds one to `Calls` and sets `LastUsedAtUtc`, without touching the audit columns. The page shows both. |
 
 A token never has a role. The AD-group claims transformer never runs for it. The handler gives the principal:

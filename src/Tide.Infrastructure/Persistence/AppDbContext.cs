@@ -322,6 +322,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.HasIndex(x => x.Hash).IsUnique();
             e.Property(x => x.Hint).HasMaxLength(8);
             e.Property(x => x.Scopes).HasMaxLength(400);
+            e.Property(x => x.AllowedAddresses).HasMaxLength(ApiToken.MaxAddresses);
+            e.Property(x => x.TeamIds).HasMaxLength(1000);
         });
 
         b.Entity<StoredSecret>(e =>

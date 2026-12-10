@@ -56,7 +56,7 @@ public static class ApiEndpoints
             .Scope(ApiScopes.ActionsRead).Recorded(AuditedWhen.Always);
 
         api.MapPatch("/actions/{number:int}", async (int number, ApiActionUpdate update, ApiService s, HttpContext http, CancellationToken ct) =>
-                await s.UpdateActionAsync(number, update, ApiTokenAuthenticationHandler.Ceiling(http.User), ApiBase(http), ct) is { } a ? Results.Ok(a) : NotFound($"There's no action A-{number}."))
+                await s.UpdateActionAsync(number, update, ApiTokenAuthenticationHandler.Ceiling(http.User), ApiBase(http), ct, ApiTokenAuthenticationHandler.Teams(http.User)) is { } a ? Results.Ok(a) : NotFound($"There's no action A-{number}."))
             .Scope(ApiScopes.ActionsWrite);
 
         api.MapGet("/stack", async (ApiService s, HttpContext http, CancellationToken ct) =>

@@ -62,6 +62,52 @@ public sealed record ApiTokenRow(Guid Id, string Name, string Hint, IReadOnlyLis
 
     /// <summary>The warning it's due (14 or 3 days before it expires), or null; see <see cref="TokenExpiry.Stage"/>.</summary>
     public int? ExpiryStage(DateTimeOffset now) => TokenExpiry.Stage(ExpiresAtUtc, RevokedAtUtc, LastUsedAtUtc, now);
+
+    /// <summary>Where it may call from; empty for anywhere (roadmap 22.6).</summary>
+    public IReadOnlyList<string> Addresses { get; init; } = [];
+
+    /// <summary>The teams whose actions it may change; empty for every team's (roadmap 22.6).</summary>
+    public IReadOnlyList<Guid> Teams { get; init; } = [];
+}
+
+/// <summary>
+/// What a token is held to beyond its scopes (roadmap 22.6): the addresses it may call from (IPs or CIDR ranges; a call
+/// from elsewhere is refused at sign-in, and is a security event), and the teams whose actions it may change.
+/// </summary>
+public static class TokenLimits
+{
+    public static IReadOnlyList<string> Addresses(string? stored) =>
+        (stored ?? "").Split([' ', ',', ';', '\n', '\r', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    public static IReadOnlyList<Guid> Teams(string? stored) =>
+        [.. (stored ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(s => Guid.TryParse(s, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty)];
+
+    /// <summary>The addresses as stored (one space between), or null for none; an entry that isn't an IP or a CIDR range
+    /// is refused, naming it.</summary>
+    public static string? CheckedAddresses(string? typed)
+    {
+        var entries = Addresses(typed);
+        if (entries.Count == 0) return null;
+        var bad = entries.FirstOrDefault(e => Network(e) is null);
+        if (bad is not null) throw new ArgumentException($"“{bad}” isn't an IP address or a CIDR range such as 10.20.0.0/16.");
+        var joined = string.Join(' ', entries.Select(e => Network(e)!.Value.ToString()));
+        return joined.Length <= ApiToken.MaxAddresses ? joined : throw new ArgumentException($"At most {ApiToken.MaxAddresses} characters of addresses.");
+    }
+
+    /// <summary>Whether a call from <paramref name="from"/> is allowed: anywhere when no address is set; otherwise only
+    /// from one of them (an IPv4 address carried as IPv6 is read as IPv4). An unknown address is refused.</summary>
+    public static bool Allows(IReadOnlyList<string> allowed, System.Net.IPAddress? from)
+    {
+        if (allowed.Count == 0) return true;
+        if (from is null) return false;
+        if (from.IsIPv4MappedToIPv6) from = from.MapToIPv4();
+        return allowed.Any(a => Network(a) is { } n && n.Contains(from));
+    }
+
+    private static System.Net.IPNetwork? Network(string entry) =>
+        System.Net.IPNetwork.TryParse(entry, out var n) ? n
+        : System.Net.IPAddress.TryParse(entry, out var ip) ? new System.Net.IPNetwork(ip, ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork ? 32 : 128)
+        : null;
 }
 
 /// <summary>
@@ -91,7 +137,14 @@ public static class TokenExpiry
 public sealed record IssuedToken(Guid Id, string Token);
 
 /// <summary>Who a valid token belongs to, for the API's sign-in.</summary>
-public sealed record ApiCaller(Guid TokenId, string Name, IReadOnlyList<string> Scopes, TlpLevel MaxTlp);
+public sealed record ApiCaller(Guid TokenId, string Name, IReadOnlyList<string> Scopes, TlpLevel MaxTlp)
+{
+    /// <summary>Where it may call from (roadmap 22.6); empty for anywhere. See <see cref="TokenLimits.Allows"/>.</summary>
+    public IReadOnlyList<string> Addresses { get; init; } = [];
+
+    /// <summary>The teams whose actions it may change (roadmap 22.6); empty for every team's.</summary>
+    public IReadOnlyList<Guid> Teams { get; init; } = [];
+}
 
 /// <summary>
 /// API tokens (EP-75): administrators issue them, scoped and expiring, and revoke them; the API's sign-in finds the
@@ -108,12 +161,16 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         await using var db = await dbs.CreateAsync(ct);
         var tokens = await db.ApiTokens.AsNoTracking().ToListAsync(ct);
         return tokens.OrderBy(t => t.RevokedAtUtc is not null).ThenBy(t => t.Name)
-            .Select(t => new ApiTokenRow(t.Id, t.Name, t.Hint, ApiScopes.Parse(t.Scopes), t.MaxTlp, t.ExpiresAtUtc, t.RevokedAtUtc, t.LastUsedAtUtc, t.Calls, t.CreatedBy))
+            .Select(t => new ApiTokenRow(t.Id, t.Name, t.Hint, ApiScopes.Parse(t.Scopes), t.MaxTlp, t.ExpiresAtUtc, t.RevokedAtUtc, t.LastUsedAtUtc, t.Calls, t.CreatedBy)
+                { Addresses = TokenLimits.Addresses(t.AllowedAddresses), Teams = TokenLimits.Teams(t.TeamIds) })
             .ToList();
     }
 
-    /// <summary>Issues a token for <paramref name="name"/> with <paramref name="scopes"/>, reading up to <paramref name="maxTlp"/>, for <paramref name="days"/>.</summary>
-    public async Task<IssuedToken> IssueAsync(string name, IReadOnlyCollection<string> scopes, TlpLevel maxTlp, int days, CancellationToken ct = default)
+    /// <summary>Issues a token for <paramref name="name"/> with <paramref name="scopes"/>, reading up to <paramref name="maxTlp"/>, for <paramref name="days"/>.
+    /// <paramref name="addresses"/>, when given, are the only places it may call from (IPs or CIDR ranges, separated by
+    /// spaces or commas); <paramref name="teams"/>, when given, the only teams whose actions it may change (roadmap 22.6).</summary>
+    public async Task<IssuedToken> IssueAsync(string name, IReadOnlyCollection<string> scopes, TlpLevel maxTlp, int days, CancellationToken ct = default,
+        string? addresses = null, IReadOnlyCollection<Guid>? teams = null)
     {
         RequireAdmin();
         name = (name ?? "").Trim();
@@ -121,12 +178,17 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         var kept = ApiScopes.Parse(string.Join(' ', scopes));
         if (kept.Count == 0) throw new ArgumentException("Choose at least one scope.");
         if (days is < 1 or > MaxDays) throw new ArgumentException($"A token lasts 1 to {MaxDays} days.");
+        var allowed = TokenLimits.CheckedAddresses(addresses);
         var token = Prefix + Convert.ToBase64String(RandomNumberGenerator.GetBytes(32)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         await using var db = await dbs.CreateAsync(ct);
+        var teamIds = (teams ?? []).Distinct().ToList();
+        if (teamIds.Count > 0 && await db.Teams.CountAsync(t => teamIds.Contains(t.Id), ct) != teamIds.Count)
+            throw new ArgumentException("A team chosen for the token no longer exists.");
         var row = new ApiToken
         {
             Name = name, Hash = Hash(token), Hint = token[^4..], Scopes = string.Join(' ', kept), MaxTlp = Tlp.Checked(maxTlp),
             ExpiresAtUtc = time.GetUtcNow().AddDays(days),
+            AllowedAddresses = allowed, TeamIds = teamIds.Count == 0 ? null : string.Join(' ', teamIds.Select(t => t.ToString("N"))),
         };
         db.ApiTokens.Add(row);
         await db.SaveChangesAsync(ct);
@@ -148,7 +210,7 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
             old = await db.ApiTokens.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException("That token no longer exists.");
         if (old.RevokedAtUtc is not null) throw new ArgumentException("That token was revoked: issue a new one instead.");
         var days = (int)Math.Clamp(Math.Round((old.ExpiresAtUtc - old.CreatedAtUtc).TotalDays), 1, MaxDays);
-        return await IssueAsync(old.Name, ApiScopes.Parse(old.Scopes), old.MaxTlp, days, ct);
+        return await IssueAsync(old.Name, ApiScopes.Parse(old.Scopes), old.MaxTlp, days, ct, old.AllowedAddresses, TokenLimits.Teams(old.TeamIds));
     }
 
     public async Task RevokeAsync(Guid id, CancellationToken ct = default)
@@ -186,7 +248,7 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         Operations.TideMeters.TokenUse.Add(1, new("outcome", "ok"), new("token", t.Name));
         // Counted without touching the audit columns: a call isn't a change to the token.
         await db.ApiTokens.Where(x => x.Id == t.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Calls, x => x.Calls + 1).SetProperty(x => x.LastUsedAtUtc, now), ct);
-        return new ApiCaller(t.Id, t.Name, ApiScopes.Parse(t.Scopes), t.MaxTlp);
+        return new ApiCaller(t.Id, t.Name, ApiScopes.Parse(t.Scopes), t.MaxTlp) { Addresses = TokenLimits.Addresses(t.AllowedAddresses), Teams = TokenLimits.Teams(t.TeamIds) };
     }
 
     public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

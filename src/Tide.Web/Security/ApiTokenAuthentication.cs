@@ -24,6 +24,7 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
 
     public const string ScopeClaim = "tide:scope";
     public const string TlpClaim = "tide:tlp";
+    public const string TeamClaim = "tide:team";
 
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
@@ -36,7 +37,16 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
                 $"A token that isn't valid (unknown, expired or revoked), ending ····{hint}, was presented at {Request.Method} {Request.Path.Value}.", burstKey: hint);
             return AuthenticateResult.Fail("The token isn't valid.");
         }
+        // Roadmap 22.6: a token held to some addresses is refused anywhere else.
+        if (!TokenLimits.Allows(caller.Addresses, Context.Connection.RemoteIpAddress))
+        {
+            events.Record(SecurityEventKind.AccessDenied, caller.Name,
+                $"The API token \"{caller.Name}\" was presented from {Context.Connection.RemoteIpAddress?.ToString() ?? "an unknown address"}, which isn't one it may call from, at {Request.Method} {Request.Path.Value}.",
+                burstKey: "addr:" + caller.TokenId.ToString("N"));
+            return AuthenticateResult.Fail("The token may not be used from this address.");
+        }
         var identity = new ClaimsIdentity(SchemeName);
+        foreach (var team in caller.Teams) identity.AddClaim(new Claim(TeamClaim, team.ToString("N")));
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, "api:" + caller.TokenId.ToString("N")));
         identity.AddClaim(new Claim(ClaimTypes.Name, caller.Name));
         foreach (var scope in caller.Scopes) identity.AddClaim(new Claim(ScopeClaim, scope));
@@ -59,6 +69,10 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
     public static bool IsToken(ClaimsPrincipal user) => user.Identities.Any(i => i.AuthenticationType == SchemeName && i.IsAuthenticated);
 
     /// <summary>A token caller's TLP ceiling; null for a person (who reads what their permissions allow).</summary>
+    /// <summary>The teams a token may change actions of (roadmap 22.6); empty for every team, or for a person.</summary>
+    public static IReadOnlyList<Guid> Teams(ClaimsPrincipal user) =>
+        IsToken(user) ? [.. user.FindAll(TeamClaim).Select(c => Guid.TryParse(c.Value, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty)] : [];
+
     public static TlpLevel? Ceiling(ClaimsPrincipal user) =>
         IsToken(user) && int.TryParse(user.FindFirstValue(TlpClaim), NumberStyles.None, CultureInfo.InvariantCulture, out var t) && Enum.IsDefined((TlpLevel)t)
             ? (TlpLevel)t : null;
