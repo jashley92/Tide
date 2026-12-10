@@ -98,6 +98,24 @@
     <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveRecipients()">Save recipients</button>
 </div>
 
+@* The urgent lists (ADR 0032): who gets a flash besides the edition's list. A daily brief never goes to them. *@
+<div class="tide-card" data-submit-scope>
+    <h2>Urgent recipients (flashes)</h2>
+    <p class="tide-muted small">A flash, one article sent before the next brief, goes to the edition's list and to these addresses, each
+        address once. The daily brief never goes to them. Leave a list empty and that edition's flashes go to its list alone.</p>
+    <div class="row g-3">
+        <div class="col-md-6">
+            <label class="tide-field-label" for="team-urgent">Security team edition's flashes</label>
+            <textarea id="team-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_teamUrgent" placeholder="soc-oncall@example.org"></textarea>
+        </div>
+        <div class="col-md-6">
+            <label class="tide-field-label" for="public-urgent">Company-wide edition's flashes</label>
+            <textarea id="public-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_publicUrgent" placeholder="it-leads@example.org"></textarea>
+        </div>
+    </div>
+    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveUrgent()">Save urgent recipients</button>
+</div>
+
 <div class="tide-card">
     <h2>AD groups and roles</h2>
     @if (!Directory.IsCurrent)
@@ -188,7 +206,7 @@
 
     // The message under the ceilings while they're the wrong way round, which each select names as its description.
     private string? CeilingError => _public > _team ? "ceiling-error" : null;
-    private string? _teamRecipients, _publicRecipients;
+    private string? _teamRecipients, _publicRecipients, _teamUrgent, _publicUrgent;
     private Tide.Application.Reviews.ReviewRule _reviewRule;
 
     protected override async Task OnInitializedAsync()
@@ -197,6 +215,7 @@
         _teamRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Team));
         _publicRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Public));
         _reviewRule = await Reviews.RuleAsync();
+        await LoadUrgent();
         _requireSharePoint = DistributionOptions.CurrentValue.RequireSharePoint;
         _domains = string.Join("; ", Boundary.OrganizationDomains);
         _loaded = Shown();
@@ -284,6 +303,29 @@
             Toasts.Show("Recipients saved.");
         });
         if (await _confirm.AskOutside(ask, "Send the brief outside your organization?")) await SaveRecipients(true);
+    }
+
+    /// <summary>The urgent boxes, as a test types into them.</summary>
+    internal (string? Team, string? Public) Urgent { get => (_teamUrgent, _publicUrgent); set => (_teamUrgent, _publicUrgent) = value; }
+
+    // Each edition's urgent list, the team's first; an address outside the organization is asked about, then both go again
+    // confirmed (the team's, saved already, unchanged).
+    internal async Task SaveUrgent(bool confirmOutside = false)
+    {
+        var ask = await RunAsking(async () =>
+        {
+            await Distribution.SaveUrgentRecipientsAsync(Edition.Team, _teamUrgent, confirmOutside);
+            await Distribution.SaveUrgentRecipientsAsync(Edition.Public, _publicUrgent, confirmOutside);
+            await LoadUrgent();
+            Toasts.Show("Urgent recipients saved.");
+        });
+        if (await _confirm.AskOutside(ask, "Send flashes outside your organization?")) await SaveUrgent(true);
+    }
+
+    private async Task LoadUrgent()
+    {
+        _teamUrgent = string.Join(Environment.NewLine, await Distribution.GetUrgentRecipientsAsync(Edition.Team));
+        _publicUrgent = string.Join(Environment.NewLine, await Distribution.GetUrgentRecipientsAsync(Edition.Public));
     }
 
     // As Run, but an address outside the organization is returned to ask about, not shown as an error.
