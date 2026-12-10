@@ -49,7 +49,7 @@ public static class TokenExpiryWarnings
     {
         var rows = string.Concat(tokens.Select(t =>
             $"<li><strong>{EmailComposer.Esc(t.Name)}</strong> (····{EmailComposer.Esc(t.Hint)}) expires {t.ExpiresAtUtc.UtcDateTime:yyyy-MM-dd HH:mm} UTC, "
-            + $"in {Math.Max(0, (int)Math.Ceiling((t.ExpiresAtUtc - now).TotalDays))} day(s); last used {t.LastUsedAtUtc!.Value.UtcDateTime:yyyy-MM-dd}.</li>"));
+            + $"in {TokenExpiry.DaysLeft(t.ExpiresAtUtc, now)} day(s); last used {t.LastUsedAtUtc!.Value.UtcDateTime:yyyy-MM-dd}.</li>"));
         var body = "<p>These API tokens are still in use and expire soon. When one expires, the integration calling with it stops.</p>"
             + $"<ul>{rows}</ul><p>Open <strong>Administration › API access</strong> and choose <strong>Renew</strong>: a new token with the same "
             + "name, scopes and ceiling, shown once. Put it in the integration, then revoke the old one (it keeps working until its own expiry).</p>";

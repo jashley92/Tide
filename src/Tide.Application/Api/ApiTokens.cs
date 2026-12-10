@@ -122,6 +122,9 @@ public static class TokenExpiry
     /// <summary>The warnings, in days before expiry, latest last.</summary>
     public static readonly int[] Stages = [14, 3];
 
+    /// <summary>Whole days until it expires, rounded up (0 once it has).</summary>
+    public static int DaysLeft(DateTimeOffset expiresUtc, DateTimeOffset now) => Math.Max(0, (int)Math.Ceiling((expiresUtc - now).TotalDays));
+
     public static bool InUse(DateTimeOffset? lastUsedUtc, DateTimeOffset now) => lastUsedUtc is { } u && now - u <= InUseWithin;
 
     /// <summary>The nearest warning a token is within (3 inside 3 days, else 14 inside 14), when it's live and in use; null otherwise.</summary>
