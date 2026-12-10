@@ -326,7 +326,6 @@ public class ActionOwnerOverHttpTests(ActionOwnerApp app) : IClassFixture<Action
 
         var client = app.CreateClient(new() { AllowAutoRedirect = false });
         (await client.PatchAsJsonAsync($"/api/v1/actions/{number}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
-        (await client.GetAsync($"/api/v1/actions/{number}/files/{Guid.NewGuid()}")).StatusCode.Should().BeOneOf(HttpStatusCode.Forbidden, HttpStatusCode.NotFound);
 
         await using var owner = ComponentHarness.SignedIn(app, Owner);
         var actions = owner.ServiceProvider.GetRequiredService<ActionService>();

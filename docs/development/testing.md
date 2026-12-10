@@ -331,11 +331,15 @@ rule.
 The other rules around every exit are tested too ([codebase map](../architecture/codebase-map.md#rules-the-tests-hold)).
 Two notes on how:
 
-- `ServiceCheckTests` probes each article and action service as a signed-in user with no role, with blank arguments.
-  A method that doesn't refuse with `ForbiddenException` is in its `Reviewed` list with what it does instead (pinned)
-  and why that's safe. Probe a new service by adding it to `Built`.
-- The API tests (`ApiHttpTests.EveryEndpoint_NamesTheScopeATokenNeeds`, `…ATokenWithoutTheEndpointsScope_IsRefusedEverywhere`)
-  find every `/api/v1` route from the app's endpoints, so a new route is covered as soon as it's mapped.
+- `ServiceCheckTests` probes each service that reads or writes articles or actions (the `Built` map) as a signed-in
+  user with no role. Its arguments name real rows, seeded first (an action and its comment, checklist item, indicator,
+  hunt, file and email; an article; a team), and pass validation, so each method gets as far as its check and must
+  refuse with `ForbiddenException`. A method that checks nothing because it holds nothing of the kind, or a download
+  that refuses by answering nothing, is in `Reviewed` by its full signature, with that outcome pinned and why it's
+  safe. Static methods aren't probed: they hold no database or file store. Probe a new service by adding it to `Built`.
+- The API tests (`ApiHttpTests.EveryEndpoint_NamesTheScopeATokenNeeds`, `…ATokenWithoutTheEndpointsScope_IsRefusedEverywhere`,
+  `VisitorAppTests.TheApi_RefusesAVisitor_OnEveryRoute_AsThePagesDo`) find every `/api/v1` route from the app's
+  endpoints, so a new route is covered as soon as it's mapped.
 
 ## The scale harness
 
