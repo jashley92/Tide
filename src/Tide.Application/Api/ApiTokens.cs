@@ -178,7 +178,12 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         var now = time.GetUtcNow();
         await using var db = await dbs.CreateAsync(ct);
         var t = await db.ApiTokens.FirstOrDefaultAsync(x => x.Hash == hash, ct);
-        if (t is null || t.RevokedAtUtc is not null || t.ExpiresAtUtc <= now) return null;
+        if (t is null || t.RevokedAtUtc is not null || t.ExpiresAtUtc <= now)
+        {
+            Operations.TideMeters.TokenUse.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
+            return null;
+        }
+        Operations.TideMeters.TokenUse.Add(1, new("outcome", "ok"), new("token", t.Name));
         // Counted without touching the audit columns: a call isn't a change to the token.
         await db.ApiTokens.Where(x => x.Id == t.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Calls, x => x.Calls + 1).SetProperty(x => x.LastUsedAtUtc, now), ct);
         return new ApiCaller(t.Id, t.Name, ApiScopes.Parse(t.Scopes), t.MaxTlp);

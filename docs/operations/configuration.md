@@ -381,11 +381,23 @@ anywhere otherwise.
 
 | Key | Default | Notes |
 |---|---|---|
-| `Telemetry:OtlpEndpoint` | not set (off) | Your collector, such as `http://otel01:4317`. When set, request durations by route, Kestrel's connections and the .NET runtime's metrics (memory, GC, thread pool) are exported, as service `TIDE` with the server's name. No TIDE data is in them. |
+| `Telemetry:OtlpEndpoint` | not set (off) | Your collector, such as `http://otel01:4317`. When set, request durations by route, Kestrel's connections and the .NET runtime's metrics (memory, GC, thread pool) are exported, as service `TIDE` with the server's name, and TIDE's own counters on the meter `Tide` (below). No TIDE data is in them. |
 | `Telemetry:Protocol` | `grpc` | `http` for OTLP over HTTP/protobuf (port 4318 usually). |
 | `Telemetry:Headers` | not set | Headers for the collector, such as `x-api-key=...`. A secret: an environment variable, not the file. |
 | `Telemetry:Traces` | `false` | `true` adds request traces: a sample of requests (below), never the Blazor connection or health probes, with the query string removed (a search's words are in it). No database statements are traced. |
 | `Telemetry:TraceSampleRatio` | `0.05` | The share of requests traced, 0 to 1. |
+
+TIDE's own counters (meter `Tide`, `TideMeters`), exported with the rest when the endpoint is set and nowhere otherwise.
+The only tags are a job's key, a token's name and an outcome.
+
+| Instrument | Kind | What it counts |
+|---|---|---|
+| `tide.email.sent` | counter | Emails the relay took (or may have), one per email. |
+| `tide.email.failed` | counter | Emails the relay refused, or that couldn't reach it. Alert on a rise. |
+| `tide.feed.poll.failures` | counter | Source polls that failed. |
+| `tide.webhook.failures` | counter | Webhook posts the receiver didn't take. |
+| `tide.job.duration` | histogram (s) | Each background job run, tagged `job` (its key, as in Diagnostics) and `outcome` (`ok`, `failed`). |
+| `tide.api.token.use` | counter | API token sign-ins, tagged `outcome` (`ok`, `refused`) and, when ok, `token` (its name). |
 
 ### Security events
 

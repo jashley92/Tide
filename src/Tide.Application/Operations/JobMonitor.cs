@@ -175,6 +175,7 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
             LastSuccessUtc = now, FailuresInARow = 0,
         });
         Queue(new FinishedRun(job.Key, startedUtc, now, true, detail, null));
+        TideMeters.Job(job, startedUtc, now, succeeded: true);
     }
 
     /// <summary>A run made outside <see cref="RunAsync"/> started (a job that only sometimes has work, and says so once it
@@ -201,6 +202,7 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
             FailuresInARow = s.FailuresInARow + 1,
         });
         Queue(new FinishedRun(job.Key, startedUtc, now, false, null, error));
+        TideMeters.Job(job, startedUtc, now, succeeded: false);
         log?.Log(LogLevel.Warning, new EventId(job.EventId, "JobFailed"), exception,
             "Background job {Job} failed ({FailuresInARow} in a row); it's tried again at its next run: {Error}", job.Key, state.FailuresInARow, error);
     }
