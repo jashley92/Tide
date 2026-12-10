@@ -131,7 +131,7 @@
                 }
                 else if (route is not null)
                 {
-                    <span>Sent to @route.Label at @sentAt@because. @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
+                    <span>Sent to @route.Label at @sentAt@because. @(_status.NotesStay(picked ?? marked) is { } stay ? $"Our notes on what we run stay here: they're AMBER, {stay}." : "Our notes on what we run go with it (AMBER).")</span>
                 }
                 else
                 {

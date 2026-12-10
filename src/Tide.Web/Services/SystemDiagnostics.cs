@@ -421,7 +421,7 @@ public sealed class SystemDiagnostics(
         var last = host.LastAnswerUtc is { } at ? $"last answered {at.UtcDateTime:yyyy-MM-dd HH:mm} UTC" : "hasn't answered since TIDE started";
         if (host.Failures >= AiHostHealth.Unreachable)
             return new(label, CheckLevel.Problem, $"{where} is unreachable: {host.LastError} ({host.Failures} checks in a row); it {last}. "
-                + "Drafts fall back to Copy a prompt until it answers.");
+                + "Drafts sent to it fail and say why; copy a prompt instead until it answers.");
         if (host.LastAnswerUtc is null) return new(label, CheckLevel.Info, $"{where} hasn't been checked yet; it's checked every {Tide.Infrastructure.Assist.LocalModelProbe.Interval.TotalMinutes:0} minutes.");
         if (host.Models is { Count: > 0 } served && !served.Contains(model, StringComparer.OrdinalIgnoreCase))
             return new(label, CheckLevel.Attention, $"{where} {last}, but doesn't list the model {model} (it serves {string.Join(", ", served.Take(5))}).");

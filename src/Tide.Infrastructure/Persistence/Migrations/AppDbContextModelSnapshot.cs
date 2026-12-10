@@ -681,6 +681,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long>("CreatedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -713,6 +716,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("Offered")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("OnOurNetwork")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("PromptVersion")

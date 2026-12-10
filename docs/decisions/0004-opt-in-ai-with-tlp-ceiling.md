@@ -133,9 +133,13 @@ llama.cpp's server, LM Studio), so drafting can use a model that never leaves ou
   otherwise another that can, and otherwise sends nothing and says to copy a prompt. So AMBER can go to our own GPU host
   while only GREEN goes to the cloud, with `Ai:MaxTlp` AMBER and Azure's own ceiling GREEN.
 - **Said on every draft.** The editor says where a draft will go and went ("Sent to gpu01 (on our network) at AMBER"),
-  and the report and title line drafts say the same. Each `AiDraft` records the provider (`Local` or `AzureOpenAI`) and
-  the TLP sent. Its locality and the ceiling used aren't stored on it: they're read from the settings at the time, so a
-  later change of setting isn't reflected in old drafts.
+  and the report and title line drafts say the same. Each `AiDraft` records the provider (`Local` or `AzureOpenAI`), the
+  TLP sent, and the provider's locality and ceiling as they were when it answered (`OnOurNetwork`, `Ceiling`), so a later
+  change of setting doesn't change what an old draft says. Our notes on what we run (AMBER) go with an article's draft
+  only when the provider that would answer the article also takes AMBER: notes never move a draft to another provider.
+- **The team edition's ceiling.** It caps the material of report and title line drafts (the pipeline's `Cap`), for
+  every provider. An article's own draft isn't held to it: the analyst is writing that article, whatever its TLP, and
+  `Ai:MaxTlp` with each provider's own ceiling decides.
 - **Not decided here.** Whether a model of our own should ever be sent more than `Ai:MaxTlp` allows the cloud. There's
   no setting for it: a provider's ceiling never raises the global one.
 

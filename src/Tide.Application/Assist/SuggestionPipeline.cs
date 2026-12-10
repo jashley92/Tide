@@ -109,7 +109,7 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
                 + string.Join("; ", ready.Select(p => p.Route.UpTo)) + "). Copy a prompt to run in an approved tool instead.");
         var answer = await ai.AnswerAsync(spec.Request, ct);
         if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
-        var recorded = await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct);
+        var recorded = await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct, route);
         return recorded with { SentTo = route.SentTo(tlp) };
     }
 
@@ -163,9 +163,10 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
         return Tlp.Higher(tlp, marked.Marking.Level);
     }
 
-    // Checks the answer and stores it as a draft. The source text itself isn't kept, only a hash of what was sent.
+    // Checks the answer and stores it as a draft, with the provider's locality and ceiling as they were (17.2); a pasted
+    // answer has no route. The source text itself isn't kept, only a hash of what was sent.
     private async Task<Recorded<T>> RecordAsync<T>(SuggestionSpec<T> spec, TlpLevel tlp, string provider, string model, string hash, string answer,
-        CancellationToken ct)
+        CancellationToken ct, AiRoute? route = null)
     {
         var result = spec.Check(answer);
         var json = JsonSerializer.Serialize(result.Value);
@@ -180,6 +181,8 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
             PromptVersion = spec.PromptVersion,
             InputHash = hash,
             InputTlp = tlp,
+            OnOurNetwork = route?.OnOurNetwork,
+            Ceiling = route?.Ceiling,
             BasedOn = Content.Words.Ellipsis(spec.BasedOn, AiDraft.MaxBasedOn),
             Suggestions = json.Length > AiDraft.MaxSuggestions ? "{}" : json,
             Offered = result.Offered,

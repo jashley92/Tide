@@ -18,12 +18,29 @@ namespace Tide.Application.Assist;
 /// can be sent, when that's so. <see cref="Routes"/> are the providers set up, preferred first, each with its ceiling.
 /// </summary>
 public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Routes, TlpLevel InputTlp, TlpLevel MaxTlp, ArticleFetch Fetch,
-    string? SourceName, bool SendsOurNotes, string? Blocked)
+    string? SourceName, string? Blocked)
 {
+    /// <summary>Our notes on what we run are internal context: AMBER, whatever the article's marking.</summary>
+    public const TlpLevel NotesTlp = TlpLevel.Amber;
+
     public bool CanDraft => ProviderReady && Blocked is null;
 
     /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
     public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
+
+    /// <summary>Whether our notes go with a draft whose material is at <paramref name="tlp"/>: see <see cref="NotesStay"/>.</summary>
+    public bool SendsOurNotes(TlpLevel tlp) => NotesStay(tlp) is null;
+
+    /// <summary>
+    /// Why our notes (<see cref="NotesTlp"/>) stay out of a draft whose material is at <paramref name="tlp"/>: they're above
+    /// <c>Ai:MaxTlp</c>, or above the ceiling of the provider that would answer that material. Notes never move a draft to
+    /// another provider: a GREEN article goes to the preferred provider without them, not to another one with them. Null
+    /// when they go.
+    /// </summary>
+    public string? NotesStay(TlpLevel tlp) =>
+        Tlp.Above(NotesTlp, MaxTlp) ? $"above the {TlpMarkings.Bare(MaxTlp)} limit"
+        : RouteFor(tlp) is { } route && Tlp.Above(NotesTlp, route.Ceiling) ? $"above what {route.Name} is sent ({TlpMarkings.Bare(route.Ceiling)})"
+        : null;
 }
 
 /// <summary>The article's text from "Fetch the article", with where it came from ("fetched by TIDE: the page's article
@@ -53,8 +70,7 @@ public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string B
 public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOutboundHttp http,
     IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake)
 {
-    // Our notes on what we run are internal context: AMBER, whatever the article's marking.
-    private const TlpLevel NotesTlp = TlpLevel.Amber;
+    private const TlpLevel NotesTlp = AssistStatus.NotesTlp;
 
     public async Task<AssistStatus> StatusAsync(Guid articleId, TlpLevel articleTlp, CancellationToken ct = default)
     {
@@ -214,7 +230,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
             : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            Tlp.Within(NotesTlp, o.MaxTlp), blocked);
+            blocked);
     }
 
     // The article's TLP, raised to its own feed's default.
@@ -278,7 +294,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         var cves = cveIds.Count == 0 ? [] : await db.CveRecords.AsNoTracking().Where(c => cveIds.Contains(c.CveId)).ToListAsync(ct);
 
         var products = new List<OurProduct>();
-        if (status.SendsOurNotes)
+        if (status.SendsOurNotes(status.InputTlp))
         {
             var ours = await stack.ForArticleAsync(articleId, ct);
             products = ours.Tagged.Concat(ours.Suggested).DistinctBy(p => p.Id).Select(p => new OurProduct(p.Name, p.Versions, p.Notes)).ToList();
@@ -349,7 +365,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (excerpt is not null) parts.Add("feed summary");
         if (cves.Count > 0) parts.Add(string.Join(", ", cves.Select(c => c.CveId)));
         if (products.Count > 0) parts.Add("our notes on " + string.Join(", ", products.Select(p => p.Name)));
-        else if (!status.SendsOurNotes) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, above the limit)");
+        else if (status.NotesStay(status.InputTlp) is { } why) parts.Add($"not our notes ({Tlp.Label(NotesTlp)}, {why})");
         var line = parts.Count == 0 ? "the title only" : string.Join(" · ", parts);
         return Content.Words.Ellipsis(line, AiDraft.MaxBasedOn);
     }

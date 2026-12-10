@@ -233,7 +233,7 @@ public sealed class LocalModelTests : IAsyncDisposable
         var item = Tide.Web.Services.SystemDiagnostics.LocalHostCheck(o.Providers.Local, health.Current);
         item.Level.Should().Be(Tide.Web.Services.CheckLevel.Problem);
         item.Detail.Should().Be("Local (127.0.0.1) is unreachable: it answered HTTP 503 (3 checks in a row); it hasn't answered since TIDE started. "
-            + "Drafts fall back to Copy a prompt until it answers.");
+            + "Drafts sent to it fail and say why; copy a prompt instead until it answers.");
 
         _server.Status = 200;
         await local.AnswerAsync(Request);
