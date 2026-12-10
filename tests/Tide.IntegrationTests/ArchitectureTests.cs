@@ -58,7 +58,7 @@ public class ArchitectureTests
     [Fact]
     public void Only_the_suggestion_pipeline_calls_the_AI_provider()
     {
-        var root = Root();
+        var root = RehearsalReadOnlyTests.Root();
         var sep = Path.DirectorySeparatorChar;
         var offenders = new[] { "*.cs", "*.razor" }
             .SelectMany(e => Directory.EnumerateFiles(Path.Combine(root, "src"), e, SearchOption.AllDirectories))
@@ -77,13 +77,6 @@ public class ArchitectureTests
     public void The_provider_scan_would_catch_a_direct_call(string source, bool caught) => NamesTheProvider(source).Should().Be(caught);
 
     private static bool NamesTheProvider(string source) => source.Contains(nameof(Application.Assist.IThreatIntelAssistant), StringComparison.Ordinal);
-
-    private static string Root()
-    {
-        var dir = new DirectoryInfo(AppContext.BaseDirectory);
-        while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Tide.sln"))) dir = dir.Parent;
-        return dir!.FullName;
-    }
 
     private static bool IsDatabase(Type t) =>
         t == typeof(IAppDbContext) || t == typeof(IAppDbContextFactory) || typeof(DbContext).IsAssignableFrom(t)

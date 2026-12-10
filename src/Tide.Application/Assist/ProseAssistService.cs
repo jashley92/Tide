@@ -126,9 +126,9 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
     // the answer checked against the material as sent, numbers included.
     private static SuggestionSpec<CheckedProse> Spec(ProseInput input, string subject, TlpLevel tlp, TlpLevel cut, string basedOn)
     {
-        var spec = ProsePrompt.For(input.Kind);
+        var prompt = ProsePrompt.For(input.Kind);
         var request = ProsePrompt.Request(input);
-        return new(input.Kind, request, spec.Version, json => new(ReportDraftChecks.Check(json, spec, request.Input), 1), tlp, basedOn)
+        return new(input.Kind, request, prompt.Version, json => new(ReportDraftChecks.Check(json, prompt, request.Input), 1), tlp, basedOn)
         {
             Subject = subject,
             Cap = cut,

@@ -48,8 +48,6 @@ public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string B
 public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOutboundHttp http,
     IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake)
 {
-    public const string Pasted = SuggestionPipeline.Pasted;
-
     // Our notes on what we run are internal context: AMBER, whatever the article's marking.
     private const TlpLevel NotesTlp = TlpLevel.Amber;
 

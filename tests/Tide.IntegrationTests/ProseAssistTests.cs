@@ -130,7 +130,7 @@ public class ProseAssistTests : IDisposable
         pasted.Text.Should().Be("12 days of edge exploits");
         pasted.UnknownNumbers.Should().Equal("12");
         await using var ctx = _db.Context();
-        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(AssistService.Pasted);
+        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(SuggestionPipeline.Pasted);
         _db.Ai.Asked.Should().BeEmpty();
     }
 
