@@ -118,15 +118,7 @@ public partial class DeployScriptTests
         // IIS answers 401 before the app runs on a path that isn't carved out of Windows authentication, so an endpoint the
         // app maps anonymous only works if the installer opens its path, and on a site upgraded from before it was added
         // only if the upgrade opens it too.
-        var program = Read("src", "Tide.Web", "Program.cs");
-        var maps = MappedRoute().Matches(program).ToList();
-        var anonymous = maps
-            .Select((m, i) => (Path: m.Groups["path"].Value, Body: program[m.Index..(i + 1 < maps.Count ? maps[i + 1].Index : program.Length)]))
-            .Where(x => x.Body.Contains(".AllowAnonymous()", StringComparison.Ordinal))
-            .Select(x => x.Path)
-            // Under /demo/: mapped only in Development with Demo:Seed (the screenshot tool's), never on an installed site.
-            .Where(p => !p.StartsWith("/demo/", StringComparison.Ordinal))
-            .ToList();
+        var anonymous = AnonymousRoutes();
         anonymous.Should().Contain(["/health", "/health/live"]);
 
         var lib = Read("deploy", "lib", "TideIis.ps1");
@@ -338,6 +330,20 @@ public partial class DeployScriptTests
             SettingsCatalog.InApp.Where(s => s.Key == path || s.Key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase))
                 .Should().BeEmpty("{0} is set on the server only", path);
         }
+    }
+
+    /// <summary>The routes <c>Program.cs</c> maps with <c>.AllowAnonymous()</c> on an installed site.</summary>
+    internal static IReadOnlyList<string> AnonymousRoutes()
+    {
+        var program = Read("src", "Tide.Web", "Program.cs");
+        var maps = MappedRoute().Matches(program).ToList();
+        return maps
+            .Select((m, i) => (Path: m.Groups["path"].Value, Body: program[m.Index..(i + 1 < maps.Count ? maps[i + 1].Index : program.Length)]))
+            .Where(x => x.Body.Contains(".AllowAnonymous()", StringComparison.Ordinal))
+            .Select(x => x.Path)
+            // Under /demo/: mapped only in Development with Demo:Seed (the screenshot tool's), never on an installed site.
+            .Where(p => !p.StartsWith("/demo/", StringComparison.Ordinal))
+            .ToList();
     }
 
     [GeneratedRegex(@"app\.Map(Get|Post|HealthChecks)\(\s*""(?<path>/[^""]*)""", RegexOptions.None, 1000)]

@@ -130,6 +130,7 @@ automatic rollback ([docs/UPGRADE.md](docs/UPGRADE.md)). Every setting is in
 | `Admin` | Administers TIDE |
 | `Viewer` | Reads everything the team does, every action included, and changes nothing; joins meetings, raises a hand, adds notes and adds who was there |
 | `Visitor` | A colleague from elsewhere: reads the published archive, and sees a live meeting only while they're in it |
+| `Manager` | Leads the analysts: reads what a Viewer reads, sees everyone's brief timeliness and commitments, and excuses a late day |
 
 Each role is granted by AD groups and is a bundle of code-defined permissions, enforced on the page and again in the
 service layer. See [docs/architecture/security.md](docs/architecture/security.md) and

@@ -35,7 +35,7 @@ team. What it protects, from whom, and the main control for each:
 | The browser session | Script injected through stored text (bullets, notes, feed items) | Markdown with raw HTML off, link schemes filtered, strict CSP with `script-src 'self'` |
 | Analysts' machines | Malware samples and evidence files added to actions | Files are always attachments, sniffed, sandboxed, risky ones zipped with the password `infected` |
 | The server's own network | A feed or its redirect, or a webhook address, pointing at loopback, metadata or internal addresses (SSRF) | `AddressPolicy`, checked on each redirect hop and each connection (`AddressGuard`) |
-| Secrets (SMTP password, API keys, webhook secrets, tokens) | Anyone reading the audit log, the settings pages, logs or a config export | Hashes for tokens, Data Protection for webhook secrets, masking in the audit trail and on display |
+| Secrets (SMTP password, API keys, webhook secrets, tokens) | Anyone reading the audit log, the settings pages, logs or a config export | Hashes for tokens, Data Protection for webhook secrets and the three secrets saved in the app, masking in the audit trail and on display |
 | The app itself | A misconfigured server signing everyone in as an administrator | `AuthModeGuard` refuses to start Production without Windows sign-in |
 | The server, through an upgrade | A changed or substitute release bundle (a tampered download, a copy on a file share) | Bundles signed with TIDE's release key; the installed upgrade script checks the signature against its pinned keys before it expands or runs anything ([below](#release-integrity-and-authenticity)) |
 
@@ -107,7 +107,20 @@ The order in `Program.cs` matters for security:
 | 9 | `UseAuthorization`, `UseAntiforgery`, `UseRateLimiter` | Policies, form tokens, per-user limits. |
 
 The fallback authorization policy requires an authenticated user, so every endpoint needs sign-in unless it says
-otherwise. Only the health probes (`/health` and `/health/live`) are `AllowAnonymous`.
+otherwise. Only the three health probes are `AllowAnonymous`. Each answers one word (`Healthy`, `Degraded` or
+`Unhealthy`), never the detail, and is rate-limited by the `health` policy (below); the installer opens their path in
+IIS (`Get-TideAnonymousPaths`).
+
+<!-- anonymous-endpoints:start (each route Program.cs maps with AllowAnonymous(); SecurityDocTests checks the first column) -->
+| Endpoint | Answers |
+|---|---|
+| `/health/live` | Liveness: the process answers. Runs no check. |
+| `/health` | Readiness: the database answers (`DatabaseHealthCheck`, the checks tagged `ready`). The upgrade and `Verify-Install.ps1` probe it. |
+| `/health/jobs` | The background jobs (`JobsHealthCheck`): `Degraded` (still 200) or `Unhealthy` (503) when one is failing or late. The detail is on Diagnostics. |
+<!-- anonymous-endpoints:end -->
+
+`/api/v1` is also opened in IIS, but not in the app: every API call needs a token ([API tokens](#api-tokens-and-webhooks)).
+`/demo/activity` is mapped only with `Demo:Seed` in Development, for the screenshot tool.
 
 ## Roles from AD groups
 
@@ -155,9 +168,10 @@ sequenceDiagram
   (`RoleClaimsTransformer.GroupsIncomplete`), and `UserMirrorMiddleware` then doesn't store its short role list as the
   person's roles.
 - **The user id.** `CurrentUser.IdOf` takes the `NameIdentifier` claim, else the UPN, else the account name. A dev
-  sign-in sets `NameIdentifier`; an API token's is `api:{token id}`. **Needs verification:** nothing appears to add
-  `NameIdentifier` to a Windows principal, so a production user id may be the UPN or `DOMAINsam` rather than the SID.
-  Reading `AppUser` rows on a domain-joined install would confirm it.
+  sign-in sets `NameIdentifier`; an API token's is `api:{token id}`. A Windows principal carries no `NameIdentifier`
+  (the API rate limiter in `Program.cs` relies on that too), so a production user id is the UPN or `DOMAIN\sam`, not
+  the SID. **Needs verification (maintainer, 2026-12-10):** which of the two, on a domain-joined install. Reading
+  `AppUser.UserId` there would confirm it; a renamed account would then read as a new person.
 - **The grants identity.** Roles, permission claims (`AppClaimTypes.Permission`, `perm`) and the AD `mail` address
   ride on an unauthenticated identity labelled `TIDE grants`, added once per principal.
 - **Mappings.** `RoleDirectory` (Infrastructure, a singleton) caches the `RoleMappings` table as group to role names.
@@ -422,9 +436,11 @@ Endpoints that serve content of their own override it:
 - **Every other endpoint is a GET** that changes nothing.
 - **Data Protection keys** protect the antiforgery tokens, circuit state and webhook secrets. With
   `DataProtection:KeyPath` set (it must be absolute) the ring is kept there, encrypted with machine-scope DPAPI on
-  Windows, under the fixed application name `TIDE`, so a recycle doesn't sign everyone out. **Needs verification:** because the
-  keys are DPAPI-protected to the machine, a key folder restored onto another server likely can't be read there, so
-  webhook secrets would need re-adding and sessions would sign in again.
+  Windows, under the fixed application name `TIDE`, so a recycle doesn't sign everyone out. Machine-scope DPAPI ties
+  the ring to the server: a key folder restored onto another server can't be read there, so webhook secrets and saved
+  secrets must be entered again and everyone signs in again. `DataProtection:CertificateThumbprint` protects it with a
+  certificate instead, which a standby or new server can hold
+  ([backup-and-recovery.md](../operations/backup-and-recovery.md)).
 
 ### Rate limits
 
@@ -435,7 +451,7 @@ Token buckets per minute, keyed by the signed-in user (or the address when there
 | `files` | 300 | `/files/{id}/inline`, `/download`, `/zip` |
 | exports | 60 | CSVs, STIX, email previews, the SharePoint zip, the calendar file, the audit CSV |
 | `api` | 120 per caller | `/api/v1/*` |
-| `health` | 120 per address | `/health`, `/health/live` (no sign-in) |
+| `health` | 120 per address | `/health`, `/health/live`, `/health/jobs` (no sign-in) |
 
 ## Markdown and email HTML
 
@@ -648,13 +664,28 @@ flowchart LR
 - **Elsewhere.** Setting sources and Diagnostics show a secret only as set, a connection string with only its
   allow-listed parts (`SecretMask.ConnectionString`), and an address without its key. The readiness probe's log line
   scrubs exception text. The configuration bundle and install answers file carry no secret.
-- **Where secrets live.** Security-sensitive and infrastructure settings (sign-in, hosting, the database, files, all
-  of email, intake's proxy and limits, the CVE addresses and NVD key, the update repository) stay in server
-  configuration and are never saved in the app. `SavedSettings` reads back only the operational keys
+- **Where secrets live.** Security-sensitive and infrastructure settings (sign-in, hosting, the database, files, the
+  email relay's address and account, intake's proxy and limits, the CVE addresses, the update repository) stay in
+  server configuration and are never saved in the app. `SavedSettings` reads back only the operational keys
   (`OperationalSettings.Keys`), each checked again, and a configuration bundle import refuses any key that isn't in
-  `SettingsCatalog.InApp` (`ConfigBundleService`). API tokens are stored as hashes; webhook secrets encrypted.
-  No in-app setting is a secret today, so masking a setting is a guard for a row named like one. A source's address is
-  stored as typed, any key in it included; only the trail and the screens mask it.
+  `SettingsCatalog.InApp` (`ConfigBundleService`). API tokens are stored as hashes; webhook secrets encrypted. No
+  operational setting is a secret, so masking one is a guard for a row named like one. A source's address is stored
+  as typed, any key in it included; only the trail and the screens mask it.
+- **The secrets an administrator may save in the app.** Three, in Administration › System › Secrets
+  (`StoredSecretService`, administrators only), each stored in the `StoredSecrets` table encrypted with Data
+  Protection under a purpose of its own, so one never opens as another or as a webhook's. The page and the audit trail
+  show only when and by whom one was saved, never the value. Each fills its setting only where the server's
+  configuration leaves it blank: an environment variable on the app pool always wins
+  ([configuration.md](../operations/configuration.md#secrets-and-environment-variables)). One that won't decrypt (a
+  database restored without its key ring) is left out, logged, and marked *Won't decrypt* on the page.
+
+<!-- stored-secrets:start (StoredSecretDefinition.All; SecurityDocTests checks the first column and the purpose) -->
+| Setting | What it is | Data Protection purpose |
+|---|---|---|
+| `Email:SmtpPassword` | The mail relay account's password | `Tide.Secrets.SmtpPassword.v1` |
+| `Cve:NvdApiKey` | The NVD API key, for CVE enrichment | `Tide.Secrets.NvdApiKey.v1` |
+| `Ai:ApiKey` | The Azure OpenAI key, for drafting help | `Tide.Secrets.AiApiKey.v1` |
+<!-- stored-secrets:end -->
 
 ## Release integrity and authenticity
 
@@ -710,7 +741,7 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Outbound | `src/Tide.Infrastructure/Notifications/AddressPolicy.cs`, `AddressGuard.cs`, `OutboundHttp.cs`, `OutboundCircuit.cs`, `src/Tide.Web/Api/WebhookServices.cs` (`HttpWebhookPoster`) | `OutboundHttpTests.cs` (`Get_ALoopbackAddress_IsRefusedByDefault_BeforeAnyRequest`, `Get_ARedirectToARefusedAddress_IsNotFollowed`), `Audit/InfraAuditTests.cs` (`WebhookAddressGuardTests`) |
 | AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
 | Download records and zip first | `src/Tide.Web/Api/ExportEndpoints.cs` (`Recorded`, `AsExport`, `AuditedWhen`), `src/Tide.Application/History/DownloadAudit.cs`, `src/Tide.Web/Program.cs` (`/files/{id}/download`) | `AccessAuditTests.cs` (`DownloadAuditTests`) |
-| Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
+| Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/Settings/StoredSecrets.cs`, `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
 | Release signing, the SBOM and provenance | `.github/workflows/release.yml` (SBOM, Sign the bundle and the SBOM, Build provenance), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Invoke-TideSbomCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`, `Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys`) |
 
 Related: [editions-and-tlp.md](editions-and-tlp.md), [business-rules.md](../reference/business-rules.md),
