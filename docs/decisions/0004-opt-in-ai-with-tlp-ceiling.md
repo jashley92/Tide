@@ -56,6 +56,25 @@ a model the organization has approved, if at all.
   line; one within it raises the draft's recorded `InputTlp`. `Ai:MaxTlp` is clamped to AMBER+STRICT (`AiOptions.MaxTlp`),
   so RED is never sent to a model, by any AI use, whatever the setting; Diagnostics says so when it's set to RED. The
   fuller amendment (every AI output a recorded suggestion through one pipeline, epic 16.4) is below.
+- **Quality, measured (2026-12-10, epic 18).** No change to the rule; a report on it.
+  - *Check results on the record (18.2).* Each `AiDraft` also keeps how its checks went, as counts and never text:
+    an article draft's bullets and how many were flagged (citing no source, or misquoting the one cited), and the items
+    the checks dropped; a report assessment's or title slide line's numbers not found in the material. Each
+    feature's check returns them with its answer (`Checked<T>.Counts`, built by `DraftCheckCounts.Of`), and
+    `SuggestionPipeline` stores them in its one place that records a draft, for an answer from the provider or pasted
+    back alike. Drafts from before have none (null).
+  - *AI quality (18.1).* An Administration page, administrators only, sums the drafts of the last 30, 90, 180 or 365
+    days per kind, provider, model and prompt version, and by month, with a CSV: drafts made, suggestions offered,
+    accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it the flagged bullets, the
+    dropped items and the numbers not found, so a bland suggestion's easy acceptance isn't read alone. It reads the
+    drafts' counts only: nothing new is collected, and no draft's suggestions or source text are read.
+  - *The evaluation set (18.3).* Thirty TLP:CLEAR articles with approved bullets that a developer scores a provider
+    or prompt on before it ships: each is drafted with the editor's own prompt and checks, and the run reports the
+    quote-check pass rate, the items dropped and the overlap with the approved bullets. It holds nothing above
+    TLP:CLEAR (the set is refused otherwise). The set and its code live in the test project, so they never ship and a
+    server can't run them; the run is skipped unless asked for, and refused in CI and wherever the environment isn't
+    Development. Tests score it with a fake provider. For now the articles and their approved bullets are synthetic,
+    not reviewed by an analyst; replacing them with public CLEAR articles and analyst-approved bullets is still to do. See [testing.md](../development/testing.md#the-ai-evaluation-set).
 
 ## Amendment (November 2026): the report's assessments and the title slide line
 

@@ -334,7 +334,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     private static Func<string, Checked<Suggestions>> Checks(DraftContext context) => json =>
     {
         var s = DraftChecks.Check(json, context);
-        return new(s, s.Count);
+        return new(s, s.Count) { Counts = DraftCheckCounts.Of(s) };
     };
 
     /// <summary>Why a text the analyst picked <paramref name="picked"/> for can't be sent under <paramref name="max"/>; null when it can.</summary>

@@ -105,6 +105,7 @@ public static class DependencyInjection
         services.AddSingleton<AiHostHealth>();
         services.AddScoped<AssistService>();
         services.AddScoped<ProseAssistService>();
+        services.AddScoped<AiQualityService>();
         services.AddScoped<HolidayService>();
         services.AddScoped<Preferences.UserPreferenceService>();
         services.AddSingleton(Operations.ReleaseNotesCatalog.Embedded);

@@ -686,6 +686,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<int?>("Bullets")
+                        .HasColumnType("int");
+
                     b.Property<int?>("Ceiling")
                         .HasColumnType("int");
 
@@ -696,6 +699,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("Dropped")
+                        .HasColumnType("int");
 
                     b.Property<string>("InputHash")
                         .IsRequired()
@@ -745,6 +751,12 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(60000)
                         .HasColumnType("nvarchar(max)");
+
+                    b.Property<int?>("UnknownNumbers")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UnsupportedBullets")
+                        .HasColumnType("int");
 
                     b.HasKey("Id");
 

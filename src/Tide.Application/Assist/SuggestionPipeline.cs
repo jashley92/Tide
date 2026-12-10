@@ -12,8 +12,12 @@ namespace Tide.Application.Assist;
 /// <summary>A text read for TLP markings before anything is sent, and where it is (" of the title"; empty when it's the only one).</summary>
 public sealed record MarkedText(string? Text, string Where);
 
-/// <summary>A checked answer: what passed the checks, and how many suggestions it offers the person.</summary>
-public sealed record Checked<T>(T Value, int Offered);
+/// <summary>A checked answer: what passed the checks, how many suggestions it offers the person, and how the checks went
+/// (<see cref="Counts"/>, kept on the draft for AI quality; null when the check counts nothing).</summary>
+public sealed record Checked<T>(T Value, int Offered)
+{
+    public DraftCheckCounts? Counts { get; init; }
+}
 
 /// <summary>A recorded suggestion: the stored <see cref="AiDraft"/>, what passed the checks, the TLP it went at (raised by
 /// any marking in the material), what it was based on, and the model that answered (empty for a pasted answer).
@@ -187,6 +191,7 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
             Suggestions = json.Length > AiDraft.MaxSuggestions ? "{}" : json,
             Offered = result.Offered,
         };
+        result.Counts?.On(draft);
         db.AiDrafts.Add(draft);
         await db.SaveChangesAsync(ct);
         return new(draft.Id, result.Value, tlp, spec.BasedOn, model);

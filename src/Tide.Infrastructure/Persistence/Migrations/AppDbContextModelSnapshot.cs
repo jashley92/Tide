@@ -681,6 +681,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("Bullets")
+                        .HasColumnType("INTEGER");
+
                     b.Property<int?>("Ceiling")
                         .HasColumnType("INTEGER");
 
@@ -691,6 +694,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("Dropped")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("InputHash")
                         .IsRequired()
@@ -740,6 +746,12 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(60000)
                         .HasColumnType("TEXT");
+
+                    b.Property<int?>("UnknownNumbers")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("UnsupportedBullets")
+                        .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
 

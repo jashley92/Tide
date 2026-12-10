@@ -1,0 +1,367 @@
+{
+  "about": "The offline AI evaluation set (epic 18.3). Every case is synthetic, TLP:CLEAR sample text written for this set: the companies, products, groups and CVE numbers are fictional, and the addresses and domains are reserved for documentation. Refresh it each quarter from public TLP:CLEAR articles, keeping nothing marked above TLP:CLEAR. docs/development/testing.md says how to run it.",
+  "refreshed": "2026-12-10",
+  "tags": ["Ransomware", "Phishing", "Vulnerabilities", "Edge devices", "Supply chain", "Cloud", "Identity", "Fraud", "Malware"],
+  "cases": [
+    {
+      "id": "eval-01",
+      "title": "Fabrikam VPN gateway flaw exploited before a patch",
+      "source": "Synthetic advisory",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAttackers exploited an authentication bypass in the Fabrikam SecureEdge VPN gateway for at least nine days before a fix shipped. The flaw, tracked as CVE-2099-1001, lets an unauthenticated user reach the management interface over HTTPS. Fabrikam released firmware 7.4.2 on Monday and urged customers to upgrade at once. Incident responders saw exploitation from 203.0.113.17 and 203.0.113.42. Customers who cannot patch should block the management interface from the internet.",
+      "approved": [
+        "Attackers exploited an authentication bypass (CVE-2099-1001) in the Fabrikam SecureEdge VPN gateway for at least nine days before a fix shipped.",
+        "Fabrikam released firmware 7.4.2 on Monday and urged customers to upgrade at once.",
+        "Customers who cannot patch should block the management interface from the internet."
+      ]
+    },
+    {
+      "id": "eval-02",
+      "title": "Ransomware group leaks data from a regional hospital network",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nThe Ember Kite ransomware group posted 40 GB of data stolen from a regional hospital network on its leak site. The hospital said attackers entered through a contractor's remote access account that lacked multi-factor authentication. Systems were encrypted on a Saturday night, and ambulances were diverted for two days. The group demanded payment within seven days. The hospital has restored its electronic health records from offline backups.",
+      "approved": [
+        "The Ember Kite ransomware group posted 40 GB of data stolen from a regional hospital network on its leak site.",
+        "Attackers entered through a contractor's remote access account that lacked multi-factor authentication.",
+        "The hospital restored its electronic health records from offline backups after ambulances were diverted for two days."
+      ]
+    },
+    {
+      "id": "eval-03",
+      "title": "Phishing campaign impersonates a payroll portal",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA phishing campaign is sending emails that claim an employee's payroll details need confirming before the next pay run. The links lead to payroll-update.example.net, which copies the sign-in page of a common payroll portal. Stolen credentials are used within an hour to change bank details for direct deposit. Researchers counted more than 3,000 emails to finance and HR staff in one week. Organizations should check recent changes to employee bank details.",
+      "approved": [
+        "Phishing emails claim payroll details need confirming and link to payroll-update.example.net, a copy of a payroll portal's sign-in page.",
+        "Stolen credentials are used within an hour to change bank details for direct deposit.",
+        "Organizations should check recent changes to employee bank details."
+      ]
+    },
+    {
+      "id": "eval-04",
+      "title": "Malicious package found in a popular code registry",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA malicious version of the open-source logging package quietlog was published to a public code registry after a maintainer's account was taken over. Version 2.8.1 runs a script at install time that sends environment variables, including cloud keys, to collect.example.org. The package is downloaded about 50,000 times a week. The registry removed the version after six hours. Projects that installed 2.8.1 should rotate any secrets present on the build machine.",
+      "approved": [
+        "A malicious quietlog 2.8.1 was published to a public code registry after a maintainer's account was taken over.",
+        "The version sends environment variables, including cloud keys, to collect.example.org at install time.",
+        "Projects that installed 2.8.1 should rotate any secrets present on the build machine."
+      ]
+    },
+    {
+      "id": "eval-05",
+      "title": "Exposed cloud storage bucket held customer records",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA misconfigured cloud storage bucket belonging to Tailspin Travel exposed 1.2 million customer booking records. The bucket was readable by anyone with its address for at least four months. Records included names, email addresses and travel dates, but no payment card data. A researcher reported the bucket, and Tailspin restricted access the same day. The company is notifying affected customers.",
+      "approved": [
+        "A misconfigured Tailspin Travel cloud storage bucket exposed 1.2 million customer booking records for at least four months.",
+        "The records held names, email addresses and travel dates, but no payment card data.",
+        "Tailspin restricted access the day a researcher reported it and is notifying customers."
+      ]
+    },
+    {
+      "id": "eval-06",
+      "title": "Push notification fatigue used to break into accounts",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAn intrusion set tracked as GLASS HERON is flooding targets with multi-factor push prompts until one is approved. The group first obtains passwords from earlier breaches, then sends dozens of prompts late at night. In one case a help desk reset a user's device after a caller impersonated the employee. Number matching and limits on prompt volume stopped the technique in tested environments. Defenders should alert on many denied prompts for one account.",
+      "approved": [
+        "GLASS HERON floods targets with multi-factor push prompts, often late at night, until one is approved.",
+        "The group first obtains passwords from earlier breaches.",
+        "Number matching and limits on prompt volume stopped the technique; defenders should alert on many denied prompts for one account."
+      ]
+    },
+    {
+      "id": "eval-07",
+      "title": "Botnet grows by exploiting home routers",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA botnet researchers call Scatterlink has infected about 30,000 home routers by exploiting CVE-2099-1007, a command injection flaw in the Northwind HR-200 web interface. Infected routers scan for more victims and take part in denial-of-service attacks. Command servers include 198.51.100.23 and cdn-update.example.com. Northwind fixed the flaw in firmware 3.1.9, but many routers never update. Rebooting removes the malware until the device is infected again.",
+      "approved": [
+        "The Scatterlink botnet has infected about 30,000 home routers through CVE-2099-1007 in the Northwind HR-200 web interface.",
+        "Infected routers scan for more victims and take part in denial-of-service attacks.",
+        "Northwind fixed the flaw in firmware 3.1.9; rebooting removes the malware only until reinfection."
+      ]
+    },
+    {
+      "id": "eval-08",
+      "title": "Record denial-of-service attack hits a payments provider",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA payments provider absorbed a denial-of-service attack that peaked at 3.8 terabits per second. The attack lasted 14 minutes and came from about 11,000 compromised servers and cameras. Payment processing slowed for some customers but did not stop. The provider's mitigation service filtered the traffic at its edge. No group has claimed the attack.",
+      "approved": [
+        "A payments provider absorbed a denial-of-service attack that peaked at 3.8 terabits per second and lasted 14 minutes.",
+        "The traffic came from about 11,000 compromised servers and cameras.",
+        "Payment processing slowed for some customers but did not stop, and no group has claimed the attack."
+      ]
+    },
+    {
+      "id": "eval-09",
+      "title": "Information stealer spread through fake software downloads",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAn information stealer called Lanternfly is spreading through search adverts for free video editing software. The installer drops the stealer alongside the real program, so users see nothing wrong. Lanternfly takes browser passwords, session cookies and cryptocurrency wallets, and sends them to 192.0.2.88. Stolen session cookies let attackers skip multi-factor authentication. Users should install software only from the vendor's own site.",
+      "approved": [
+        "The Lanternfly information stealer spreads through search adverts for free video editing software.",
+        "It takes browser passwords, session cookies and cryptocurrency wallets and sends them to 192.0.2.88.",
+        "Stolen session cookies let attackers skip multi-factor authentication."
+      ]
+    },
+    {
+      "id": "eval-10",
+      "title": "Business email compromise diverts a supplier payment",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA manufacturer lost 2.4 million dollars after paying a supplier invoice into an account controlled by criminals. The attackers had read the supplier's email for weeks and replied within a real invoice thread with new bank details. The manufacturer's staff did not call the supplier to confirm the change. Part of the money was frozen by the receiving bank. Investigators recommend confirming any change of bank details by phone using a known number.",
+      "approved": [
+        "A manufacturer lost 2.4 million dollars by paying a supplier invoice into a criminal's account.",
+        "The attackers read the supplier's email for weeks and replied in a real invoice thread with new bank details.",
+        "Investigators recommend confirming any change of bank details by phone using a known number."
+      ]
+    },
+    {
+      "id": "eval-11",
+      "title": "Web shells planted on mail servers after flaw disclosure",
+      "source": "Synthetic advisory",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nWithin two days of its disclosure, attackers began exploiting CVE-2099-1011 in Contoso Mail Server to plant web shells. The web shells, named like legitimate files such as errorpage.aspx, give the attackers lasting access even after patching. More than 1,500 servers were found with a web shell in one internet scan. Contoso released a cumulative update and a script that looks for known web shells. Patched servers still need to be checked for web shells.",
+      "approved": [
+        "Attackers began exploiting CVE-2099-1011 in Contoso Mail Server within two days of its disclosure to plant web shells.",
+        "More than 1,500 servers were found with a web shell, which gives lasting access even after patching.",
+        "Contoso released a cumulative update and a script that looks for known web shells; patched servers still need checking."
+      ]
+    },
+    {
+      "id": "eval-12",
+      "title": "Browser update fixes a flaw already used in attacks",
+      "source": "Synthetic advisory",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nThe maker of the Woodgrove browser released an emergency update for CVE-2099-1012, a memory corruption flaw in its JavaScript engine. The company said it is aware that an exploit exists in the wild. Visiting a crafted web page could let an attacker run code on the user's computer. Version 128.0.4 fixes the flaw on Windows, macOS and Linux. The browser updates itself, but users must restart it for the fix to apply.",
+      "approved": [
+        "Woodgrove browser version 128.0.4 fixes CVE-2099-1012, a JavaScript engine flaw with an exploit in the wild.",
+        "Visiting a crafted web page could let an attacker run code on the user's computer.",
+        "Users must restart the browser for the fix to apply."
+      ]
+    },
+    {
+      "id": "eval-13",
+      "title": "Spyware found in apps on an official mobile store",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nResearchers found spyware in seven flashlight and file manager apps on an official mobile app store. Together the apps had been installed about 400,000 times. Once installed, they upload contacts, text messages and location to a server at sync.example.net. The store removed the apps after the report. Users who installed them should delete the apps and review the permissions granted to others.",
+      "approved": [
+        "Researchers found spyware in seven flashlight and file manager apps installed about 400,000 times from an official app store.",
+        "The apps upload contacts, text messages and location to sync.example.net.",
+        "The store removed the apps; users should delete them and review the permissions granted to others."
+      ]
+    },
+    {
+      "id": "eval-14",
+      "title": "SQL injection flaw in a content management system",
+      "source": "Synthetic advisory",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA SQL injection flaw in the Litware CMS search page lets an unauthenticated visitor read the site's database. Tracked as CVE-2099-1014, it affects versions 5.0 to 5.6. Attackers have used it to steal administrator password hashes and then take over sites. Litware fixed it in version 5.6.1. Site owners should update and reset administrator passwords.",
+      "approved": [
+        "CVE-2099-1014, a SQL injection flaw in the Litware CMS search page, lets an unauthenticated visitor read the site's database.",
+        "Attackers have used it to steal administrator password hashes and take over sites.",
+        "Litware fixed it in version 5.6.1; site owners should update and reset administrator passwords."
+      ]
+    },
+    {
+      "id": "eval-15",
+      "title": "Credential stuffing attack against a retail loyalty program",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA retailer reported that attackers used passwords leaked from other sites to sign in to 18,000 loyalty accounts. The attackers redeemed points for gift cards and resold them online. The sign-in attempts came from residential proxy addresses, which made blocking by address hard. The retailer reset the passwords of affected accounts and added a check for leaked passwords. It is adding multi-factor authentication to the loyalty program.",
+      "approved": [
+        "Attackers used passwords leaked from other sites to sign in to 18,000 retail loyalty accounts.",
+        "They redeemed points for gift cards and resold them, signing in from residential proxy addresses.",
+        "The retailer reset affected passwords, added a leaked-password check and is adding multi-factor authentication."
+      ]
+    },
+    {
+      "id": "eval-16",
+      "title": "Browser extension turned malicious after a sale",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA tab-management browser extension with 900,000 users began injecting adverts and recording visited pages after its developer sold it. The new owner pushed an update that loads code from ext-config.example.com. Browsers updated the extension automatically, so users did not have to do anything to receive it. The browser's store disabled the extension after reports. Organizations should limit which extensions staff can install.",
+      "approved": [
+        "A tab-management browser extension with 900,000 users began injecting adverts and recording visited pages after it was sold.",
+        "The new owner's update loads code from ext-config.example.com and reached users automatically.",
+        "Organizations should limit which extensions staff can install."
+      ]
+    },
+    {
+      "id": "eval-17",
+      "title": "Domain hijacked through a registrar account",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAttackers changed the name servers of a software company's main domain after taking over its registrar account. For about five hours, visitors and email for the domain went to servers the attackers controlled. The attackers obtained a valid TLS certificate during that time. The company regained control, revoked the certificate and enabled registrar lock. It advised customers to reset passwords entered during the five hours.",
+      "approved": [
+        "Attackers changed a software company's domain name servers after taking over its registrar account, redirecting visitors and email for about five hours.",
+        "The attackers obtained a valid TLS certificate during that time.",
+        "The company revoked the certificate, enabled registrar lock and advised customers to reset passwords entered in those hours."
+      ]
+    },
+    {
+      "id": "eval-18",
+      "title": "Cryptocurrency miners deployed on exposed container hosts",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA campaign is finding container hosts whose management API is open to the internet without authentication. The attackers start a container that runs a cryptocurrency miner and a scanner for more exposed hosts. They also remove competing miners. Victims typically notice only higher cloud bills. Administrators should never expose the container API and should restrict it to a local socket.",
+      "approved": [
+        "A campaign finds container hosts with an unauthenticated management API open to the internet.",
+        "The attackers start a container running a cryptocurrency miner and a scanner for more exposed hosts, removing competing miners.",
+        "Administrators should never expose the container API and should restrict it to a local socket."
+      ]
+    },
+    {
+      "id": "eval-19",
+      "title": "Departing employee copied design files to personal storage",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA court filing says an engineer copied 14,000 design files to a personal cloud storage account in the two weeks before leaving for a competitor. The company found the transfer through its data loss prevention alerts after the engineer had left. The files included drawings for an unreleased product. The company is seeking an injunction. It has since blocked uploads to personal storage services from company laptops.",
+      "approved": [
+        "An engineer copied 14,000 design files to personal cloud storage in the two weeks before leaving for a competitor.",
+        "The company found the transfer through data loss prevention alerts after the engineer had left.",
+        "The company now blocks uploads to personal storage services from company laptops."
+      ]
+    },
+    {
+      "id": "eval-20",
+      "title": "Consent phishing grants attackers mailbox access",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAttackers are sending links that ask users to grant a third-party app access to their mailbox. The app is named to look like a document viewer, and approving it requires no password. Once approved, the app reads and sends mail on the user's behalf, and resetting the password does not remove its access. Administrators can require approval for new apps. Removing the app's consent ends the access.",
+      "approved": [
+        "Attackers send links asking users to grant a third-party app, named like a document viewer, access to their mailbox.",
+        "The approved app reads and sends mail as the user, and a password reset does not remove its access.",
+        "Administrators can require approval for new apps; removing the app's consent ends the access."
+      ]
+    },
+    {
+      "id": "eval-21",
+      "title": "QR codes in emails used to evade link scanning",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nPhishing emails are carrying QR codes instead of links, so email security tools that scan links miss them. The emails say a document is waiting to be signed and ask the reader to scan the code with a phone. The code opens a copy of a sign-in page at sign.example.org. Because the phone is often personal, the organization's protections do not apply. Security teams should include QR codes in phishing training.",
+      "approved": [
+        "Phishing emails carry QR codes instead of links, so link-scanning email tools miss them.",
+        "The code opens a copy of a sign-in page at sign.example.org, usually on a personal phone outside the organization's protections.",
+        "Security teams should include QR codes in phishing training."
+      ]
+    },
+    {
+      "id": "eval-22",
+      "title": "Fraudsters abuse a website's text message sign-up",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAn online retailer was billed 160,000 dollars for text messages after fraudsters abused its sign-up form. The form sent a verification code by text to any number entered, and the fraudsters entered premium-rate numbers they profit from. Messages went to numbers in 40 countries over one weekend. The retailer added rate limits and blocked countries it does not serve. Teams should set spending alerts on messaging services.",
+      "approved": [
+        "An online retailer was billed 160,000 dollars after fraudsters made its sign-up form text codes to premium-rate numbers.",
+        "Messages went to numbers in 40 countries over one weekend.",
+        "The retailer added rate limits and blocked countries it does not serve; teams should set spending alerts on messaging services."
+      ]
+    },
+    {
+      "id": "eval-23",
+      "title": "Unsigned firmware updates allowed on industrial controllers",
+      "source": "Synthetic advisory",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAn advisory says Proseware PLC-40 industrial controllers accept firmware updates without checking a signature. Tracked as CVE-2099-1023, the flaw lets anyone who can reach the controller on the network install altered firmware. No exploitation has been reported. Proseware will add signed updates in a release next quarter. Until then, operators should keep the controllers on an isolated network.",
+      "approved": [
+        "Proseware PLC-40 industrial controllers accept firmware updates without checking a signature (CVE-2099-1023).",
+        "Anyone who can reach a controller on the network could install altered firmware; no exploitation has been reported.",
+        "Proseware will add signed updates next quarter; until then operators should keep the controllers on an isolated network."
+      ]
+    },
+    {
+      "id": "eval-24",
+      "title": "Thousands of orchestration dashboards open to the internet",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA scan found about 6,000 container orchestration dashboards reachable from the internet with no sign-in. From the dashboard, anyone can start workloads and read stored secrets. Several of the exposed clusters were already running miners. Most exposures came from test clusters that were never shut down. Owners should put dashboards behind single sign-on and remove unused clusters.",
+      "approved": [
+        "A scan found about 6,000 container orchestration dashboards reachable from the internet with no sign-in.",
+        "Anyone can start workloads and read stored secrets from them, and several exposed clusters were already running miners.",
+        "Most were forgotten test clusters; owners should put dashboards behind single sign-on and remove unused clusters."
+      ]
+    },
+    {
+      "id": "eval-25",
+      "title": "Cloned voice used to request an urgent transfer",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA finance employee received a call from what sounded like the company's chief executive asking for an urgent transfer to close an acquisition. The voice had been cloned from recordings of public speeches. The employee became suspicious when the caller could not answer a question about a recent meeting. No money was sent. The company now requires a second approver for transfers requested by phone.",
+      "approved": [
+        "A finance employee got a call in the chief executive's cloned voice asking for an urgent transfer to close an acquisition.",
+        "The voice had been cloned from recordings of public speeches; no money was sent after the caller failed a question.",
+        "The company now requires a second approver for transfers requested by phone."
+      ]
+    },
+    {
+      "id": "eval-26",
+      "title": "Wiper malware disguised as ransomware",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nResearchers analyzed malware called Hollowpoint that shows a ransom note but cannot restore files. It overwrites the start of each file with random data, so paying would not help. The malware spread through a compromised software update server at a logistics firm. Victims without offline backups lost their data. The researchers believe the ransom note is meant to hide the attack's purpose.",
+      "approved": [
+        "The Hollowpoint malware shows a ransom note but overwrites the start of each file, so files cannot be restored.",
+        "It spread through a compromised software update server at a logistics firm.",
+        "Victims without offline backups lost their data; the ransom note likely hides the attack's purpose."
+      ]
+    },
+    {
+      "id": "eval-27",
+      "title": "Infected USB drives spread a worm in manufacturing sites",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nA worm called Driftwire is spreading between computers on USB drives at manufacturing sites. It hides the files on a drive and replaces them with shortcuts that run the worm. Infected computers contact cdn-stats.example.com for further instructions. Many plants share USB drives between office and machine networks. Sites should disable automatic running of programs from removable drives.",
+      "approved": [
+        "The Driftwire worm spreads on USB drives at manufacturing sites, replacing files with shortcuts that run it.",
+        "Infected computers contact cdn-stats.example.com for further instructions.",
+        "Sites should disable automatic running of programs from removable drives."
+      ]
+    },
+    {
+      "id": "eval-28",
+      "title": "Mass scanning follows a file transfer flaw disclosure",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nInternet-wide scanning for CVE-2099-1028 in Relecloud File Transfer began within hours of its disclosure. Sensors recorded attempts from more than 300 addresses, including 198.51.100.77. The flaw allows uploading files to any folder on the server without signing in. Relecloud released version 9.2.3 with a fix. Exposed servers should be patched and checked for unexpected files.",
+      "approved": [
+        "Internet-wide scanning for CVE-2099-1028 in Relecloud File Transfer began within hours of its disclosure, from more than 300 addresses.",
+        "The flaw allows uploading files to any folder on the server without signing in.",
+        "Relecloud released version 9.2.3; exposed servers should be patched and checked for unexpected files."
+      ]
+    },
+    {
+      "id": "eval-29",
+      "title": "Lookalike domains registered ahead of a merger announcement",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nMore than 120 lookalike domains naming two merging banks were registered in the week before the merger was announced. Some, such as woodgrove-merger.example, already host copies of the banks' sign-in pages. Customers are expected to receive emails about account changes after the merger, which phishers can imitate. The banks are working to take the domains down. Customers should reach the banks only through their usual addresses.",
+      "approved": [
+        "More than 120 lookalike domains naming two merging banks were registered the week before the merger was announced.",
+        "Some, such as woodgrove-merger.example, already host copies of the banks' sign-in pages.",
+        "The banks are working to take the domains down; customers should use only the banks' usual addresses."
+      ]
+    },
+    {
+      "id": "eval-30",
+      "title": "Help desk social engineering leads to a network intrusion",
+      "source": "Synthetic report",
+      "tlp": "CLEAR",
+      "text": "TLP:CLEAR\nAn attacker called a company's help desk, posed as an employee locked out of their account, and persuaded staff to reset the password and enroll a new phone for multi-factor authentication. Within an hour the attacker used the account to reach the company's virtual desktop service. The intrusion was found when the attacker tried to add an administrator account. The company now requires video verification before help desk resets. It also alerts on new multi-factor devices for privileged staff.",
+      "approved": [
+        "An attacker posing as a locked-out employee persuaded a help desk to reset a password and enroll a new phone for multi-factor authentication.",
+        "Within an hour the attacker reached the virtual desktop service and was found trying to add an administrator account.",
+        "The company now requires video verification before help desk resets and alerts on new multi-factor devices for privileged staff."
+      ]
+    }
+  ]
+}

@@ -45,6 +45,7 @@ public class ServiceCheckTests
         [nameof(SearchService)] = db => db.Search(),
         [nameof(RelatedService)] = db => db.Related(),
         [nameof(ExportService)] = db => db.Exports(),
+        [nameof(Application.Assist.AiQualityService)] = db => db.AiQuality(),
         [nameof(Application.Api.ApiService)] = db => db.Api(),
         [nameof(DistributionService)] = db => db.Distribution(),
         [nameof(CorrectionService)] = db => db.Corrections(),

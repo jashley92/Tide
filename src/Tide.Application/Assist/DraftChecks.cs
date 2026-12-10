@@ -52,6 +52,14 @@ public sealed record Suggestions(
     /// <summary>How many separate things there are to decide on (each bullet, technique, tag, indicator and CVE counts).</summary>
     public int Count => (Bluf is null ? 0 : 1) + Bullets.Count + (WhyItMatters is null ? 0 : 1) + (RecommendedActions is null ? 0 : 1)
         + Techniques.Count + Tags.Count + Indicators.Count + Cves.Count;
+
+    /// <summary>The bullets flagged: citing no source, or misquoting the one cited (epic 18.2's count, and the evaluation's).</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int UnsupportedBullets => Bullets.Count(b => !b.Supported);
+
+    /// <summary>Everything the checks left out: techniques, tags and indicators.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public int Dropped => DroppedTechniques + DroppedTags + DroppedIndicators;
 }
 
 /// <summary>What an answer is checked against: the texts it was drafted from (numbered from 1, as the prompt gave them),
