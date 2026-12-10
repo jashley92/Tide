@@ -174,6 +174,81 @@ public class AssistServiceTests : IDisposable
         _db.Ai.Asked.Should().BeEmpty();
     }
 
+    private const string MarkedAmber = "Vendor threat report\nDistribution: partners\nTLP:AMBER\nAttackers chained two Ivanti flaws.";
+
+    [Fact]
+    public async Task PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked()
+    {
+        var (article, _) = await Promoted();
+        _db.Ai.Configured = true;
+        var assist = _db.Assist();
+        const string why = "This text is marked TLP:AMBER ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent.";
+
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), MarkedAmber, null))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), MarkedAmber, null))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+        await FluentActions.Invoking(async () => await assist.FromPastedAsync(article, await Form(article), MarkedAmber, null, """{ "bottomLine": "x" }"""))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage(why);
+
+        _db.Ai.Asked.Should().BeEmpty();
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.CountAsync()).Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AMarkingInAnyOfSeveralSources_BlocksTheDraft_AndNamesTheSource()
+    {
+        var (article, _) = await Promoted();
+        var sources = new[] { new DraftSource("News", "Unmarked text."), new DraftSource("Vendor PDF", "Cover\ntlp: amber+strict") };
+
+        await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber }).PromptAsync(article, await Form(article), sources))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER+STRICT ('…tlp: amber+strict…', line 2 of Vendor PDF), above the AMBER ceiling, so nothing is sent.");
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AFetchedPageWithAMarking_IsCheckedTheSameWay()
+    {
+        var (article, _) = await Promoted(selector: "article");
+        _db.Http.Set(Link, Page.Replace("<article>", "<article><p>TLP:RED. For the named recipients of this report only.</p>"));
+        var fetched = await _db.Assist().FetchAsync(article, Link, "Ivanti flaws chained", TlpLevel.Clear);
+        fetched.Text.Should().Contain("TLP:RED");
+
+        await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftAsync(article, await Form(article), fetched.Text, fetched.Origin))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("This text is marked TLP:RED ('…TLP:RED…', line 1), above the AMBER+STRICT ceiling, so nothing is sent.");
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMarkingWithinTheLimit_RaisesTheDraftsInputTlp()
+    {
+        var (article, _) = await Promoted();
+        _db.Ai.Json = """{ "bottomLine": "Attackers chain two Ivanti flaws." }""";
+
+        await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber }).DraftAsync(article, await Form(article), MarkedAmber, null);
+        await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber }).FromPastedAsync(article, await Form(article), "TLP: GREEN\nThe text.", null, """{ "bottomLine": "x" }""");
+
+        _db.Ai.Asked.Single().Input.Should().Contain("TLP:AMBER");
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.OrderBy(d => d.CreatedAtUtc).Select(d => d.InputTlp).ToListAsync()).Should().Equal(TlpLevel.Amber, TlpLevel.Green);
+    }
+
+    [Fact]
+    public async Task ARedArticle_IsNeverSent_WhateverTheLimit()
+    {
+        var (article, _) = await Promoted(TlpLevel.Red);
+        var assist = _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red });
+
+        var status = await assist.StatusAsync(article, TlpLevel.Red);
+        status.MaxTlp.Should().Be(TlpLevel.AmberStrict);
+        status.Blocked.Should().Be("This article is TLP:RED and the AI limit is TLP:AMBER+STRICT, so nothing is sent.");
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
     [Fact]
     public async Task WithNoProvider_APromptIsCopied_AndThePastedAnswerGoesThroughTheSameChecks()
     {
@@ -386,5 +461,16 @@ public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
         var html = await page.Html();
 
         html.Should().Contain("Other reports (1)").And.Contain("Fetch it").And.Contain("every claim says which it came from");
+    }
+}
+
+public class AiLimitDiagnosticsTests
+{
+    [Fact]
+    public void ARedLimit_IsFlaggedInDiagnostics_WithWhereItsSet()
+    {
+        Tide.Web.Services.SystemDiagnostics.AiChecks(new AiOptions { MaxTlp = TlpLevel.Red }).Should().Equal(
+            new Tide.Web.Services.HealthItem("AI limit", Tide.Web.Services.CheckLevel.Attention, "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT.", "admin/system/server"));
+        Tide.Web.Services.SystemDiagnostics.AiChecks(new AiOptions { MaxTlp = TlpLevel.AmberStrict }).Should().BeEmpty();
     }
 }

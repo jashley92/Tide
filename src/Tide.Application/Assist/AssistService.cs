@@ -248,6 +248,15 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (summary is not null) feedTlps.Add(summary.DefaultTlp);
         var status = Status(feedTlps.Append(form.Tlp).Max(), source);
         if (status.Blocked is { } why) throw new InvalidOperationException(why);
+        // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
+        // than its feed. Above the limit nothing is sent (or copied); within it, the draft goes at the marking.
+        if (Marked(sources, summary?.Excerpt) is var (marking, where))
+        {
+            if (marking.Level > status.MaxTlp)
+                throw new InvalidOperationException($"This text is marked {Tlp.Label(marking.Level)} ('…{marking.Text}…', line {marking.Line}{where}), "
+                    + $"above the {TlpMarkings.Bare(status.MaxTlp)} ceiling, so nothing is sent.");
+            if (marking.Level > status.InputTlp) status = status with { InputTlp = marking.Level };
+        }
 
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
         var texts = sources.Where(x => !string.IsNullOrWhiteSpace(x.Text))
@@ -271,6 +280,19 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             cveIds.ToHashSet(StringComparer.Ordinal));
         if (products.Count > 0 && status.InputTlp < NotesTlp) status = status with { InputTlp = NotesTlp };
         return (input, context, status, BasedOn(texts, excerpt, cves, products, status));
+    }
+
+    // The highest TLP marking in the sources' text and the feed summary, with which it's in (" of Vendor PDF") when that
+    // isn't plain: there are several sources, or it's the summary. The whole text is read, not only what's sent.
+    private static (TlpMarking Marking, string Where)? Marked(IReadOnlyList<DraftSource> sources, string? excerpt)
+    {
+        var texts = sources.Where(s => !string.IsNullOrWhiteSpace(s.Text)).ToList();
+        var found = texts.Select(s => (Text: s.Text, Where: texts.Count > 1 ? " of " + s.Name : ""))
+            .Append((Text: excerpt ?? "", Where: " of the feed summary"))
+            .Select(x => TlpMarkings.Highest(x.Text) is { } m ? (Marking: m, x.Where) : ((TlpMarking Marking, string Where)?)null)
+            .OfType<(TlpMarking Marking, string Where)>()
+            .ToList();
+        return found.Count == 0 ? null : found.MaxBy(x => x.Marking.Level);
     }
 
     /// <summary>The most sources one draft is made from.</summary>

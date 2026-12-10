@@ -403,8 +403,13 @@ jobs. Run it there." on such a server.
 - **Cause and fix:**
   - "This article is TLP:AMBER and the AI limit is TLP:GREEN, so nothing is sent." The input's TLP (the article's,
     or its feed's if higher) is above `Ai:MaxTlp`. By design (ADR
-    [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). Use the copied prompt in an approved tool only if
-    policy allows, or draft by hand. Raise `Ai:MaxTlp` only with your data owner's approval.
+    [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). Draft by hand, or raise `Ai:MaxTlp` only with your
+    data owner's approval. A TLP:RED article is never sent, whatever the limit.
+  - "This text is marked TLP:AMBER ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." The pasted
+    or fetched text carries a TLP marking above `Ai:MaxTlp`: the quote and line show what was read. By design; draft
+    by hand. A sentence that only mentions TLP isn't a marking, but "TLP AMBER" written that way is.
+  - Diagnostics says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." RED is never sent to a model; set
+    `Ai:MaxTlp` to `AmberStrict` or lower to clear it.
   - "No AI provider is set up." `Ai:Provider`, an `https` `Ai:Endpoint`, `Ai:Deployment` and `Ai__ApiKey` are all
     needed (`AiOptions.Configured`).
   - "refused the key (Ai:ApiKey)" (401, 403), "no deployment by that name (Ai:Deployment)" (404), "busy (rate

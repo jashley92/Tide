@@ -38,7 +38,7 @@
                 {
                     <span>@_sourceText.Trim().Length.ToString("N0") characters@(_origin is null ? ", pasted" : $", {_origin}").</span>
                 }
-                It's sent at the article's TLP and isn't saved.
+                It's sent at the article's TLP, or at a TLP marking written in it when that's higher, and isn't saved.
             </div>
             @if (_fetchProblem is not null)
             {

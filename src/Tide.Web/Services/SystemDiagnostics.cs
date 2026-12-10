@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
+using Tide.Application.Assist;
 using Tide.Application.Intake;
 using Tide.Application.Operations;
 using Tide.Infrastructure.Notifications;
@@ -102,7 +103,7 @@ public sealed class SystemDiagnostics(
     IConfiguration config, IWebHostEnvironment env, IDbContextFactory<AppDbContext> contexts, IAppDbContextFactory dbs, JobMonitor jobs,
     IJobLease lease, IOptionsMonitor<EmailOptions> email, OutboundCircuit circuit, CveRunLog cveLog, IRoleDirectory roles, UpdateCheckService updates,
     TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts,
-    Tide.Web.Security.SignInProtocols signIns)
+    Tide.Web.Security.SignInProtocols signIns, IOptionsMonitor<AiOptions> ai)
 {
     public static readonly TimeSpan DatabaseTimeLimit = TimeSpan.FromSeconds(5);
 
@@ -127,6 +128,7 @@ public sealed class SystemDiagnostics(
         checks.InsertRange(1, connectionChecks);
         checks.InsertRange(1 + connectionChecks.Count, SignInChecks(signIn));
         checks.InsertRange(checks.FindIndex(c => c.Label == "Sources") + 1, JobChecks(states, leaseStatus, jobHealth));
+        checks.AddRange(AiChecks(ai.CurrentValue));
         return new DiagnosticsReport(time.GetUtcNow(), build, database, states, mail, storage, sources, cveLog.Last, checks, connection,
             leaseStatus, jobHealth, history, signIn);
     }
@@ -351,6 +353,12 @@ public sealed class SystemDiagnostics(
     /// The admin's own connection (Attention unless it's WebSockets) and everyone's since the app started (Attention when
     /// any fell back), each with the fix.
     /// </summary>
+    /// <summary>The AI limit, when the one configured isn't the one used: RED is read as AMBER+STRICT (ADR 0004).</summary>
+    internal static IEnumerable<HealthItem> AiChecks(AiOptions ai)
+    {
+        if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, "admin/system/server");
+    }
+
     internal static IEnumerable<HealthItem> ConnectionChecks(ConnectionInfo connection)
     {
         yield return connection.Level switch
