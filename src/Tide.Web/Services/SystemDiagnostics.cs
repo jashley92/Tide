@@ -380,7 +380,7 @@ public sealed class SystemDiagnostics(
         {
             if (!on) continue;
             if (ai.CeilingProblem(key, name, own, ours) is { } why) yield return new("AI limit", CheckLevel.Attention, why, server);
-            routes.Add($"{name} ({(ours ? "on our network" : "outside our network")}) up to {TlpMarkings.Bare(ai.Ceiling(own, ours))}");
+            routes.Add(new AiRoute("", name, ours, ai.Ceiling(own, ours)).UpTo);
         }
         if (routes.Count > 0) yield return new("AI providers", CheckLevel.Ok, string.Join("; ", routes) + ".");
         if (ai.LocalConfigured && host is not null) yield return LocalHostCheck(local, host);
@@ -397,7 +397,7 @@ public sealed class SystemDiagnostics(
         if (host.Failures >= AiHostHealth.Unreachable)
             return new(label, CheckLevel.Problem, $"{where} is unreachable: {host.LastError} ({host.Failures} checks in a row); it {last}. "
                 + "Drafts fall back to Copy a prompt until it answers.");
-        if (host.LastAnswerUtc is null) return new(label, CheckLevel.Info, $"{where} hasn't been checked yet; it's checked every 5 minutes.");
+        if (host.LastAnswerUtc is null) return new(label, CheckLevel.Info, $"{where} hasn't been checked yet; it's checked every {Tide.Infrastructure.Assist.LocalModelProbe.Interval.TotalMinutes:0} minutes.");
         if (host.Models is { Count: > 0 } served && !served.Contains(model, StringComparer.OrdinalIgnoreCase))
             return new(label, CheckLevel.Attention, $"{where} {last}, but doesn't list the model {model} (it serves {string.Join(", ", served.Take(5))}).");
         return new(label, CheckLevel.Ok, $"{where} {last}; model {model}.");

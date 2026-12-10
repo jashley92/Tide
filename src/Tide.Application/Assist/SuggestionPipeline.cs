@@ -32,6 +32,9 @@ public sealed record AiRoute(string Provider, string Name, bool OnOurNetwork, Tl
     /// <summary>"gpu01 (on our network)", "Azure OpenAI (outside our network)".</summary>
     public string Label => $"{Name} ({(OnOurNetwork ? "on our network" : "outside our network")})";
 
+    /// <summary>"gpu01 (on our network) up to AMBER+STRICT".</summary>
+    public string UpTo => $"{Label} up to {TlpMarkings.Bare(Ceiling)}";
+
     /// <summary>"Sent to gpu01 (on our network) at AMBER".</summary>
     public string SentTo(TlpLevel tlp) => $"Sent to {Label} at {TlpMarkings.Bare(tlp)}";
 }
@@ -98,16 +101,16 @@ public sealed class SuggestionPipeline(IAppDbContextFactory dbs, IEnumerable<ITh
     {
         var tlp = Guard(spec);
         var o = options.CurrentValue;
-        var ready = Ready.ToList();
+        var ready = Ready.Select(p => (Ai: p, Route: Route(p, o))).ToList();
         if (ready.Count == 0) throw new InvalidOperationException(NoProvider);
-        var ai = ready.FirstOrDefault(p => tlp.Within(Route(p, o).Ceiling))
-                 ?? throw new InvalidOperationException($"This material is {Tlp.Label(tlp)}, above what any AI provider here is sent ("
-                     + string.Join("; ", ready.Select(p => Route(p, o)).Select(r => $"{r.Label} up to {TlpMarkings.Bare(r.Ceiling)}"))
-                     + "). Copy a prompt to run in an approved tool instead.");
+        var (ai, route) = ready.FirstOrDefault(p => tlp.Within(p.Route.Ceiling));
+        if (ai is null)
+            throw new InvalidOperationException($"This material is {Tlp.Label(tlp)}, above what any AI provider here is sent ("
+                + string.Join("; ", ready.Select(p => p.Route.UpTo)) + "). Copy a prompt to run in an approved tool instead.");
         var answer = await ai.AnswerAsync(spec.Request, ct);
         if (answer.Json is null) throw new InvalidOperationException(answer.Error ?? "The AI provider didn't answer.");
         var recorded = await RecordAsync(spec, tlp, ai.Provider, ai.Model, Hash(spec.Request.Instructions + spec.Request.Input), answer.Json, ct);
-        return recorded with { SentTo = Route(ai, o).SentTo(tlp) };
+        return recorded with { SentTo = route.SentTo(tlp) };
     }
 
     /// <summary>The whole prompt for "Copy a prompt", held to the same TLP check as a provider's request.</summary>
