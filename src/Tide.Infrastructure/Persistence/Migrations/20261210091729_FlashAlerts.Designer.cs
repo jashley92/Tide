@@ -11,7 +11,7 @@ using Tide.Infrastructure.Persistence;
 namespace Tide.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(AppDbContext))]
-    [Migration("20261210083548_FlashAlerts")]
+    [Migration("20261210091729_FlashAlerts")]
     partial class FlashAlerts
     {
         /// <inheritdoc />
@@ -750,6 +750,10 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AllowedAddresses")
+                        .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Calls")
                         .HasColumnType("INTEGER");
 
@@ -798,6 +802,10 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<string>("Scopes")
                         .IsRequired()
                         .HasMaxLength(400)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("TeamIds")
+                        .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
