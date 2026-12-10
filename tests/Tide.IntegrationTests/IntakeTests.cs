@@ -2018,7 +2018,7 @@ public class CveAndStoryTests : IDisposable
         _db.CveLog.TryStart(DateTimeOffset.UtcNow).Should().BeTrue();
         var busy = await _db.Cves(o).LookupAsync("CVE-2026-0097");
         busy.Record.Should().BeNull();
-        busy.Error.Should().Contain("refresh is running");
+        busy.Error.Should().Contain("refresh or another lookup is running");
         _db.Http.Requests.Should().BeEmpty();
         _db.CveLog.Finished();
 

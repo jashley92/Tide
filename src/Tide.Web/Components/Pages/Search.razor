@@ -445,10 +445,7 @@ else if (_results is { Terms.Count: > 0 } r)
         if (q == Q) _takeable = takeable;
     }
 
-    /// <summary>
-    /// Look up now, on a CVE TIDE has no NVD data for: EPSS, NVD and CVE.org asked about it at once and stored
-    /// (<see cref="CveService.LookupAsync"/>), then the card read again to show them. What a source couldn't answer is said.
-    /// </summary>
+    // Look up now (CveService.LookupAsync), then the card read again to show what came back.
     internal async Task LookUp(string cveId)
     {
         _lookingUp = true;

@@ -842,7 +842,7 @@
     private async Task ReadCoverage()
     {
         try { _coverage = await Cves.CoverageAsync(); }
-        catch (Exception ex) when (ex is not OperationCanceledException) { _coverage = null; }
+        catch (Exception ex) when (ex is not OperationCanceledException) { /* the line is left out */ }
     }
 
     private static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);

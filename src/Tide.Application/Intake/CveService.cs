@@ -381,7 +381,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             var r = Record(id);
             if (fetch is not { Status: FetchStatus.Ok, Content: { } bytes })
             {
-                if (fetch.StatusCode == 404)
+                if (NoCveOrgRecord(fetch))
                 {
                     r.SsvcCheckedAtUtc = now;
                     continue;
@@ -391,7 +391,8 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             }
             try
             {
-                ApplySsvc(r, bytes, now);
+                using var ms = new MemoryStream(bytes, writable: false);
+                ApplySsvc(r, ms, now);
                 ssvc++;
             }
             catch (FormatException ex) { error ??= $"CVE.org ({id}): " + ex.Message; break; }
@@ -466,27 +467,24 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
     }
 
     // A CVE.org record's SSVC exploitation; throws FormatException for one that can't be read.
-    private static void ApplySsvc(CveRecord r, byte[] record, DateTimeOffset now)
+    private static void ApplySsvc(CveRecord r, Stream record, DateTimeOffset now)
     {
-        using var ms = new MemoryStream(record, writable: false);
-        r.SsvcExploitation = CveParsers.ParseSsvcExploitation(ms);
+        r.SsvcExploitation = CveParsers.ParseSsvcExploitation(record);
         r.SsvcCheckedAtUtc = now;
     }
 
-    /// <summary>
-    /// Looks one CVE up now, whether or not TIDE follows it (it's on no article or recent feed item) and whether or not
-    /// the schedule is on: its EPSS score from FIRST, its CVSS and description from NVD, and CISA's SSVC from CVE.org,
-    /// asked at once and stored as a refresh stores them. KEV isn't fetched: the catalog as last read lists every KEV CVE,
-    /// so one with no record isn't on it. What a source couldn't answer is said in the error, and the rest is kept.
-    /// Refused while a refresh is running, as both would add the same record.
-    /// </summary>
+    // CVE.org has no record of a reserved, rejected or mistyped CVE: it's checked, with nothing to read.
+    private static bool NoCveOrgRecord(HttpFetch fetch) => fetch.StatusCode == 404;
+
+    /// <summary>One CVE looked up now, followed or not, schedule on or not: EPSS, NVD and CVE.org asked at once and stored
+    /// as a refresh stores them (KEV as last read). Refused while a refresh or another lookup runs: both would add the record.</summary>
     public async Task<CveLookup> LookupAsync(string cveId, CancellationToken ct = default)
     {
         if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only an analyst can look a CVE up.");
         var id = Indicators.IocExtractor.NormalizeCve(cveId) ?? throw new ArgumentException($"'{cveId}' isn't a CVE id (CVE-YYYY-NNNN).");
         if (lease is not null) await lease.RequireHeldAsync(ct);
         var now = time.GetUtcNow();
-        if (!log.TryStart(now)) return new CveLookup(null, "A CVE refresh is running; look it up again once it's done.");
+        if (!log.TryStart(now)) return new CveLookup(null, "A CVE refresh or another lookup is running; look it up again in a moment.");
         try
         {
             var o = options.CurrentValue;
@@ -504,27 +502,19 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 db.CveRecords.Add(r = new CveRecord { CveId = id, KevCheckedAtUtc = kevRead });
             }
             var errors = new List<string>();
-            void Read(string source, HttpFetch fetch, Action<byte[]> apply)
+            void Read(string source, HttpFetch fetch, Action<Stream> apply)
             {
                 try
                 {
-                    if (fetch is { Status: FetchStatus.Ok, Content: { } bytes }) apply(bytes);
+                    if (fetch is { Status: FetchStatus.Ok, Content: { } bytes }) { using var ms = new MemoryStream(bytes, writable: false); apply(ms); }
                     else errors.Add($"{source}: {fetch.Error ?? "not fetched"}");
                 }
                 catch (FormatException ex) { errors.Add($"{source}: {ex.Message}"); }
             }
-            Read("EPSS", epss.Result, bytes =>
-            {
-                using var ms = new MemoryStream(bytes, writable: false);
-                ApplyEpss(r, CveParsers.ParseEpss(ms).FirstOrDefault(s => s.CveId == id), now);
-            });
-            Read("NVD", nvd.Result.Fetch, bytes =>
-            {
-                using var ms = new MemoryStream(bytes, writable: false);
-                ApplyNvd(r, CveParsers.ParseNvd(ms), now);
-            });
-            if (cveOrg.Result.StatusCode == 404) r.SsvcCheckedAtUtc = now;   // reserved, rejected or mistyped: nothing to read
-            else Read("CVE.org", cveOrg.Result, bytes => ApplySsvc(r, bytes, now));
+            Read("EPSS", epss.Result, s => ApplyEpss(r, CveParsers.ParseEpss(s).FirstOrDefault(e => e.CveId == id), now));
+            Read("NVD", nvd.Result.Fetch, s => ApplyNvd(r, CveParsers.ParseNvd(s), now));
+            if (NoCveOrgRecord(cveOrg.Result)) r.SsvcCheckedAtUtc = now;
+            else Read("CVE.org", cveOrg.Result, s => ApplySsvc(r, s, now));
 
             await db.SaveChangesAsync(ct);
             return new CveLookup(r, errors.Count == 0 ? null : Trim(string.Join(" ", errors), 300));
@@ -539,14 +529,20 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         await using var db = await dbs.CreateAsync(ct);
         var now = time.GetUtcNow();
         var records = db.CveRecords.AsNoTracking();
+        var stored = await records.GroupBy(_ => 1).Select(g => new
+        {
+            All = g.Count(), Kev = g.Count(c => c.IsKev), Cvss = g.Count(c => c.CvssScore != null),
+            Epss = g.Count(c => c.EpssScore != null), Ssvc = g.Count(c => c.SsvcCheckedAtUtc != null),
+        }).SingleOrDefaultAsync(ct);
         var followed = await FollowedAsync(db, now, ct);
-        var checks = await records.Where(c => followed.Contains(c.CveId))
-            .Select(c => new { c.CveId, c.NvdCheckedAtUtc, c.SsvcCheckedAtUtc }).ToDictionaryAsync(c => c.CveId, ct);
-        return new CveCoverage(
-            await records.CountAsync(ct), await records.CountAsync(c => c.IsKev, ct), await records.CountAsync(c => c.CvssScore != null, ct),
-            await records.CountAsync(c => c.EpssScore != null, ct), await records.CountAsync(c => c.SsvcCheckedAtUtc != null, ct), followed.Count,
-            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id)?.NvdCheckedAtUtc, now)),
-            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id)?.SsvcCheckedAtUtc, now)));
+        // A thousand ids a query: a list is sent as one parameter each, and SQL Server takes at most 2,100.
+        var checks = new Dictionary<string, (DateTimeOffset? Nvd, DateTimeOffset? Ssvc)>();
+        foreach (var chunk in followed.Chunk(1000))
+            foreach (var c in await records.Where(c => chunk.Contains(c.CveId)).Select(c => new { c.CveId, c.NvdCheckedAtUtc, c.SsvcCheckedAtUtc }).ToListAsync(ct))
+                checks[c.CveId] = (c.NvdCheckedAtUtc, c.SsvcCheckedAtUtc);
+        return new CveCoverage(stored?.All ?? 0, stored?.Kev ?? 0, stored?.Cvss ?? 0, stored?.Epss ?? 0, stored?.Ssvc ?? 0, followed.Count,
+            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id).Nvd, now)),
+            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id).Ssvc, now)));
     }
 
     private static bool LooksLikeJson(byte[] body) =>

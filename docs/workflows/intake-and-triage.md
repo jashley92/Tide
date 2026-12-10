@@ -251,7 +251,7 @@ Which CVEs it looks at: every CVE on an article, and every CVE on a feed item fr
 **Look up now** for an analyst (CveService.LookupAsync, WriteArticles). It asks EPSS, NVD and CVE.org about that one
 CVE at once, whatever the schedule, and stores the answers as a run does. KEV isn't fetched: every KEV CVE has a record
 from the catalog as last read, so a new record takes that read's KevCheckedAtUtc and isn't on KEV. What a source
-couldn't answer is said, and the rest is kept. While a refresh runs, the lookup is refused, as both would add the record.
+couldn't answer is said, and the rest is kept. While a refresh or another lookup runs, it is refused, as both would add the record.
 
 **What's stored.** Under the last run, **Sources** says what the records hold (CveService.CoverageAsync): how many,
 how many are on KEV, have a CVSS, have an EPSS score and were read from CVE.org, and of the CVEs above how many are due
