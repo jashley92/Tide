@@ -598,6 +598,12 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
 - **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then
   counts as AMBER.
+- **One route.** Every AI use goes through `SuggestionPipeline`, which repeats the guard on each route (the provider,
+  the copied prompt, a pasted answer) whatever the feature checked first: RED refused, nothing above `Ai:MaxTlp` or the
+  feature's own cap, and the markings in the feature's material (for a report assessment or the title slide line, each
+  article's title and bottom line). Its routes are internal to `Tide.Application`, and
+  `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if anything else names
+  `IThreatIntelAssistant`.
 - **Web lookup** by the provider happens only when TIDE's own fetch failed, the source is marked Open, the input is
   TLP:CLEAR and `Ai:WebGrounding` is on, and only the address and title are sent.
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,

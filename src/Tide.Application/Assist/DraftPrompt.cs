@@ -135,8 +135,7 @@ public static class DraftPrompt
     /// The whole prompt as one text, for "Copy a prompt": the instructions, the schema the answer must fit, and the
     /// material. The pasted answer goes through the same checks.
     /// </summary>
-    public static string ForCopy(DraftInput input) =>
-        Instructions + "\n" + AnswerJson.Rules + "\n" + Schema + "\n\n" + Material(input);
+    public static string ForCopy(DraftInput input) => SuggestionPipeline.CopyPrompt(For(input));
 
     /// <summary>The texts as the prompt numbers them: the sources with text, then the feed summary (when there is one).</summary>
     public static IReadOnlyList<DraftSource> Numbered(DraftInput input)

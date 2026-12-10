@@ -121,7 +121,7 @@ public partial class RehearsalReadOnlyTests(WeekdayApp app) : IClassFixture<Week
         component.GetProperties(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic)
             .Any(p => p.PropertyType == typeof(bool) && p.GetCustomAttribute<CascadingParameterAttribute>()?.Name == ReadOnlyCascade.Name);
 
-    private static string Root()
+    internal static string Root()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
         while (dir is not null && !File.Exists(Path.Combine(dir.FullName, "Tide.sln"))) dir = dir.Parent;
