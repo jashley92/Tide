@@ -25,6 +25,9 @@ public sealed class AiOptions
     /// <summary>The most any model is ever sent, whatever <see cref="MaxTlp"/> says: RED never goes.</summary>
     public const TlpLevel Highest = TlpLevel.AmberStrict;
 
+    /// <summary>What's said wherever material above <see cref="Highest"/> is refused: no limit lets it go.</summary>
+    public static string NeverSent(TlpLevel level) => $"{Tlp.Label(level)} is never sent to a model.";
+
     private TlpLevel _maxTlp = TlpLevel.Green;
 
     /// <summary>

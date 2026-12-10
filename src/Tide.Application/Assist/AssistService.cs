@@ -218,7 +218,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         var o = options.CurrentValue;
         var input = Tlp.Checked(articleTlp);
         if (source is not null && source.DefaultTlp > input) input = source.DefaultTlp;
-        var blocked = input == TlpLevel.Red ? $"This article is {Tlp.Label(input)}, and {NeverSent}"
+        var blocked = input > AiOptions.Highest ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
             : input > o.MaxTlp ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
@@ -298,10 +298,6 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         Consider(excerpt, " of the feed summary");
         return best;
     }
-
-    /// <summary>What's said wherever RED is refused: no limit lets it go.</summary>
-    internal const string NeverSent = "TLP:RED is never sent to a model.";
-
     /// <summary>The most sources one draft is made from.</summary>
     public const int MaxSources = 8;
 

@@ -13,7 +13,7 @@ public sealed record TextMarking(TlpMarking Marking, string Where)
 
     /// <summary>Why the material can't be sent under <paramref name="max"/>, quoting the marking; null when it can.</summary>
     public string? Refusal(TlpLevel max) =>
-        Marking.Level == TlpLevel.Red ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), and {AssistService.NeverSent}"
+        Marking.Level > AiOptions.Highest ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), and {AiOptions.NeverSent(Marking.Level)}"
         : Marking.Level > max ? $"This text is marked {Tlp.Label(Marking.Level)} ({Quote}), above the {TlpMarkings.Bare(max)} ceiling, so nothing is sent."
         : null;
 
@@ -57,21 +57,13 @@ public static partial class TlpMarkings
         {
             throw new InvalidOperationException("The text couldn't be checked for TLP markings in time, so nothing is sent. Shorten it and try again.");
         }
-        return best is { } found ? new(found.Level, Quoted(found.Match.Value), AnswerJson.LineOf(text, found.Match.Index)) : null;
+        // Quoted as written, with each run of whitespace (a tab, a non-breaking space, a line wrap) as one space.
+        return best is { } found ? new(found.Level, Content.MarkdownService.OneLine(found.Match.Value), AnswerJson.LineOf(text, found.Match.Index)) : null;
     }
 
-    // The marking as written, with each run of whitespace (a tab, a non-breaking space, a line wrap) as one space.
-    private static string Quoted(string matched) => string.Join(' ', matched.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-
-    // The level as matched, whatever joins AMBER and STRICT (whitespace of any kind, '+', '_', '-', or nothing).
-    private static TlpLevel Level(string matched) => string.Concat(matched.Where(char.IsLetter)).ToUpperInvariant() switch
-    {
-        "CLEAR" or "WHITE" => TlpLevel.Clear,
-        "GREEN" => TlpLevel.Green,
-        "AMBER" => TlpLevel.Amber,
-        "RED" => TlpLevel.Red,
-        _ => TlpLevel.AmberStrict,   // AMBER, a joint, STRICT: the pattern matches nothing else
-    };
+    // The level as matched, whatever joins AMBER and STRICT (whitespace of any kind, '+', '_', '-', or nothing): its
+    // letters are a name Tlp.Parse reads ("AMBERSTRICT"). The pattern matches nothing else; if it ever did, it's RED.
+    private static TlpLevel Level(string matched) => Tlp.Parse(string.Concat(matched.Where(char.IsLetter))) ?? TlpLevel.Red;
 
     // Bounded repeats, so a long run of separators can't make it slow. The level mustn't run on into a word ("REDACTED").
     [GeneratedRegex(@"\bTLP[\s:_/-]{1,3}(?<level>CLEAR|WHITE|GREEN|AMBER(?:[\s+_-]{0,3}STRICT)?|RED)(?![\p{L}\p{N}])",

@@ -94,14 +94,18 @@
             </div>
             <div class="form-text">
                 @* A TLP marking written in the text, when it's above what the article and its feeds would send at (16.1). *@
-                @{ var raised = Raised(_status); }
+                @{
+                    var raised = Raised(_status);
+                    var sentAt = Tlp.Label(raised?.Marking.Level ?? _status.InputTlp);
+                    var because = raised is null ? "" : $": the text is marked {raised}";
+                }
                 @if (raised?.Refusal(_status.MaxTlp) is { } refused)
                 {
                     <span class="text-danger">@refused</span>
                 }
                 else if (_status.ProviderReady)
                 {
-                    <span>Sent to @_status.Provider at @Tlp.Label(raised?.Marking.Level ?? _status.InputTlp)@(raised is null ? "" : $": the text is marked {raised}"). @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
+                    <span>Sent to @_status.Provider at @sentAt@because. @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
                 }
                 else
                 {
@@ -261,12 +265,23 @@
     }
 
     // The highest TLP marking written in the title and the sources, when it's above what the status would send at. Text
-    // that can't be read in time shows nothing here: drafting refuses it and says so.
+    // that can't be read in time shows nothing here: drafting refuses it and says so. Read again only when the title or a
+    // used source's text changes (each is replaced, never changed in place), not on every render.
     private TextMarking? Raised(AssistStatus status)
     {
-        try { return AssistService.Marked(Form.Title, Sources()) is { } marked && marked.Marking.Level > status.InputTlp ? marked : null; }
-        catch (InvalidOperationException) { return null; }
+        var sources = Sources();
+        object?[] key = [Form.Title, .. sources.Select(s => s.Text)];
+        if (_markedFor is null || !key.SequenceEqual(_markedFor, ReferenceEqualityComparer.Instance))
+        {
+            try { _marked = AssistService.Marked(Form.Title, sources); }
+            catch (InvalidOperationException) { _marked = null; }
+            _markedFor = key;
+        }
+        return _marked is { } marked && marked.Marking.Level > status.InputTlp ? marked : null;
     }
+
+    private object?[]? _markedFor;
+    private TextMarking? _marked;
 
     // One report fetched, from its own Fetch it (or, as "add", from Add and fetch).
     private async Task FetchOther(Other o, string? from = null)
