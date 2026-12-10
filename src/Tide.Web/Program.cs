@@ -130,6 +130,9 @@ builder.Services.AddAuthentication()
     .AddPolicyScheme(ApiTokenAuthenticationHandler.ApiScheme, "TIDE API", o => o.ForwardDefaultSelector = ctx =>
         ApiTokenAuthenticationHandler.Bearer(ctx.Request) is not null ? ApiTokenAuthenticationHandler.SchemeName
         : useWindows ? NegotiateDefaults.AuthenticationScheme : DevAuthenticationHandler.SchemeName);
+// Security events also go to the Windows event log, under the source the installer registers (roadmap 22.3).
+builder.Services.AddSingleton<WindowsEventLogSink>();
+builder.Services.AddSingleton<ISecurityEventSink>(sp => sp.GetRequiredService<WindowsEventLogSink>());
 builder.Services.AddSingleton<Tide.Application.Abstractions.ISecretProtector, Tide.Web.Security.DataProtectionSecrets>();
 builder.Services.AddScoped<Tide.Application.Api.IWebhookPoster, HttpWebhookPoster>();
 builder.Services.AddHttpClient(HttpWebhookPoster.Client, c => c.Timeout = TimeSpan.FromSeconds(15))
@@ -309,7 +312,11 @@ app.UseStatusCodePages(context =>
     // Every refusal leaves a trace: who, and where. A 403 here comes from a policy on a page or an endpoint; a refusal
     // inside the Blazor circuit is logged where it's shown (UserFacingError).
     if (http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/_blazor"))
-        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", http.User.Identity?.Name ?? "anonymous", http.Request.Method, path.Value);
+    {
+        var who = http.User.Identity?.Name ?? "anonymous";
+        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", who, http.Request.Method, path.Value);
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who, $"Refused at {http.Request.Method} {path.Value}.");
+    }
     if (isPage && http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/access-denied"))
         http.Response.Redirect(http.Request.PathBase + "/access-denied?from=" + Uri.EscapeDataString(path.Value ?? ""));
     else if (isPage && http.Response.StatusCode == StatusCodes.Status404NotFound && !path.StartsWithSegments("/not-found"))

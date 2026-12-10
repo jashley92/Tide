@@ -218,6 +218,7 @@ $repoRoot  = Split-Path -Parent $deployDir
 . (Join-Path $deployDir 'lib\TideWebSockets.ps1')
 . (Join-Path $deployDir 'lib\TideKerberos.ps1')
 . (Join-Path $deployDir 'lib\TidePreload.ps1')
+. (Join-Path $deployDir 'lib\TideEventSource.ps1')
 # Without a trailing backslash, which breaks the quoting of robocopy's arguments (lib\TidePath.ps1).
 $AppSource = Get-TideCleanPath $AppSource; $SitePath = Get-TideCleanPath $SitePath
 $BackupRoot = Get-TideCleanPath $BackupRoot; $DataRoot = Get-TideCleanPath $DataRoot
@@ -926,6 +927,12 @@ try {
         foreach ($c in @(Set-TideAlwaysStarted -IisPath $iisPath -AppPoolName $AppPoolName -Appcmd $appcmd)) { Write-Info "Preload: $c" }
     } catch {
         Write-Warn2 "WARNING: couldn't set TIDE to start without a request ($($_.Exception.Message)). $(Get-TidePreloadFixText)"
+    }
+    # The event log source for TIDE's security events, as the installer registers it. A warning only, likewise.
+    try {
+        if (Register-TideEventSource) { Write-Info "Registered the '$(Get-TideEventSourceName)' event source in the Application log (security events)." }
+    } catch {
+        Write-Warn2 "WARNING: couldn't register the '$(Get-TideEventSourceName)' event source ($($_.Exception.Message)): security events go to the app's log only. By hand: New-EventLog -LogName Application -Source TIDE"
     }
 
     $deployStep = 'starting the app pool'

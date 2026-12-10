@@ -607,6 +607,14 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (`/admin/system/config-bundle.json`, `/admin/system/tide.config.psd1`) and the audit log's own CSV. The row is
   written before the answer is sent, so a download the log can't record isn't sent. A refusal, a redirect or a "not
   found" isn't recorded as a download.
+- **Security events.** For a SOC, `SecurityEventLog` (`src/Tide.Application/Security/SecurityEvents.cs`, singleton)
+  writes access denials, token sign-in failures, tokens issued and revoked, role mapping and ceiling changes, exports
+  above GREEN, file downloads and refused circuit origins, each under a fixed event id (7301 to 7309, listed in
+  [troubleshooting.md](../operations/troubleshooting.md#security-events)), with who, what and when and never content.
+  They go to the log (`Tide.Security`, Information) and, through `WindowsEventLogSink`, to the Application event log
+  under the source `TIDE` the installer registers. Role mapping and ceiling changes come from
+  `SecurityEventInterceptor`, so every path that saves them is heard. A failure is held to one event a minute for each
+  person, token hint or origin, with a count.
 - **Edits are versioned.** Articles, briefs and other edited records carry an `EditVersion` concurrency token; a save
   from a stale copy is refused with `StaleEditException`.
 

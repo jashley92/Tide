@@ -136,6 +136,30 @@ jobs. Run it there." on such a server.
 
 ## Sign-in and access
 
+### Security events
+
+TIDE writes these to the Windows **Application** log under the source `TIDE` (the installer registers it;
+`SecurityEvents:EventLogSource` in [configuration.md](configuration.md#security-events)) and to its own log under
+`Tide.Security`, at Information, for a SOC's agent to collect. Each says who, what and when, and never an article's
+content. A failure (7301, 7302, 7309) is written at most once a minute for each person, token hint or origin: the
+first at once, and the next one after the minute with `Count:`, the number it stands for.
+
+| Event id | Name | Written when |
+|---|---|---|
+| 7301 | AccessDenied | A person or a token is refused: a page or an endpoint's policy, a token's missing scope, a service's check |
+| 7302 | TokenSignInFailed | A bearer token that's unknown, expired or revoked reaches the API (named by its last four characters) |
+| 7303 | TokenIssued | An administrator issues an API token, or renews one |
+| 7304 | TokenRevoked | An administrator revokes an API token |
+| 7305 | RoleMappingChanged | An AD group is given a role or loses one (Role mappings, or a configuration bundle) |
+| 7306 | CeilingChanged | An edition's TLP ceiling changes |
+| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN is sent |
+| 7308 | FileDownloaded | A stored file (a screenshot, an action's file) is downloaded |
+| 7309 | CircuitOriginRefused | A page of another site asks for a circuit ([below](#the-page-goes-grey-with-a-reconnect-message-or-refused-a-circuit-request--from-origin--in-the-log)) |
+
+- **Nothing under `TIDE` in the Application log:** Diagnostics › "Security events" says why. Usually the source
+  isn't registered: run `Upgrade-Tide.ps1` (or, elevated, `New-EventLog -LogName Application -Source TIDE`) and
+  recycle the pool.
+
 ### 401 for everyone
 
 - **Cause:** Windows Authentication isn't on for the site, or the browser doesn't send credentials to the host.

@@ -79,11 +79,23 @@ public static class ExportEndpoints
         (AmbientUser.AccessLog ?? http.RequestServices.GetRequiredService<ILoggerFactory>().CreateLogger(AmbientUser.AccessLogCategory)).LogInformation(
             "Download by {User}: {Route} {Key}, TLP ceiling {Ceiling}, {Bytes} bytes, as {FileName}",
             http.User.Identity?.Name ?? "anonymous", route, key, ceiling is { } l ? Tlp.Label(l) : "none", bytes?.ToString(CultureInfo.InvariantCulture) ?? "unknown", name ?? "-");
+        RecordSecurityEvent(http, route, key, ceiling, bytes);
         var when = endpoint?.Metadata.GetMetadata<DownloadAuditing>()?.When ?? AuditedWhen.Never;
         if (when == AuditedWhen.Always || (when == AuditedWhen.AboveGreen && ceiling > TlpLevel.Green))
             await http.RequestServices.GetRequiredService<DownloadAudit>()
                 .RecordAsync(new DownloadRecord(route, key.Length > 0 ? key : route, name, ceiling, bytes), http.RequestAborted);
         return result;
+    }
+
+    // Roadmap 22.3: a download held to a ceiling above TLP:GREEN, and a stored file's download, are security events too.
+    // An export at GREEN or below isn't: the access log has it.
+    private static void RecordSecurityEvent(HttpContext http, string route, string key, TlpLevel? ceiling, long? bytes)
+    {
+        var kind = ceiling > TlpLevel.Green ? SecurityEventKind.ExportAboveGreen
+            : route.Contains("files/", StringComparison.OrdinalIgnoreCase) ? SecurityEventKind.FileDownloaded : (SecurityEventKind?)null;
+        if (kind is not { } k) return;
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(k, http.User.Identity?.Name ?? "anonymous", string.Create(CultureInfo.InvariantCulture,
+            $"Downloaded {route} ({key}), TLP ceiling {(ceiling is { } l ? Tlp.Label(l) : "none")}, {(bytes is { } b ? $"{b} bytes" : "size unknown")}."));
     }
 
     private static bool Sends(object? result) => result switch

@@ -96,7 +96,7 @@ public static class ApiEndpoints
     {
         var user = ctx.HttpContext.User;
         if (ApiTokenAuthenticationHandler.IsToken(user) && !user.HasClaim(ApiTokenAuthenticationHandler.ScopeClaim, scope))
-            return Results.Problem(statusCode: 403, detail: $"This token doesn't have the {scope} scope.");
+            return Refused(ctx.HttpContext, $"This token doesn't have the {scope} scope.");
         return await next(ctx);
     }).WithMetadata(new ApiScopeAttribute(scope));
 
@@ -110,11 +110,19 @@ public static class ApiEndpoints
     {
         ctx.HttpContext.Response.Headers.CacheControl = "private, no-store";
         try { return await next(ctx); }
-        catch (ForbiddenException ex) { return Results.Problem(statusCode: 403, detail: ex.Message); }
+        catch (ForbiddenException ex) { return Refused(ctx.HttpContext, ex.Message); }
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
         catch (StaleEditException ex) { return Results.Problem(statusCode: 409, detail: ex.Message); }
         catch (ArgumentException ex) { return Results.Problem(statusCode: 400, detail: ex.Message); }
         catch (InvalidOperationException ex) { return Results.Problem(statusCode: 400, detail: ex.Message); }
+    }
+
+    // A refusal with a body (which the status code pages leave alone, so they don't record it): a security event, then the 403.
+    private static IResult Refused(HttpContext http, string detail)
+    {
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, http.User.Identity?.Name ?? "anonymous",
+            $"Refused at {http.Request.Method} {http.Request.Path.Value}: {detail}");
+        return Results.Problem(statusCode: 403, detail: detail);
     }
 
     // The API's own address under the app's path base (/tide/api/v1 under an IIS sub-path), for the links it gives.

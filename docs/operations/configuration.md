@@ -387,6 +387,17 @@ anywhere otherwise.
 | `Telemetry:Traces` | `false` | `true` adds request traces: a sample of requests (below), never the Blazor connection or health probes, with the query string removed (a search's words are in it). No database statements are traced. |
 | `Telemetry:TraceSampleRatio` | `0.05` | The share of requests traced, 0 to 1. |
 
+### Security events
+
+TIDE writes its security events (access denials, token sign-in failures, tokens issued and revoked, role mapping and
+ceiling changes, exports above GREEN, file downloads, refused circuit origins) with fixed event ids, listed in
+[troubleshooting.md](troubleshooting.md#security-events), for a SOC's usual agent to collect. They always go to the
+app's log under the category `Tide.Security`, at Information.
+
+| Key | Default | Notes |
+|---|---|---|
+| `SecurityEvents:EventLogSource` | `TIDE` | The source they're written under in the Windows **Application** event log, at Information, as well. `Install-Tide.ps1` and `Upgrade-Tide.ps1` register `TIDE` (the app pool's account can't; `Verify-Install.ps1` fails without it). A source that isn't registered, or a blank value, writes nothing there, and Diagnostics says so. Read at start-up. |
+
 ### Logging
 
 | Key | Default | Notes |

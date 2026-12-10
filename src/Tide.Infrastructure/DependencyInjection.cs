@@ -41,6 +41,7 @@ public static class DependencyInjection
             else
                 options.UseSqlite(connectionString ?? "Data Source=App_Data/tide.db");
             options.AddInterceptors(sp.GetRequiredService<NoticeInterceptor>(), sp.GetRequiredService<AuditInterceptor>(), sp.GetRequiredService<ChangeInterceptor>(),
+                sp.GetRequiredService<SecurityEventInterceptor>(),
                 sp.GetRequiredService<SlowCommandInterceptor>(), SearchDirty);
         }
 
@@ -53,6 +54,8 @@ public static class DependencyInjection
         services.AddSingleton<ChangeFeed>();
         services.AddScoped<ChangeOrigin>();
         services.AddScoped<ChangeInterceptor>();
+        // A role mapping or an edition ceiling changed is a security event (roadmap 22.3), whichever path saved it.
+        services.AddScoped<SecurityEventInterceptor>();
         services.AddDbContextFactory<AppDbContext>(ConfigureProvider, lifetime: ServiceLifetime.Scoped);
         services.AddScoped<IAppDbContextFactory, AppDbContextFactoryAdapter>();
         // For the few Infrastructure pieces that make their own scope (the directories, start-up).

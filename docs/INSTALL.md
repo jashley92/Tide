@@ -525,6 +525,12 @@ fails unexpectedly, its message ends with a shorter reference, such as `(referen
 (the "Something went wrong on this page" card) has no reference; it's logged as `Unhandled exception rendering
 component`, so look for it by time.
 
+**Security events** are written to the same Application log under their own source, `TIDE`, at Information, whatever
+the level above, each with a fixed event id (7301 to 7309: access denials, token failures, token and role changes,
+exports above GREEN, file downloads). The installer registers the source. Point the SOC's agent (Windows Event
+Forwarding, the Splunk forwarder, the Azure Monitor or XSIAM agent) at source `TIDE` in the Application log; the ids are
+in [troubleshooting.md](operations/troubleshooting.md#security-events).
+
 To keep more, set the level for the event log alone in `appsettings.Production.json`, so the console's stays as it is:
 
 ```json

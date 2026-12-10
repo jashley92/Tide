@@ -102,7 +102,7 @@ public sealed class SystemDiagnostics(
     IConfiguration config, IWebHostEnvironment env, IDbContextFactory<AppDbContext> contexts, IAppDbContextFactory dbs, JobMonitor jobs,
     IJobLease lease, IOptionsMonitor<EmailOptions> email, OutboundCircuit circuit, CveRunLog cveLog, IRoleDirectory roles, UpdateCheckService updates,
     TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts,
-    Tide.Web.Security.SignInProtocols signIns)
+    Tide.Web.Security.SignInProtocols signIns, Tide.Web.Security.WindowsEventLogSink eventLog)
 {
     public static readonly TimeSpan DatabaseTimeLimit = TimeSpan.FromSeconds(5);
 
@@ -372,6 +372,15 @@ public sealed class SystemDiagnostics(
             $"{connection.FellBack} of {connection.SinceStart} since the app started didn't use WebSockets ({which}). {ConnectionTransport.Fix}");
     }
 
+    /// <summary>Whether security events reach the Windows event log for a SOC's agent (roadmap 22.3): they always reach
+    /// the app's log, under Tide.Security.</summary>
+    internal static HealthItem SecurityEventCheck(string source, bool registered, bool windows, bool development = false) =>
+        source.Length == 0 ? new("Security events", CheckLevel.Info, "To the app's log only: SecurityEvents:EventLogSource is blank.")
+        : registered ? new("Security events", CheckLevel.Ok, $"Written to the Application event log, source {source}, and the app's log.")
+        : !windows ? new("Security events", CheckLevel.Info, "To the app's log only: there's no Windows event log here.")
+        : new("Security events", development ? CheckLevel.Info : CheckLevel.Attention,
+            $"To the app's log only: the {source} event source isn't registered, so a SOC's agent can't collect them. Run Upgrade-Tide.ps1, or elevated: New-EventLog -LogName Application -Source {source}, then restart the app.");
+
     private List<HealthItem> Checks(DatabaseInfo db, EmailInfo mail, IReadOnlyList<StorageInfo> storage, SourceHealth sources)
     {
         var checks = new List<HealthItem>
@@ -412,6 +421,8 @@ public sealed class SystemDiagnostics(
         checks.Add(roles.IsCurrent
             ? new("Role mappings", CheckLevel.Ok, "Loaded.")
             : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change.", "admin/access"));
+
+        checks.Add(SecurityEventCheck(eventLog.Source, eventLog.Registered, OperatingSystem.IsWindows(), env.IsDevelopment()));
 
         if (updates.UpdateAvailable && updates.Status.Latest is { } latest)
             checks.Add(new("Updates", CheckLevel.Info, $"TIDE {latest.Version} is available.", "admin/system/updates"));

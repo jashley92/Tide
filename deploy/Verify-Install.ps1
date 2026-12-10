@@ -60,6 +60,7 @@ function Get-Status([string] $u, [switch] $UseDefaultCredentials) {
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideWebSockets.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideKerberos.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TidePreload.ps1')
+. (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideEventSource.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideJson.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSettings.ps1')
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) 'lib\TideSql.ps1')
@@ -109,6 +110,9 @@ if (Get-Module -ListAvailable WebAdministration) {
         }
     } catch { Warn "Couldn't check the Kerberos SPN ($($_.Exception.Message)). Check it with setspn -Q HTTP/<host name>." }
 }
+
+# The event source TIDE's security events go under, for a SOC's agent to collect.
+Report (Test-TideEventSource) "The '$(Get-TideEventSourceName)' event source is registered in the Application log (security events)" "Run Upgrade-Tide.ps1 again, or elevated: New-EventLog -LogName Application -Source TIDE"
 
 Report ((Get-Status "$base/health/live") -eq 200) "The app answers (/health/live)" "500.30/500.37: read the Application event log and stdout logs"
 Report ((Get-Status "$base/health") -eq 200) "The database answers (/health)" "Check ConnectionStrings:Default and the app-pool account's SQL login"

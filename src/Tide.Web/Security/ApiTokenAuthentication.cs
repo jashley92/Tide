@@ -15,7 +15,7 @@ namespace Tide.Web.Security;
 /// AD-group transformer leaves it alone.
 /// </summary>
 public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<AuthenticationSchemeOptions> options, ILoggerFactory logger, UrlEncoder encoder,
-    ApiTokenService tokens) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
+    ApiTokenService tokens, SecurityEventLog events) : AuthenticationHandler<AuthenticationSchemeOptions>(options, logger, encoder)
 {
     public const string SchemeName = "ApiToken";
 
@@ -28,7 +28,14 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (Bearer(Request) is not { } token) return AuthenticateResult.NoResult();
-        if (await tokens.AuthenticateAsync(token, Context.RequestAborted) is not { } caller) return AuthenticateResult.Fail("The token isn't valid.");
+        if (await tokens.AuthenticateAsync(token, Context.RequestAborted) is not { } caller)
+        {
+            // Named by its last four characters, as the API page lists tokens; a burst from one is one event a minute.
+            var hint = token.Length >= 4 ? token[^4..] : "none";
+            events.Record(SecurityEventKind.TokenSignInFailed, $"a caller at {Context.Connection.RemoteIpAddress?.ToString() ?? "an unknown address"}",
+                $"A token that isn't valid (unknown, expired or revoked), ending ····{hint}, was presented at {Request.Method} {Request.Path.Value}.", burstKey: hint);
+            return AuthenticateResult.Fail("The token isn't valid.");
+        }
         var identity = new ClaimsIdentity(SchemeName);
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, "api:" + caller.TokenId.ToString("N")));
         identity.AddClaim(new Claim(ClaimTypes.Name, caller.Name));

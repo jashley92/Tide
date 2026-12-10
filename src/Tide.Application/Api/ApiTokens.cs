@@ -66,7 +66,7 @@ public sealed record ApiCaller(Guid TokenId, string Name, IReadOnlyList<string> 
 /// API tokens (EP-75): administrators issue them, scoped and expiring, and revoke them; the API's sign-in finds the
 /// token's caller by its hash. A token is "tide_pat_" and 43 random characters; only its SHA-256 is stored.
 /// </summary>
-public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user, TimeProvider time)
+public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user, TimeProvider time, SecurityEventLog? events = null)
 {
     public const string Prefix = "tide_pat_";
     public const int MaxDays = 366;
@@ -99,6 +99,8 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         };
         db.ApiTokens.Add(row);
         await db.SaveChangesAsync(ct);
+        events?.Record(SecurityEventKind.TokenIssued, Who(),
+            $"Issued the API token {Describe(row)}, scopes {row.Scopes}, reading up to {row.MaxTlp}, expiring {row.ExpiresAtUtc.UtcDateTime:yyyy-MM-dd}.");
         return new IssuedToken(row.Id, token);
     }
 
@@ -107,9 +109,16 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var t = await db.ApiTokens.FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException("That token no longer exists.");
-        t.RevokedAtUtc ??= time.GetUtcNow();
+        if (t.RevokedAtUtc is not null) return;
+        t.RevokedAtUtc = time.GetUtcNow();
         await db.SaveChangesAsync(ct);
+        events?.Record(SecurityEventKind.TokenRevoked, Who(), $"Revoked the API token {Describe(t)}.");
     }
+
+    /// <summary>A token as a security event names it: never the token, only its name and last four characters.</summary>
+    public static string Describe(ApiToken t) => $"\"{t.Name}\" (····{t.Hint})";
+
+    private string Who() => $"{user.DisplayName} ({user.UserId})";
 
     /// <summary>
     /// The caller a presented token belongs to, when it's a live one (not revoked, not expired), counting the call; null

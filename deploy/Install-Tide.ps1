@@ -149,6 +149,7 @@ $bundleApp = Join-Path $repoRoot 'app'
 . (Join-Path $deployDir 'lib\TideAdGroups.ps1')
 . (Join-Path $deployDir 'lib\TideWebSockets.ps1')
 . (Join-Path $deployDir 'lib\TidePreload.ps1')
+. (Join-Path $deployDir 'lib\TideEventSource.ps1')
 Import-Module WebAdministration -ErrorAction Stop
 
 if ($underParent) {
@@ -420,6 +421,13 @@ if ($wsConfig.Server -eq 'false' -and $wsConfig.Site -ne 'false') {
 # Started with no visitor: the background jobs run in this process, so after a reboot or a recycle IIS starts it at once
 # (the pool AlwaysRunning, IIS Application Initialization installed, the application preloaded).
 foreach ($c in @(Set-TideAlwaysStarted -IisPath $iisPath -AppPoolName $AppPoolName -Appcmd $appcmd)) { Write-Host "    Preload: $c" -ForegroundColor Gray }
+# The event log source TIDE's security events go under, for a SOC's agent to collect. A warning only: without it the
+# events still reach the app's log.
+try {
+    if (Register-TideEventSource) { Write-Host "    Registered the '$(Get-TideEventSourceName)' event source in the Application log (security events)." -ForegroundColor Gray }
+} catch {
+    Write-Host "    WARNING: couldn't register the '$(Get-TideEventSourceName)' event source ($($_.Exception.Message)): security events go to the app's log only. By hand: New-EventLog -LogName Application -Source TIDE" -ForegroundColor Yellow
+}
 
 # --- 5. Start ---
 if ((Get-WebAppPoolState -Name $AppPoolName).Value -eq 'Stopped') { Start-WebAppPool -Name $AppPoolName } else { Restart-WebAppPool -Name $AppPoolName }
