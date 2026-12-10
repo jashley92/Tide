@@ -572,6 +572,10 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   marking forms only, such as `TLP:AMBER`, `TLP: AMBER`, `TLP AMBER`, `TLP:AMBER+STRICT`, in any case; the highest
   wins). One above the ceiling refuses the draft, the copied prompt and a pasted answer alike, quoting the marking and
   its line; one within it raises the draft's recorded `InputTlp`.
+- **The TLP the analyst picks.** The editor's picker for the article text (`DraftSource.Tlp`) only raises: it starts at
+  `AssistService.TextFloor` (the article's TLP, or a higher marking in the text) and offers nothing lower, and
+  `PrepareAsync` refuses a pick below that floor, so a crafted request can't lower it. A pick above the ceiling refuses
+  the draft, the copied prompt and a pasted answer; one within it raises the recorded `InputTlp`.
 - **RED is never sent.** `AiOptions.MaxTlp` is never above AMBER+STRICT, whatever `Ai:MaxTlp` says, so every AI use
   (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
 - **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then

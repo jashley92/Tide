@@ -361,6 +361,14 @@ article's TLP, the source's default TLP, and the default TLP of every feed a sou
 keeps the whole draft at AMBER. Our notes on what we run (Our stack) are AMBER, so they go only when the limit allows
 AMBER; the "based on" line says when they stayed behind.
 
+**The text's TLP.** Once the article-text box has text, a picker (*The text's TLP*, the shared `TlpSelect`) says what
+that text really is. It starts at the article's TLP (with its feed's), or at the highest TLP marking written in the text
+when that's higher (`AssistService.TextFloor`), and offers nothing below that: the analyst can raise it for unmarked
+text from a sensitive source, never lower it. The pick goes with the text (`DraftSource.Tlp`), and `PrepareAsync`
+checks it again, so a hand-made request can't send it lower either. It raises the draft's input TLP, which is recorded
+on the `AiDraft`; above the limit the draft, the copied prompt and a pasted answer are all refused ("You picked
+TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent."). Emptying the box forgets the pick.
+
 **The checks** (`DraftChecks.Check`, before the analyst sees anything):
 
 - text trimmed and cut to the editor's limits, Markdown links reduced to their text;

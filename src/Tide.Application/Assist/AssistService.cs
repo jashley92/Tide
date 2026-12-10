@@ -258,6 +258,20 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
                     + $"above the {TlpMarkings.Bare(status.MaxTlp)} ceiling, so nothing is sent.");
             if (marking.Level > status.InputTlp) status = status with { InputTlp = marking.Level };
         }
+        // The TLP the analyst picked for a text says what it really is, as a marking would: a raise only. The editor never
+        // offers lower, and a hand-made request can't send lower either.
+        var articleTlp = Status(form.Tlp, source).InputTlp;
+        foreach (var s in sources)
+        {
+            if (s.Tlp is not { } picked) continue;
+            var floor = TextFloor(articleTlp, s.Text);
+            if (picked < floor)
+                throw new ArgumentException($"This text can't go below {Tlp.Label(floor)}, "
+                    + (floor > articleTlp ? "the marking written in it." : "the article's TLP."));
+            if (picked > status.MaxTlp)
+                throw new InvalidOperationException($"You picked {Tlp.Label(picked)} for this text, above the {TlpMarkings.Bare(status.MaxTlp)} ceiling, so nothing is sent.");
+            if (picked > status.InputTlp) status = status with { InputTlp = picked };
+        }
 
         var texts = sources.Where(x => !string.IsNullOrWhiteSpace(x.Text))
             .Select(x => x with { Text = x.Text.Trim() is var t && t.Length > ArticleText.MaxChars ? t[..ArticleText.MaxChars] : t }).ToList();
@@ -296,6 +310,14 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         Consider(excerpt, " of the feed summary");
         return best;
     }
+
+    /// <summary>
+    /// The lowest TLP a text given to the assistant can go at: the article's (<paramref name="articleTlp"/>, with its
+    /// feed's), or the highest marking written in it when that's higher. The editor's picker starts here and offers
+    /// nothing below it.
+    /// </summary>
+    public static TlpLevel TextFloor(TlpLevel articleTlp, string? text) =>
+        TlpMarkings.Highest(text) is { } m && m.Level > articleTlp ? m.Level : articleTlp;
 
     /// <summary>The most sources one draft is made from.</summary>
     public const int MaxSources = 8;

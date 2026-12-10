@@ -38,8 +38,27 @@
                 {
                     <span>@_sourceText.Trim().Length.ToString("N0") characters@(_origin is null ? ", pasted" : $", {_origin}").</span>
                 }
-                It's sent at the article's TLP, or at a TLP marking written in it when that's higher, and isn't saved.
+                It isn't saved.
             </div>
+            @if (!string.IsNullOrWhiteSpace(_sourceText))
+            {
+                @* 16.3: what the text really is. It starts at the article's TLP, or a marking written in it when that's
+                   higher, and can be raised, not lowered (the service refuses lower too). *@
+                <div class="d-flex gap-2 mt-1 align-items-center flex-wrap">
+                    <label class="tide-field-label mb-0" for="draft-text-tlp">The text's TLP</label>
+                    <TlpSelect Id="draft-text-tlp" Class="w-auto" Label="The pasted text's TLP" Value="TextTlp" ValueChanged="PickTlp" Floor="TextFloor" DescribedBy="draft-text-tlp-help" />
+                </div>
+                <div class="form-text" id="draft-text-tlp-help">
+                    @if (TextTlp > _status.MaxTlp)
+                    {
+                        <span class="tide-field-error">That's above the AI limit (@Tlp.Label(_status.MaxTlp)), so nothing is sent.</span>
+                    }
+                    else
+                    {
+                        <span>@(TextFloor > _status.InputTlp ? "Set by the TLP marking written in it." : "The article's TLP.") Raise it when the text came from a more sensitive source.</span>
+                    }
+                </div>
+            }
             @if (_fetchProblem is not null)
             {
                 <div class="tide-field-error" role="alert">@_fetchProblem</div>
@@ -95,7 +114,7 @@
             <div class="form-text">
                 @if (_status.ProviderReady)
                 {
-                    <span>Sent to @_status.Provider at @Tlp.Label(_status.InputTlp). @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
+                    <span>Sent to @_status.Provider at @Tlp.Label(SentTlp). @(_status.SendsOurNotes ? "Our notes on what we run go with it (AMBER)." : $"Our notes on what we run stay here: they're AMBER and the limit is {Tlp.Label(_status.MaxTlp)}.")</span>
                 }
                 else
                 {
@@ -223,6 +242,7 @@
     // what it's doing, for a screen reader (BusyStatus).
     private string? _busyOn, _busyText;
     private string? _sourceText, _origin, _fetchProblem, _answer;
+    private Tide.Domain.Enums.TlpLevel? _textTlp;   // what the analyst picked for the text, if anything
     private Result? _result;
     private readonly HashSet<string> _done = [];
     private readonly HashSet<string> _pickIndicators = [];
@@ -244,12 +264,23 @@
         public bool Use { get; set; } = text is not null;
     }
 
-    // What the draft is made from: the article's own text, then each other report that has text and is ticked.
-    private List<DraftSource> Sources()
+    // The lowest the text's TLP can go (the article's, or a marking in the text when higher), and what it goes at: the
+    // analyst's pick, never below that.
+    internal Tide.Domain.Enums.TlpLevel TextFloor => AssistService.TextFloor(_status?.InputTlp ?? Form.Tlp, _sourceText);
+
+    internal Tide.Domain.Enums.TlpLevel TextTlp => _textTlp is { } picked && picked > TextFloor ? picked : TextFloor;
+
+    internal void PickTlp(Tide.Domain.Enums.TlpLevel level) => _textTlp = level;
+
+    // What the draft goes at, as far as the card can tell: the article's, raised by the text's TLP when there's text.
+    private Tide.Domain.Enums.TlpLevel SentTlp => string.IsNullOrWhiteSpace(_sourceText) || _status is null || TextTlp <= _status.InputTlp ? _status?.InputTlp ?? Form.Tlp : TextTlp;
+
+    // What the draft is made from: the article's own text at its TLP, then each other report that has text and is ticked.
+    internal List<DraftSource> Sources()
     {
         var sources = new List<DraftSource>();
         if (!string.IsNullOrWhiteSpace(_sourceText))
-            sources.Add(new DraftSource(string.IsNullOrWhiteSpace(Form.SourceName) ? "the article" : Form.SourceName, _sourceText, _origin, Form.SourceUrl));
+            sources.Add(new DraftSource(string.IsNullOrWhiteSpace(Form.SourceName) ? "the article" : Form.SourceName, _sourceText, _origin, Form.SourceUrl, TextTlp));
         sources.AddRange(_others.Where(o => o.Use && o.Text is not null).Select(o => new DraftSource(o.Name, o.Text!, o.Origin, o.Url)));
         return sources;
     }
@@ -319,14 +350,14 @@
         // text isn't, so nothing typed into it meanwhile is lost.
         if (Handoff.Take<DraftAssist>(RendererInfo, PrerenderedState) is { } prerendered && prerendered._loadedFor == ArticleId)
         {
-            (_loadedFor, _open, _sourceText, _origin, _others) = (prerendered._loadedFor, prerendered._open, prerendered._sourceText, prerendered._origin, prerendered._others);
+            (_loadedFor, _open, _sourceText, _origin, _textTlp, _others) = (prerendered._loadedFor, prerendered._open, prerendered._sourceText, prerendered._origin, prerendered._textTlp, prerendered._others);
             _status = prerendered._status;
         }
         // A new article starts the card open while it has no bottom line; the status follows the article's TLP.
         if (_loadedFor != ArticleId)
         {
             _loadedFor = ArticleId;
-            (_open, _sourceText, _origin, _fetchProblem, _answer, _result, _pasting) = (string.IsNullOrWhiteSpace(Form.Bluf), null, null, null, null, null, false);
+            (_open, _sourceText, _origin, _textTlp, _fetchProblem, _answer, _result, _pasting) = (string.IsNullOrWhiteSpace(Form.Bluf), null, null, null, null, null, null, false);
             ForgetCheck();
             _done.Clear();
             (_accepted, _rejected) = (0, 0);
@@ -373,7 +404,11 @@
         try { await _toggle.FocusAsync(); } catch (JSException) { /* the page is going away */ }
     }
 
-    private void TextEdited() => _origin = string.IsNullOrWhiteSpace(_sourceText) ? null : _origin;
+    // An emptied box forgets where its text came from and the TLP picked for it.
+    internal void TextEdited()
+    {
+        if (string.IsNullOrWhiteSpace(_sourceText)) (_origin, _textTlp) = (null, null);
+    }
 
     internal async Task Fetch()
     {
