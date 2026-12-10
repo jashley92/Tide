@@ -17,6 +17,7 @@ change.
 - [The scale harness](#the-scale-harness)
 - [The query budget](#the-query-budget)
 - [Continuous integration](#continuous-integration)
+- [Package versions and lock files](#package-versions-and-lock-files)
 - [The upgrade test](#the-upgrade-test)
 - [What isn't covered](#what-isnt-covered)
 
@@ -395,6 +396,7 @@ Expect a lean pull request to show fewer checks. The `layout` check passes when 
 | Step | Fails when |
 |---|---|
 | SonarQube Cloud analysis begin and end (project `jashley92_Tide2`), around the build and test | The quality gate fails (`sonar.qualitygate.wait=true`). Skipped when `SONAR_TOKEN` is absent (forks) and on tags. A push is analysed as its branch (`sonar.branch.name`); a pull request as a pull request. |
+| Restore (`dotnet restore --locked-mode`) | A project's `packages.lock.json` doesn't match its packages and `Directory.Packages.props` (see [Package versions and lock files](#package-versions-and-lock-files)). |
 | Build (`-c Release -warnaserror`) | The build fails, or anything in it warns: a compiler or analyzer warning, a NuGet warning (see [Warnings and the analysis level](#warnings-and-the-analysis-level)). |
 | Test, with OpenCover coverage | Any test fails. |
 | Released migrations are immutable (`tools/ci/check-migrations-immutable.sh`) | A migration in any `v*` tag reachable from HEAD was edited, renamed or deleted, in either set (the model snapshots may change). |
@@ -490,11 +492,33 @@ pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in
 
 - **CodeQL** runs through GitHub's default setup (repository settings), not a workflow here.
 - **Dependabot** (`.github/dependabot.yml`) proposes updates to the SHA-pinned GitHub Actions and to NuGet packages
-  weekly, after a seven-day cooldown. EF Core packages are pinned to an exact version, and they and the `dotnet-ef`
-  tool arrive in one grouped PR so the tool always matches the packages.
+  weekly, after a seven-day cooldown. A NuGet update changes the version in `Directory.Packages.props` and the lock
+  files together. EF Core packages and the `dotnet-ef` tool arrive in one grouped PR so the tool always matches the
+  packages.
 - **Snyk** isn't configured in this repository: no workflow or policy file names it. **Needs verification:** whether
   a Snyk check is attached to pull requests through a GitHub integration outside the repository; the checks listed on
   a recent pull request would confirm it.
+
+## Package versions and lock files
+
+A tag must rebuild the binaries CI tested, so nothing a build resolves depends on the day it runs:
+
+- **Versions are exact and central.** `Directory.Packages.props` (central package management) holds every NuGet
+  package's version, exact: no `10.*`, no ranges. A project's `<PackageReference>` names the package with no version.
+- **Each project has a lock file.** `RestorePackagesWithLockFile` (`Directory.Build.props`) makes `dotnet restore`
+  write `packages.lock.json` beside each project, transitive packages included, with their content hashes. The lock
+  files are committed.
+- **CI restores in locked mode.** `ci.yml` and `release.yml` run `dotnet restore --locked-mode`, and on a runner
+  (`CI=true`) `Directory.Build.props` sets `RestoreLockedMode`, so the restores inside `build`, `publish` and
+  `dotnet ef` are locked too. A lock file that doesn't match its project fails the restore (NU1004) rather than being
+  rewritten, and the NuGet cache key is the lock files' hash.
+- **Dependabot** changes a version in `Directory.Packages.props` and the lock files it moves, in one pull request.
+
+To add or change a package: set its version in `Directory.Packages.props`, add a `<PackageReference Include="..." />`
+without a version to the project, run `dotnet restore`, and commit the changed `packages.lock.json` files with it.
+A restore that fails with NU1004 on CI means a lock file wasn't committed: run `dotnet restore` and commit what it
+changes. `PackageVersionTests` (`tests/Tide.UnitTests`) fails on a version in a project file, a version that isn't
+exact, a project without a lock file, or a workflow restore that isn't locked.
 
 ## The upgrade test
 

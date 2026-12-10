@@ -21,6 +21,9 @@ updates:
 
   # NuGet packages across the solution. Complements the CI vulnerable-package gate: that fails a
   # build when something is already vulnerable; this proactively PRs upgrades before it comes to that.
+  # Versions are set once, exactly, in Directory.Packages.props, and each project has a packages.lock.json:
+  # Dependabot changes the version there and every lock file it moves in the same PR, so the version change
+  # is visible in review and CI's locked restore (--locked-mode) proves the two agree.
   - package-ecosystem: "nuget"
     directory: "/"
     schedule:

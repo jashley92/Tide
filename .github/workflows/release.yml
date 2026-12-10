@@ -93,9 +93,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Locked, as CI restores: the versions the gates job tested, from the committed lock files.
       - name: Restore
         run: |
-          dotnet restore
+          dotnet restore --locked-mode
           dotnet tool restore
 
       # Stamp the tag's version into the assemblies (they'd otherwise all read 1.0.0); the SDK appends the commit (+sha).
