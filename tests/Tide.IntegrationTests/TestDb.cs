@@ -655,14 +655,17 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeAssistant Ai { get; } = new();
 
-    /// <summary>The one route to <see cref="Ai"/>, held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
-    public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, [Ai], new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
+    /// <summary>The one route to <see cref="Ai"/> (or <paramref name="provider"/>, a real one against a fake endpoint),
+    /// held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
+    public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null,
+        Tide.Application.Assist.IThreatIntelAssistant? provider = null) =>
+        new(this, [provider ?? Ai], new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
 
-    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null)
+    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null,
+        Tide.Application.Assist.IThreatIntelAssistant? provider = null)
     {
         options ??= new Tide.Application.Assist.AiOptions();
-        return new(this, User, Pipeline(options), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
+        return new(this, User, Pipeline(options, provider), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
             new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
     }
 

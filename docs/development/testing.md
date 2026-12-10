@@ -182,7 +182,8 @@ The fakes, all in `TestDb.cs` unless noted:
 | `MisbehavingSmtpServer` (`EmailOutcomeTests.cs`) | An SMTP server on loopback that fails one chosen way (never answers after the data, drops the connection after it, refuses the sender, refuses the session), for which sends are Unknown and which Failed. |
 | `FakeHttp` | `IOutboundHttp`: answers GETs from canned responses by address prefix, records what was asked. |
 | `FakeSecrets`, `FakeWebhookPoster` | Webhook secret protection and posting. |
-| `FakeAssistant` | `IThreatIntelAssistant` (the AI provider). |
+| `FakeAssistant` | `IThreatIntelAssistant` (an AI provider): answers what a test gives it; its name, locality and ceiling are settable. |
+| `FakeChatServer` | An OpenAI-compatible server on loopback (`/v1/chat/completions`, `/v1/models`), for the real `LocalModelAssistant` with no model. |
 | `MemoryFileStore` | `IFileStore`. |
 | `TestHostEnvironment` | A host whose content root is the temp folder. |
 
@@ -313,7 +314,7 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ProviderCeilingTests` (each provider's own ceiling, AMBER+STRICT only on our network), `ProviderContractTests` (every provider gives the same checked draft from a fake endpoint, and has a case), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
