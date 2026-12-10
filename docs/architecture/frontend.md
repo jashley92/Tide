@@ -66,8 +66,9 @@ state beyond what's on screen.
   `btn-primary` button (a `ConfirmDialog` with `Form`) and a real `<form>` need nothing. A box with no single action
   (a filter, the article editor) gets no scope, and the keys do nothing there. A single-line box takes part only inside
   a scope. `SubmitKeysTests` checks every scope has its one button.
-- **Every script is an external file**, versioned with `?v=` in `App.razor` because browsers cache by URL. Bump the
-  version when a file changes.
+- **Every script is an external file**, linked in `App.razor` through `@Assets["js/…"]`: the build fingerprints each
+  `wwwroot` file (its content's hash in the name) and `app.MapStaticAssets()` serves that address cached for good, so a
+  changed file ships under a new address with no edit to `App.razor`.
 
 ```mermaid
 sequenceDiagram
@@ -734,7 +735,7 @@ example `.btn-primary` maps Bootstrap's `--bs-btn-*` variables to `--tide-action
 palette and the shortcuts overlay with the same tokens only.
 
 **Where the styles live.** The app's stylesheet is in parts by area under `src/Tide.Web/wwwroot/css/`. `App.razor`
-links each part with its own `?v=`, after Bootstrap and before `palette.css`, in the order of their names, and that
+links each part through `@Assets["css/…"]`, after Bootstrap and before `palette.css`, in the order of their names, and that
 order is the cascade's: the parts load exactly as one file would. A part's number leaves room for a new one between
 two others.
 
@@ -754,7 +755,7 @@ two others.
 | `90-option-e.css` | The Option E layers, each appended as its own section. They move into the parts above page by page, and the file goes when it's empty |
 
 **Adding a rule.** Put it in the part for its area, beside the rules for the same component, not at the end of a
-file, and bump that part's `?v=` in `App.razor` (`tools/ci/check-asset-versions.sh` fails a change that doesn't). A
+file. Its address in the page changes by itself (the build fingerprints it), so `App.razor` needs no edit. A
 rule meant to override another must come after it in the cascade: later in the same part, or in a later part. Never
 reorder the parts or move a rule between them in a change that means to change nothing: a rule that moves past
 another of the same specificity can change which one wins. A new area that needs a part of its own gets a number

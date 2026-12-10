@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// team (a save, its limit, its escalation contact, retiring or bringing it back) can't save over it. Its members and
 /// its place in the list don't make a form stale.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class OwnerDecisionsTeamsTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -105,6 +106,7 @@ public class OwnerDecisionsTeamsTests : IDisposable
 }
 
 /// <summary>Teams &amp; SLA and External teams with a colleague changing the team someone is editing.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class OwnerDecisionsTeamsPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Colleague = new("dev:odt-robin", "Robin", "Analyst", "Admin");

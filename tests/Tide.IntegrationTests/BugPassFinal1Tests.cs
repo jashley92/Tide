@@ -29,6 +29,7 @@ public class BugPassFinal1ServiceTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task AStorysForm_SavedAfterAColleaguesSave_IsRefused_AndTheirsKept()
     {
@@ -50,6 +51,7 @@ public class BugPassFinal1ServiceTests : IDisposable
         (await stories.GetAsync(id))!.Story.Name.Should().Be("Edge VPN exploitation");
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task LinkingAnArticle_DoesntMakeAnOpenStoryFormStale()
     {
@@ -62,6 +64,7 @@ public class BugPassFinal1ServiceTests : IDisposable
         (await stories.GetAsync(id))!.Story.Name.Should().Be("Ransomware wave, autumn");
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
     [Fact]
     public void PastedTextPastWhatAPasteBoxTakes_IsRefusedWithASentence_NotSearchedPartly()
     {
@@ -83,6 +86,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
     private static List<string> Toasts<T>(Rendered<T> page) =>
         page.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Select(t => t.Message).ToList();
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task AStoryEditedMeanwhile_SaysWhoSavedIt_KeepsWhatsTyped_AndRefusesTheSave()
     {
@@ -123,6 +127,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
             (await check.ServiceProvider.GetRequiredService<StoryService>().GetAsync(id))!.Story.Name.Should().Be("Renamed after reload");
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public void WhatTheBrowserMaySendInOneMessage_HoldsTheLongestTextBox()
     {
@@ -134,6 +139,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
         options.Value.MaximumReceiveMessageSize.Should().BeGreaterThanOrEqualTo(4L * longest);
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public void EveryTextBox_HasALimit()
     {
@@ -154,6 +160,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
     [GeneratedRegex(@"type=""(checkbox|radio|number|date|file|hidden|time|range|color|month|week|datetime-local|button|submit)""")]
     private static partial Regex NotText();
 
+    [Trait(Areas.Trait, Areas.Articles)]
     [Fact]
     public async Task ThePasteBox_SaysWhenTextIsPastWhatItTakes_RatherThanFindingNothing()
     {
@@ -174,6 +181,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
         (await r.Html()).Should().Contain("Nothing new found.").And.NotContain("in the first");
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public async Task ALengthNote_CountsNearTheLimit_AndSaysWhenItsReached()
     {
@@ -194,6 +202,7 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
         (await cut.Html()).Should().Contain("2,000 of 600 characters").And.Contain("too long to save, and anything past 2,000 characters was cut");
     }
 
+    [Trait(Areas.Trait, Areas.Library)]
     [Fact]
     public void ASavedQuerysBox_TakesAWholePaste_SoALongOneIsRefusedRatherThanCutToNearlyFit()
     {
@@ -224,6 +233,8 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
         return r;
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
+    [Trait(Areas.Trait, Areas.Stack)]
     [Fact]
     public async Task ThePicker_HighlightsNothingUntilAnArrow_SoDownThenEnterTagsTheFirstMatch_NotANewProduct()
     {
@@ -242,6 +253,8 @@ public partial class BugPassFinal1PageTests(TideApp app) : IClassFixture<TideApp
             .Should().Be(0, "adding a product takes choosing Add itself");
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
+    [Trait(Areas.Trait, Areas.Stack)]
     [Fact]
     public async Task ThePicker_EnterWithNothingHighlighted_NeverAddsANewOne()
     {

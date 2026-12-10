@@ -113,6 +113,7 @@ code-defined permissions (`RoleDefinitions.SystemRoles` in `src/Tide.Application
 | Administrator | `Admin` | Administers TIDE: sources, taxonomy, role mappings and settings. Holds every permission. | All of them, including any added later |
 | Viewer | `Viewer` | Reads everything the team does, every action included, and changes nothing. Joins meetings, raises a hand, adds notes and adds who was there. | `ReadPublished`, `ReadTeamEdition`, `ReadActions`, `MeetingNotes`, `JoinMeetings` |
 | Visitor | `Visitor` | A colleague from elsewhere: reads the published archive, and sees a live meeting only while they're in it. | `ReadPublished`, `JoinMeetings` |
+| Manager | `Manager` | Leads the analysts: reads what a Viewer reads, sees everyone's brief timeliness and commitments, and excuses a late day. | `ReadPublished`, `ReadTeamEdition`, `ReadActions`, `MeetingNotes`, `JoinMeetings`, `ManagePeople` |
 
 Two things are worth knowing before mapping groups:
 

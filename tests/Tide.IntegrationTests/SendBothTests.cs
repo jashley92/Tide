@@ -42,6 +42,7 @@ internal static class SendBoth
         (await SendFromTodayTests.SignedIn(r).SendsAsync(day)).Where(s => !s.IsTest).ToList();
 }
 
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendBothTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -106,6 +107,7 @@ public class SendBothTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Send both with review required: the team edition's AMBER article holds it, and nothing goes.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendBothReviewHoldTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -142,6 +144,7 @@ public sealed class RefusingRelayApp : TideApp
 }
 
 /// <summary>Send both when the relay refuses the first: the second isn't attempted, and the dialog says which went.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendBothRelayFailureTests(RefusingRelayApp app) : IClassFixture<RefusingRelayApp>
 {
     [Fact]
@@ -171,6 +174,7 @@ public class SendBothRelayFailureTests(RefusingRelayApp app) : IClassFixture<Ref
 
 /// <summary>The page redrawing the dialog for something else (a colleague's article saved anywhere, a feed poll) keeps
 /// the ticks; a fresh read of the brief reads the plans again, and those go.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendTicksKeptTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

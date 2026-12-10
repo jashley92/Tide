@@ -40,6 +40,7 @@ public sealed class ScriptedTideApp : TideApp
 }
 
 /// <summary>Triage's address after a promote form the address opened (?at=&amp;promote=true) is closed.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriagePromoteAddressTests(ScriptedTideApp app) : IClassFixture<ScriptedTideApp>
 {
     [Fact]

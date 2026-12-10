@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// An action's page with Edit open: the person's own step on the same page (Take it, a status move) isn't a colleague's
 /// change, so it doesn't leave their open edit unsavable.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionPageOwnChangeWhileEditingTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

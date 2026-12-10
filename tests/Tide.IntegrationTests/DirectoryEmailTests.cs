@@ -32,6 +32,7 @@ internal sealed class OneGroupRoles(string group, params AppRole[] roles) : IRol
 
 /// <summary>A Windows sign-in carries no email: TIDE reads the person's AD <c>mail</c> with their display name, puts it on
 /// the principal, and the user mirror records it.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class DirectoryEmailTests
 {
     internal const string AnalystSid = "S-1-5-21-1000-2000-3000-1101";

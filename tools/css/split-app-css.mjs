@@ -10,9 +10,9 @@
 //
 // Usage (from the repository root):
 //   node tools/css/split-app-css.mjs                       report where it would cut, and check; writes nothing
-//   node tools/css/split-app-css.mjs --write [--version V] write the parts, App.razor's <link>s (?v=V, default
-//                                                          <today>-split) and tools/css/split-manifest.json, and
-//                                                          delete app.css
+//   node tools/css/split-app-css.mjs --write    write the parts, App.razor's <link>s (each through @Assets, the build's
+//                                               fingerprinted address) and tools/css/split-manifest.json, and delete
+//                                               app.css
 //
 // It runs on app.css, so it runs before the split, not after: to run it again on a newer main, see tools/css/README.md.
 import { createHash } from 'node:crypto';
@@ -46,10 +46,7 @@ const parts = [
 
 const args = process.argv.slice(2);
 const write = args.includes('--write');
-const vAt = args.indexOf('--version');
-const version = vAt >= 0 ? args[vAt + 1] : `${new Date().toISOString().slice(0, 10).replaceAll('-', '')}-split`;
-if (!/^[A-Za-z0-9._-]+$/.test(version ?? '')) fail(`--version needs a value of letters, digits, dots, hyphens: "${version}"`);
-const unknown = args.filter((a, i) => !['--write', '--version'].includes(a) && i !== vAt + 1);
+const unknown = args.filter(a => a !== '--write');
 if (unknown.length) fail(`Unknown argument(s): ${unknown.join(' ')}`);
 
 function fail(message) { console.error(`split-app-css: ${message}`); process.exit(1); }
@@ -112,8 +109,10 @@ if (!write) { console.log('Nothing written (add --write to split).'); process.ex
 const razor = readFileSync(appRazor, 'utf8');
 const eol = razor.includes('\r\n') ? '\r\n' : '\n';
 const lines = razor.split(eol);
-const isOld = l => /^\s*<link rel="stylesheet" href="app\.css\?v=[^"]*" \/>\s*$/.test(l);
-const isOurs = l => /^\s*<link rel="stylesheet" href="css\/[^"]+\?v=[^"]*" \/>\s*$/.test(l) || /^\s*@\* The app's stylesheet, in parts/.test(l);
+// A link as a ?v= stamp once wrote it, or through @Assets as it's written now.
+const link = name => new RegExp(String.raw`^\s*<link rel="stylesheet" href="(?:${name}\?v=[^"]*|@Assets\["${name}"\])" />\s*$`);
+const isOld = l => link(String.raw`app\.css`).test(l);
+const isOurs = l => link(String.raw`css/[^"]+`).test(l) || /^\s*@\* The app's stylesheet, in parts/.test(l);
 let from = lines.findIndex(isOld), to = from;
 if (from < 0) {
   from = lines.findIndex(isOurs);
@@ -123,7 +122,7 @@ if (from < 0) {
 const indent = lines[from].match(/^\s*/)[0];
 const block = [
   `${indent}@* The app's stylesheet, in parts by area (wwwroot/css). They load in file-name order, which is the cascade's: never reorder them. *@`,
-  ...pieces.map(p => `${indent}<link rel="stylesheet" href="css/${p.file}?v=${version}" />`),
+  ...pieces.map(p => `${indent}<link rel="stylesheet" href="@Assets["css/${p.file}"]" />`),
 ];
 lines.splice(from, to - from + 1, ...block);
 
@@ -144,7 +143,7 @@ const written = readdirSync(outDir).filter(f => f.endsWith('.css')).sort();
 if (written.join() !== pieces.map(p => p.file).join()) fail(`css/ holds ${written.join(', ')}: not the parts, in order`);
 if (!Buffer.concat(written.map(f => readFileSync(join(outDir, f)))).equals(bytes)) fail('the written parts joined are not app.css');
 rmSync(source);
-console.log(`Wrote ${written.length} parts to ${rel(outDir)}, their <link>s (?v=${version}) to ${rel(appRazor)} and ` +
+console.log(`Wrote ${written.length} parts to ${rel(outDir)}, their <link>s to ${rel(appRazor)} and ` +
             `${rel(manifestPath)}; deleted ${rel(source)}.`);
 
 function rel(p) { return relative(repo, p).replaceAll('\\', '/'); }

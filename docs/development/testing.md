@@ -17,6 +17,7 @@ change.
 - [The scale harness](#the-scale-harness)
 - [The query budget](#the-query-budget)
 - [Continuous integration](#continuous-integration)
+- [Package versions and lock files](#package-versions-and-lock-files)
 - [The upgrade test](#the-upgrade-test)
 - [What isn't covered](#what-isnt-covered)
 
@@ -45,17 +46,19 @@ mocking library.
 | Indicator extraction and normalization | `IndicatorTests.cs` |
 | Exports (STIX and CSV golden files) | `ExportTests.cs` |
 | Search text, history formatting, audit log kinds, email templates | `SearchTextTests.cs`, `HistoryFormatterTests.cs`, `AuditLogTests.cs`, `EmailTemplateTests.cs` |
-| AI assist and article cleanup | `AssistTests.cs`, `ArticleCleanupTests.cs` |
+| AI assist, TLP markings in source text, and article cleanup | `AssistTests.cs`, `TlpMarkingsTests.cs`, `ArticleCleanupTests.cs` |
 | Markdown safety and the toolbar's output; root-relative links under a sub-path and in email | `MarkdownToolbarOutputTests.cs`, `Audit/AdversarialTests.cs` (`MarkdownInjectionTests`), `RootRelativeLinkTests.cs` (the page side in `Tide.IntegrationTests/RootRelativeLinkPageTests.cs`) |
 | Hostile input: CSV injection, extraction timing on hostile text, hostile XML | `Audit/AdversarialTests.cs`, `Audit/SecurityAuditTests.cs`, `Audit/BackendAuditTests.cs` |
-| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing and the bundle checks | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing, the SBOM and the bundle checks; Authenticode signing of the scripts | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployScriptSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| Package versions and lock files; the security policy and the security docs against the code | `PackageVersionTests.cs`, `SecurityPolicyTests.cs`, `SecurityDocTests.cs` |
 | Source hygiene: every `--tide-*` token used is defined; no HTML entity in a Razor attribute | `StyleTokenTests.cs`, `RazorAttributeTests.cs` |
 
 ### What the integration tests cover
 
 Files are named after the feature they test (`DistributionTests.cs`, `RotationTests.cs`, `ApiTests.cs`,
 `OutreachTests.cs` and so on). Files named `*BugRound*`, `BugPass*` or `*Round*` pin defects found in a review round,
-one test per defect. The `Audit/` folder holds the regression tests from the security, backend, frontend and
+one test per defect; each of their tests carries the area it pins (see [Which tests cover what](#which-tests-cover-what)).
+The `Audit/` folder holds the regression tests from the security, backend, frontend and
 infrastructure audits:
 
 | File | Holds |
@@ -71,6 +74,35 @@ infrastructure audits:
 `CapabilitiesTests.cs` holds each row of the "What each role can do" table to the service check or page policy it
 names, for every role.
 
+### Which tests cover what
+
+A test class, or a single test, carries the product area it covers as `[Trait(Areas.Trait, Areas.Distribution)]`
+(`tests/Shared/Areas.cs`; a test can carry more than one). `dotnet test --filter Area=<area>` runs them all: the
+feature files, picked by name, and every review-round test that pins a defect in the area. `AreaTraitTests` (in both
+test projects) fails a round-named test with no area, and an area that isn't one of the list's.
+
+| Area | Holds | Feature files, for example |
+|---|---|---|
+| `Actions` | Actions, the board, hunts, outreach, handoffs and external teams, escalation, card rules, playbooks | `Action*`, `Board*`, `Outreach*`, `Handoff*`, `Playbook*` |
+| `Administration` | Settings, the configuration bundle, role mappings, teams, jobs and Diagnostics, the audit log | `OperationalSettings*`, `ConfigBundle*`, `SystemAdmin*`, `AuditLog*`, `Capabilities*` |
+| `Adversaries` | Threat actor profiles, MITRE groups, ATT&CK tagging | `Adversary*`, `AttackMatrix*` |
+| `Api` | `/api/v1`, tokens, webhooks, the OpenAPI document | `ApiTests` |
+| `Articles` | The editor, reviews, indicators, related articles, an article's history and pickers | `Article*`, `Review*`, `Indicator*`, `Markdown*` |
+| `Briefs` | Today, a day's brief, the team note, taking an article off | `Brief*`, `Today*`, `TeamNote*` |
+| `Distribution` | Sending, editions, email, corrections, the published archive, SharePoint | `DistributionTests`, `Send*`, `Email*`, `Correction*`, `Published*` |
+| `Intake` | Sources, polling, triage, stories | `Intake*`, `Triage*`, `Source*`, `Story*` |
+| `Library` | Saved queries, the team library, query templates | `Library*`, `SavedQuery*`, `PlaybookLibrary*` |
+| `Metrics` | Metric entry, trends, the scorecard | `Metric*`, `Trend*`, `TeamScorecard*` |
+| `Platform` | What every page shares: text limits, the user mirror, the database provider, static assets | `StaticAssetTests`, `StaleScriptTests` |
+| `Present` | Present mode and the meeting, presence | `Present*`, `Meeting*` |
+| `Rotation` | The rota, covers and swaps, holidays | `Rotation*`, `Holiday*` |
+| `Search` | Search and exports | `Search*`, `Export*` |
+| `Stack` | Our stack: products and their tags | `Stack*`, `ProductPicker*` |
+
+Round tests move into the feature file for their area when they're next touched, one file at a time, not in one big
+rename. A new test goes in the feature file, which carries the area already; a new area goes in `Areas` and this
+table.
+
 ## Running tests
 
 ```bash
@@ -79,11 +111,13 @@ dotnet test tests/Tide.UnitTests               # one project
 dotnet test --filter "FullyQualifiedName~Tide.UnitTests.HuntQueryTests"   # one class
 dotnet test --filter "FullyQualifiedName~DistributionTests.Send_Public"   # tests whose name starts so
 dotnet test --filter "DisplayName~SqlServer"   # only the SQL Server rows (needs TIDE_TEST_SQL)
+dotnet test --filter Area=Distribution         # one area: its feature files and every round test for it
 dotnet test -c Release --collect "XPlat Code Coverage;Format=opencover"   # as CI runs it, with coverage
 ```
 
 The filter syntax is the standard `dotnet test --filter` one: `FullyQualifiedName`, `DisplayName` and `ClassName`
-with `=`, `!=` or `~` (contains), joined with `|` or `&`.
+with `=`, `!=` or `~` (contains), joined with `|` or `&`. `Area` is a trait ([above](#which-tests-cover-what)),
+filtered the same way.
 
 Environment variables the tests read:
 
@@ -263,6 +297,8 @@ file exists (see [recipes.md](recipes.md#add-a-hunt-query-dialect)).
 | `DeployScriptTests` | Every setting the upgrade adds (`Get-TideServerSettingPaths` in `deploy/lib/TideSettings.ps1`) is in `appsettings.json` and set on the server only; every anonymous endpoint in `Program.cs` is opened by the installer (`Get-TideAnonymousPaths`). |
 | `DeployWebSocketTests` | `docs/INSTALL.md` and `docs/UPGRADE.md` mention the WebSocket feature the scripts install. |
 | `OperationalSettingsTests.TheCatalog_ListsEachOperationalSettingInTheApp_AndNotOnTheServer` | `SettingsCatalog` lists every operational setting, once, as edited in the app. |
+| `SecurityDocTests` | `docs/architecture/security.md`: its anonymous-endpoints table is the routes `Program.cs` maps with `AllowAnonymous()`, its stored-secrets table is `StoredSecretDefinition.All` (key and purpose), and every **Needs verification** note names an owner and a date. Edit the table by hand; the test names what differs. |
+| `SecurityPolicyTests` | `SECURITY.md` names the supported versions, the private reporting route and the response; `README.md` and `docs/INSTALL.md` link to it. |
 
 ## The TLP leak tests
 
@@ -277,11 +313,19 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
 A change to anything that renders or sends a brief, an export, the API or a webhook should add a case here.
+
+Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `Above`, `Below`, `AtLeast`, `Higher`
+and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
+ceiling. The helpers work inside EF queries: the context rewrites each call into the plain comparison before
+translation, so the SQL is unchanged (`TlpQueryTests`). `TlpComparisonTests` scans `src` and fails, naming the file and
+line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling, `teamMax` and its kin,
+`Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a marking held in a
+variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same rule.
 
 ## The scale harness
 
@@ -394,11 +438,11 @@ Expect a lean pull request to show fewer checks. The `layout` check passes when 
 | Step | Fails when |
 |---|---|
 | SonarQube Cloud analysis begin and end (project `jashley92_Tide2`), around the build and test | The quality gate fails (`sonar.qualitygate.wait=true`). Skipped when `SONAR_TOKEN` is absent (forks) and on tags. A push is analysed as its branch (`sonar.branch.name`); a pull request as a pull request. |
+| Restore (`dotnet restore --locked-mode`) | A project's `packages.lock.json` doesn't match its packages and `Directory.Packages.props` (see [Package versions and lock files](#package-versions-and-lock-files)). |
 | Build (`-c Release -warnaserror`) | The build fails, or anything in it warns: a compiler or analyzer warning, a NuGet warning (see [Warnings and the analysis level](#warnings-and-the-analysis-level)). |
 | Test, with OpenCover coverage | Any test fails. |
 | Released migrations are immutable (`tools/ci/check-migrations-immutable.sh`) | A migration in any `v*` tag reachable from HEAD was edited, renamed or deleted, in either set (the model snapshots may change). |
 | No class the markup uses loses its style (`tools/ci/check-removed-css.sh`) | A change drops the last rule in the stylesheet (`css/*.css`, `palette.css`) for a `tide-*` class a Razor component or C# file still uses (compared with the PR's base, or the commit before on `main`). Its element would fall back to the browser's defaults, which no HTML test sees. |
-| Every changed script and stylesheet has a new `?v=` (`tools/ci/check-asset-versions.sh`) | A file under `wwwroot/js` or a `wwwroot` stylesheet changed since the same base, but `App.razor` still loads it with the same `?v=`. Browsers would keep serving the old copy, and a call only the new copy has would throw. Run it locally with `bash tools/ci/check-asset-versions.sh origin/main` (or your base). |
 | No un-migrated model changes | `dotnet ef migrations has-pending-model-changes` finds a model change with no migration, for SQL Server or SQLite. |
 | Vulnerable package scan | `dotnet list package --vulnerable --include-transitive` reports one. |
 | Deprecated package report | Never; informational. |
@@ -475,25 +519,55 @@ a `[GeneratedRegex]` method) is a suggestion by default; `.editorconfig` makes i
 ### `release.yml`
 
 Runs on a pushed `v*` tag. Its `gates` job runs `ci.yml` on the tagged commit (a tag can sit on a commit CI never ran,
-such as a docs-only one). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
+such as a docs-only one). Its `sign-scripts` job, on Windows, Authenticode-signs the deploy scripts when the
+`CODE_SIGNING_CERTIFICATE` secret is set, and does nothing else otherwise
+([releasing.md](releasing.md#authenticode-signed-deploy-scripts)). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
 quality gate passed for that commit on `main` (`tools/ci/check-sonar-quality-gate.sh`, because CI skips Sonar on
 tags), checks the migrations again, extracts the release notes from `docs/UPGRADE.md`
 (`tools/ci/extract-release-notes.sh`), builds and publishes with the tag's version, generates the DBA schema script
 (`tools/ci/sqlserver-schema-script.sh`), assembles the bundle (the app, the `deploy` folder with that script in
-`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, signs it with the
-`RELEASE_SIGNING_KEY` secret (and fails without it, or when the repository doesn't pin its key), checks the signature
-with `deploy/Test-TideBundle.ps1`, and creates the GitHub Release with the zip, the `.sha256` and the `.sig` (a
-pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
+`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, writes a CycloneDX SBOM
+(`dotnet CycloneDX`), signs the zip and the SBOM with the `RELEASE_SIGNING_KEY` secret (and fails without it, or when
+the repository doesn't pin its key), checks both signatures with `deploy/Test-TideBundle.ps1`, records a
+build-provenance attestation for both (`actions/attest`), and creates the GitHub Release with the zip, its `.sha256`
+and `.sig`, and the SBOM and its `.sig` (a pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
 
 ### Other checks
 
 - **CodeQL** runs through GitHub's default setup (repository settings), not a workflow here.
 - **Dependabot** (`.github/dependabot.yml`) proposes updates to the SHA-pinned GitHub Actions and to NuGet packages
-  weekly, after a seven-day cooldown. EF Core packages are pinned to an exact version, and they and the `dotnet-ef`
-  tool arrive in one grouped PR so the tool always matches the packages.
+  weekly, after a seven-day cooldown. A NuGet update changes the version in `Directory.Packages.props` and the lock
+  files together. EF Core packages and the `dotnet-ef` tool arrive in one grouped PR so the tool always matches the
+  packages.
 - **Snyk** isn't configured in this repository: no workflow or policy file names it. **Needs verification:** whether
   a Snyk check is attached to pull requests through a GitHub integration outside the repository; the checks listed on
   a recent pull request would confirm it.
+
+## Package versions and lock files
+
+A tag must rebuild the binaries CI tested, so nothing a build resolves depends on the day it runs:
+
+- **Versions are exact and central.** `Directory.Packages.props` (central package management) holds every NuGet
+  package's version, exact: no `10.*`, no ranges. A project's `<PackageReference>` names the package with no version.
+- **Each project has a lock file.** `RestorePackagesWithLockFile` (`Directory.Build.props`) makes `dotnet restore`
+  write `packages.lock.json` beside each project, transitive packages included, with their content hashes. The lock
+  files are committed.
+- **CI restores in locked mode.** `ci.yml` and `release.yml` run `dotnet restore --locked-mode`, and on a runner
+  (`CI=true`) `Directory.Build.props` sets `RestoreLockedMode`, so the restores inside `build`, `publish` and
+  `dotnet ef` are locked too. A lock file that doesn't match its project fails the restore (NU1004) rather than being
+  rewritten, and the NuGet cache key is the lock files' hash.
+- **The SDK's own package is pinned too.** The SDK adds `Microsoft.AspNetCore.App.Internal.Assets` (the framework's
+  static assets, `blazor.web.js` among them) to `Tide.Web` at the ASP.NET Core version it bundles, which changes with
+  each SDK patch, so the lock file would follow whichever SDK ran the restore. `Directory.Build.targets` pins it to
+  `TideAspNetCoreAssetsVersion` in `Directory.Packages.props`; move it with the other ASP.NET Core packages.
+- **Dependabot** changes a version in `Directory.Packages.props` and the lock files it moves, in one pull request.
+
+To add or change a package: set its version in `Directory.Packages.props`, add a `<PackageReference Include="..." />`
+without a version to the project, run `dotnet restore`, and commit the changed `packages.lock.json` files with it.
+A restore that fails with NU1004 on CI means a lock file wasn't committed: run `dotnet restore` and commit what it
+changes. `PackageVersionTests` (`tests/Tide.UnitTests`) fails on a version in a project file, a version that isn't
+exact, a project without a lock file, a lock file whose direct packages differ from `Directory.Packages.props`, or a
+workflow restore that isn't locked.
 
 ## The upgrade test
 

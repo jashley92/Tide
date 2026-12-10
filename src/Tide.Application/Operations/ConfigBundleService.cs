@@ -388,7 +388,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 : "keeps its own address (the bundle hides a key in it)";
             // A lower default TLP lets the source's items into a wider edition, and to the AI provider (its limit is checked
             // against the source's TLP).
-            var risk = row is not null && tlp < row.DefaultTlp
+            var risk = row is not null && Tlp.Below(tlp, row.DefaultTlp)
                 ? $"Lowers its default TLP from {Tlp.Label(row.DefaultTlp)} to {Tlp.Label(tlp)}: its items can go in a wider edition, and to the AI provider."
                 : null;
             changes.Add(new(SourcesArea, name, row is null ? BundleChangeKind.Add : BundleChangeKind.Update,

@@ -8,6 +8,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>The record of a brief's meeting: who attended, and each person's notes.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class MeetingServiceTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

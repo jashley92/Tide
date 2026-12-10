@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// Handing an article to a colleague to finish (ADR 0031): the author stays the credit, the writer moves; who may hand it
 /// on and to whom; the history line and the audit row; the new writer's email; and "mine" following the writer.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleHandoffTests : IDisposable
 {
     private readonly TestDb _db = new();

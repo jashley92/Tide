@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// <summary>AI drafts of a report section's assessment and a brief's title slide line (ADR 0004): drafted from what's at
 /// or under the AI limit and the team edition's ceiling, checked (numbers included) whether a provider answered or the
 /// answer was pasted, recorded as drafts, and refused to whoever can't write the text.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ProseAssistTests : IDisposable
 {
     private static readonly Period Sep = new(PeriodKind.Month, 2026, 9);
@@ -72,6 +73,24 @@ public class ProseAssistTests : IDisposable
         await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Amber }).DraftTitleLineAsync(brief);
 
         _db.Ai.Asked.Single().Input.Should().Contain("Ivanti").And.NotContain("Okta").And.NotContain("Our VPN gap");
+    }
+
+    [Fact]
+    public async Task ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling()
+    {
+        var brief = await Brief(new DateOnly(2026, 9, 9), BriefStatus.Draft,
+            Article("Ivanti flaws chained", "Attackers chained 2 flaws.", TlpLevel.AmberStrict),
+            Article("Named-recipient brief", "Only for the named readers.", TlpLevel.Red));
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Red);
+        _db.Ai.Json = """{"line": "Ivanti."}""";
+
+        var draft = await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftTitleLineAsync(brief);
+
+        _db.Ai.Asked.Single().Input.Should().Contain("Ivanti flaws chained").And.NotContain("Named-recipient").And.NotContain("named readers");
+        draft.InputTlp.Should().Be(TlpLevel.AmberStrict);
+        draft.BasedOn.Should().EndWith("(at or under TLP:AMBER+STRICT)");
+        (await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).TitleLinePromptAsync(brief)).Should().NotContain("Named-recipient");
     }
 
     [Fact]

@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// hourly histograms, names kept apart up to a limit, the last slow commands. A slow command is logged with its text and
 /// never a parameter's value; a page is named without its query string or ids.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class PerformanceMonitorTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 21, 9, 0, 0, TimeSpan.Zero);

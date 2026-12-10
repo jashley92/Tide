@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// brief's opening note for those who can edit them, with a named toolbar and named buttons, and not drawn for a reader
 /// of the same page. The page loads its script by a relative address, so it works under a sub-path.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class MarkdownToolbarTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:mdtb-owner", "Olive Owner", "ActionOwner");
@@ -119,7 +120,7 @@ public partial class MarkdownToolbarTests(TideApp app) : IClassFixture<TideApp>
     public async Task ThePage_LoadsTheToolbarsScript_ByARelativeAddress()
     {
         var html = await app.CreateClient().GetStringAsync($"/articles/{await NewArticle()}");
-        html.Should().Contain("<script src=\"js/markdown-toolbar.js?v=").And.NotContain("src=\"/js/markdown-toolbar.js");
+        html.Should().MatchRegex(@"<script src=""js/markdown-toolbar\.[a-z0-9]+\.js""").And.NotContain("src=\"/js/markdown-toolbar");
         var js = await app.CreateClient().GetStringAsync("/js/markdown-toolbar.js");
         js.Should().Contain("execCommand('insertText'").And.Contain("tide-md-toolbar");
     }

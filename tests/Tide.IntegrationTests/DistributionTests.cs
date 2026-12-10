@@ -9,6 +9,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Distribution)]
 public class DistributionTests : IDisposable
 {
     private TestDb _db = new();

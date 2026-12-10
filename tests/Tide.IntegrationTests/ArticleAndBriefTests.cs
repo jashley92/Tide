@@ -9,6 +9,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -314,6 +315,7 @@ public class ArticleServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class BriefServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -609,6 +611,7 @@ public class BriefServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Articles)]
 public class ScorecardServiceTests : IDisposable
 {
     private readonly TestDb _db = new();

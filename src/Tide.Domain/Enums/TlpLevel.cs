@@ -14,8 +14,45 @@ public enum TlpLevel
     Red = 4
 }
 
+/// <remarks>
+/// The comparisons below are the only place TLP markings are ordered (a source-scan test enforces it), so no exit depends
+/// on remembering the enum's order or what an unmarked part means. Each is also an extension, so a type with its own
+/// <c>Tlp</c> property can write <c>b.Tlp.Below(Tlp)</c>. The four predicates (Within, Above, Below, AtLeast) work inside
+/// EF queries too: the context rewrites each call into the plain comparison before translation, so the SQL is what a
+/// hand-written <c>&lt;=</c> produced. Higher and Lower are for code in memory.
+/// </remarks>
 public static class Tlp
 {
+    /// <summary>
+    /// Whether <paramref name="marking"/> may go out under <paramref name="ceiling"/>: at or below it. Every exit asks this.
+    /// </summary>
+    public static bool Within(this TlpLevel marking, TlpLevel ceiling) => marking <= ceiling;
+
+    /// <summary>
+    /// As <see cref="Within(TlpLevel, TlpLevel)"/>, for a part that may carry no marking. <b>Unmarked (null) is within</b>:
+    /// it's an action or row with no article behind it, so there's nothing to cut. Every call site that compared a
+    /// nullable marking did the same before this helper (null never compared above a ceiling).
+    /// </summary>
+    public static bool Within(this TlpLevel? marking, TlpLevel ceiling) => marking is not { } m || m <= ceiling;
+
+    /// <summary>Whether <paramref name="marking"/> is above <paramref name="ceiling"/>: what an exit leaves out. Unmarked is never above.</summary>
+    public static bool Above(this TlpLevel marking, TlpLevel ceiling) => marking > ceiling;
+
+    /// <inheritdoc cref="Above(TlpLevel, TlpLevel)"/>
+    public static bool Above(this TlpLevel? marking, TlpLevel ceiling) => marking is { } m && m > ceiling;
+
+    /// <summary>Whether <paramref name="marking"/> is below <paramref name="floor"/>: a part a raised floor must lift.</summary>
+    public static bool Below(this TlpLevel marking, TlpLevel floor) => marking < floor;
+
+    /// <summary>Whether <paramref name="marking"/> is at or above <paramref name="floor"/>.</summary>
+    public static bool AtLeast(this TlpLevel marking, TlpLevel floor) => marking >= floor;
+
+    /// <summary>The more restrictive of two markings.</summary>
+    public static TlpLevel Higher(this TlpLevel a, TlpLevel b) => a > b ? a : b;
+
+    /// <summary>The less restrictive of two markings: two ceilings combined.</summary>
+    public static TlpLevel Lower(this TlpLevel a, TlpLevel b) => a < b ? a : b;
+
     /// <summary>
     /// <paramref name="level"/> when it's a real marking; otherwise refused. An undefined value (a crafted form post) would
     /// compare below every ceiling, so it's never stored.

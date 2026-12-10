@@ -81,7 +81,7 @@ public static class ExportEndpoints
             http.User.Identity?.Name ?? "anonymous", route, key, ceiling is { } l ? Tlp.Label(l) : "none", bytes?.ToString(CultureInfo.InvariantCulture) ?? "unknown", name ?? "-");
         RecordSecurityEvent(http, route, key, ceiling, bytes);
         var when = endpoint?.Metadata.GetMetadata<DownloadAuditing>()?.When ?? AuditedWhen.Never;
-        if (when == AuditedWhen.Always || (when == AuditedWhen.AboveGreen && ceiling > TlpLevel.Green))
+        if (when == AuditedWhen.Always || (when == AuditedWhen.AboveGreen && ceiling.Above(TlpLevel.Green)))
             await http.RequestServices.GetRequiredService<DownloadAudit>()
                 .RecordAsync(new DownloadRecord(route, key.Length > 0 ? key : route, name, ceiling, bytes), http.RequestAborted);
         return result;

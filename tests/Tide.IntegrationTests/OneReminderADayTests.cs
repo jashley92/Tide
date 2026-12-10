@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// step and the team's own cadence both fall two business days before the due date with the default settings; whichever
 /// runs second is skipped, says so in the history, and is still marked done so it doesn't go the next day instead.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class OneReminderADayTests : IDisposable
 {
     private readonly TestDb _db = new();

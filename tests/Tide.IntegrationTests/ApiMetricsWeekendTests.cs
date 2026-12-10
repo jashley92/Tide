@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// GET /api/v1/metrics with no <c>to</c> ends on the current brief day, as <c>to=today</c>, the Metrics history page and
 /// the CSV export do: on a Saturday that's Monday, whose numbers may already be in.
 /// </summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class ApiMetricsWeekendTests(SaturdayApp app) : IClassFixture<SaturdayApp>
 {
     private static readonly DateOnly Monday = new(2026, 11, 16);

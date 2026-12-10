@@ -1064,7 +1064,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
             a.DueDate, a.Status, ActionOutcome.None, null, a.ArticleId, null, null, 0, a.CreatedAtUtc, EscalatedForDue: a.EscalatedForDue,
             LastActivityUtc: LastActivity(a.Commented, a.Updated, a.CreatedAtUtc))).ToList();
         var (tlpOf, nobodys) = await HoldingAsync(db, rows, ct);
-        rows = [.. rows.Where(r => tlpOf(r) is not { } t || t <= ceiling)
+        rows = [.. rows.Where(r => Tlp.Within(tlpOf(r), ceiling))
             .OrderBy(r => r.DueDate is null).ThenBy(r => r.DueDate).ThenBy(r => r.Priority).ThenBy(r => r.Number)];
         var said = await LastUpdatesAsync(db, rows, ct);
         return [.. rows.Select(r => new OutstandingAction(r, ActionSla.DaysLate(r.DueDate, asOf), r.AssigneeId is null && nobodys.Contains(r.TeamId), tlpOf(r))
@@ -1132,7 +1132,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
             .Where(x => x.Row.DueDate < asOf || !external.Contains(x.Row.TeamId) && (x.Stale || x.Row.Escalated)).ToList();
         if (asked.Count == 0) return OpenActionsReview.None;
         var (tlpOf, nobodys) = await HoldingAsync(db, asked.Select(x => x.Row), ct);
-        var shown = asked.Where(x => tlpOf(x.Row) is not { } t || t <= ceiling)
+        var shown = asked.Where(x => Tlp.Within(tlpOf(x.Row), ceiling))
             .Select(x => new OutstandingAction(x.Row, ActionSla.DaysLate(x.Row.DueDate, asOf), x.Row.AssigneeId is null && nobodys.Contains(x.Row.TeamId),
                 tlpOf(x.Row)) { QuietDays = x.Quiet, Stale = x.Stale })
             .ToList();
@@ -1179,7 +1179,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         var rows = overdue.Concat(escalated).DistinctBy(r => r.Id).ToList();
         if (rows.Count == 0) return OpenActionsReview.None;
         var (tlpOf, nobodys) = await HoldingAsync(db, rows, ct);
-        var shown = rows.Where(r => tlpOf(r) is not { } t || t <= ceiling).ToList();
+        var shown = rows.Where(r => Tlp.Within(tlpOf(r), ceiling)).ToList();
         var ranked = shown
             .Select(r => new OutstandingAction(r, ActionSla.DaysLate(r.DueDate, asOf), r.AssigneeId is null && nobodys.Contains(r.TeamId), tlpOf(r)))
             .OrderBy(o => o.Row.Escalated ? 0 : o.Row.Priority <= Priority.P2 ? 1 : o.NoOneToOwn ? 2 : 3)
@@ -1346,7 +1346,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<ActionDetail?> MeetingViewAsync(int number, TlpLevel ceiling, CancellationToken ct = default)
     {
         var d = await GetAsync(number, ct);
-        if (d?.Action.Article is not { } article || article.Tlp <= ceiling) return d;
+        if (d?.Action.Article is not { } article || Tlp.Within(article.Tlp, ceiling)) return d;
         var named = new ActionItem { Id = d.Action.Id, Number = d.Action.Number, Title = d.Action.Title, TeamId = d.Action.TeamId, Status = d.Action.Status };
         return new ActionDetail(named, null, [], CanWork: false, CanEditAll: false) { Withheld = true };
     }

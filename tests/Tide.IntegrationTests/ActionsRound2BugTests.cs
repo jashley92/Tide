@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 2, actions: changing a closed action's outcome doesn't close it again over a colleague's reopen,
 /// and an over-long detection CSV is refused rather than stored in part.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound2BugTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -65,6 +66,7 @@ public class ActionsRound2BugTests : IDisposable
 }
 
 /// <summary>Bug round 2, actions, on the running app: Trends' kind switch and its drill-down's CSV.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound2PageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

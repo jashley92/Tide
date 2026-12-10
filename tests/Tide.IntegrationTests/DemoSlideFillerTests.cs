@@ -17,6 +17,7 @@ public class DemoSlideFillerApp : DemoTideApp
     }
 }
 
+[Trait(Areas.Trait, Areas.Present)]
 public class DemoSlideFillerTests(DemoSlideFillerApp app) : IClassFixture<DemoSlideFillerApp>
 {
     private AppDbContext Db()

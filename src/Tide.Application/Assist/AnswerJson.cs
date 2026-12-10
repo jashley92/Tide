@@ -137,7 +137,7 @@ public static class AnswerJson
     }
 
     // The line, from 1, that a place in the text is on.
-    private static int LineOf(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');
+    internal static int LineOf(string text, int index) => 1 + text.AsSpan(0, index).Count('\n');
 
     // Why a change was trouble, from its row in Changes (listed in the enum's order).
     private static string Why(Change kind) => Changes[(int)kind].Why;

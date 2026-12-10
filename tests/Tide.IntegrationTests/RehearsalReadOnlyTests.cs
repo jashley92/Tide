@@ -22,6 +22,7 @@ namespace Tide.IntegrationTests;
 /// card opened over or beside a slide (an action's, a product's, the indicators'). Every component present mode can
 /// draw that injects a service that saves is accounted for here.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public partial class RehearsalReadOnlyTests(WeekdayApp app) : IClassFixture<WeekdayApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;

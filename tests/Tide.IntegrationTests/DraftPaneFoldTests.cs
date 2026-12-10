@@ -8,6 +8,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>The article page's draft pane folds itself away once every suggestion is decided and one went in.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class DraftPaneFoldTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

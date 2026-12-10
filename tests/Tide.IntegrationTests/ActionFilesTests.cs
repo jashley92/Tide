@@ -39,6 +39,7 @@ internal static class Samples
 
 /// <summary>Owner decisions on files added to actions, through the services: hash and real-type checks, descriptions,
 /// removing with a reason and restoring, who may do what, the paperclip counts, the API's listing and the live feed.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFileServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -464,6 +465,7 @@ public class ActionFileServiceTests : IDisposable
 }
 
 /// <summary>What makes a file risky, the type notes, the zip's choice and entry name, and the setting's checks.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class FileRiskTests
 {
     [Theory]
@@ -565,6 +567,7 @@ public class FileRiskTests
 
 /// <summary>The downloads over HTTP: per-file permission, the plain file's headers, the zip opening with its password,
 /// and the API's listing and download held to the token's scope.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Outsider = new("dev:files-elsewhere", "Elsa Elsewhere", "ActionOwner");
@@ -697,6 +700,7 @@ public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>The Files section on the action page and the setting on the admin page.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFilePageTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<(int Number, Guid Id)> NewAction(string title)

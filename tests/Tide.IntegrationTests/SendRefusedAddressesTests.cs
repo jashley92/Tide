@@ -29,6 +29,7 @@ internal static class RefusedAddresses
 }
 
 /// <summary>A send the relay took with an address refused says so beside the edition and in its toast.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendNowRefusedAddressesTests(PartlyRefusingRelayApp app) : IClassFixture<PartlyRefusingRelayApp>
 {
     [Fact]
@@ -64,6 +65,7 @@ public class SendNowRefusedAddressesTests(PartlyRefusingRelayApp app) : IClassFi
 }
 
 /// <summary>Send both when the relay refuses an address of each: both went, and the card says what was refused.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SendBothRefusedAddressesTests(PartlyRefusingRelayApp app) : IClassFixture<PartlyRefusingRelayApp>
 {
     [Fact]

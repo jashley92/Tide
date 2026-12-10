@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// A sweep's or hunt's query previewed when its page opens: shown to whoever may work it, with nothing saved or logged
 /// until they copy or keep it, and the result buttons held back until a saved query exists.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Outsider = new("dev:preview-outsider", "Omar Outsider", "ActionOwner");

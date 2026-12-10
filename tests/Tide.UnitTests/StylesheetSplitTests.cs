@@ -49,6 +49,6 @@ public partial class StylesheetSplitTests
         hrefs[first + parts.Count].Should().Be("palette.css", "palette.css comes after the last part, as it came after app.css");
     }
 
-    [GeneratedRegex("<link rel=\"stylesheet\" href=\"([^\"?]+)\\?v=[^\"]+\"")]
+    [GeneratedRegex("<link rel=\"stylesheet\" href=\"@Assets\\[\"([^\"]+)\"\\]\"")]
     private static partial Regex Link();
 }

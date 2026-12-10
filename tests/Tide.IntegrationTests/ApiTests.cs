@@ -15,6 +15,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-75's services: tokens, the read model and webhooks.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiServiceTests : IDisposable
 {
     private TestDb _db = new();
@@ -279,6 +280,7 @@ public class ApiServiceTests : IDisposable
 }
 
 /// <summary>EP-75 over HTTP: a bearer token signs in, held to its scopes; people sign in as before.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<string> Token(params string[] scopes)
@@ -349,6 +351,7 @@ public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
 
 /// <summary>The API access page when another administrator has already removed what it lists: it says so and carries
 /// on, keeping a token or secret still on show (neither can be shown again).</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
 {
     private static IReadOnlyList<Tide.Web.Services.ToastService.Toast> Toasts<T>(ComponentHarness.Rendered<T> r) =>
@@ -425,6 +428,7 @@ public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>EP-75's other endpoints and webhook upkeep, over HTTP and through the services.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<HttpClient> Client(params string[] scopes)
@@ -540,6 +544,7 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Webhook upkeep: switching off and on, removing, testing, and a secret that can't be read.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class WebhookUpkeepTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -587,6 +592,7 @@ public class WebhookUpkeepTests : IDisposable
 }
 
 /// <summary>Webhook delivery over time: a backlog drains, a brief still going isn't lost, and a run isn't audited.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class WebhookDeliveryTests : IDisposable
 {
     private TestDb _db = new();

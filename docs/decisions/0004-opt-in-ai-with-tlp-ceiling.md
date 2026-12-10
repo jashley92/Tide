@@ -48,6 +48,13 @@ a model the organization has approved, if at all.
   TLP among the sources' feeds.
 - **The record.** Each draft is stored in `AiDrafts` with its provider, model, prompt version, input hash and TLP,
   what it was based on, and how many suggestions were offered, accepted and rejected. The source text isn't kept.
+- **Markings in the text, and never RED (2026-12-10, epic 16.1 and 16.2).** A TLP marking written in the material counts:
+  the title, every source's text (pasted, fetched or read in triage) and the feed summary are read for the marking forms
+  (`TlpMarkings`: `TLP:AMBER`, `TLP AMBER`, `[TLP-AMBER]`, `TLP:AMBER+STRICT` and the like, in any case; the highest
+  wins). One above `Ai:MaxTlp` refuses the draft, the copied prompt and a pasted answer, quoting the marking and its
+  line; one within it raises the draft's recorded `InputTlp`. `Ai:MaxTlp` is clamped to AMBER+STRICT (`AiOptions.MaxTlp`),
+  so RED is never sent to a model, by any AI use, whatever the setting; Diagnostics says so when it's set to RED. The
+  fuller amendment (every AI output a recorded suggestion through one pipeline) comes with epic 16.4.
 
 ## Amendment (November 2026): the report's assessments and the title slide line
 

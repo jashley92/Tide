@@ -96,7 +96,12 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
 
     // Here, not where the provider is chosen, so every SQLite context gets it: the app's, start-up's migrations, the
     // design-time tools' and the tests', however each was configured.
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) => SqliteText.Configure(optionsBuilder);
+    // Tlp.Within and its siblings likewise, for every provider.
+    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder)
+    {
+        SqliteText.Configure(optionsBuilder);
+        optionsBuilder.AddInterceptors(TlpQueries.Instance);
+    }
 
     protected override void OnModelCreating(ModelBuilder b)
     {

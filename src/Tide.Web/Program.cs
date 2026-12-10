@@ -250,11 +250,10 @@ builder.Services.AddRateLimiter(o =>
 var app = builder.Build();
 
 // Optional sub-path hosting. Installed as an IIS application within another site (/tide), IIS sets the path base itself
-// and this stays blank. Behind another reverse proxy that forwards a sub-path, App:PathBase names it. Routing follows it,
-// so routes match the path below the base.
+// and this stays blank. Behind another reverse proxy that forwards a sub-path, App:PathBase names it. Routing (below)
+// follows it, so routes match the path below the base.
 if (PathBaseSetting.Normalize(app.Configuration["App:PathBase"]) is { } pathBase)
     app.UsePathBase(pathBase);
-app.UseRouting();
 
 // Migrate, seed role mappings and the scorecard starter set (and sample data in Development). Then read the settings
 // saved in Administration, which from here on win over the server's.
@@ -330,7 +329,11 @@ app.UseStatusCodePages(context =>
 app.UseMiddleware<SecurityHeadersMiddleware>();
 // A circuit is offered to this site's own pages only (the browser sends Windows credentials with any site's request).
 app.UseMiddleware<CircuitOriginMiddleware>();
-app.UseStaticFiles();
+// Routing here, after the security headers: a static asset short-circuits at it, so it carries those headers but skips
+// sign-in, as public files did under UseStaticFiles. The build fingerprints each wwwroot file (@Assets["…"] in
+// App.razor is its hashed address, served cached for good); the plain address still answers, revalidated.
+app.UseRouting();
+app.MapStaticAssets().ShortCircuit();
 app.UseAuthentication();
 // Every line logged during a request carries who made it and the request's trace id, so an unhandled error or a refusal
 // in the access log can be tied to a person and a request.

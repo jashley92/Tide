@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// Standing copies on the email templates: what an administrator may save (and what's refused or asked about), how they
 /// join each email on its way out, and that a copy the relay refuses never costs the email its recipients.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailCopiesTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -156,6 +157,7 @@ public class EmailCopiesTests : IDisposable
 }
 
 /// <summary>Email templates, rendered in the real app: the archive copy above the list, each template's copies beside its editor.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailCopiesPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

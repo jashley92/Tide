@@ -20,6 +20,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Search)]
 public class SearchServiceTests : IDisposable
 {
     // A working day's clock: a brief's meeting is held on its day, and on a weekend today's brief is Monday's.
@@ -548,6 +549,7 @@ public class SearchServiceTests : IDisposable
 }
 
 /// <summary>The search page's article count at and past where its pages go, on an app of its own (it adds two thousand articles).</summary>
+[Trait(Areas.Trait, Areas.Search)]
 public class SearchCapPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task Many(string word, int count)
@@ -585,6 +587,7 @@ public class SearchCapPageTests(TideApp app) : IClassFixture<TideApp>
 /// each article is listed once, the hunt query is there on the first render in the language the person used last (and
 /// looking at it saves nothing), "Seen with" links to the other values, and nobody below the team edition gets any of it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Search)]
 public partial class SearchLookupPageTests(TideApp app) : IClassFixture<TideApp>
 {
     // Each test signs in as its own person, so a saved query language can't reach another test.

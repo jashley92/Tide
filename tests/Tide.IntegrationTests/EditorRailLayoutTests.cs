@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// picker in the Tags card, We run is under the "Why it matters" text, Similar articles is folded under the threat
 /// story in the rail, and someone who can't edit reads the preview in the page, the tags as read-only cards.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class EditorRailLayoutTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(string title, string? earlierActors = null, Action<Domain.Entities.Article>? fill = null)

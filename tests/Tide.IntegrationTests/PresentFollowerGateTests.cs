@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// following, an analyst who could present included, changes nothing with a key or with any of the rail's steps called
 /// directly (as a forged event would), on the presenter's slide or one they browsed to.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentFollowerGateTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Andy = new("dev:gate-andy", "Andy Analyst", "Analyst");

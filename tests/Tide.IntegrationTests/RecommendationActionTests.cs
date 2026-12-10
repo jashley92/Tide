@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// An action raised from a recommended line keeps a stored link to that line: raised through ActionService (checked,
 /// audited), at most one open action per line, refused for a line the article no longer has.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class RecommendationLinkServiceTests : IDisposable
 {
     internal const string Lines = "- Apply the vendor hotfix to both gateways\n- Hunt for the indicators in VPN logs";
@@ -189,6 +190,7 @@ public class RecommendationLinkServiceTests : IDisposable
 /// own; a line edited or removed, or its action deleted, puts things back where they belong. Nothing of an article an
 /// edition can't show reaches it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class RecommendationSlideTests(TideApp app) : IClassFixture<TideApp>
 {
     private const string Lines = RecommendationLinkServiceTests.Lines;

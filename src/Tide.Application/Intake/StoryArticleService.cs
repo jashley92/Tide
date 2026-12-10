@@ -37,7 +37,7 @@ public sealed class StoryArticleService(IAppDbContextFactory dbs, ICurrentUser u
         await using var db = await dbs.CreateAsync(ct);
         if (!await db.Stories.AnyAsync(s => s.Id == storyId, ct)) throw new KeyNotFoundException("That story no longer exists.");
         var onStory = db.Articles.AsNoTracking().Where(a => a.StoryId == storyId);
-        var within = onStory.Where(a => a.Tlp <= tlp);
+        var within = onStory.Where(a => Tlp.Within(a.Tlp, tlp));
         var cves = await db.ArticleCves.AsNoTracking().Where(c => within.Any(a => a.Id == c.ArticleId))
             .Select(c => c.CveId).Distinct().ToListAsync(ct);
         var tags = await db.ArticleTags.AsNoTracking()
@@ -46,7 +46,7 @@ public sealed class StoryArticleService(IAppDbContextFactory dbs, ICurrentUser u
         var products = await db.ArticleProducts.AsNoTracking()
             .Where(p => within.Any(a => a.Id == p.ArticleId) && !p.Product!.IsRetired)
             .Select(p => p.ProductId).Distinct().ToListAsync(ct);
-        var leftOut = await onStory.CountAsync(a => a.Tlp > tlp, ct);
+        var leftOut = await onStory.CountAsync(a => Tlp.Above(a.Tlp, tlp), ct);
         return new StoryPrefill(cves.Order(StringComparer.Ordinal).ToList(), tags, products, leftOut);
     }
 

@@ -1805,8 +1805,8 @@ On SQL Server, EF's `Restrict` is created as `ON DELETE NO ACTION`.
 - Change the entity in `src/Tide.Domain/Entities` and its mapping in `AppDbContext.OnModelCreating`. Give every new
   string a `HasMaxLength`.
 - Add the migration to **both** sets, with the same name: SQLite in `src/Tide.Infrastructure/Persistence/Migrations`
-  and SQL Server in `src/Tide.Migrations.SqlServer/Migrations` (`TIDE_MIGRATIONS_PROVIDER=SqlServer`). The commands
-  are in the comment on `AppDbContextFactory`.
+  and SQL Server in `src/Tide.Migrations.SqlServer/Migrations` (`TIDE_MIGRATIONS_PROVIDER=SqlServer`). One command
+  does both: `tools/new-migration.ps1 -Name <Name>` (or `tools/new-migration.sh <Name>`).
 - Never edit, remove or regenerate a migration that has shipped in a release tag. CI enforces this
   (`tools/ci/check-migrations-immutable.sh`). CI also fails if the model has changes no migration covers (`dotnet ef
   migrations has-pending-model-changes`, for both providers).

@@ -6,6 +6,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 1, platform: a hand-edited configuration bundle with nulls in it.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class BugRound1PlatformTests : IDisposable
 {
     private readonly TestDb _db = new();

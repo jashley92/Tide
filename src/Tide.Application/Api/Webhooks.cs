@@ -201,7 +201,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             var due = new List<(string Event, string Id, object Data, DateTimeOffset At, string Place)>();
             if (events.Contains(ActionRaised))
             {
-                var raised = Rows(db.Actions).Where(a => a.CreatedAtUtc > after && a.CreatedAtUtc <= upTo && (a.Tlp == null || a.Tlp <= ceiling));
+                var raised = Rows(db.Actions).Where(a => a.CreatedAtUtc > after && a.CreatedAtUtc <= upTo && Tlp.Within(a.Tlp, ceiling));
                 var oldest = await raised.OrderBy(a => a.CreatedAtUtc).ThenBy(a => a.Number).Take(MaxPerRun).ToListAsync(ct);
                 if (oldest.Count == MaxPerRun)
                 {
@@ -256,7 +256,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                 var within = OverdueCursorOf(hook.OverdueCursor);
                 var days = (await Rows(db.Actions.WhereOpen())
                     .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.ChangedAtUtc >= changedFrom && a.ChangedAtUtc < changedBefore))
-                        && (a.Tlp == null || a.Tlp <= ceiling))
+                        && Tlp.Within(a.Tlp, ceiling))
                     .ToListAsync(ct))
                     .Select(a => (Day: a.DueDate >= overdueFrom ? a.DueDate!.Value : clock.DayOf(a.ChangedAtUtc), Action: a))
                     .Where(d => within is not (var day, var number) || d.Day != day || d.Action.Number > number)

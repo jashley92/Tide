@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// Triage's suggested groups ("Looks like one event"): one line for the event, opening to the reports, each with all its
 /// actions; "Promote as one article" and "Not the same", and no "dismiss all".
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageGroupTests(TideApp app) : IClassFixture<TideApp>
 {
     // Three reports of one made-up event (names of the test's own, so no other test's items join), from two feeds, the

@@ -10,6 +10,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 4, platform: the History panel's older page after a change.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class BugRound4PlatformTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task Record(Guid article, DateTimeOffset at, string title)
