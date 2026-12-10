@@ -14,6 +14,7 @@ using Tide.Application.Metrics;
 using Tide.Application.Org;
 using Tide.Application.Rotation;
 using Tide.Application.Scorecard;
+using Tide.Application.Security;
 using Tide.Application.Settings;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
@@ -278,6 +279,12 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public ChangeFeed Feed { get; } = new();
     public ChangeOrigin Origin { get; } = new();
 
+    /// <summary>The security events written (roadmap 22.3), as the app's log writes them; <see cref="SecurityEvents"/> writes here.</summary>
+    public RecordedSecurityEvents SecurityEventSink { get; } = new();
+
+    public SecurityEventLog SecurityEvents => _securityEvents ??= new(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, [SecurityEventSink]);
+    private SecurityEventLog? _securityEvents;
+
     /// <param name="retrying">False for a test that opens transactions itself to exercise the interceptors.</param>
     /// <param name="connectionPerContext">
     /// True for a test that runs services at the same moment: a SQLite connection isn't safe to use from two threads, so
@@ -305,7 +312,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
         // Retrying, as production's SQL Server is (EnableRetryOnFailure): a transaction the code opens itself must then run
         // inside the execution strategy, and one that doesn't fails here as it would there.
         _options = Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying)
-            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands)
+            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands)
             .Options;
         if (_connection is not null)
         {
@@ -648,12 +655,22 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeAssistant Ai { get; } = new();
 
-    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Stack(), Scorecard(),
-            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+    /// <summary>The one route to <see cref="Ai"/>, held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
+    public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null) =>
+        new(this, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
 
-    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Reports(), Settings());
+    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+    }
+
+    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options), new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Reports(), Settings());
+    }
 
     public IntakeService Intake(IntakeOptions? options = null, TimeProvider? time = null, IOutboundHttp? http = null) =>
         new(this, User, http ?? Http, Articles(), new StaticOptionsMonitor<IntakeOptions>(options ?? new IntakeOptions { Enabled = true, MinPollMinutes = 5 }),
@@ -662,7 +679,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     /// <summary>The sources being polled, shared by every <see cref="Intake"/> as the app's singleton is.</summary>
     public SourcePollGuard Polls { get; } = new();
 
-    public Tide.Application.Api.ApiTokenService ApiTokens(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System);
+    public Tide.Application.Api.ApiTokenService ApiTokens(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System, SecurityEvents);
 
     public FakeWebhookPoster Posts { get; } = new();
 

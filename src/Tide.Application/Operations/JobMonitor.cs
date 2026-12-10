@@ -77,7 +77,10 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
     public static readonly JobDefinition Statistics = new("statistics", "Daily statistics", "every 5 minutes; a snapshot of the data's size once a day",
         TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(30), 7111);
 
-    public static readonly IReadOnlyList<JobDefinition> All = [FeedPoll, CveRefresh, Prune, Reminders, MetricDropFolder, UpdateCheck, Webhooks, UrlHashes, IndicatorKeys, SearchIndex, FileSweep, AuditArchive, Statistics, FilePurge];
+    public static readonly JobDefinition TokenExpiry = new("token-expiry", "API token expiry warnings", "hourly: emails administrators 14 and 3 days before a token in use expires",
+        TimeSpan.FromHours(1), TimeSpan.FromMinutes(15), 7115);
+
+    public static readonly IReadOnlyList<JobDefinition> All = [FeedPoll, CveRefresh, Prune, Reminders, MetricDropFolder, UpdateCheck, Webhooks, UrlHashes, IndicatorKeys, SearchIndex, FileSweep, AuditArchive, Statistics, FilePurge, TokenExpiry];
 
     private readonly ConcurrentDictionary<string, JobState> _states = new(
         All.Select(j => KeyValuePair.Create(j.Key, new JobState(j, false, null, null, null, null, null, null, null, false))));
@@ -172,6 +175,7 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
             LastSuccessUtc = now, FailuresInARow = 0,
         });
         Queue(new FinishedRun(job.Key, startedUtc, now, true, detail, null));
+        TideMeters.Job(job, startedUtc, now, succeeded: true);
     }
 
     /// <summary>A run made outside <see cref="RunAsync"/> started (a job that only sometimes has work, and says so once it
@@ -198,6 +202,7 @@ public sealed class JobMonitor(TimeProvider time, ILogger<JobMonitor>? log = nul
             FailuresInARow = s.FailuresInARow + 1,
         });
         Queue(new FinishedRun(job.Key, startedUtc, now, false, null, error));
+        TideMeters.Job(job, startedUtc, now, succeeded: false);
         log?.Log(LogLevel.Warning, new EventId(job.EventId, "JobFailed"), exception,
             "Background job {Job} failed ({FailuresInARow} in a row); it's tried again at its next run: {Error}", job.Key, state.FailuresInARow, error);
     }

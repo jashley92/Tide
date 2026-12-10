@@ -45,4 +45,8 @@ machine could drive. Every new way in is attack surface, and TLP has to hold exa
 - Losing the data protection keys makes webhook secrets unreadable; the page says so, and the webhook is added again.
 - A proposed triage item comes in under a source named after its caller ("Sentinel automation (API)"), of kind Api,
   which is never polled.
-- Not done: per-team limits on a token, and a read of articles outside a brief. Both can be added within v1.
+- Not done: a read of articles outside a brief. It can be added within v1.
+- Amended (roadmap 22, additive under "v1 is additive"): a token may be held to source addresses and to the teams
+  whose actions it changes (22.6); an `audit:read` scope reads the audit log without its values (22.4). An
+  `actions:write` token still grants `WriteArticles`, which the action service needs to work an action outside a team
+  a person belongs to; separating the two waits on a product decision (see the roadmap 22 pull request).

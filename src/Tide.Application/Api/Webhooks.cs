@@ -278,7 +278,11 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                 if (ok && !stopped) (hook.OverdueSentFor, hook.OverdueCursor) = (today.AddDays(-1), null);
             }
             await SaveAsync(db, hook, read, ct);
-            if (!ok) failed.Add($"{hook.Url}: {hook.LastError}");
+            if (!ok)
+            {
+                failed.Add($"{hook.Url}: {hook.LastError}");
+                Operations.TideMeters.WebhookFailures.Add(1);
+            }
             if (outOfTime)
                 log.LogInformation("Webhook {WebhookId} used its share of the run's {Budget} time budget; the rest is sent from where it stopped in the next run.",
                     hook.Id, RunBudget);

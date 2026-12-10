@@ -63,6 +63,39 @@ flowchart LR
 them. Application code refers to EF Core types (`DbSet`, `Include`, `ExecuteUpdateAsync`) through `IAppDbContext`. It
 never refers to SQL Server or SQLite directly.
 
+### Rules the tests hold
+
+These are checked on every build, so a change that breaks one fails CI rather than waiting for a reviewer to notice.
+
+| Rule | Why | Test |
+|---|---|---|
+| **Dependencies point inward.** Domain references none of our projects; Application references Domain only, and no signature in it uses an Infrastructure or Web type; Infrastructure doesn't reference Web | Services stay testable on SQLite and portable to another host | `ArchitectureTests` (reflection over the built assemblies) |
+| **Pages never touch the database.** No component injects `IAppDbContext`, `IAppDbContextFactory`, a `DbContext` or `IDbContextFactory<>`, as a property or a constructor parameter | A page calls a service, and the service checks the user and the TLP ceiling. A query in a page skips both | `ArchitectureTests.No_component_injects_the_database` |
+| **One TLP comparison.** Markings are compared only with `Tlp.Within`, `Above`, `Below`, `AtLeast`, `Higher` and `Lower` ([TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs)); unmarked is within every ceiling. The predicates work in EF queries | No exit depends on the enum's order or on remembering what null means | `TlpComparisonTests` (a source scan), `TlpQueryTests` |
+| **Only the suggestion pipeline calls the AI provider.** No file outside `SuggestionPipeline`, the `IThreatIntelAssistant` interface, its implementation and their registration names `IThreatIntelAssistant` | Every AI use gets the same TLP guard (RED never, the ceiling, markings in the text), deterministic check and record ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)) | `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` (a source scan) |
+| **Every service checks the user** before it reads or writes articles or actions, and the API refuses what the page refuses | Defense in depth: the page's policy is the first check, never the only one ([security](security.md)) | `ServiceCheckTests`; the API tests in `ApiTests.cs`, `VisitorAppTests` and `ActionOwnerOverHttpTests` |
+
+### Deliberate non-goals
+
+Proposals that come up, and why the answer is no. Reopen one only with a new ADR that answers its reason.
+
+| Don't | Why |
+|---|---|
+| A repository, CQRS or MediatR layer over `IAppDbContext` | Services already use one short-lived context per operation. A layer would hide the LINQ that the query budget measures. |
+| Scale-out, a backplane, or a separate worker service | [ADR 0001](../decisions/0001-blazor-server-on-prem.md) is single-process; one server handled 48 to 50 requests a second ([perf validation](../operations/perf-validation-2026-12.md)). IIS preload solves the start-up gap more cheaply. |
+| Full-text search, for now | [ADR 0011](../decisions/0011-search-with-portable-like-queries.md) holds at team scale. It waits for a measured trigger and its own ADR. |
+| Squashing or trimming migrations | The immutable-migration check and the upgrade-from-first-release test depend on them. |
+| bUnit, or per-feature assemblies | `ComponentHarness` works with no extra package, and more projects slow the build on a shared 4-CPU server. |
+| AI that hides, dismisses or reorders triage items on its own | "Likely used" is trusted because its counts are visible. A model may add a labelled reason, never remove an item. |
+| AI that sends, or a mail relay for outreach | [ADR 0019](../decisions/0019-outreach-emails-are-written-never-sent.md): outreach is written, never sent. |
+| Raising the hosted-model default above GREEN | [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md). AMBER goes to a local provider with its own ceiling, never to the cloud by default. |
+| Pushing indicators to controls from inside TIDE | [ADR 0012](../decisions/0012-exports-carry-tlp-and-stable-ids.md): controls pull. Push, if ever wanted, is an optional sidecar under an amended ADR. |
+| Tracking pixels or read receipts in editions | Frozen sends carry no tracking ([ADR 0007](../decisions/0007-frozen-sends-and-cid-email.md)). |
+| Auto-creating adversary profiles or aliases | Attribution is contested; a person confirms every alias. |
+| A full TIP object graph (entities and relationships) | TIDE's edge is the brief, the editions and owned actions. Indicators get a lifecycle, not a knowledge graph. |
+
+The roadmap's [not-to-build list](../roadmap/README.md#stop-or-dont-build) is where these were decided.
+
 ## `src/Tide.Domain`
 
 | Path | Holds | Start reading |
@@ -91,7 +124,7 @@ through `ICurrentUser.Has(Permission.…)`, whether or not the page already hide
 | `Adversaries/` | Threat actor and campaign profiles, article tags, merges, the ATT&CK group import and the Navigator layer. | `AdversaryService` |
 | `Api/` | What the REST API does, behind its endpoints: `ApiService` reads briefs, actions, metrics and detections and calls the other services to write. Also tokens (`ApiTokenService` in `ApiTokens.cs`, scopes in `ApiScopes`) and webhooks (`WebhookService` in `Webhooks.cs`, signing and delivery). | `ApiService`, `ApiScopes` |
 | `Articles/` | Writing articles: save, status, delete, links, indicator suggestions, filters and sorting. `ArticleChecks` (in `ArticleForm.cs`) decides what blocks Ready. | `ArticleService`, `ArticleForm`, `ArticleChecks` |
-| `Assist/` | Opt-in AI drafting ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): prompt building, answer checks, and extracting article text from a page (`ArticleText`, `ArticleCleanup`). | `AssistService`, `DraftPrompt`, `DraftChecks` |
+| `Assist/` | Opt-in AI drafting ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): the one route to the provider (`SuggestionPipeline`: the TLP guard, the call, the checks and the record), prompt building, answer checks, and extracting article text from a page (`ArticleText`, `ArticleCleanup`). | `SuggestionPipeline`, `AssistService`, `DraftPrompt`, `DraftChecks` |
 | `Briefs/` | The day's brief, its running order, team note and title-slide line, presented and reopen (`BriefService`). Also the meeting record (`MeetingService`), the edition cut (`BriefEditions` in `BriefEdition.cs`), the five-step progress and edition checks (`BriefProgress.cs`), and which meetings are live (`MeetingsInProgress`, `MeetingAccess`). | `BriefEditions`, `BriefService` |
 | `Content/` | Markdown to safe HTML (`MarkdownService`), CSV cells (`Csv`), name ordering that matches SQL Server's collation (`NameOrder`), and wording helpers. | `MarkdownService` |
 | `Detections/` | Detection-rule imports (Sentinel, Sigma, CSV, API), coverage of briefed techniques, and gap actions. | `DetectionService`, `DetectionParsers` |
@@ -278,7 +311,7 @@ into the bundle (`tools/ci/sqlserver-schema-script.sh`, through `Persistence/Ide
 | A setting administrators change in the app | `OperationalSettings`, `SettingsCatalog` | `SavedSettings`, the admin page that edits it. [../operations/configuration.md](../operations/configuration.md) |
 | Today, the time zone, holidays | `OrgClock`, `WorkingDays`, `HolidayService` | |
 | The rotation | `RotationService` | `RotationPage.razor`, `Admin/RotationAdmin.razor` |
-| AI drafting | `AssistService`, `DraftPrompt`, `DraftChecks` | `AzureOpenAiAssistant`, [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md) |
+| AI drafting | `SuggestionPipeline`, `AssistService`, `ProseAssistService`, `DraftPrompt`, `DraftChecks` | `AzureOpenAiAssistant`, [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md) |
 | Startup, seeding, sample data | `DatabaseInitializer` | `Program.cs` |
 | The sidebar, palette or shortcuts | `Components/Layout/NavPages.cs`, `PaletteEntries.cs`, `Shortcuts.cs` | |
 | Colours or theme | `wwwroot/css/00-tokens.css` `--tide-*` tokens | `EmailComposer.Palette` for email. Never hard-code a hex value in a page. |

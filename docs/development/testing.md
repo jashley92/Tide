@@ -314,7 +314,7 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Flashes (ADR 0032) | `FlashTests.AFlash_EmailsOnlyThatArticle_CutToEachEditionsCeiling_InHtmlTextAndImages_AndIsFrozen` (per edition: nothing above its ceiling in the HTML, text, images or web copy, and no other article), `AnArticleAboveTheCompanyCeiling_HasNothingInTheCompanyWideEdition_AndCantBeFlashedThere`, `ACorrectionOfAFlash_DiffsAgainstTheFlashAsSent_AndGoesToTheFlashsRecipients`, `ACompanyWideFlash_IsListedOnItsDay_AsAFlash_BesideTheEdition_AndATeamFlashIsNot`, `ATlpSlipOfAFlash_WithdrawsIt_AsABriefWouldBe_AndItsImagesStopReachingReaders`; `FlashRenderTests.APublishedFlash_IsListedAsAFlash_AndShownOnItsDay_ForAReader` |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
@@ -324,9 +324,23 @@ Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `A
 and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
 ceiling. The helpers work inside EF queries: the context rewrites each call into the plain comparison before
 translation, so the SQL is unchanged (`TlpQueryTests`). `TlpComparisonTests` scans `src` and fails, naming the file and
-line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling, `teamMax` and its kin,
-`Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a marking held in a
-variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same rule.
+line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling,
+`teamMax` and its kin, `Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a
+marking held in a variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same
+rule.
+
+The other rules around every exit are tested too ([codebase map](../architecture/codebase-map.md#rules-the-tests-hold)).
+Two notes on how:
+
+- `ServiceCheckTests` probes each service that reads or writes articles or actions (the `Built` map) as a signed-in
+  user with no role. Its arguments name real rows, seeded first (an action and its comment, checklist item, indicator,
+  hunt, file and email; an article; a team), and pass validation, so each method gets as far as its check and must
+  refuse with `ForbiddenException`. A method that checks nothing because it holds nothing of the kind, or a download
+  that refuses by answering nothing, is in `Reviewed` by its full signature, with that outcome pinned and why it's
+  safe. Static methods aren't probed: they hold no database or file store. Probe a new service by adding it to `Built`.
+- The API tests (`ApiHttpTests.EveryEndpoint_NamesTheScopeATokenNeeds`, `…ATokenWithoutTheEndpointsScope_IsRefusedEverywhere`,
+  `VisitorAppTests.TheApi_RefusesAVisitor_OnEveryRoute_AsThePagesDo`) find every `/api/v1` route from the app's
+  endpoints, so a new route is covered as soon as it's mapped.
 
 ## The scale harness
 

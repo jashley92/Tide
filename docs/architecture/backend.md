@@ -69,6 +69,7 @@ unless marked singleton. "Checks" lists the permissions the service itself tests
 | `ArticleService` | `Articles/ArticleService.cs` | Articles: the write-ups briefs are built from, their links, tags and status | `ListAsync`, `PageAsync`, `GetAsync`, `CreateAsync`, `SaveAsync`, `SetStatusAsync`, `DeleteAsync`, `SaveTagsAsync`, `AddLinkAsync`, `RemoveLinkAsync`, `BriefDatesAsync` | ReadTeamEdition to read; WriteArticles to change |
 | `ScreenshotService` | `Files/ScreenshotService.cs` | Article screenshots and hunt evidence on disk: checked to be real raster images, served inline | `AddAsync`, `RemoveAsync`, `OpenAsync`, `OpenAttachmentAsync`, `StoreEvidenceAsync`, `DiscardEvidenceAsync`, `WriteAttachmentsAsync` | WriteArticles to add or remove; WorkActions or WriteArticles for evidence; `OpenAsync` decides per file (ReadTeamEdition, WorkActions, or ReadPublished for an image in a sent company-wide edition) |
 | `ReviewService` | `Reviews/ReviewService.cs` | Optional peer review of an article before it's sent, and the rule that requires it | `AskAsync`, `DecideAsync`, `CommentAsync`, `ResolveAsync`, `WithdrawAsync`, `ForArticleAsync`, `AskedOfMeAsync`, `ReviewersAsync`, `GapsAsync`, `RuleAsync`, `SaveRuleAsync` | ReadTeamEdition to see; WriteArticles to review; Administer for the rule |
+| `SuggestionPipeline` | `Assist/SuggestionPipeline.cs` | The one route to the AI provider (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): the TLP guard (RED never, `Ai:MaxTlp` and a feature's own cap, markings in the material), the provider call, *Copy a prompt*, a pasted answer, the feature's deterministic check and the `AiDraft` record | `AskAsync`, `Prompt`, `PastedAsync`, `FindArticleAsync` (all internal) | None itself: each feature checks the caller before it builds its `SuggestionSpec` |
 | `AssistService` | `Assist/AssistService.cs` | Opt-in AI drafting, held to `Ai:MaxTlp` (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)) | `DraftAsync`, `FetchAsync`, `FromPastedAsync`, `KeptTextAsync`, `OtherSourcesAsync`, `PromptAsync`, `RecordAsync`, `StatusAsync`, `TestFetchAsync` | WriteArticles to draft; Administer for its source settings |
 | `BriefService` | `Briefs/BriefService.cs` | The daily brief: which articles, their order, presenter, readiness and the meeting's progress | `GetOrStartAsync`, `GetAsync`, `ListAsync`, `AddArticleAsync`, `RemoveItemAsync`, `MoveItemAsync`, `ReorderAsync`, `SetDetailsAsync`, `SetTeamNoteAsync`, `MarkReadyAsync`, `MarkPresentedAsync`, `ReopenAsync`, `RunningOrderAsync`, `CandidatesAsync`, `EditionActionsAsync`, `SetDiscussedAsync` | ReadTeamEdition; WriteArticles to build; PresentBriefs to run the meeting |
 | `MeetingService` | `Briefs/MeetingService.cs` | The meeting's record: attendance and each person's notes | `GetAsync`, `JoinedAsync`, `LeftAsync`, `AddAttendeeAsync`, `RemoveAttendeeAsync`, `AddNoteAsync`, `EditNoteAsync`, `DeleteNoteAsync` | JoinMeetings, MeetingNotes, PresentBriefs, ReadTeamEdition |
@@ -256,7 +257,7 @@ None of them can stop the app.
   in-process locks (`RotationService.Deciding`, `MetricImportService.Gate`, `ReminderService.Running`) rely on one
   process ([ADR 0001](../decisions/0001-blazor-server-on-prem.md)).
 - **Reporting.** Each run is reported to `JobMonitor` (Administration › System › Diagnostics, `/health/jobs`), which
-  logs a failure as a Warning under the job's event id (7101 to 7114) and queues the run for the job history.
+  logs a failure as a Warning under the job's event id (7101 to 7115) and queues the run for the job history.
 - **Upkeep.** `JobUpkeepHostedService` (`src/Tide.Web/Services/JobUpkeepHostedService.cs`), registered first so it
   stops last, renews the lease every 30 seconds whatever the jobs are doing, writes the queued runs to `JobRuns`, and
   prunes runs older than 30 days daily while it holds the lease. At shutdown it writes what's left and lets the lease
@@ -317,8 +318,9 @@ Other timers that aren't hosted services:
   in the log and the next confirmation.
 
 Everything runs in the one web process (ADR [0001](../decisions/0001-blazor-server-on-prem.md)). The installer sets the
-app pool to `AlwaysRunning` with no idle time-out (`deploy/Install-Tide.ps1`), so the jobs keep running when no one is
-using the app.
+app pool to `AlwaysRunning` with no idle time-out and preloads the application (IIS Application Initialization,
+`preloadEnabled`; `deploy/lib/TidePreload.ps1`), so the jobs start after a reboot or a recycle and keep running when
+no one is using the app.
 
 ## Outbound HTTP
 

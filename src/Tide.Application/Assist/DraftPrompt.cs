@@ -10,8 +10,9 @@ namespace Tide.Application.Assist;
 public sealed record OurProduct(string Name, string? Versions, string? Notes);
 
 /// <summary>One source a draft is made from: its name ("SecurityWeek"), its text (pasted or fetched), and where the text came
-/// from ("fetched by TIDE: the page's article markup"), if known, and its address (whose feed's TLP it's sent at).</summary>
-public sealed record DraftSource(string Name, string Text, string? Origin = null, string? Url = null);
+/// from ("fetched by TIDE: the page's article markup"), if known, its address (whose feed's TLP it's sent at), and the TLP
+/// the analyst picked for it, if any: a raise only, never below the article's or a marking written in it.</summary>
+public sealed record DraftSource(string Name, string Text, string? Origin = null, string? Url = null, TlpLevel? Tlp = null);
 
 /// <summary>What a draft is made from. <see cref="Sources"/> are numbered from 1 in the prompt, the feed summary after them;
 /// each claim in the answer cites them by number.</summary>
@@ -134,8 +135,7 @@ public static class DraftPrompt
     /// The whole prompt as one text, for "Copy a prompt": the instructions, the schema the answer must fit, and the
     /// material. The pasted answer goes through the same checks.
     /// </summary>
-    public static string ForCopy(DraftInput input) =>
-        Instructions + "\n" + AnswerJson.Rules + "\n" + Schema + "\n\n" + Material(input);
+    public static string ForCopy(DraftInput input) => SuggestionPipeline.CopyPrompt(For(input));
 
     /// <summary>The texts as the prompt numbers them: the sources with text, then the feed summary (when there is one).</summary>
     public static IReadOnlyList<DraftSource> Numbered(DraftInput input)

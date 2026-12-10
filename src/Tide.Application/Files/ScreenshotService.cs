@@ -230,9 +230,9 @@ public sealed class ScreenshotService(IAppDbContextFactory dbs, ICurrentUser use
     /// Checks and writes a comment's files, before the comment is saved: each one a screenshot (its bytes a raster image,
     /// within the screenshot limit) or an evidence file (any other bytes, within the evidence limit, only ever served as
     /// a download). Returns the files to add to the database with the comment; if that save fails, the caller passes
-    /// their ids to <see cref="Discard"/>.
+    /// their ids to <see cref="Discard"/>. Internal: it checks nothing, so only the comment's own (checked) path calls it.
     /// </summary>
-    public async Task<IReadOnlyList<(StoredFile File, bool IsImage)>> WriteAttachmentsAsync(IReadOnlyList<ScreenshotUpload> uploads,
+    internal async Task<IReadOnlyList<(StoredFile File, bool IsImage)>> WriteAttachmentsAsync(IReadOnlyList<ScreenshotUpload> uploads,
         CancellationToken ct = default)
     {
         if (uploads.Count > ActionCommentFile.MaxPerComment)
@@ -294,8 +294,9 @@ public sealed class ScreenshotService(IAppDbContextFactory dbs, ICurrentUser use
         return file;
     }
 
-    /// <summary>Deletes the bytes of files that were written but never saved.</summary>
-    public void Discard(IEnumerable<Guid> fileIds)
+    /// <summary>Deletes the bytes of files that were written but never saved. Internal: it checks nothing, so only
+    /// <see cref="Actions.ActionService"/>, after its own check, may call it.</summary>
+    internal void Discard(IEnumerable<Guid> fileIds)
     {
         foreach (var id in fileIds) store.Delete(id);
     }

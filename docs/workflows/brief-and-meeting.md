@@ -160,7 +160,9 @@ edition whether to show the note (`BriefEdition.ShowTeamNote`), so there's one p
 the brief's articles in the team edition cut at the lower of `Ai:MaxTlp` and that edition's ceiling. With no AI provider,
 *Copy a prompt* copies the instructions, the JSON schema and that material for an approved tool, and the answer is pasted
 back. The answer is checked as a report assessment's is (any number the articles don't state is named), and *Use it*
-puts it in the box, unsaved, with its TLP set to the highest of the articles it read. Not once the brief is sent.
+puts it in the box, unsaved, with its TLP set to the highest of the articles it read. A TLP marking written in an
+article's title or bottom line counts as it does in the editor: above the cut nothing is sent or copied, and the message
+quotes it; within it, it raises the line's TLP. Not once the brief is sent.
 
 ## Brief status
 

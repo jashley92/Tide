@@ -222,6 +222,7 @@ enums in `src/Tide.Domain/Enums/AppEnums.cs`.
 | 8 | `MeetingNotes` | Add notes to a meeting, and change or delete one's own. |
 | 9 | `JoinMeetings` | Join and follow a live meeting in present mode, and raise a hand. |
 | 10 | `ManagePeople` | See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo that). |
+| 11 | `ReadAuditLog` | Read the audit log's rows (who, when, what kind of change to which record, never the values) through `GET /api/v1/audit`; granted to a token by the `audit:read` scope. |
 
 ### Roles and their bundles
 
@@ -241,6 +242,7 @@ permission added later.
 | `MeetingNotes` | Yes | Yes | Yes | Yes | Yes | No | No |
 | `JoinMeetings` | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | `ManagePeople` | Yes | No | Yes | No | No | No | No |
+| `ReadAuditLog` | Yes | No | No | No | No | No | No |
 
 What each role is (`RoleDefinitions.Describe`): an **Analyst** is the CTI team; an **Action owner** is another team's
 member who reads the team edition and works their team's actions; a **Reader** is anyone else in the company; a
@@ -590,10 +592,20 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   refuses the draft, the copied prompt and a pasted answer alike, quoting the marking and its line; one within it raises
   the draft's recorded `InputTlp`, and the editor shows it before a draft is asked for. Text that can't be checked in time
   is refused, never passed as unmarked.
+- **The TLP the analyst picks.** The editor's picker for the article text (`DraftSource.Tlp`) only raises: it starts at
+  `AssistService.TextFloor` (the article's TLP, or a higher marking in the text) and offers nothing lower, and
+  `PrepareAsync` refuses a pick below that floor, so a crafted request can't lower it. A pick above the ceiling refuses
+  the draft, the copied prompt and a pasted answer; one within it raises the recorded `InputTlp`.
 - **RED is never sent.** `AiOptions.MaxTlp` is never above AMBER+STRICT, whatever `Ai:MaxTlp` says, so every AI use
   (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
 - **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then
   counts as AMBER.
+- **One route.** Every AI use goes through `SuggestionPipeline`, which repeats the guard on each route (the provider,
+  the copied prompt, a pasted answer) whatever the feature checked first: RED refused, nothing above `Ai:MaxTlp` or the
+  feature's own cap, and the markings in the feature's material (for a report assessment or the title slide line, each
+  article's title and bottom line). Its routes are internal to `Tide.Application`, and
+  `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if anything else names
+  `IThreatIntelAssistant`.
 - **Web lookup** by the provider happens only when TIDE's own fetch failed, the source is marked Open, the input is
   TLP:CLEAR and `Ai:WebGrounding` is on, and only the address and title are sent.
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
@@ -632,6 +644,14 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (`/admin/system/config-bundle.json`, `/admin/system/tide.config.psd1`) and the audit log's own CSV. The row is
   written before the answer is sent, so a download the log can't record isn't sent. A refusal, a redirect or a "not
   found" isn't recorded as a download.
+- **Security events.** For a SOC, `SecurityEventLog` (`src/Tide.Application/Security/SecurityEvents.cs`, singleton)
+  writes access denials, token sign-in failures, tokens issued and revoked, role mapping and ceiling changes, exports
+  above GREEN, file downloads and refused circuit origins, each under a fixed event id (7301 to 7309, listed in
+  [troubleshooting.md](../operations/troubleshooting.md#security-events)), with who, what and when and never content.
+  They go to the log (`Tide.Security`, Information) and, through `WindowsEventLogSink`, to the Application event log
+  under the source `TIDE` the installer registers. Role mapping and ceiling changes come from
+  `SecurityEventInterceptor`, so every path that saves them is heard. A failure is held to one event a minute for each
+  person, token hint or origin, with a count.
 - **Edits are versioned.** Articles, briefs and other edited records carry an `EditVersion` concurrency token; a save
   from a stale copy is refused with `StaleEditException`.
 
