@@ -22,6 +22,10 @@ public sealed record ApiAuditPage(IReadOnlyList<ApiAuditRow> Rows, string? Next)
 /// The audit log since a point in time, for a SOC's SIEM (roadmap 22.4, <c>GET /api/v1/audit</c>, scope
 /// <c>audit:read</c>): rows after <c>since</c>, oldest first, a page at a time. A page ends with a cursor that carries on
 /// exactly where it stopped, rows written in the same instant included. Requires <see cref="Permission.ReadAuditLog"/>.
+/// Rows are in stamp order, not commit order: a row committed after a page was read but stamped at or before its last row
+/// isn't on a later page, and when such a row shares the last row's very instant, the skip count lands one short and a
+/// row comes twice. docs/API.md says so and to key on Id; (AtUtc, Id) keyset paging would only trade the repeat for the
+/// same miss, at the cost of a Guid comparison the providers order differently.
 /// </summary>
 public sealed class AuditFeedService(IAppDbContextFactory dbs, ICurrentUser user)
 {

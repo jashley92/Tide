@@ -29,7 +29,7 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
     protected override async Task<AuthenticateResult> HandleAuthenticateAsync()
     {
         if (Bearer(Request) is not { } token) return AuthenticateResult.NoResult();
-        if (await tokens.AuthenticateAsync(token, Context.RequestAborted) is not { } caller)
+        if (await tokens.AuthenticateAsync(token, Context.Connection.RemoteIpAddress, Context.RequestAborted) is not { } caller)
         {
             // Named by its last four characters, as the API page lists tokens; a burst from one is one event a minute.
             var hint = token.Length >= 4 ? token[^4..] : "none";
@@ -38,7 +38,7 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
             return AuthenticateResult.Fail("The token isn't valid.");
         }
         // Roadmap 22.6: a token held to some addresses is refused anywhere else.
-        if (!TokenLimits.Allows(caller.Addresses, Context.Connection.RemoteIpAddress))
+        if (caller.WrongAddress)
         {
             events.Record(SecurityEventKind.AccessDenied, caller.Name,
                 $"The API token \"{caller.Name}\" was presented from {Context.Connection.RemoteIpAddress?.ToString() ?? "an unknown address"}, which isn't one it may call from, at {Request.Method} {Request.Path.Value}.",
@@ -68,11 +68,11 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
     /// <summary>Whether <paramref name="user"/> signed in with a token (and so is held to its scopes).</summary>
     public static bool IsToken(ClaimsPrincipal user) => user.Identities.Any(i => i.AuthenticationType == SchemeName && i.IsAuthenticated);
 
-    /// <summary>A token caller's TLP ceiling; null for a person (who reads what their permissions allow).</summary>
     /// <summary>The teams a token may change actions of (roadmap 22.6); empty for every team, or for a person.</summary>
     public static IReadOnlyList<Guid> Teams(ClaimsPrincipal user) =>
         IsToken(user) ? [.. user.FindAll(TeamClaim).Select(c => Guid.TryParse(c.Value, out var g) ? g : Guid.Empty).Where(g => g != Guid.Empty)] : [];
 
+    /// <summary>A token caller's TLP ceiling; null for a person (who reads what their permissions allow).</summary>
     public static TlpLevel? Ceiling(ClaimsPrincipal user) =>
         IsToken(user) && int.TryParse(user.FindFirstValue(TlpClaim), NumberStyles.None, CultureInfo.InvariantCulture, out var t) && Enum.IsDefined((TlpLevel)t)
             ? (TlpLevel)t : null;

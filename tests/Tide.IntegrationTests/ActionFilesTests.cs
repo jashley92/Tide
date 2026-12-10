@@ -622,6 +622,27 @@ public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task A_file_downloaded_from_the_page_or_the_API_is_a_security_event_naming_the_route_and_size_never_the_content()
+    {
+        // Roadmap 22.3: event 7308, written by the download filter on a route under files/.
+        var bytes = Samples.Text("secevent-content-" + Guid.NewGuid().ToString("N"));
+        var (number, _, fileId) = await ActionWithFile("secevent.log", bytes);
+        (await app.CreateClient().GetAsync($"/files/{fileId}/download")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var page = app.SecurityEvents.Of(SecurityEventKind.FileDownloaded).Should().ContainSingle(e => e.What.Contains(fileId.ToString()) && !e.What.Contains("/actions/")).Which;
+        page.What.Should().Contain("/files/{id:guid}/download").And.Contain($"{bytes.Length} bytes").And.NotContain("secevent-content");
+
+        string token;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            token = (await scope.ServiceProvider.GetRequiredService<ApiTokenService>().IssueAsync("secevent reader", [ApiScopes.ActionsRead], TlpLevel.Green, 1)).Token;
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        (await client.GetAsync($"/api/v1/actions/{number}/files/{fileId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var api = app.SecurityEvents.Of(SecurityEventKind.FileDownloaded).Should().ContainSingle(e => e.What.Contains(fileId.ToString()) && e.What.Contains("/actions/")).Which;
+        api.Who.Should().Be("secevent reader");
+        api.What.Should().Contain("/actions/{number:int}/files/{fileId:guid}").And.Contain($"{bytes.Length} bytes").And.NotContain("secevent-content");
+    }
+
+    [Fact]
     public async Task ADownload_IsCheckedPerFile()
     {
         var (_, _, fileId) = await ActionWithFile("checked.txt", Samples.Text("x"));

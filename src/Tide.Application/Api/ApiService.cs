@@ -127,7 +127,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     /// <summary>Changes an action's status (an outcome is needed to close it Done), noting why. Nothing else about it changes.</summary>
     public async Task<ApiAction?> UpdateActionAsync(int number, ApiActionUpdate update, TlpLevel? callerCeiling, string apiBase = "/api/v1",
-        CancellationToken ct = default, IReadOnlyCollection<Guid>? callerTeams = null)
+        IReadOnlyCollection<Guid>? callerTeams = null, CancellationToken ct = default)
     {
         if (await VisibleAsync(number, callerCeiling, ct) is not { } d) return null;
         // Roadmap 22.6: a token held to some teams changes only their actions.

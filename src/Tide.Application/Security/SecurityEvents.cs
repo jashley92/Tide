@@ -57,7 +57,8 @@ public interface ISecurityEventSink
 /// the kind's event id, and to every <see cref="ISecurityEventSink"/>. A failure kind (<see cref="IsFailure"/>) is held
 /// to one event a minute for each burst key (a user, a token's hint, an origin): the first is written at once and the
 /// rest in that minute are counted. The count is written with the first failure after the minute, which starts the next
-/// one, or, when none comes, as an event of its own at the next event of any kind (or <see cref="Flush"/>). Singleton.
+/// one, or, when none comes, as an event of its own at the next event of any kind or <see cref="Flush"/>, which the web
+/// app calls every 15 seconds and as it stops (SecurityEventFlushHostedService). Singleton.
 /// </summary>
 public sealed class SecurityEventLog(TimeProvider time, ILoggerFactory loggers, IEnumerable<ISecurityEventSink> sinks)
 {

@@ -665,6 +665,10 @@ content in the feed).
 later. **Status codes:** 200; 400 without `since`, or with a cursor this API didn't give; 403 without `audit:read`
 (a security event, 7301).
 
+Rows are read in the order they were stamped, not committed. A change saved in a transaction that commits after a page
+was read, but stamped at or before that page's last row, isn't on a later page; in the rarer case of two rows stamped
+in the very same instant, one of them can come twice. Key on `id` to drop a repeat.
+
 ### GET /openapi.json
 
 The OpenAPI 3.1 description, as `application/json`. Any signed-in caller may fetch it.

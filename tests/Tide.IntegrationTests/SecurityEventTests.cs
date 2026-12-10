@@ -89,7 +89,8 @@ public class SecurityEventHttpTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task An_export_above_GREEN_and_a_file_download_are_events_and_an_export_at_GREEN_isnt()
+    // A file download (7308) is ActionFilesTests' A_file_downloaded_from_the_page_or_the_API_is_a_security_event_….
+    public async Task An_export_above_GREEN_is_an_event_and_an_export_at_GREEN_isnt()
     {
         Guid article;
         await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))

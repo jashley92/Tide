@@ -258,7 +258,8 @@
         {
             var issued = await Tokens.RenewAsync(t.Id);
             _issued = new Shown(t.Name, issued.Token);
-            Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.");
+            var dropped = issued.DroppedTeams switch { 0 => "", 1 => " One of its teams has been removed, so the new token isn't held to it.", var n => $" {n} of its teams have been removed, so the new token isn't held to them." };
+            Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.{dropped}");
         }
         catch (KeyNotFoundException) { Toasts.Show($"The token for {t.Name} no longer exists."); }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }

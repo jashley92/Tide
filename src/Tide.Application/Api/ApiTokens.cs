@@ -137,7 +137,11 @@ public static class TokenExpiry
 }
 
 /// <summary>A token just issued: the only time <see cref="Token"/> is shown.</summary>
-public sealed record IssuedToken(Guid Id, string Token);
+public sealed record IssuedToken(Guid Id, string Token)
+{
+    /// <summary>On a renewal, how many of the old token's teams had been removed and so weren't carried over.</summary>
+    public int DroppedTeams { get; init; }
+}
 
 /// <summary>Who a valid token belongs to, for the API's sign-in.</summary>
 public sealed record ApiCaller(Guid TokenId, string Name, IReadOnlyList<string> Scopes, TlpLevel MaxTlp)
@@ -147,6 +151,10 @@ public sealed record ApiCaller(Guid TokenId, string Name, IReadOnlyList<string> 
 
     /// <summary>The teams whose actions it may change (roadmap 22.6); empty for every team's.</summary>
     public IReadOnlyList<Guid> Teams { get; init; } = [];
+
+    /// <summary>The token is live but was presented from an address it may not call from: the sign-in refuses it, and
+    /// the call isn't counted as a use.</summary>
+    public bool WrongAddress { get; init; }
 }
 
 /// <summary>
@@ -172,8 +180,8 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
     /// <summary>Issues a token for <paramref name="name"/> with <paramref name="scopes"/>, reading up to <paramref name="maxTlp"/>, for <paramref name="days"/>.
     /// <paramref name="addresses"/>, when given, are the only places it may call from (IPs or CIDR ranges, separated by
     /// spaces or commas); <paramref name="teams"/>, when given, the only teams whose actions it may change (roadmap 22.6).</summary>
-    public async Task<IssuedToken> IssueAsync(string name, IReadOnlyCollection<string> scopes, TlpLevel maxTlp, int days, CancellationToken ct = default,
-        string? addresses = null, IReadOnlyCollection<Guid>? teams = null)
+    public async Task<IssuedToken> IssueAsync(string name, IReadOnlyCollection<string> scopes, TlpLevel maxTlp, int days,
+        string? addresses = null, IReadOnlyCollection<Guid>? teams = null, CancellationToken ct = default)
     {
         RequireAdmin();
         name = (name ?? "").Trim();
@@ -209,11 +217,21 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
     {
         RequireAdmin();
         ApiToken old;
+        List<Guid> teams;
         await using (var db = await dbs.CreateAsync(ct))
+        {
             old = await db.ApiTokens.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id, ct) ?? throw new KeyNotFoundException("That token no longer exists.");
+            // A team removed since the old one was issued is dropped, not a reason the renewal fails: Renew can't change the teams.
+            var held = TokenLimits.Teams(old.TeamIds).ToList();
+            teams = held.Count == 0 ? [] : await db.Teams.Where(t => held.Contains(t.Id)).Select(t => t.Id).ToListAsync(ct);
+        }
         if (old.RevokedAtUtc is not null) throw new ArgumentException("That token was revoked: issue a new one instead.");
+        var dropped = TokenLimits.Teams(old.TeamIds).Count - teams.Count;
+        // Held to teams that are all gone, the new token would change every team's actions: that's a new token, not a renewal.
+        if (dropped > 0 && teams.Count == 0)
+            throw new ArgumentException("Every team this token was held to has been removed: issue a new token with the teams it should have.");
         var days = (int)Math.Clamp(Math.Round((old.ExpiresAtUtc - old.CreatedAtUtc).TotalDays), 1, MaxDays);
-        return await IssueAsync(old.Name, ApiScopes.Parse(old.Scopes), old.MaxTlp, days, ct, old.AllowedAddresses, TokenLimits.Teams(old.TeamIds));
+        return await IssueAsync(old.Name, ApiScopes.Parse(old.Scopes), old.MaxTlp, days, old.AllowedAddresses, teams, ct) with { DroppedTeams = dropped };
     }
 
     public async Task RevokeAsync(Guid id, CancellationToken ct = default)
@@ -234,9 +252,10 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
 
     /// <summary>
     /// The caller a presented token belongs to, when it's a live one (not revoked, not expired), counting the call; null
-    /// otherwise. No permission check: this is the sign-in.
+    /// otherwise. No permission check: this is the sign-in. A live token presented from an address it may not call from
+    /// (roadmap 22.6) comes back with <see cref="ApiCaller.WrongAddress"/> set, and the call isn't counted.
     /// </summary>
-    public async Task<ApiCaller?> AuthenticateAsync(string? token, CancellationToken ct = default)
+    public async Task<ApiCaller?> AuthenticateAsync(string? token, System.Net.IPAddress? from = null, CancellationToken ct = default)
     {
         if (token is null || !token.StartsWith(Prefix, StringComparison.Ordinal) || token.Length is < 20 or > 100) return null;
         var hash = Hash(token);
@@ -248,10 +267,17 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
             Operations.TideMeters.TokenUse.Add(1, new KeyValuePair<string, object?>("outcome", "refused"));
             return null;
         }
+        var caller = new ApiCaller(t.Id, t.Name, ApiScopes.Parse(t.Scopes), t.MaxTlp) { Addresses = TokenLimits.Addresses(t.AllowedAddresses), Teams = TokenLimits.Teams(t.TeamIds) };
+        if (!TokenLimits.Allows(caller.Addresses, from))
+        {
+            // Not a use: a refused call mustn't keep the token off the unused list or make it look in use for the expiry warnings.
+            Operations.TideMeters.TokenUse.Add(1, new("outcome", "refused"), new("token", t.Name));
+            return caller with { WrongAddress = true };
+        }
         Operations.TideMeters.TokenUse.Add(1, new("outcome", "ok"), new("token", t.Name));
         // Counted without touching the audit columns: a call isn't a change to the token.
         await db.ApiTokens.Where(x => x.Id == t.Id).ExecuteUpdateAsync(u => u.SetProperty(x => x.Calls, x => x.Calls + 1).SetProperty(x => x.LastUsedAtUtc, now), ct);
-        return new ApiCaller(t.Id, t.Name, ApiScopes.Parse(t.Scopes), t.MaxTlp) { Addresses = TokenLimits.Addresses(t.AllowedAddresses), Teams = TokenLimits.Teams(t.TeamIds) };
+        return caller;
     }
 
     public static string Hash(string token) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(token)));

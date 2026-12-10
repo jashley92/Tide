@@ -202,6 +202,8 @@ if (demoMode && DemoWorkingDayClock.From(builder.Configuration) is { } workingDa
     builder.Services.AddSingleton<TimeProvider>(workingDay);
 // First, so it stops last: it writes the jobs' last runs and lets the job lease go once they've stopped.
 builder.Services.AddHostedService<JobUpkeepHostedService>();
+// Early, so it stops late: its last flush writes the counts of failure bursts the other services' stopping left.
+builder.Services.AddHostedService<SecurityEventFlushHostedService>();
 builder.Services.AddHostedService<ReminderHostedService>();
 builder.Services.AddHostedService<IntakeHostedService>();
 builder.Services.AddHostedService<MetricImportHostedService>();

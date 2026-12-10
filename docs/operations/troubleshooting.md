@@ -142,7 +142,8 @@ TIDE writes these to the Windows **Application** log under the source `TIDE` (th
 `SecurityEvents:EventLogSource` in [configuration.md](configuration.md#security-events)) and to its own log under
 `Tide.Security`, at Information, for a SOC's agent to collect. Each says who, what and when, and never an article's
 content. A failure (7301, 7302, 7309) is written at most once a minute for each person, token hint or origin: the
-first at once, and the next one after the minute with `Count:`, the number it stands for.
+first at once, and the rest in that minute as one event with `Count:`, the number it stands for, written within
+about 15 seconds of the minute's end (or as TIDE stops).
 
 | Event id | Name | Written when |
 |---|---|---|

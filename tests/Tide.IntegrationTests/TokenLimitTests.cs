@@ -37,7 +37,34 @@ public class TokenLimitTests : IDisposable
         var issued = await _db.ApiTokens().IssueAsync("Ticket queue", [ApiScopes.ActionsRead], TlpLevel.Green, 10, addresses: "10.0.0.0/8,192.0.2.7");
         await _db.ApiTokens().RenewAsync(issued.Id);
         (await _db.ApiTokens().ListAsync()).Should().HaveCount(2).And.OnlyContain(r => r.Addresses.SequenceEqual(new[] { "10.0.0.0/8", "192.0.2.7/32" }));
-        (await _db.ApiTokens().AuthenticateAsync(issued.Token))!.Addresses.Should().HaveCount(2);
+        (await _db.ApiTokens().AuthenticateAsync(issued.Token, IPAddress.Parse("10.1.2.3")))!.Addresses.Should().HaveCount(2);
+    }
+
+    [Fact]
+    public async Task A_call_from_an_address_the_token_may_not_use_isnt_counted_as_a_use()
+    {
+        var issued = await _db.ApiTokens().IssueAsync("Fenced queue", [ApiScopes.ActionsRead], TlpLevel.Green, 10, addresses: "192.0.2.7");
+
+        (await _db.ApiTokens().AuthenticateAsync(issued.Token, IPAddress.Parse("203.0.113.9")))!.WrongAddress.Should().BeTrue();
+        (await _db.ApiTokens().ListAsync()).Single().Should().Match<ApiTokenRow>(r => r.Calls == 0 && r.LastUsedAtUtc == null);
+
+        (await _db.ApiTokens().AuthenticateAsync(issued.Token, IPAddress.Parse("192.0.2.7")))!.WrongAddress.Should().BeFalse();
+        (await _db.ApiTokens().ListAsync()).Single().Should().Match<ApiTokenRow>(r => r.Calls == 1 && r.LastUsedAtUtc != null);
+    }
+
+    [Fact]
+    public async Task Renewing_drops_a_team_removed_since_and_refuses_when_every_team_is_gone()
+    {
+        var network = await _db.Teams().AddAsync("Network", null, null);
+        var identity = await _db.Teams().AddAsync("Identity", null, null);
+        var both = await _db.ApiTokens().IssueAsync("Two queues", [ApiScopes.ActionsWrite], TlpLevel.Green, 10, teams: [network, identity]);
+        var one = await _db.ApiTokens().IssueAsync("Identity queue", [ApiScopes.ActionsWrite], TlpLevel.Green, 10, teams: [identity]);
+        await _db.Teams().SetRetiredAsync(identity, true); // no actions, so it's removed
+
+        var renewed = await _db.ApiTokens().RenewAsync(both.Id);
+        renewed.DroppedTeams.Should().Be(1);
+        (await _db.ApiTokens().AuthenticateAsync(renewed.Token))!.Teams.Should().Equal(network);
+        await FluentActions.Invoking(() => _db.ApiTokens().RenewAsync(one.Id)).Should().ThrowAsync<ArgumentException>().WithMessage("*issue a new token*");
     }
 
     [Fact]
