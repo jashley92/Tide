@@ -146,39 +146,39 @@ else
                             </select>
                         </div>
                     }
+                    @* How sure we are, in ICD 203's words. While none is set, the sources' grades suggest one: named in the list, with
+                       why, and never chosen for the analyst. *@
+                    <div>
+                        <label class="tide-field-label" for="conf">Confidence</label>
+                        @{ var suggested = _canWrite && _form.Confidence is null ? _suggestion : null; }
+                        <select id="conf" class="form-select form-select-sm" disabled="@(!_canWrite)" value="@(_form.Confidence?.ToString() ?? "")" @onchange="SetConfidence"
+                                title="@(suggested is { } confTip ? $"Suggested: {confTip.Value} ({confTip.Reason})" : null)">
+                            <option value="">@(suggested is { } confHint ? $"Not set (suggested: {confHint.Value})" : "Not set")</option>
+                            @foreach (var c in Confidences.All)
+                            {
+                                <option value="@c">@(suggested?.Value == c ? $"{c}: suggested, {suggested.Reason}" : c.ToString())</option>
+                            }
+                        </select>
+                    </div>
                     <div>
                         <label class="tide-field-label" for="f-tlp">Article TLP</label>
                         <TlpSelect Id="f-tlp" Value="_form.Tlp" ValueChanged="SetTlp" Label="The article's TLP" Disabled="@(!_canWrite)" />
                     </div>
                 </div>
                 <div class="form-text mt-0 mb-2">Threat: something should be done. Informational: worth knowing, no action expected. Bullets and screenshots can be marked higher than the article, never lower.</div>
-                @* How sure we are (ICD 203's words), and what that rests on: the "based on" line carries its own TLP, so a
-                   sensitive source can stay out of the company-wide edition. The sources' grades suggest a level while none is set. *@
-                <div class="tide-assess-row">
-                    <div>
-                        <label class="tide-field-label" for="conf">Confidence</label>
-                        <select id="conf" class="form-select form-select-sm" disabled="@(!_canWrite)" value="@(_form.Confidence?.ToString() ?? "")" @onchange="SetConfidence">
-                            <option value="">Not set</option>
-                            @foreach (var c in Confidences.All)
-                            {
-                                <option value="@c">@c</option>
-                            }
-                        </select>
-                    </div>
-                    <div class="tide-assess-url">
-                        <label class="tide-field-label" for="conf-basis">Based on</label>
-                        <div class="d-flex gap-2 align-items-center">
-                            <input id="conf-basis" class="form-control form-control-sm" maxlength="@Confidences.MaxBasis" readonly="@(!_canWrite)"
-                                   placeholder="Vendor advisory plus two reports of exploitation" @bind="_form.ConfidenceBasis" @bind:event="oninput" @bind:after="Touch" />
-                            <TlpSelect Value="_form.ConfidenceBasisTlp" ValueChanged="SetBasisTlp" Floor="_form.Tlp" Label="The TLP of what the confidence is based on" Class="w-auto" Disabled="@(!_canWrite)" />
-                        </div>
-                    </div>
-                </div>
-                @if (_canWrite && _form.Confidence is null && _suggestion is { } suggested)
+                @* What the confidence rests on, once there's a confidence (or a line kept from before): its own TLP, so a sensitive
+                   source can stay out of the company-wide edition. *@
+                @if (_form.Confidence is not null || !string.IsNullOrWhiteSpace(_form.ConfidenceBasis))
                 {
-                    <div class="form-text mt-0 mb-2 tide-confidence-suggestion">
-                        Suggested: <strong>@suggested.Value</strong> (@suggested.Reason).
-                        <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="() => PickConfidenceAsync(suggested.Value)">Use @suggested.Value</button>
+                    <div class="tide-assess-row">
+                        <div class="tide-assess-url">
+                            <label class="tide-field-label" for="conf-basis">Confidence based on</label>
+                            <div class="d-flex gap-2 align-items-center">
+                                <input id="conf-basis" class="form-control form-control-sm" maxlength="@Confidences.MaxBasis" readonly="@(!_canWrite)"
+                                       placeholder="Vendor advisory plus two reports of exploitation" @bind="_form.ConfidenceBasis" @bind:event="oninput" @bind:after="Touch" />
+                                <TlpSelect Value="_form.ConfidenceBasisTlp" ValueChanged="SetBasisTlp" Floor="_form.Tlp" Label="The TLP of what the confidence is based on" Class="w-auto" Disabled="@(!_canWrite)" />
+                            </div>
+                        </div>
                     </div>
                 }
                 <div class="tide-assess-row">

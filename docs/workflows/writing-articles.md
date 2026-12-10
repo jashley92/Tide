@@ -293,8 +293,10 @@ How sure we are of the assessment, so a leadership reader can tell a single-sour
 exploitation (epic 02). Owner decision: ICD 203's three words, Low, Moderate and High (`Confidence`,
 `src/Tide.Domain/Enums/Confidence.cs`), not the Admiralty letter and number pair.
 
-- **Setting it.** The Assessment card's *Confidence* list (Not set, Low, Moderate, High) and its *Based on* line
-  ("Vendor advisory plus two reports of exploitation"), which has a TLP picker of its own. Both save with the article
+- **Setting it.** The *Confidence* list (Not set, Low, Moderate, High) in the Assessment card's first row, beside
+  priority and the article's TLP. Once a level is set, a *Confidence based on* line shows under the row ("Vendor advisory
+  plus two reports of exploitation"), with a TLP picker of its own; a line already written stays shown even if the level
+  is cleared, so it's never hidden while it would still go out. Both save with the article
   (`ArticleService.SaveAsync`, `WriteArticles`), under the usual stale-save rule: a colleague's save meanwhile is
   refused, not written over. The history lists them as *Confidence*, *Confidence based on* and *Based on marking*.
 - **Optional.** An article saves without one. A P1 or P2 threat with none is warned about (below), never blocked.
@@ -302,8 +304,9 @@ exploitation (epic 02). Owner decision: ICD 203's three words, Low, Moderate and
   raising the article's TLP pulls it up, a marking change waits for an explicit Save, and an edition whose ceiling is
   below it leaves the line out and counts it as a withheld part. The level itself counts at the article's TLP, so it
   goes wherever the article goes.
-- **The suggestion.** While no confidence is set, the editor offers one under the list: *Suggested: High (2 sources,
-  best A). Use High* (`ArticleService.SuggestConfidenceAsync`). It reads the reliability grade of every feed the
+- **The suggestion.** While no confidence is set, the list names one: it reads *Not set (suggested: High)*, the
+  suggested level reads *High: suggested, 2 sources, best A*, and the list's tooltip gives the same
+  (`ArticleService.SuggestConfidenceAsync`). It reads the reliability grade of every feed the
   article was promoted or attached from (each feed once), takes the best, and maps it through the administrator's
   table on Sources (`Intake:ConfidenceByGrade`, `ConfidenceTable`; by default A High, B and C Moderate, D, E and F Low).
   An article from no feed has no suggestion. It's only ever a suggestion: nothing is saved until the analyst picks, and

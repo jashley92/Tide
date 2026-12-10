@@ -379,9 +379,10 @@ story and similar articles follow. On a phone an Edit / Preview switch shows it.
 ‹ Previous Next ›") walks to the article before or after it, and J and K press it. Someone who can't write articles
 sees the reader preview, with the article's actions, as the whole page.
 
-**Confidence.** The Assessment card has a *Confidence* list (Not set, Low, Moderate, High) and a *Based on* line with
-its own TLP. While none is set, a line under it suggests one from the sources' reliability grades ("Suggested:
-High (2 sources, best A)") with a *Use High* button; nothing is saved until it's picked. A P1 or P2 threat with none
+**Confidence.** The Assessment card's first row has a *Confidence* list (Not set, Low, Moderate, High). Once a level
+is set, a *Confidence based on* line with its own TLP shows under the row. While none is set, the list suggests one
+from the sources' reliability grades ("Not set (suggested: High)", and "High: suggested, 2 sources, best A" among the
+choices); nothing is saved until it's picked. A P1 or P2 threat with none
 gets a readiness warning, *No confidence set*, with Low, Moderate and High buttons, in the preview and in the brief's
 running order (where a click saves it). Readers see "Confidence: High" under the bottom line, with the "based on"
 line where its marking allows.
