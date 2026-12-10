@@ -86,8 +86,9 @@ to our own host but not to the cloud.
 - **Given** Local at AMBER and Azure at GREEN, **when** an AMBER article is drafted, **then** the Local provider
   answers, and the panel reads "Sent to Local (on our network) at AMBER".
 - **Given** a GREEN article and both providers available, **then** the administrator's preferred provider answers.
-- **Given** any provider, **then** its ceiling can't exceed the team edition's ceiling or AMBER+STRICT, and
-  AMBER+STRICT is allowed only for a provider marked local.
+- **Given** any provider, **then** its ceiling can't exceed `Ai:MaxTlp` or AMBER+STRICT, and AMBER+STRICT is
+  allowed only for a provider marked local. The team edition's ceiling caps report and title line drafts for every
+  provider; an article's own draft isn't held to it (ADR 0004).
 - **Given** a draft, **then** the provider, its locality and the ceiling used are stored on the `AiDraft`.
 
 ### 17.3 Provider contract test

@@ -478,15 +478,17 @@ analysts can still copy a prompt to run in an AI tool your organisation has appr
 
 | Key | What it does |
 |---|---|
-| `Ai:Provider` | `AzureOpenAI`, or blank for none. |
-| `Ai:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
-| `Ai:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
-| `Ai:ApiKey` | Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Provider` | The preferred provider, `AzureOpenAI` or `Local`; blank for none. |
+| `Ai:Providers:Azure:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
+| `Ai:Providers:Azure:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
+| `Ai:ApiKey` | Azure's key. Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Providers:Local:BaseUrl`, `Model`, `InternalHosts` | An OpenAI-compatible server of your own (Ollama, vLLM, llama.cpp, LM Studio): its API address before `/chat/completions`, the model's name, and the host names on your network it may be reached at over a private address or plain `http`. See [integrations.md](operations/integrations.md#a-local-model-server). |
 | `Ai:MaxTlp` | The highest TLP ever sent: `Green` by default. Our notes on what we run count as AMBER, so they go with a draft only at `Amber` or above. |
 | `Ai:WebGrounding` | `false` by default. When `true`, and TIDE can't fetch an article from a source marked Open, Azure's web search looks it up. Only the article's address and title are sent, and only for TLP:CLEAR articles. It uses Grounding with Bing, which is billed separately and handles data **outside** your Azure compliance and geographic boundary, so check it with whoever approves your data flows. |
 | `Ai:TimeoutSeconds` | How long a draft may take (default 120). |
 
-Requests go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them (`store: false`).
+Requests to Azure go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them
+(`store: false`). A local model is reached direct.
 **Administration › Sources** sets, per source, whether articles may be fetched (TIDE only, Open, or Never), and an
 optional CSS selector for the article body, with a Test.
 

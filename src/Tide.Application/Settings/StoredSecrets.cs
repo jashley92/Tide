@@ -19,9 +19,11 @@ public sealed record StoredSecretDefinition(string Key, string Purpose, int MaxL
 {
     public static readonly StoredSecretDefinition SmtpPassword = new("Email:SmtpPassword", "Tide.Secrets.SmtpPassword.v1", 512);
     public static readonly StoredSecretDefinition NvdApiKey = new("Cve:NvdApiKey", "Tide.Secrets.NvdApiKey.v1", 200);
+    /// <summary>Azure OpenAI's key: still under its key from before <c>Ai:Providers:Azure</c>, so a saved one keeps working.</summary>
     public static readonly StoredSecretDefinition AiApiKey = new("Ai:ApiKey", "Tide.Secrets.AiApiKey.v1", 512);
+    public static readonly StoredSecretDefinition LocalAiApiKey = new("Ai:Providers:Local:ApiKey", "Tide.Secrets.LocalAiApiKey.v1", 512);
 
-    public static IReadOnlyList<StoredSecretDefinition> All { get; } = [SmtpPassword, NvdApiKey, AiApiKey];
+    public static IReadOnlyList<StoredSecretDefinition> All { get; } = [SmtpPassword, NvdApiKey, AiApiKey, LocalAiApiKey];
 
     public static StoredSecretDefinition? Find(string key) => All.FirstOrDefault(d => string.Equals(d.Key, key, StringComparison.OrdinalIgnoreCase));
 
