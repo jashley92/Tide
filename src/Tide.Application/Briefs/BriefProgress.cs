@@ -255,7 +255,7 @@ public static class EditionChecks
     {
         var rows = new List<EditionCheckRow>();
         if (!string.IsNullOrWhiteSpace(brief.Intro))
-            rows.Add(brief.IntroTlp <= ceiling
+            rows.Add(Tlp.Within(brief.IntroTlp, ceiling)
                 ? new(null, "Title slide line", EditionFit.Included)
                 : new(null, "Title slide line", EditionFit.LeftOut, $"The line is {Tlp.Label(brief.IntroTlp)}"));
         if (hasNumbers && edition == Edition.Team)

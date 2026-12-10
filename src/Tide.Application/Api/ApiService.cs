@@ -158,10 +158,10 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         var ids = articleIds.OfType<Guid>().Distinct().ToList();
         if (callerCeiling is not { } c || ids.Count == 0) return [];
         var (_, teamMax) = await editions.GetAsync(ct);
-        var ceiling = c < teamMax ? c : teamMax;
+        var ceiling = Tlp.Lower(c, teamMax);
         await using var db = await dbs.CreateAsync(ct);
         var tlps = await db.Articles.AsNoTracking().Where(a => ids.Contains(a.Id)).Select(a => new { a.Id, a.Tlp }).ToListAsync(ct);
-        return tlps.Where(a => a.Tlp > ceiling).Select(a => a.Id).ToHashSet();
+        return tlps.Where(a => Tlp.Above(a.Tlp, ceiling)).Select(a => a.Id).ToHashSet();
     }
 
     private static ApiAction Action(ActionRow r) => new(r.Number, r.Title, r.Kind.ToString(), r.Priority.ToString(), r.Status.ToString(),
@@ -172,7 +172,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     public async Task<IReadOnlyList<ApiProduct>> StackAsync(TlpLevel? callerCeiling, CancellationToken ct = default)
     {
-        var notes = callerCeiling is not { } c || c >= TlpLevel.Amber;
+        var notes = callerCeiling is not { } c || c.AtLeast(TlpLevel.Amber);
         return (await stack.ListAsync(ct: ct)).Select(r => new ApiProduct(r.Product.Id, r.Product.Name, r.Product.OtherNames, r.Product.Versions,
             notes ? r.Product.Notes : null, r.TeamName, r.Articles, r.OpenActions)).ToList();
     }

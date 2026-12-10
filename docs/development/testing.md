@@ -283,6 +283,12 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 
 A change to anything that renders or sends a brief, an export, the API or a webhook should add a case here.
 
+Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `Above`, `Below`, `AtLeast`, `Higher`
+and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
+ceiling. The helpers work inside EF queries: the context rewrites each call into the plain comparison before
+translation, so the SQL is unchanged (`TlpQueryTests`). `TlpComparisonTests` scans `src` and fails, naming the file and
+line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value outside `Tide.Domain/Enums`.
+
 ## The scale harness
 
 `Audit/ScaleAuditTests.HotCalls_AtScale` seeds about two years of a busy team into `TestDb` (10,000 articles, half

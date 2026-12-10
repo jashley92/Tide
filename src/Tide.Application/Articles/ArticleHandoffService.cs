@@ -103,7 +103,7 @@ public sealed class ArticleHandoffService(IAppDbContextFactory dbs, ICurrentUser
         var recipients = (await RecipientResolver.ResolveAsync(db, NotificationKinds.ArticleHandoffs, [to.Id], ct)).Reachable();
         if (recipients.Count == 0) return false;
         var (_, team) = await distribution.ReadAsync(ct);
-        var named = a.Tlp <= team;
+        var named = Tlp.Within(a.Tlp, team);
         var t = _templates.Render(EmailTemplateCatalog.ArticleHandoff, new Dictionary<string, string>
         {
             ["Writer"] = to.Name, ["By"] = user.DisplayName, ["Before"] = from,

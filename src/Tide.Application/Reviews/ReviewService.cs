@@ -106,9 +106,9 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     /// <summary>Whether <paramref name="rule"/> requires review for an article marked <paramref name="marking"/> of <paramref name="classification"/>.</summary>
     public static bool Requires(ReviewRule rule, TlpLevel marking, Classification classification) => rule switch
     {
-        ReviewRule.AmberAndAbove => marking >= TlpLevel.Amber,
+        ReviewRule.AmberAndAbove => marking.AtLeast(TlpLevel.Amber),
         ReviewRule.Threats => classification == Classification.Threat,
-        ReviewRule.AmberOrThreats => marking >= TlpLevel.Amber || classification == Classification.Threat,
+        ReviewRule.AmberOrThreats => marking.AtLeast(TlpLevel.Amber) || classification == Classification.Threat,
         _ => false,
     };
 

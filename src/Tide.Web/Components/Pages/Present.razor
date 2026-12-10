@@ -468,7 +468,7 @@ else
                             <span>@(_slide - LeadSlides) of @count</span>
                             <ClassBadge Classification="a.Classification" Priority="a.Priority" />
                             <TlpBadge Level="a.Tlp" />
-                            @if (ea.Marking > a.Tlp) { <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="ea.Marking" /></span> }
+                            @if (Tlp.Above(ea.Marking, a.Tlp)) { <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="ea.Marking" /></span> }
                             @if (!string.IsNullOrWhiteSpace(a.SourceUrl))
                             {
                                 @* The original report, for a question the slide doesn't answer: a new tab, so the meeting stays put. *@
@@ -511,13 +511,13 @@ else
                                     <ul class="tide-slide-bullets">
                                         @foreach (var b in ea.Bullets)
                                         {
-                                            <li><Md Text="@b.Text" Inline="true" />@if (a.Effective(b.Tlp) > a.Tlp) { <text> </text><TlpBadge Level="a.Effective(b.Tlp)" /> }</li>
+                                            <li><Md Text="@b.Text" Inline="true" />@if (Tlp.Above(b.Tlp, a.Tlp)) { <text> </text><TlpBadge Level="b.Tlp" /> }</li>
                                         }
                                     </ul>
                                 }
                                 @if (ea.ShowWhy)
                                 {
-                                    <div class="tide-slide-section">Why it matters to us @if (a.Effective(a.WhyItMattersTlp) > a.Tlp) { <TlpBadge Level="a.Effective(a.WhyItMattersTlp)" /> }</div>
+                                    <div class="tide-slide-section">Why it matters to us @if (Tlp.Above(a.WhyItMattersTlp, a.Tlp)) { <TlpBadge Level="a.WhyItMattersTlp" /> }</div>
                                     <Md Text="@a.WhyItMatters" />
                                 }
                                 @* The recommended lines, each with the action it became (by the line the action stored as it was raised,

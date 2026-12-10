@@ -335,7 +335,7 @@ public sealed class ScreenshotService(IAppDbContextFactory dbs, ICurrentUser use
             if (await (from s in db.ArticleScreenshots
                        join i in db.BriefItems on s.ArticleId equals i.ArticleId
                        join a in db.Articles on s.ArticleId equals a.Id
-                       where s.FileId == fileId && briefs.Contains(i.BriefId) && a.Tlp <= ceiling && s.Tlp <= ceiling
+                       where s.FileId == fileId && briefs.Contains(i.BriefId) && Tlp.Within(a.Tlp, ceiling) && Tlp.Within(s.Tlp, ceiling)
                        select s.Id).AnyAsync(ct))
                 return true;
         }

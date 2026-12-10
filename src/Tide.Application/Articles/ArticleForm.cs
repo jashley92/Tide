@@ -93,7 +93,7 @@ public sealed class ArticleForm
     /// </summary>
     public bool WhyItMattersAtThreatDefault =>
         Classification == Classification.Threat && string.IsNullOrWhiteSpace(WhyItMatters)
-        && WhyItMattersTlp > Tlp && WhyItMattersTlp == Article.DefaultWhyItMattersTlp(Classification, Tlp);
+        && WhyItMattersTlp.Above(Tlp) && WhyItMattersTlp == Article.DefaultWhyItMattersTlp(Classification, Tlp);
 
     /// <summary>
     /// The article this form would save as, built in memory and never tracked or stored, so an unsaved draft can be cut
@@ -144,9 +144,9 @@ public sealed class ArticleForm
     private int PullUpParts()
     {
         var raised = 0;
-        foreach (var b in Bullets.Where(b => b.Tlp < Tlp)) { b.Tlp = Tlp; raised++; }
-        foreach (var s in Screenshots.Where(s => s.Tlp < Tlp)) { s.Tlp = Tlp; raised++; }
-        if (WhyItMattersTlp < Tlp)
+        foreach (var b in Bullets.Where(b => b.Tlp.Below(Tlp))) { b.Tlp = Tlp; raised++; }
+        foreach (var s in Screenshots.Where(s => s.Tlp.Below(Tlp))) { s.Tlp = Tlp; raised++; }
+        if (WhyItMattersTlp.Below(Tlp))
         {
             WhyItMattersTlp = Tlp;
             if (!string.IsNullOrWhiteSpace(WhyItMatters)) raised++;
@@ -286,8 +286,8 @@ public static class ArticleChecks
     {
         if (a.Classification != Classification.Threat || string.IsNullOrWhiteSpace(a.WhyItMatters) || a.WhyItMattersKept) return null;
         var why = a.Effective(a.WhyItMattersTlp);
-        return why > companyCeiling ? null
+        return why.Above(companyCeiling) ? null
             : new($"Why it matters is {Tlp.Label(why)} and will reach the company-wide edition.", false, ArticlePart.WhyItMatters,
-                "Why it matters TLP", TlpLevel.Amber > companyCeiling ? ArticleFix.WhyItMattersAmber : null, ToCheck: true);
+                "Why it matters TLP", TlpLevel.Amber.Above(companyCeiling) ? ArticleFix.WhyItMattersAmber : null, ToCheck: true);
     }
 }

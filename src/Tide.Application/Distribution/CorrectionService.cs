@@ -114,8 +114,8 @@ public sealed class CorrectionService(
                     ?? throw new KeyNotFoundException("That brief no longer exists.");
         var (publicMax, teamMax) = await settings.GetAsync(ct);
         var current = send.Edition == Edition.Public ? publicMax : teamMax;
-        var ceiling = current < send.Ceiling ? current : send.Ceiling;
-        if (note is not null && request.NoteTlp > ceiling)
+        var ceiling = current.Lower(send.Ceiling);
+        if (note is not null && Tlp.Above(request.NoteTlp, ceiling))
             throw new InvalidOperationException($"The note is marked {Tlp.Label(request.NoteTlp)}, above what this correction may carry ({Tlp.Label(ceiling)}). Mark it lower, or leave out what needs the higher marking.");
 
         var sent = SentSections.Parse(send.WebHtml);
@@ -126,7 +126,7 @@ public sealed class CorrectionService(
         var cut = BriefEditions.Build(brief, send.Edition, ceiling, actions);
         // A send that carried more than the ceiling allows now (an administrator lowered it since) is quoted from nowhere:
         // not a line of it in a correction, and not a headline in a slip, which names the article by number instead.
-        var lowered = send.Marking > ceiling;
+        var lowered = Tlp.Above(send.Marking, ceiling);
         var diffs = request.IsTlpSlip
             ? picked.Select(p => new ArticleDiff(p.Section.Number, p.ArticleId, request.NameHeadline && !lowered ? p.Section.Headline : null, CorrectedState.Unchanged, [])).ToList()
             : Diffs(picked, brief, cut, actions, lowered);
@@ -139,7 +139,7 @@ public sealed class CorrectionService(
 
         var shown = cut.Articles.Where(a => !request.IsTlpSlip && picked.Any(p => p.ArticleId == a.Article.Id)).Select(a => a.Marking);
         var marking = shown.Append(send.Marking).Append(note is null ? TlpLevel.Clear : request.NoteTlp).Max();
-        if (marking > ceiling) marking = ceiling;   // a lowered ceiling: what's above it was left out of both sides
+        marking = marking.Lower(ceiling);   // a lowered ceiling: what's above it was left out of both sides
 
         var content = new CorrectionContent(clock.TeamName, app.Value.BaseUrl, send.Edition, send.BriefDate, marking, request.IsTlpSlip, note, diffs);
         var rendered = CorrectionRenderer.Render(content);

@@ -544,7 +544,7 @@
     {
         var why = Form.WhyItMatters?.TrimEnd() ?? "";
         Form.WhyItMatters = why.Length == 0 ? text : why + "\n\n" + text;
-        if (Form.WhyItMattersTlp < Tide.Domain.Enums.TlpLevel.Amber) Form.WhyItMattersTlp = Tide.Domain.Enums.TlpLevel.Amber;
+        Form.WhyItMattersTlp = Form.WhyItMattersTlp.Higher(TlpLevel.Amber);
     }
 
     private void AddRecommended(string text)

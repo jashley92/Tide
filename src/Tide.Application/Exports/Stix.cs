@@ -265,7 +265,7 @@ public static class Stix
     private static Shared Note(Dictionary<string, Shared> map, string type, string key, Article a, string value, string? pattern = null, string? note = null)
     {
         if (!map.TryGetValue(key, out var s)) map[key] = s = new Shared(type, key, value, pattern);
-        if (a.Tlp > s.Tlp) s.Tlp = a.Tlp;
+        s.Tlp = Tlp.Higher(s.Tlp, a.Tlp);
         if (a.CreatedAtUtc < s.First) s.First = a.CreatedAtUtc;
         var changed = a.ModifiedAtUtc ?? a.CreatedAtUtc;
         if (changed > s.Last) s.Last = changed;

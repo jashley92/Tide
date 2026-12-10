@@ -509,7 +509,7 @@ public static partial class OutreachFill
                     leftOut.Add(new($"Why it matters is {Tlp.Label(article.Effective(article.WhyItMattersTlp))}, above {Tlp.Label(ceiling)}: left out.", ["article.why-it-matters"]));
             }
         }
-        var own = ownIndicators > 0 && UnmarkedTlp <= ceiling;
+        var own = ownIndicators > 0 && Tlp.Within(UnmarkedTlp, ceiling);
         if (ownIndicators > 0 && !own)
             leftOut.Add(new($"The action's own indicators ({ownIndicators}) carry no marking, so count as {Tlp.Label(UnmarkedTlp)}, above {Tlp.Label(ceiling)}: left out.", [IndicatorsName]));
         // The article's indicators carry its marking, the action's own count as unmarked.
@@ -629,7 +629,7 @@ public static partial class OutreachFill
                         inside = inside[1..];
                     }
                     foreach (var id in ids) sb.Append(EachCve(inside, id));
-                    if (facts.Article!.Article.Tlp > marking) marking = facts.Article.Article.Tlp;
+                    marking = Tlp.Higher(marking, facts.Article!.Article.Tlp);
                 }
                 else if (otherwise is not null) sb.Append(text, otherwise.End, close.Index - otherwise.End);
                 sb.Append(GoneSlot);
