@@ -17,6 +17,9 @@ public class NewMigrationScriptTests
     private const string SqlServerCheck = "ef migrations has-pending-model-changes --no-build --project src/Tide.Migrations.SqlServer --startup-project src/Tide.Web --context AppDbContext";
     private const string SqliteCheck = "ef migrations has-pending-model-changes --no-build --project src/Tide.Infrastructure --startup-project src/Tide.Web --context AppDbContext";
 
+    // What only the SQL Server add is called with: a stand-in failing on it fails that step.
+    private const string SqlServerAddArguments = "src/Tide.Migrations.SqlServer --startup-project src/Tide.Web --context AppDbContext --output-dir";
+
     // Each call as "<TIDE_MIGRATIONS_PROVIDER>;<arguments>".
     private static readonly string[] Expected =
     [
@@ -58,15 +61,13 @@ public class NewMigrationScriptTests
     private static string[] Calls(string dir) =>
         File.Exists(Path.Combine(dir, "calls.log")) ? [.. File.ReadAllLines(Path.Combine(dir, "calls.log")).Select(l => l.Trim())] : [];
 
-    /// <summary>Runs <paramref name="command"/> in PowerShell with the stand-in first on the PATH and the variable set
-    /// beforehand (a leftover the script must not use for the SQLite set).</summary>
-    private static (int Exit, string Output) RunPowerShell(string fake, string command)
+    /// <summary>Runs <paramref name="file"/> with the stand-in first on the PATH and the variable set beforehand (a
+    /// leftover the script must not use for the SQLite set).</summary>
+    private static (int Exit, string Output) Run(string fake, string file, params string[] arguments)
     {
-        var shell = OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh";
-        var psi = new ProcessStartInfo(shell, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command])
-        {
+        var psi = new ProcessStartInfo(file, arguments) {
             RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
-            WorkingDirectory = Path.GetTempPath(),
+            WorkingDirectory = Path.GetTempPath(),   // the script finds the repository itself
         };
         psi.Environment["PATH"] = fake + Path.PathSeparator + psi.Environment["PATH"];
         psi.Environment["TIDE_MIGRATIONS_PROVIDER"] = "SqlServer";
@@ -76,6 +77,9 @@ public class NewMigrationScriptTests
         p.WaitForExit(120_000).Should().BeTrue();
         return (p.ExitCode, stdout + stderr.Result);
     }
+
+    private static (int Exit, string Output) RunPowerShell(string fake, string command) =>
+        Run(fake, OperatingSystem.IsWindows() ? "powershell.exe" : "pwsh", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command);
 
     private static string Script => Path.Combine(Tools, "new-migration.ps1").Replace("'", "''");
 
@@ -93,7 +97,7 @@ public class NewMigrationScriptTests
     [Fact]
     public void ThePowerShellScript_StopsAtAFailedStep_AndStillClearsTheVariable()
     {
-        var fake = FakeDotnet(failOn: "src/Tide.Migrations.SqlServer --startup-project src/Tide.Web --context AppDbContext --output-dir");
+        var fake = FakeDotnet(failOn: SqlServerAddArguments);
         var (_, output) = RunPowerShell(fake, $"try {{ & '{Script}' -Name AddFlash }} catch {{ \"failed: $_\" }}; \"left=[$env:TIDE_MIGRATIONS_PROVIDER]\"");
 
         output.Should().Contain("failed:").And.Contain("left=[]");
@@ -121,28 +125,17 @@ public class NewMigrationScriptTests
         if (OperatingSystem.IsWindows()) return;
         var script = Path.Combine(Tools, "new-migration.sh");
 
-        (int, string) Bash(string fake, string name)
-        {
-            var psi = new ProcessStartInfo("bash", [script, name]) { RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false };
-            psi.Environment["PATH"] = fake + Path.PathSeparator + psi.Environment["PATH"];
-            psi.Environment["TIDE_MIGRATIONS_PROVIDER"] = "SqlServer";
-            using var p = Process.Start(psi)!;
-            var output = p.StandardOutput.ReadToEnd() + p.StandardError.ReadToEnd();
-            p.WaitForExit(120_000).Should().BeTrue();
-            return (p.ExitCode, output);
-        }
-
         var fake = FakeDotnet();
-        var (exit, output) = Bash(fake, "AddFlash");
+        var (exit, output) = Run(fake, "bash", script, "AddFlash");
         exit.Should().Be(0, output);
         Calls(fake).Should().Equal(Expected);
 
         var refused = FakeDotnet();
-        Bash(refused, "Add Flash").Item1.Should().NotBe(0);
+        Run(refused, "bash", script, "Add Flash").Item1.Should().NotBe(0);
         Calls(refused).Should().BeEmpty();
 
-        var failing = FakeDotnet(failOn: "src/Tide.Migrations.SqlServer --startup-project src/Tide.Web --context AppDbContext --output-dir");
-        Bash(failing, "AddFlash").Item1.Should().NotBe(0);
+        var failing = FakeDotnet(failOn: SqlServerAddArguments);
+        Run(failing, "bash", script, "AddFlash").Item1.Should().NotBe(0);
         Calls(failing).Should().Equal(Expected.Take(3));
     }
 }

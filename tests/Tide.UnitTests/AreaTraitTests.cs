@@ -8,9 +8,8 @@ public class AreaTraitTests
     [Fact]
     public void EveryRoundNamedTest_CarriesAnArea_OneTheListNames()
     {
-        var tests = Areas.Tests(typeof(AreaTraitTests).Assembly).ToList();
-        tests.Where(t => Areas.RoundNamed().IsMatch(t.DeclaringType!.Name) && !Areas.Of(t).Any()).Select(Areas.Name)
-            .Should().BeEmpty("a test named after a review round says which area it pins, with [Trait(\"Area\", Areas.…)]");
-        tests.SelectMany(t => Areas.Of(t).Where(a => !Areas.All.Contains(a)).Select(a => $"{Areas.Name(t)}: {a}")).Should().BeEmpty();
+        var assembly = typeof(AreaTraitTests).Assembly;
+        Areas.UntaggedRoundTests(assembly).Should().BeEmpty("a test named after a review round says which area it pins, with [Trait(Areas.Trait, Areas.…)]");
+        Areas.UnknownAreas(assembly).Should().BeEmpty("an area is one of Areas' constants, so a filter by it finds every test");
     }
 }

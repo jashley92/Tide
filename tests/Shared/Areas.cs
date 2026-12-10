@@ -34,7 +34,7 @@ public static partial class Areas
 
     /// <summary>A class named after a review round rather than a feature (ActionsRound1BugTests, BugPass7Tests).</summary>
     [GeneratedRegex(@"Round\d|BugPass|Bug(Round|Tests)")]
-    public static partial Regex RoundNamed();
+    private static partial Regex RoundNamed();
 
     /// <summary>The areas a test carries: its own and its class's.</summary>
     public static IEnumerable<string> Of(MethodInfo test) =>
@@ -42,10 +42,18 @@ public static partial class Areas
             .Where(a => a.AttributeType == typeof(TraitAttribute) && (string?)a.ConstructorArguments[0].Value == Trait)
             .Select(a => (string)a.ConstructorArguments[1].Value!);
 
-    /// <summary>Every test in the assembly, as Class.Method.</summary>
+    /// <summary>Every test in the assembly.</summary>
     public static IEnumerable<MethodInfo> Tests(Assembly assembly) =>
         assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Instance | BindingFlags.Public | BindingFlags.DeclaredOnly))
             .Where(m => m.GetCustomAttributes<FactAttribute>().Any());
 
-    public static string Name(MethodInfo test) => test.DeclaringType!.Name + "." + test.Name;
+    /// <summary>The round-named tests in the assembly that carry no area, as Class.Method.</summary>
+    public static IEnumerable<string> UntaggedRoundTests(Assembly assembly) =>
+        Tests(assembly).Where(t => RoundNamed().IsMatch(t.DeclaringType!.Name) && !Of(t).Any()).Select(Name);
+
+    /// <summary>Every area in the assembly that isn't one of the constants above, as "Class.Method: area".</summary>
+    public static IEnumerable<string> UnknownAreas(Assembly assembly) =>
+        Tests(assembly).SelectMany(t => Of(t).Where(a => !All.Contains(a)).Select(a => $"{Name(t)}: {a}"));
+
+    private static string Name(MethodInfo test) => test.DeclaringType!.Name + "." + test.Name;
 }
