@@ -250,8 +250,11 @@ text itself isn't kept.
 **Failure behaviour.** The assistant never throws for a provider failure. The editor shows why: the key refused (401,
 403), no such deployment (404), rate limited (429), the request refused or filtered (400), no answer in
 `TimeoutSeconds`, unreachable, or an incomplete answer. Above the TLP limit nothing is sent and the editor says "This
-article is TLP:… and the AI limit is TLP:…, so nothing is sent." With no provider, **Copy a prompt** produces the
-prompt for an approved tool, also refused above the limit.
+article is TLP:… and the AI limit is TLP:…, so nothing is sent." Text carrying a TLP marking above the limit (in the
+title, a source's text or the feed summary) is refused the same way, quoting it: "This text is marked TLP:AMBER
+('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." RED is never sent, whatever `Ai:MaxTlp` says: a
+RED article or marking is refused with "TLP:RED is never sent to a model", and a RED limit is read as AMBER+STRICT. With
+no provider, **Copy a prompt** produces the prompt for an approved tool, also refused in each of these cases.
 
 ## GitHub releases (update check)
 

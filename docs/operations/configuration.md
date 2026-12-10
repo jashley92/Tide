@@ -358,12 +358,17 @@ All server-only, read on each draft through `IOptionsMonitor<AiOptions>`. ADR
 | `Ai:Endpoint` | blank | An `https` Azure OpenAI resource address. | Server | Next draft |
 | `Ai:Deployment` | blank | The model deployment's name; must support structured outputs. | Server | Next draft |
 | `Ai:ApiKey` | blank | Secret. Set as `Ai__ApiKey`. | Server (environment) | Recycle |
-| `Ai:MaxTlp` | `Green` | A TLP level. Nothing above it is sent. Analysts' "We run" notes count as AMBER. | Server | Next draft |
+| `Ai:MaxTlp` | `Green` | `Clear`, `Green`, `Amber` or `AmberStrict`. Nothing above it is sent. Analysts' "We run" notes count as AMBER. `Red` isn't allowed: it's read as `AmberStrict`, and **Diagnostics** says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." (`AiOptions.MaxTlp`, so every AI use gets it). | Server | Next draft |
 | `Ai:WebGrounding` | `false` | `true` lets Azure's web search (Grounding with Bing) find an article TIDE couldn't fetch, for sources marked Open and TLP:CLEAR articles only. | Server | Next draft |
 | `Ai:TimeoutSeconds` | `120` | Clamped to 15 to 300. | Server | Next draft |
 
 A provider is "configured" (`AiOptions.Configured`) only with provider `AzureOpenAI`, an `https` endpoint, a
 deployment and a key. Otherwise analysts can still copy a prompt to an approved tool.
+
+The limit also holds against a TLP marking written in the title or the text: pasted or fetched text marked
+`TLP:AMBER` (or `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`, `TLP_AMBER`, `TLP/AMBER`, `TLP:AMBER+STRICT`,
+`TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
+is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
 
 ### Updates
 
