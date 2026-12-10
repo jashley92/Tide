@@ -648,12 +648,22 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeAssistant Ai { get; } = new();
 
-    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Stack(), Scorecard(),
-            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+    /// <summary>The one route to <see cref="Ai"/>, held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
+    public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null) =>
+        new(this, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
 
-    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Reports(), Settings());
+    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+    }
+
+    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options), new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Reports(), Settings());
+    }
 
     public IntakeService Intake(IntakeOptions? options = null, TimeProvider? time = null, IOutboundHttp? http = null) =>
         new(this, User, http ?? Http, Articles(), new StaticOptionsMonitor<IntakeOptions>(options ?? new IntakeOptions { Enabled = true, MinPollMinutes = 5 }),

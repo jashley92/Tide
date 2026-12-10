@@ -48,7 +48,7 @@ public class AiQualityTests : IDisposable
         await Seed(
             Draft(1, offered: 7, accepted: 3, rejected: 1, bullets: 6, unsupported: 2, dropped: 1),
             Draft(20, offered: 5, accepted: 2, rejected: 2, bullets: 4, unsupported: 0, dropped: 0),
-            Draft(3, provider: AssistService.Pasted, model: "", offered: 4, accepted: 4),
+            Draft(3, provider: SuggestionPipeline.Pasted, model: "", offered: 4, accepted: 4),
             Draft(5, version: 1, offered: 3, rejected: 3),
             Draft(2, kind: AiDraftKind.ReportAssessment, version: 1, offered: 1, accepted: 1, numbers: 2),
             Draft(120, offered: 9, accepted: 9, bullets: 5, unsupported: 5));
@@ -60,7 +60,7 @@ public class AiQualityTests : IDisposable
         report.Rows.Select(r => (r.Key.Kind, r.Key.Provider, r.Key.Model, r.Key.PromptVersion, r.Total.Drafts)).Should().Equal(
             (AiDraftKind.Article, AiOptions.AzureOpenAI, "gpt-5-mini", 2, 2),
             (AiDraftKind.Article, AiOptions.AzureOpenAI, "gpt-5-mini", 1, 1),
-            (AiDraftKind.Article, AssistService.Pasted, "", 2, 1),
+            (AiDraftKind.Article, SuggestionPipeline.Pasted, "", 2, 1),
             (AiDraftKind.ReportAssessment, AiOptions.AzureOpenAI, "gpt-5-mini", 1, 1));
         var azure = report.Rows[0].Total;
         (azure.Offered, azure.Accepted, azure.Rejected, azure.AcceptanceRate).Should().Be((12, 5, 3, 62.5), "the 120-day-old draft is outside the window");

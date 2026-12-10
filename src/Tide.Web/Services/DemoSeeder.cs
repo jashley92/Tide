@@ -789,7 +789,7 @@ public static class DemoSeeder
                 drafts.Add((new AiDraft
                 {
                     Kind = article ? AiDraftKind.Article : AiDraftKind.ReportAssessment, ArticleId = article ? articleId : null,
-                    Subject = article ? null : "2026-10/headlines", Provider = pasted ? Tide.Application.Assist.AssistService.Pasted : "AzureOpenAI",
+                    Subject = article ? null : "2026-10/headlines", Provider = pasted ? Tide.Application.Assist.SuggestionPipeline.Pasted : "AzureOpenAI",
                     Model = pasted ? "" : "gpt-5-mini", PromptVersion = article && i < 12 ? 1 : 2, InputHash = new string('0', 64), InputTlp = TlpLevel.Clear,
                     BasedOn = "the demo", Suggestions = "{}", Offered = article ? 8 : 1, Accepted = article ? 3 + rng.Next(0, 4) : 1, Rejected = article ? rng.Next(0, 3) : 0,
                     Bullets = article ? 5 : null, UnsupportedBullets = article ? rng.Next(0, 3) : null, Dropped = article ? rng.Next(0, 2) : null,

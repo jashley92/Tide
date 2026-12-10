@@ -55,6 +55,9 @@ public sealed record EvaluationSet(IReadOnlyList<string> Tags, IReadOnlyList<Eva
 public sealed record CaseResult(string Id, string? Error, int Bullets, int Supported, int Dropped, int Approved, int Matched, double Overlap);
 
 /// <summary>A provider's evaluation: who answered, with which prompt, and how it did on each case and over the set.</summary>
+/// <summary>The model a run scores: its provider and model as reported, and how it answers a request.</summary>
+public sealed record EvaluatedModel(string Provider, string Model, Func<AssistRequest, CancellationToken, Task<AssistAnswer>> Answer);
+
 public sealed record EvaluationResult(string Provider, string Model, int PromptVersion, DateTimeOffset RanAtUtc, IReadOnlyList<CaseResult> Cases)
 {
     private IEnumerable<CaseResult> Answers => Cases.Where(c => c.Error is null);
@@ -125,10 +128,13 @@ public static partial class AiEvaluation
             : $"The environment is {environment}: the AI evaluation never runs on a server. On your own machine, set ASPNETCORE_ENVIRONMENT=Development.";
     }
 
-    /// <summary>Drafts every case of <paramref name="set"/> with <paramref name="ai"/>, one at a time, and scores each.</summary>
-    public static async Task<EvaluationResult> RunAsync(IThreatIntelAssistant ai, EvaluationSet set, TimeProvider? time = null, CancellationToken ct = default)
+    /// <summary>
+    /// Drafts every case of <paramref name="set"/> with <paramref name="model"/>'s <see cref="EvaluatedModel.Answer"/>, one at
+    /// a time, and scores each. The model is handed in by the developer's run, never taken from the app's services: in the
+    /// app, only <see cref="SuggestionPipeline"/> reaches a provider, and this records nothing.
+    /// </summary>
+    public static async Task<EvaluationResult> RunAsync(EvaluatedModel model, EvaluationSet set, TimeProvider? time = null, CancellationToken ct = default)
     {
-        if (!ai.Configured) throw new InvalidOperationException("The AI provider isn't set up (Ai:Provider and its settings).");
         if (set.Cases.FirstOrDefault(c => EvaluationSet.AboveClear(c) is not null) is { } above)
             throw new InvalidOperationException($"Case “{above.Id}” is above TLP:CLEAR, so nothing is sent.");
         var ran = (time ?? TimeProvider.System).GetUtcNow();
@@ -137,15 +143,15 @@ public static partial class AiEvaluation
             new HashSet<string>(), new HashSet<Guid>(), new HashSet<string>(), new HashSet<string>());
         var results = new List<CaseResult>();
         foreach (var c in set.Cases)
-            results.Add(await ScoreAsync(ai, c, set.Tags, context, ct));
-        return new(ai.Provider, ai.Model, DraftPrompt.Version, ran, results);
+            results.Add(await ScoreAsync(model, c, set.Tags, context, ct));
+        return new(model.Provider, model.Model, DraftPrompt.Version, ran, results);
     }
 
-    private static async Task<CaseResult> ScoreAsync(IThreatIntelAssistant ai, EvaluationCase c, IReadOnlyList<string> tagNames, DraftContext context,
+    private static async Task<CaseResult> ScoreAsync(EvaluatedModel model, EvaluationCase c, IReadOnlyList<string> tagNames, DraftContext context,
         CancellationToken ct)
     {
         var input = new DraftInput(c.Title, [new DraftSource(c.Source.Length > 0 ? c.Source : "the article", c.Text, "evaluation set")], null, [], [], tagNames);
-        var answer = await ai.AnswerAsync(DraftPrompt.For(input), ct);
+        var answer = await model.Answer(DraftPrompt.For(input), ct);
         if (answer.Json is null) return Failed(c, answer.Error ?? "The provider didn't answer.");
         Suggestions drafted;
         try

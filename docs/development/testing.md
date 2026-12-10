@@ -316,7 +316,7 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
@@ -428,6 +428,10 @@ higher marking (`TlpMarkings`), and `RunAsync` checks again before anything is s
 companies, products, groups and CVE numbers are fictional, and the addresses and domains are reserved for
 documentation. Refresh the set each quarter from public TLP:CLEAR articles, with an analyst approving the bullets, and
 raise nothing above CLEAR into it.
+
+`RunAsync` is handed the model to score (`EvaluatedModel`: provider, model and how it answers) rather than an
+`IThreatIntelAssistant`: in `src`, only `SuggestionPipeline` names the provider (`ArchitectureTests`), and the
+evaluation records nothing, so it doesn't go through the pipeline.
 
 The run calls a real model, so it's never part of a normal test run. `AiEvaluationRun` is skipped unless
 `TIDE_AI_EVAL=1`, and refused (it fails, sending nothing) in CI (`CI`, `GITHUB_ACTIONS` or `TF_BUILD` set) and wherever

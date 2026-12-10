@@ -108,6 +108,25 @@ public class ProseAssistTests : IDisposable
     }
 
     [Fact]
+    public async Task AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor()
+    {
+        // Through the suggestion pipeline (epic 16.4): a GREEN article whose bottom line quotes an AMBER marking.
+        var brief = await Brief(new DateOnly(2026, 9, 9), BriefStatus.Draft,
+            Article("Vendor advisory", "Per the vendor's TLP:AMBER note, 3 gateways are hit.", TlpLevel.Green));
+        _db.Ai.Json = """{"line": "Gateways hit."}""";
+
+        var refused = () => _db.ProseAssist().TitleLinePromptAsync(brief);
+        await refused.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER ('…TLP:AMBER…', line 2 of “Vendor advisory”), above the GREEN ceiling*");
+        _db.Ai.Asked.Should().BeEmpty();
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Amber);
+        var draft = await _db.ProseAssist(AmberLimit).DraftTitleLineAsync(brief);
+        draft.InputTlp.Should().Be(TlpLevel.Amber, "the line takes the marking, as a used line takes the articles' highest TLP");
+    }
+
+    [Fact]
     public async Task WithNoProvider_APromptIsCopied_AndThePastedAnswerIsCheckedTheSameWay()
     {
         var brief = await ThreeArticleBrief();
@@ -125,7 +144,7 @@ public class ProseAssistTests : IDisposable
         pasted.Text.Should().Be("12 days of edge exploits");
         pasted.UnknownNumbers.Should().Equal("12");
         await using var ctx = _db.Context();
-        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(AssistService.Pasted);
+        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(SuggestionPipeline.Pasted);
         _db.Ai.Asked.Should().BeEmpty();
     }
 

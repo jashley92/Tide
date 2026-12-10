@@ -45,7 +45,7 @@ public class AiEvaluationTests
         var set = TheSet;
         var ai = new EchoingAssistant(set, misquote: false);
 
-        var result = await AiEvaluation.RunAsync(ai, set);
+        var result = await AiEvaluation.RunAsync(new(ai.Provider, ai.Model, ai.AnswerAsync), set);
 
         result.Provider.Should().Be("Fake");
         result.PromptVersion.Should().Be(DraftPrompt.Version);
@@ -64,7 +64,7 @@ public class AiEvaluationTests
         var set = TheSet;
         var ai = new EchoingAssistant(set, misquote: true) { FailFirst = true };
 
-        var result = await AiEvaluation.RunAsync(ai, set);
+        var result = await AiEvaluation.RunAsync(new(ai.Provider, ai.Model, ai.AnswerAsync), set);
 
         (result.Answered, result.Failed).Should().Be((set.Cases.Count - 1, 1));
         result.Cases[0].Error.Should().Be("The provider failed.");

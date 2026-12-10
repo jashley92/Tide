@@ -165,7 +165,7 @@ else
     // "2 of 10 (20%)", or a dash where no bullets were counted.
     private static string Flagged(AiQualityFigures f) => f.Bullets is > 0 ? $"{f.UnsupportedBullets ?? 0} of {f.Bullets} ({Percent(f.UnsupportedShare)})" : "—";
 
-    private static string ProviderName(string provider) => provider == AssistService.Pasted ? "Pasted from an approved tool" : provider;
+    private static string ProviderName(string provider) => provider == SuggestionPipeline.Pasted ? "Pasted from an approved tool" : provider;
 
     private static readonly RenderFragment GroupHeads = __builder =>
     {

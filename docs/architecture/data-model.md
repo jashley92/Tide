@@ -856,9 +856,9 @@ A comment on one part of an article under review. The author resolves it. Cascad
 One AI draft ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): of an article, a report section's
 assessment or a brief's title slide line. It records who asked, which provider and model answered, a hash of the prompt
 and its TLP, the suggestions that passed the checks, and how the checks went, as counts. The source text itself is never
-kept. Written by `AssistService` (articles) and `ProseAssistService` (the other kinds); the check counts are set through
-`DraftCheckCounts.WithChecks` as the row is built. Read, as counts only, by `AiQualityService` (Administration › AI
-quality).
+kept. Written by `SuggestionPipeline` for `AssistService` (articles) and `ProseAssistService` (the other kinds), with
+the check counts each feature's check returns (`DraftCheckCounts`). Read, as counts only, by `AiQualityService`
+(Administration › AI quality).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
