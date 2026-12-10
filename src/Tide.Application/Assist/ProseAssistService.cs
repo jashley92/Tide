@@ -232,7 +232,7 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
             BasedOn = Words.Ellipsis(p.BasedOn, AiDraft.MaxBasedOn),
             Suggestions = JsonSerializer.Serialize(checkedProse),
             Offered = 1,
-        };
+        }.WithChecks(checkedProse);
         db.AiDrafts.Add(draft);
         await db.SaveChangesAsync(ct);
         return new(draft.Id, checkedProse.Text, checkedProse.UnknownNumbers, p.InputTlp, p.BasedOn, model);

@@ -367,7 +367,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
             BasedOn = basedOn,
             Suggestions = json.Length > AiDraft.MaxSuggestions ? "{}" : json,
             Offered = suggestions.Count,
-        };
+        }.WithChecks(suggestions);
         db.AiDrafts.Add(draft);
         await db.SaveChangesAsync(ct);
         return draft.Id;

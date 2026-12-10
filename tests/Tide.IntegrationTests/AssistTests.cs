@@ -141,6 +141,33 @@ public class AssistServiceTests : IDisposable
         stored.Suggestions.Should().Contain("Attackers chain two Ivanti flaws.");
     }
 
+    // Epic 18.2: how the checks went is kept on the draft, so quality can be measured without the source text.
+    [Fact]
+    public async Task ADraft_KeepsHowManyBulletsFailedTheQuoteCheck_AndHowManyItemsWereDropped()
+    {
+        var (article, _) = await Promoted();
+        const string text = "Attackers chained two Ivanti flaws. The vendor shipped fixes on Tuesday. Gateways were reached from 185.220.101.47. "
+            + "CISA added the flaw to its catalog. Exploitation began in late October. Two hundred gateways remain exposed.";
+        _db.Ai.Json = """
+            { "bottomLine": "Attackers chain two Ivanti flaws.",
+              "bullets": [
+                { "text": "Two Ivanti flaws were chained.", "sources": [1], "quote": "Attackers chained two Ivanti flaws" },
+                { "text": "Fixes are out.", "sources": [1], "quote": "The vendor shipped fixes on Tuesday" },
+                { "text": "One address reached the gateways.", "sources": [1], "quote": "Gateways were reached from 185.220.101.47" },
+                { "text": "CISA catalogued it.", "sources": [1], "quote": "CISA added the flaw to its catalog" },
+                { "text": "It began in September.", "sources": [1], "quote": "Exploitation began in September" },
+                { "text": "Thousands remain exposed.", "sources": [], "quote": "Two hundred gateways remain exposed" } ],
+              "techniques": [{ "id": "T1190", "reason": "VPN" }, { "id": "T0000", "reason": "no" }] }
+            """;
+
+        await _db.Assist().DraftAsync(article, await Form(article), text, null);
+
+        await using var ctx = _db.Context();
+        var stored = await ctx.AiDrafts.SingleAsync();
+        (stored.Bullets, stored.UnsupportedBullets, stored.Dropped, stored.UnknownNumbers).Should().Be(((int?)6, (int?)2, (int?)1, (int?)null),
+            "one bullet misquotes its source and one cites none; one technique isn't in the catalog");
+    }
+
     [Fact]
     public async Task OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber()
     {

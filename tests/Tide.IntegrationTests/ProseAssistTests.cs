@@ -62,6 +62,20 @@ public class ProseAssistTests : IDisposable
             .Should().Be((AiDraftKind.TitleLine, brief.ToString(), (Guid?)null, TlpLevel.Green, AiOptions.AzureOpenAI, ProsePrompt.TitleLine.Version));
     }
 
+    // Epic 18.2: a prose draft keeps how many of its numbers the material didn't give; it has no bullets to check.
+    [Fact]
+    public async Task AProseDraft_KeepsHowManyNumbersWereNotFoundInTheMaterial()
+    {
+        var brief = await ThreeArticleBrief();
+        _db.Ai.Json = """{"line": "Patch 3 gateways now; 7 more and 12 others wait."}""";
+
+        await _db.ProseAssist().DraftTitleLineAsync(brief);
+
+        await using var ctx = _db.Context();
+        var stored = await ctx.AiDrafts.SingleAsync();
+        (stored.UnknownNumbers, stored.Bullets, stored.UnsupportedBullets, stored.Dropped).Should().Be(((int?)2, (int?)null, (int?)null, (int?)null));
+    }
+
     [Fact]
     public async Task TheTeamEditionsCeiling_CutsToo_WhenItsBelowTheAiLimit()
     {
