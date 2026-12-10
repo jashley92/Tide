@@ -5,6 +5,9 @@ gets its own database, app pool, host name, web root and data folder, and the in
 site's bindings or certificates. If a host name of its own is hard to get, it can instead be installed under a path of
 an existing site, such as `https://intranet.contoso.com/tide` (see [Under another site](#under-another-site-optional)).
 
+Only the latest minor release gets security fixes, and vulnerabilities are reported privately: see
+[SECURITY.md](../SECURITY.md).
+
 ## 1. What you need
 
 - **Web server.** Windows Server 2019 or later with IIS. You need the Web-Server role and the Windows Authentication

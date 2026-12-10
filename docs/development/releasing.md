@@ -12,6 +12,7 @@ the owner, who tags releases. What a release contains and how it's built is in
 - [Setting up the key](#setting-up-the-key)
 - [Rotating the key](#rotating-the-key)
 - [A lost or leaked key](#a-lost-or-leaked-key)
+- [Shipping a security fix](#shipping-a-security-fix)
 
 ## How a release is signed
 
@@ -81,3 +82,19 @@ isn't one it trusts). It upgrades to the step 2 release first, then on.
 - **Leaked**: anyone with it can sign a bundle installs trust. Replace it as for a lost key, and remove the leaked key
   from `TideReleaseKeys.ps1` in the same pull request. Tell administrators to check bundles against the release page
   until they've upgraded.
+
+## Shipping a security fix
+
+The promise is in [SECURITY.md](../../SECURITY.md): the latest minor release gets security fixes, best effort. A report
+arrives as a draft security advisory, from GitHub's private vulnerability reporting (the owner turns that on once, in
+the repository's **Settings › Code security › Private vulnerability reporting**).
+
+1. Work the fix in the advisory's temporary private fork (**Start a temporary private fork** on the advisory), not in
+   a public branch, so the change isn't public before the release is.
+2. Add the release's `### vX.Y.Z` section under [Notes](../UPGRADE.md#notes) with its first line
+   `**Security fix:** <what an administrator needs to know: who could do what, and since which version>`. What's new
+   in the app shows those notes, so administrators see the line before they upgrade.
+3. Merge the fork into `main` from the advisory, wait for CI, and tag the release as usual. It's signed like any
+   other: a fix never ships as an unsigned bundle or a patch to copy by hand.
+4. Publish the advisory, naming the versions affected, the release that fixes it, and the reporter unless they'd rather
+   not be named. GitHub then tells everyone watching the repository's security alerts.

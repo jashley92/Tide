@@ -25,6 +25,7 @@ Everything is in **[docs/](docs/README.md)**, indexed by the question you have.
 | Install, configure and run it | [docs/INSTALL.md](docs/INSTALL.md), [docs/operations/configuration.md](docs/operations/configuration.md) |
 | Upgrade it | [docs/UPGRADE.md](docs/UPGRADE.md) |
 | Know why it was built this way | [docs/decisions/](docs/decisions/README.md) |
+| Report a vulnerability, or see which versions get security fixes | [SECURITY.md](SECURITY.md) |
 
 ## What it does
 

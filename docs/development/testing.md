@@ -263,6 +263,7 @@ file exists (see [recipes.md](recipes.md#add-a-hunt-query-dialect)).
 | `DeployScriptTests` | Every setting the upgrade adds (`Get-TideServerSettingPaths` in `deploy/lib/TideSettings.ps1`) is in `appsettings.json` and set on the server only; every anonymous endpoint in `Program.cs` is opened by the installer (`Get-TideAnonymousPaths`). |
 | `DeployWebSocketTests` | `docs/INSTALL.md` and `docs/UPGRADE.md` mention the WebSocket feature the scripts install. |
 | `OperationalSettingsTests.TheCatalog_ListsEachOperationalSettingInTheApp_AndNotOnTheServer` | `SettingsCatalog` lists every operational setting, once, as edited in the app. |
+| `SecurityPolicyTests` | `SECURITY.md` names the supported versions, the private reporting route and the response; `README.md` and `docs/INSTALL.md` link to it. |
 
 ## The TLP leak tests
 
