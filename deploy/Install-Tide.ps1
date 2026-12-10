@@ -21,6 +21,8 @@
          certificates are left alone. Windows Authentication on, Anonymous off, except /health (anonymous on,
          Windows off) and /api/v1 (anonymous on as well as Windows, so a bearer token reaches the app).
          WebSockets on for the site (system.webServer/webSocket), if applicationHost.config or web.config had them off.
+         IIS Application Initialization installed and the application preloaded (preloadEnabled), so after a reboot or
+         a recycle TIDE and its background jobs start with no visitor.
       5. Starts the pool and the site.
 
     Optional: with -ParentSite (an existing IIS site, such as another app's) and -AppPath (such as 'tide'), step 4
@@ -146,6 +148,8 @@ $webProj   = Join-Path $repoRoot 'src\Tide.Web\Tide.Web.csproj'
 $bundleApp = Join-Path $repoRoot 'app'
 . (Join-Path $deployDir 'lib\TideAdGroups.ps1')
 . (Join-Path $deployDir 'lib\TideWebSockets.ps1')
+. (Join-Path $deployDir 'lib\TidePreload.ps1')
+. (Join-Path $deployDir 'lib\TideEventSource.ps1')
 Import-Module WebAdministration -ErrorAction Stop
 
 if ($underParent) {
@@ -413,6 +417,16 @@ foreach ($c in @(Enable-TideWebSocketConfig -IisPath $iisPath -SitePath $SitePat
 $wsConfig = (Test-TideWebSockets -IisPath $iisPath -SitePath $SitePath -SkipFeature).Config
 if ($wsConfig.Server -eq 'false' -and $wsConfig.Site -ne 'false') {
     Write-Host "    WebSockets are off server-wide but on for '$iisPath' (its own entry wins)." -ForegroundColor Gray
+}
+# Started with no visitor: the background jobs run in this process, so after a reboot or a recycle IIS starts it at once
+# (the pool AlwaysRunning, IIS Application Initialization installed, the application preloaded).
+foreach ($c in @(Set-TideAlwaysStarted -IisPath $iisPath -AppPoolName $AppPoolName -Appcmd $appcmd)) { Write-Host "    Preload: $c" -ForegroundColor Gray }
+# The event log source TIDE's security events go under, for a SOC's agent to collect. A warning only: without it the
+# events still reach the app's log.
+try {
+    if (Register-TideEventSource) { Write-Host "    Registered the '$(Get-TideEventSourceName)' event source in the Application log (security events)." -ForegroundColor Gray }
+} catch {
+    Write-Host "    WARNING: couldn't register the '$(Get-TideEventSourceName)' event source ($($_.Exception.Message)): security events go to the app's log only. By hand: New-EventLog -LogName Application -Source TIDE" -ForegroundColor Yellow
 }
 
 # --- 5. Start ---

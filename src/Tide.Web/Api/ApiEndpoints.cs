@@ -56,7 +56,7 @@ public static class ApiEndpoints
             .Scope(ApiScopes.ActionsRead).Recorded(AuditedWhen.Always);
 
         api.MapPatch("/actions/{number:int}", async (int number, ApiActionUpdate update, ApiService s, HttpContext http, CancellationToken ct) =>
-                await s.UpdateActionAsync(number, update, ApiTokenAuthenticationHandler.Ceiling(http.User), ApiBase(http), ct) is { } a ? Results.Ok(a) : NotFound($"There's no action A-{number}."))
+                await s.UpdateActionAsync(number, update, ApiTokenAuthenticationHandler.Ceiling(http.User), ApiBase(http), ApiTokenAuthenticationHandler.Teams(http.User), ct) is { } a ? Results.Ok(a) : NotFound($"There's no action A-{number}."))
             .Scope(ApiScopes.ActionsWrite);
 
         api.MapGet("/stack", async (ApiService s, HttpContext http, CancellationToken ct) =>
@@ -88,6 +88,17 @@ public static class ApiEndpoints
                 Results.Ok(await s.PushAsync((push.Rules ?? []).Where(r => r is not null).Select(r => new Tide.Application.Detections.ParsedRule(r.Id ?? "", r.Name ?? "", r.Techniques ?? [], r.Platform, r.Enabled ?? true)).ToList(), ct)))
             .Scope(ApiScopes.DetectionsWrite);
 
+        // Roadmap 22.4: the audit log after ?since= (ISO 8601), oldest first, ?limit= rows a page (500, at most 1000);
+        // ?cursor= from the last page carries on where it stopped.
+        api.MapGet("/audit", async (string? since, string? cursor, int? limit, AuditFeedService s, CancellationToken ct) =>
+            {
+                // An unreadable since reaches the service as none, which refuses it after checking the caller.
+                DateTimeOffset? from = DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
+                return Results.Ok(await s.PageAsync(from, cursor, limit, ct));
+            })
+            .Scope(ApiScopes.AuditRead);
+
         api.MapGet("/openapi.json", (HttpContext http) => Results.Text(OpenApi.For(http.Request.PathBase), "application/json"));
     }
 
@@ -96,7 +107,7 @@ public static class ApiEndpoints
     {
         var user = ctx.HttpContext.User;
         if (ApiTokenAuthenticationHandler.IsToken(user) && !user.HasClaim(ApiTokenAuthenticationHandler.ScopeClaim, scope))
-            return Results.Problem(statusCode: 403, detail: $"This token doesn't have the {scope} scope.");
+            return Refused(ctx.HttpContext, $"This token doesn't have the {scope} scope.");
         return await next(ctx);
     }).WithMetadata(new ApiScopeAttribute(scope));
 
@@ -110,11 +121,19 @@ public static class ApiEndpoints
     {
         ctx.HttpContext.Response.Headers.CacheControl = "private, no-store";
         try { return await next(ctx); }
-        catch (ForbiddenException ex) { return Results.Problem(statusCode: 403, detail: ex.Message); }
+        catch (ForbiddenException ex) { return Refused(ctx.HttpContext, ex.Message); }
         catch (KeyNotFoundException ex) { return NotFound(ex.Message); }
         catch (StaleEditException ex) { return Results.Problem(statusCode: 409, detail: ex.Message); }
         catch (ArgumentException ex) { return Results.Problem(statusCode: 400, detail: ex.Message); }
         catch (InvalidOperationException ex) { return Results.Problem(statusCode: 400, detail: ex.Message); }
+    }
+
+    // A refusal with a body (which the status code pages leave alone, so they don't record it): a security event, then the 403.
+    private static IResult Refused(HttpContext http, string detail)
+    {
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, http.User.Identity?.Name ?? "anonymous",
+            $"Refused at {http.Request.Method} {http.Request.Path.Value}: {detail}");
+        return Results.Problem(statusCode: 403, detail: detail);
     }
 
     // The API's own address under the app's path base (/tide/api/v1 under an IIS sub-path), for the links it gives.

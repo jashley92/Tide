@@ -96,6 +96,7 @@ public static class Policies
     public const string MeetingNotes = nameof(MeetingNotes);
     public const string JoinMeetings = nameof(JoinMeetings);
     public const string ManagePeople = nameof(ManagePeople);
+    public const string ReadAuditLog = nameof(ReadAuditLog);
 
     /// <summary>The Brief timeliness report and its CSV: an analyst's own days (<see cref="Permission.PresentBriefs"/>) or
     /// everyone's (<see cref="Permission.ManagePeople"/>). Held to either, <see cref="AnyOf"/>; the service decides whose.</summary>
@@ -118,6 +119,7 @@ public static class Policies
         [MeetingNotes] = Permission.MeetingNotes,
         [JoinMeetings] = Permission.JoinMeetings,
         [ManagePeople] = Permission.ManagePeople,
+        [ReadAuditLog] = Permission.ReadAuditLog,
     };
 
     /// <summary>
@@ -148,6 +150,7 @@ public static class Policies
         Permission.MeetingNotes => "add notes at the brief meeting",
         Permission.JoinMeetings => "join the brief meeting",
         Permission.ManagePeople => "see everyone's brief timeliness and commitments",
+        Permission.ReadAuditLog => "read the audit log through the API",
         _ => p.ToString(),
     };
 }

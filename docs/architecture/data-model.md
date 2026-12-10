@@ -1493,6 +1493,8 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 | `ExpiresAtUtc` | datetimeoffset | no | |
 | `RevokedAtUtc`, `LastUsedAtUtc` | datetimeoffset | yes | |
 | `Calls` | bigint | no | Incremented with `ExecuteUpdateAsync`, so not audited. |
+| `AllowedAddresses` | nvarchar(400) | yes | Space-separated IPs and CIDR ranges it may call from (roadmap 22.6); null for anywhere. |
+| `TeamIds` | nvarchar(1000) | yes | Space-separated team ids whose actions it may change (roadmap 22.6); null for every team's. |
 | stamps | | | **S** columns. |
 
 ### `StoredSecrets` (S, A)
