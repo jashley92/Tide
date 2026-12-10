@@ -1,3 +1,4 @@
+using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using System.Xml.Linq;
 using AwesomeAssertions;
@@ -50,6 +51,26 @@ public partial class PackageVersionTests
         Projects().Where(p => !File.Exists(Path.Combine(Path.GetDirectoryName(p)!, "packages.lock.json")))
             .Select(p => Path.GetRelativePath(Root, p))
             .Should().BeEmpty("each project's packages.lock.json is committed (dotnet restore writes it)");
+    }
+
+    [Fact]
+    public void EveryDirectPackage_InALockFile_IsPinnedHere_NotByTheSdkThatRanTheRestore()
+    {
+        // A package the SDK adds by itself is locked at the version that SDK bundles, so the lock file would follow
+        // whichever SDK restored it. Each must be pinned too (Directory.Build.targets).
+        var props = XDocument.Load(Path.Combine(Root, "Directory.Packages.props"));
+        var pinned = props.Descendants("PackageVersion").ToDictionary(v => (string)v.Attribute("Include")!, v => (string)v.Attribute("Version")!);
+        pinned["Microsoft.AspNetCore.App.Internal.Assets"] = props.Descendants("TideAspNetCoreAssetsVersion").Single().Value;
+        var unpinned = Projects()
+            .Select(p => Path.Combine(Path.GetDirectoryName(p)!, "packages.lock.json"))
+            .Where(File.Exists)
+            .SelectMany(f => JsonNode.Parse(File.ReadAllText(f))!["dependencies"]!.AsObject()
+                .SelectMany(tfm => tfm.Value!.AsObject())
+                .Where(d => (string?)d.Value!["type"] == "Direct")
+                .Select(d => (d.Key, Resolved: (string?)d.Value!["resolved"]))
+                .Where(d => !pinned.TryGetValue(d.Key, out var v) || v != d.Resolved)
+                .Select(d => $"{Path.GetRelativePath(Root, f)}: {d.Key} {d.Resolved}"));
+        unpinned.Should().BeEmpty("run dotnet restore after changing Directory.Packages.props, and commit the lock files");
     }
 
     [Theory]

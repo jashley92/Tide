@@ -517,13 +517,18 @@ A tag must rebuild the binaries CI tested, so nothing a build resolves depends o
   (`CI=true`) `Directory.Build.props` sets `RestoreLockedMode`, so the restores inside `build`, `publish` and
   `dotnet ef` are locked too. A lock file that doesn't match its project fails the restore (NU1004) rather than being
   rewritten, and the NuGet cache key is the lock files' hash.
+- **The SDK's own package is pinned too.** The SDK adds `Microsoft.AspNetCore.App.Internal.Assets` (the framework's
+  static assets, `blazor.web.js` among them) to `Tide.Web` at the ASP.NET Core version it bundles, which changes with
+  each SDK patch, so the lock file would follow whichever SDK ran the restore. `Directory.Build.targets` pins it to
+  `TideAspNetCoreAssetsVersion` in `Directory.Packages.props`; move it with the other ASP.NET Core packages.
 - **Dependabot** changes a version in `Directory.Packages.props` and the lock files it moves, in one pull request.
 
 To add or change a package: set its version in `Directory.Packages.props`, add a `<PackageReference Include="..." />`
 without a version to the project, run `dotnet restore`, and commit the changed `packages.lock.json` files with it.
 A restore that fails with NU1004 on CI means a lock file wasn't committed: run `dotnet restore` and commit what it
 changes. `PackageVersionTests` (`tests/Tide.UnitTests`) fails on a version in a project file, a version that isn't
-exact, a project without a lock file, or a workflow restore that isn't locked.
+exact, a project without a lock file, a lock file whose direct packages differ from `Directory.Packages.props`, or a
+workflow restore that isn't locked.
 
 ## The upgrade test
 

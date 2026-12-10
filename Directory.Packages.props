@@ -5,6 +5,9 @@
        Dependabot changes a version here and the lock files with it, in one pull request. -->
   <PropertyGroup>
     <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <!-- The package the SDK adds to Tide.Web by itself, pinned in Directory.Build.targets: move it with the other ASP.NET Core
+         packages below. -->
+    <TideAspNetCoreAssetsVersion>10.0.16</TideAspNetCoreAssetsVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageVersion Include="AngleSharp" Version="1.10.5" />
