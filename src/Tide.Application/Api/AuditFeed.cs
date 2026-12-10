@@ -32,21 +32,25 @@ public sealed class AuditFeedService(IAppDbContextFactory dbs, ICurrentUser user
     public const int DefaultLimit = 500;
     public const int MaxLimit = 1000;
 
-    public async Task<ApiAuditPage> PageAsync(DateTimeOffset since, string? cursor, int? limit, CancellationToken ct = default)
+    public async Task<ApiAuditPage> PageAsync(DateTimeOffset? since, string? cursor, int? limit, CancellationToken ct = default)
     {
         if (!user.Has(Permission.ReadAuditLog)) throw new ForbiddenException("Reading the audit log needs the audit:read scope.");
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         await using var db = await dbs.CreateAsync(ct);
+        DateTimeOffset from;
         int skip;
         if (cursor is null)
+        {
+            from = since ?? throw new ArgumentException("Give since as an ISO 8601 time, such as 2026-12-01T00:00:00Z, or the cursor the last page gave.");
             // "After since": the rows written in that very instant were the last page's, or are before the point asked for.
-            skip = await db.AuditLog.AsNoTracking().CountAsync(e => e.AtUtc == since, ct);
+            skip = await db.AuditLog.AsNoTracking().CountAsync(e => e.AtUtc == from, ct);
+        }
         else if (ParseCursor(cursor) is { } c)
-            (since, skip) = c;
+            (from, skip) = c;
         else
             throw new ArgumentException("That cursor isn't one this API gave.");
 
-        var rows = await db.AuditLog.AsNoTracking().Where(e => e.AtUtc >= since).OrderBy(e => e.AtUtc).ThenBy(e => e.Id)
+        var rows = await db.AuditLog.AsNoTracking().Where(e => e.AtUtc >= from).OrderBy(e => e.AtUtc).ThenBy(e => e.Id)
             .Skip(skip).Take(take + 1).ToListAsync(ct);
         var more = rows.Count > take;
         if (more) rows.RemoveAt(take);
@@ -54,7 +58,7 @@ public sealed class AuditFeedService(IAppDbContextFactory dbs, ICurrentUser user
         if (more)
         {
             var last = rows[^1].AtUtc;
-            var atLast = rows.Count(r => r.AtUtc == last) + (last == since ? skip : 0);
+            var atLast = rows.Count(r => r.AtUtc == last) + (last == from ? skip : 0);
             next = Cursor(last, atLast);
         }
         return new ApiAuditPage([.. rows.Select(Row)], next);

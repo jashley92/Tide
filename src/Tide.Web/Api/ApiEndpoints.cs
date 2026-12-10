@@ -92,9 +92,9 @@ public static class ApiEndpoints
         // ?cursor= from the last page carries on where it stopped.
         api.MapGet("/audit", async (string? since, string? cursor, int? limit, AuditFeedService s, CancellationToken ct) =>
             {
-                var from = default(DateTimeOffset);
-                if (cursor is null && !DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AssumeUniversal, out from))
-                    return Results.Problem(statusCode: 400, detail: "Give since as an ISO 8601 time, such as 2026-12-01T00:00:00Z, or the cursor the last page gave.");
+                // An unreadable since reaches the service as none, which refuses it after checking the caller.
+                DateTimeOffset? from = DateTimeOffset.TryParse(since, System.Globalization.CultureInfo.InvariantCulture,
+                    System.Globalization.DateTimeStyles.AssumeUniversal, out var t) ? t : null;
                 return Results.Ok(await s.PageAsync(from, cursor, limit, ct));
             })
             .Scope(ApiScopes.AuditRead);
