@@ -67,3 +67,7 @@ A signature proves who built a bundle, not what's in it. An adopting team's revi
   workflow run's identity), which says which commit and workflow built them. It complements the pinned key rather than
   replacing it: verifying it needs `gh` and github.com, which many servers lack, while the pinned-key check works
   offline.
+- **Authenticode on the deploy scripts serves execution policy, not this check.** When the owner configures a
+  code-signing certificate, the Release workflow also Authenticode-signs every deploy script, so servers on `AllSigned`
+  can run them. The decision above stands: the installed script trusts a bundle by its pinned release key alone, and a
+  release without a certificate ships its scripts unsigned.

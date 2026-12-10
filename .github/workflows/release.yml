@@ -27,8 +27,43 @@ jobs:
     permissions:
       contents: read
 
-  release:
+  # Authenticode-signs every deploy script (deploy/**/*.ps1) on Windows, where Set-AuthenticodeSignature is, for operators
+  # whose execution policy is AllSigned. Needs the CODE_SIGNING_CERTIFICATE secret (a base64 PFX), CODE_SIGNING_PASSWORD,
+  # and the CODE_SIGNING_TIMESTAMP_URL variable. Without the certificate it signs nothing, says so, and the release ships
+  # the scripts unsigned as before (tools/signing/Set-DeployScriptSignatures.ps1, docs/development/releasing.md).
+  sign-scripts:
     needs: gates
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticode-sign the deploy scripts
+        id: sign
+        shell: pwsh
+        env:
+          CODE_SIGNING_CERTIFICATE: ${{ secrets.CODE_SIGNING_CERTIFICATE }}
+          CODE_SIGNING_PASSWORD: ${{ secrets.CODE_SIGNING_PASSWORD }}
+          CODE_SIGNING_TIMESTAMP_URL: ${{ vars.CODE_SIGNING_TIMESTAMP_URL }}
+        run: >-
+          ./tools/signing/Set-DeployScriptSignatures.ps1 -CertificateBase64 $env:CODE_SIGNING_CERTIFICATE
+          -CertificatePassword $env:CODE_SIGNING_PASSWORD -TimestampServer $env:CODE_SIGNING_TIMESTAMP_URL
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: deploy-signed
+          path: deploy/**/*.ps1
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    needs: [gates, sign-scripts]
     runs-on: ubuntu-latest
     permissions:
       contents: write       # create the GitHub Release and upload assets
@@ -119,6 +154,13 @@ jobs:
       # in-process with the .NET 10 Hosting Bundle.
       - name: Publish web app
         run: dotnet publish src/Tide.Web -c Release -o publish/app --nologo -p:Version="${GITHUB_REF_NAME#v}" -p:TideReleaseBuild=true
+
+      # The signed scripts, over the checkout's, when sign-scripts had a certificate: the bundle below carries them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-scripts.outputs.signed == 'true'
+        with:
+          name: deploy-signed
+          path: deploy
 
       - name: Assemble release bundle
         run: |

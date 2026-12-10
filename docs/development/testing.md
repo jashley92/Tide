@@ -49,7 +49,8 @@ mocking library.
 | AI assist and article cleanup | `AssistTests.cs`, `ArticleCleanupTests.cs` |
 | Markdown safety and the toolbar's output; root-relative links under a sub-path and in email | `MarkdownToolbarOutputTests.cs`, `Audit/AdversarialTests.cs` (`MarkdownInjectionTests`), `RootRelativeLinkTests.cs` (the page side in `Tide.IntegrationTests/RootRelativeLinkPageTests.cs`) |
 | Hostile input: CSV injection, extraction timing on hostile text, hostile XML | `Audit/AdversarialTests.cs`, `Audit/SecurityAuditTests.cs`, `Audit/BackendAuditTests.cs` |
-| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing and the bundle checks | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing, the SBOM and the bundle checks; Authenticode signing of the scripts | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployScriptSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| Package versions and lock files; the security policy and the security docs against the code | `PackageVersionTests.cs`, `SecurityPolicyTests.cs`, `SecurityDocTests.cs` |
 | Source hygiene: every `--tide-*` token used is defined; no HTML entity in a Razor attribute | `StyleTokenTests.cs`, `RazorAttributeTests.cs` |
 
 ### What the integration tests cover
@@ -479,7 +480,9 @@ a `[GeneratedRegex]` method) is a suggestion by default; `.editorconfig` makes i
 ### `release.yml`
 
 Runs on a pushed `v*` tag. Its `gates` job runs `ci.yml` on the tagged commit (a tag can sit on a commit CI never ran,
-such as a docs-only one). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
+such as a docs-only one). Its `sign-scripts` job, on Windows, Authenticode-signs the deploy scripts when the
+`CODE_SIGNING_CERTIFICATE` secret is set, and does nothing else otherwise
+([releasing.md](releasing.md#authenticode-signed-deploy-scripts)). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
 quality gate passed for that commit on `main` (`tools/ci/check-sonar-quality-gate.sh`, because CI skips Sonar on
 tags), checks the migrations again, extracts the release notes from `docs/UPGRADE.md`
 (`tools/ci/extract-release-notes.sh`), builds and publishes with the tag's version, generates the DBA schema script

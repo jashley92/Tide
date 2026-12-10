@@ -51,6 +51,11 @@ build-provenance attestation, which shows the commit and workflow run that built
 gh attestation verify tide-<v>.zip -R jashley92/Tide
 ```
 
+**Execution policy.** When a release's scripts are Authenticode-signed, they run under `AllSigned`, and under
+`RemoteSigned` without unblocking the download; trust the publisher once by importing its certificate into
+`Cert:\LocalMachine\TrustedPublisher`. A release whose scripts aren't signed (`Get-AuthenticodeSignature` says
+`NotSigned`) needs the zip unblocked first ([UPGRADE.md](../docs/UPGRADE.md#upgrading-with-upgrade-tideps1)).
+
 **A server that can't reach github.com.** Download the zip, its `.sha256` and its `.sig` from the release page on a machine that can, and
 copy them into one folder on the server:
 

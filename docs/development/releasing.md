@@ -12,6 +12,7 @@ the owner, who tags releases. What a release contains and how it's built is in
 - [Setting up the key](#setting-up-the-key)
 - [Rotating the key](#rotating-the-key)
 - [A lost or leaked key](#a-lost-or-leaked-key)
+- [Authenticode-signed deploy scripts](#authenticode-signed-deploy-scripts)
 - [Shipping a security fix](#shipping-a-security-fix)
 
 ## How a release is signed
@@ -88,6 +89,40 @@ isn't one it trusts). It upgrades to the step 2 release first, then on.
 - **Leaked**: anyone with it can sign a bundle installs trust. Replace it as for a lost key, and remove the leaked key
   from `TideReleaseKeys.ps1` in the same pull request. Tell administrators to check bundles against the release page
   until they've upgraded.
+
+## Authenticode-signed deploy scripts
+
+The release key proves a bundle is TIDE's to the installed upgrade script. Windows' execution policy asks a different
+question of each script: is it Authenticode-signed by a publisher this machine trusts? A server on `AllSigned`, or on
+`RemoteSigned` running scripts from a downloaded zip, runs them only then. So the Release workflow can sign every
+`deploy/**/*.ps1` with a code-signing certificate, in its `sign-scripts` job on a Windows runner
+(`tools/signing/Set-DeployScriptSignatures.ps1`, SHA-256 and an RFC 3161 timestamp, each signature read back as
+`Valid`), and the bundle carries the signed copies. The `.psd1` answers template isn't signed: operators edit it, and
+it's read as data, never run.
+
+**It's off until a certificate is set up.** Without the `CODE_SIGNING_CERTIFICATE` secret the job signs nothing, says
+so in a notice, and the release ships the scripts unsigned as before; operators then unblock the zip
+([UPGRADE.md](../UPGRADE.md#upgrading-with-upgrade-tideps1)). No certificate is configured today. To turn it on, the
+owner:
+
+1. Gets a code-signing certificate (extended key usage Code Signing) from a certificate authority Windows trusts, in
+   the name operators should see as the publisher. A self-signed one would make every operator trust it by hand.
+2. Exports it with its private key as a PFX with a strong password, and sets the secrets from a workstation, so
+   neither is on screen or in shell history:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes('E:\tide-code-signing.pfx')) | gh secret set CODE_SIGNING_CERTIFICATE --repo jashley92/Tide
+   gh secret set CODE_SIGNING_PASSWORD --repo jashley92/Tide   # prompts for it
+   gh variable set CODE_SIGNING_TIMESTAMP_URL --repo jashley92/Tide --body <the authority's RFC 3161 address>
+   ```
+
+   Keep the PFX offline, as the release key's backup is kept. A certificate without the timestamp variable fails the
+   release rather than shipping signatures that stop verifying when the certificate expires.
+3. Says so in the next release's notes, so operators know they no longer need `Unblock-File`, and how to trust the
+   publisher ([UPGRADE.md](../UPGRADE.md#upgrading-with-upgrade-tideps1)).
+
+A renewed certificate is a new secret; scripts already shipped stay valid through their timestamp. A leaked one is
+revoked with the authority, and the secret replaced.
 
 ## Shipping a security fix
 

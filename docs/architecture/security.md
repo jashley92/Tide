@@ -714,6 +714,11 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
   build-provenance attestation (`actions/attest`) ties the zip and the SBOM to the commit and workflow run that built
   them: `gh attestation verify tide-<v>.zip -R jashley92/Tide`. Package versions are exact and locked
   ([testing.md](../development/testing.md#package-versions-and-lock-files)), so the SBOM lists what CI tested.
+- **Authenticode, for execution policy.** When the owner has set up a code-signing certificate, every deploy script
+  in the bundle is also Authenticode-signed (`tools/signing/Set-DeployScriptSignatures.ps1`), so a server on
+  `AllSigned` runs it. That answers Windows' policy, not the bundle check: the installed script still trusts only its
+  pinned release keys. No certificate is configured yet, so releases ship the scripts unsigned
+  ([releasing.md](../development/releasing.md#authenticode-signed-deploy-scripts)).
 - **The SHA-256 alone** proves a bundle matches what the release page says, not who made it: whoever could change a
   download could change its `.sha256` too. The signature is what ties the bundle to TIDE's key.
 - **Limits.** A first install can't be checked by the bundle it comes in: check it first with `Test-TideBundle.ps1`
