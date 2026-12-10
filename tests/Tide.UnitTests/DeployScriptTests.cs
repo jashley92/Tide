@@ -302,7 +302,10 @@ public partial class DeployScriptTests
         release.IndexOf("deploy/sql/tide-schema-sqlserver.sql", StringComparison.Ordinal)
             .Should().BeLessThan(release.IndexOf("zip -qr", StringComparison.Ordinal));
         release.Should().Contain("tide-${version}.zip.sha256");
-        release.Should().Contain("\"bundle/tide-${version}.zip.sig\" \"${args[@]}\"", "the signature is published with the bundle");
+        release.Should().Contain("\"bundle/tide-${version}.zip.sig\" \"bundle/tide-${version}.sbom.cdx.json\"", "the signature and the SBOM are published with the bundle")
+            .And.Contain("\"bundle/tide-${version}.sbom.cdx.json.sig\" \"${args[@]}\"", "and the SBOM's signature");
+        release.IndexOf("- name: SBOM", StringComparison.Ordinal).Should().BeLessThan(release.IndexOf("- name: Sign the bundle", StringComparison.Ordinal),
+            "the SBOM is signed with the bundle");
         release.Should().Contain("RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}").And.Contain("The RELEASE_SIGNING_KEY secret isn't set");
         release.IndexOf("- name: Sign the bundle", StringComparison.Ordinal).Should().BeLessThan(release.IndexOf("gh release create", StringComparison.Ordinal));
         var script = Read("deploy", "Upgrade-Tide.ps1");
