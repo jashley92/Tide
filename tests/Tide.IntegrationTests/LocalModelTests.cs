@@ -196,4 +196,68 @@ public sealed class LocalModelTests : IAsyncDisposable
         await using var ctx = db.Context();
         (await ctx.AiDrafts.Select(d => d.Provider).ToListAsync()).Should().BeEquivalentTo([AiOptions.Local, AiOptions.AzureOpenAI, AiOptions.AzureOpenAI]);
     }
+
+    // --- 17.4: the host's health line -------------------------------------------------------------------------------
+
+    private static readonly DateTimeOffset Noon = new(2026, 12, 10, 12, 0, 0, TimeSpan.Zero);
+
+    [Fact]
+    public async Task ACheck_ListsTheServersModels_AndDiagnosticsShowsItsLastAnswerAndModel()
+    {
+        var health = new AiHostHealth();
+        var o = Options();
+        using var local = new LocalModelAssistant(new StaticOptionsMonitor<AiOptions>(o), NullLogger<LocalModelAssistant>.Instance, health, new TestClock(Noon));
+
+        await local.ProbeAsync();
+
+        var sent = _server.Requests.Single();
+        (sent.Method, sent.Path, sent.Headers["Authorization"]).Should().Be(("GET", "/v1/models", "Bearer local-key"));
+        health.Current.Should().BeEquivalentTo(new AiHostHealth.State(Noon, ["qwen-test"], 0, null));
+        Tide.Web.Services.SystemDiagnostics.AiChecks(o, health.Current).Last().Should().Be(new Tide.Web.Services.HealthItem(
+            "Local model host", Tide.Web.Services.CheckLevel.Ok, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC; model qwen-test."));
+    }
+
+    [Fact]
+    public async Task ThreeFailedChecks_AndTheHostIsUnreachable_UntilItAnswersAgain()
+    {
+        var health = new AiHostHealth();
+        var o = Options();
+        using var local = new LocalModelAssistant(new StaticOptionsMonitor<AiOptions>(o), NullLogger<LocalModelAssistant>.Instance, health, new TestClock(Noon));
+        _server.Status = 503;
+
+        await local.ProbeAsync();
+        await local.ProbeAsync();
+        Tide.Web.Services.SystemDiagnostics.LocalHostCheck(o.Providers.Local, health.Current).Level.Should().Be(Tide.Web.Services.CheckLevel.Info, "two failures aren't enough");
+        await local.ProbeAsync();
+
+        var item = Tide.Web.Services.SystemDiagnostics.LocalHostCheck(o.Providers.Local, health.Current);
+        item.Level.Should().Be(Tide.Web.Services.CheckLevel.Problem);
+        item.Detail.Should().Be("Local (127.0.0.1) is unreachable: it answered HTTP 503 (3 checks in a row); it hasn't answered since TIDE started. "
+            + "Drafts fall back to Copy a prompt until it answers.");
+
+        _server.Status = 200;
+        await local.AnswerAsync(Request);
+        health.Current.Failures.Should().Be(0, "a draft it answered counts");
+    }
+
+    [Fact]
+    public void AModelTheServerDoesntList_IsFlagged()
+    {
+        var state = new AiHostHealth.State(Noon, ["llama3:8b"], 0, null);
+
+        Tide.Web.Services.SystemDiagnostics.LocalHostCheck(Options().Providers.Local, state).Should().Be(new Tide.Web.Services.HealthItem("Local model host",
+            Tide.Web.Services.CheckLevel.Attention, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC, but doesn't list the model qwen-test (it serves llama3:8b)."));
+    }
+
+    [Fact]
+    public async Task NoCheck_IsMade_WhileTheLocalModelIsntSetUp()
+    {
+        var health = new AiHostHealth();
+        using var local = new LocalModelAssistant(new StaticOptionsMonitor<AiOptions>(new AiOptions()), NullLogger<LocalModelAssistant>.Instance, health);
+
+        await local.ProbeAsync();
+
+        _server.Requests.Should().BeEmpty();
+        health.Current.LastAnswerUtc.Should().BeNull();
+    }
 }

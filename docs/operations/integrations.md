@@ -271,11 +271,48 @@ A draft is one request with a strict JSON schema (`response_format: json_schema`
 answer goes through the same checks as Azure's. Any server that speaks the OpenAI API and supports structured outputs
 will do: Ollama, vLLM, llama.cpp's `llama-server`, LM Studio.
 
+**Health.** `LocalModelProbe` checks the server every 5 minutes while it's set up (`GET {BaseUrl}/models`, the key
+only). **Administration › System › Diagnostics** shows a *Local model host* line: when it last answered (a draft or a
+check) and the model configured, *Attention* when the server doesn't list that model, and *Problem* ("unreachable")
+after three failed checks in a row. Drafts then fall back to *Copy a prompt*.
+
 **Failure behaviour.** Never thrown. A server that doesn't answer in `Ai:TimeoutSeconds` gives "The local model didn't
 answer; copy a prompt instead."; one that can't be reached says so too; a refused key (401, 403), an unknown model or
 address (404) and a refused request (400: the model may not support a strict schema) are named. Nothing is recorded as a
 draft unless an answer passed the checks. An address the rule refuses gives "Refused: {host} is a private address. List
 it in Ai:Providers:Local:InternalHosts if it's ours."
+
+### Running a local model host
+
+The model doesn't run on the TIDE server: a 7B to 14B model on its 4 shared CPUs would take minutes per draft and
+compete with IIS. Run it on a separate host (a GPU workstation or server, or a Linux VM beside TIDE).
+
+**Minimum spec.** For a 7B to 8B instruct model at 4-bit quantization: a GPU with 8 GB of VRAM (or 16 GB of system
+RAM and patience on CPU only), 4 cores, 16 GB RAM, and 20 GB of disk for the server and a couple of models. For a 14B
+model, 12 to 16 GB of VRAM and 32 GB RAM. Drafts send up to about 60,000 characters of source text, so pick a model
+with at least a 32k-token context and set the server's context to match (Ollama's default is smaller: raise
+`num_ctx`, or `OLLAMA_CONTEXT_LENGTH`). Whatever the hardware, the model must support structured outputs (a JSON
+schema), and the organization must approve it for the TLP it will be sent.
+
+**Supported servers.** Any that speaks the OpenAI Chat Completions API with `response_format: json_schema`:
+
+| Server | `BaseUrl` | Notes |
+|---|---|---|
+| Ollama | `http://<host>:11434/v1` | Easiest on Windows; `ollama pull <model>` first. Set `OLLAMA_HOST=0.0.0.0` to listen beyond loopback. |
+| vLLM | `http://<host>:8000/v1` | Linux and NVIDIA; fastest under load. `--api-key` to require a key. |
+| llama.cpp `llama-server` | `http://<host>:8080/v1` | One binary, CPU or GPU; `--api-key` to require a key. |
+| LM Studio | `http://<host>:1234/v1` | A desktop app; its server must be started and set to serve on the network. |
+
+**As a Windows service.** Ollama's Windows installer runs it as a per-user app, not a service. To keep it up with no
+one signed in, register `ollama.exe serve` as a service with a service wrapper the organization already approves (NSSM
+or WinSW, for example), running as a dedicated low-privilege account, with `OLLAMA_HOST` and `OLLAMA_MODELS` set in the
+service's environment and its recovery set to restart. `llama-server.exe` is wrapped the same way. Allow the port
+through the host's firewall from the TIDE server only.
+
+**Point TIDE at it.** Set `Ai:Provider` (`Local`, or keep `AzureOpenAI` as preferred), `Ai:Providers:Local:BaseUrl`,
+`Model`, and `InternalHosts` with the host's name; `OnOurNetwork` and `MaxTlp` say what it may be sent
+([configuration.md](configuration.md#ai-drafting)). Within 5 minutes Diagnostics shows the *Local model host* line;
+judge the model on a few real articles before the team relies on it.
 
 ## GitHub releases (update check)
 

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Tide.Application.Assist;
@@ -16,7 +17,8 @@ namespace Tide.Infrastructure.Assist;
 /// when there is one, goes as a bearer token. The connection goes through the outbound address rule
 /// (<see cref="AddressGuard"/>) with one exception, the configured host itself: loopback only when the base address names
 /// this machine, a private address only for a host in <c>InternalHosts</c>. No proxy and no redirects. Never throws for a
-/// failure the server caused.
+/// failure the server caused. Each answer, and each check of its model list (<see cref="ProbeAsync"/>), is noted in
+/// <see cref="AiHostHealth"/> for System diagnostics.
 /// </summary>
 public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
 {
@@ -26,17 +28,22 @@ public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
     private readonly HttpClient _client;
     private readonly IOptionsMonitor<AiOptions> _options;
     private readonly ILogger<LocalModelAssistant> _log;
+    private readonly AiHostHealth _health;
+    private readonly TimeProvider _time;
 
-    public LocalModelAssistant(IOptionsMonitor<AiOptions> options, ILogger<LocalModelAssistant> log)
-        : this(options, log, Handler(options))
+    public LocalModelAssistant(IOptionsMonitor<AiOptions> options, ILogger<LocalModelAssistant> log, AiHostHealth? health = null, TimeProvider? time = null)
+        : this(options, log, Handler(options), health, time)
     {
     }
 
     /// <summary>With another handler (tests answer for the server).</summary>
-    internal LocalModelAssistant(IOptionsMonitor<AiOptions> options, ILogger<LocalModelAssistant> log, HttpMessageHandler handler)
+    internal LocalModelAssistant(IOptionsMonitor<AiOptions> options, ILogger<LocalModelAssistant> log, HttpMessageHandler handler,
+        AiHostHealth? health = null, TimeProvider? time = null)
     {
         _options = options;
         _log = log;
+        _health = health ?? new AiHostHealth();
+        _time = time ?? TimeProvider.System;
         _client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
     }
 
@@ -95,12 +102,8 @@ public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
         };
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(o.TimeoutSeconds, 15, 300)));
-        using var message = new HttpRequestMessage(HttpMethod.Post, local.BaseUrl.Trim().TrimEnd('/') + "/chat/completions")
-        {
-            // With its length, not chunked: some of these servers don't read a chunked request.
-            Content = new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"),
-        };
-        if (!string.IsNullOrWhiteSpace(local.ApiKey)) message.Headers.Authorization = new("Bearer", local.ApiKey.Trim());
+        // With its length, not chunked: some of these servers don't read a chunked request.
+        using var message = Request(local, HttpMethod.Post, "/chat/completions", new StringContent(body.ToJsonString(), System.Text.Encoding.UTF8, "application/json"));
         try
         {
             using var response = await _client.SendAsync(message, timeout.Token);
@@ -116,6 +119,7 @@ public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
                 });
             }
             using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+            _health.Answered(_time.GetUtcNow());
             return Answer(doc.RootElement);
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -155,5 +159,74 @@ public sealed class LocalModelAssistant : IThreatIntelAssistant, IDisposable
     public Task<FoundArticle> FindArticleAsync(string url, string? title, CancellationToken ct = default) =>
         Task.FromResult(new FoundArticle(null, "the local model has no web search"));
 
+    private static HttpRequestMessage Request(LocalModelSettings local, HttpMethod method, string path, HttpContent? content = null)
+    {
+        var message = new HttpRequestMessage(method, local.BaseUrl.Trim().TrimEnd('/') + path) { Content = content };
+        if (!string.IsNullOrWhiteSpace(local.ApiKey)) message.Headers.Authorization = new("Bearer", local.ApiKey.Trim());
+        return message;
+    }
+
+    /// <summary>How long a check of the server may take.</summary>
+    public static readonly TimeSpan ProbeTimeout = TimeSpan.FromSeconds(10);
+
+    /// <summary>
+    /// Checks the server is up: <c>GET {BaseUrl}/models</c>, the models it serves noted in <see cref="AiHostHealth"/>, or why
+    /// it failed. Nothing is sent but the key. Does nothing while the local model isn't set up. Never throws but to cancel.
+    /// </summary>
+    public async Task ProbeAsync(CancellationToken ct = default)
+    {
+        var o = _options.CurrentValue;
+        if (!o.LocalConfigured) return;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(ProbeTimeout);
+        try
+        {
+            using var message = Request(o.Providers.Local, HttpMethod.Get, "/models");
+            using var response = await _client.SendAsync(message, timeout.Token);
+            if (!response.IsSuccessStatusCode)
+            {
+                _health.Failed($"it answered HTTP {(int)response.StatusCode}");
+                return;
+            }
+            using var doc = await JsonDocument.ParseAsync(await response.Content.ReadAsStreamAsync(timeout.Token), cancellationToken: timeout.Token);
+            _health.Answered(_time.GetUtcNow(), Models(doc.RootElement));
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested) { _health.Failed($"no answer in {ProbeTimeout.TotalSeconds:0} seconds"); }
+        catch (Exception ex) when (AddressGuard.Refused(ex) is { } refused) { _health.Failed($"{refused.Host} is {refused.Why}"); }
+        catch (HttpRequestException ex) { _health.Failed($"couldn't be reached ({ex.HttpRequestError})"); }
+        catch (JsonException) { _health.Failed("its model list couldn't be read"); }
+    }
+
+    // The ids in an OpenAI model list ({"data":[{"id":"…"}]}).
+    private static List<string> Models(JsonElement root) =>
+        root.TryGetProperty("data", out var data) && data.ValueKind == JsonValueKind.Array
+            ? [.. data.EnumerateArray().Select(m => m.TryGetProperty("id", out var id) ? id.GetString() : null).OfType<string>()]
+            : [];
+
     public void Dispose() => _client.Dispose();
+}
+
+/// <summary>
+/// Checks the local model's server every <see cref="Interval"/> while it's set up (<see cref="LocalModelAssistant.ProbeAsync"/>),
+/// so System diagnostics can say when it last answered and call it unreachable after three failed checks. Only a short
+/// GET of its model list; nothing else runs while it isn't set up.
+/// </summary>
+public sealed class LocalModelProbe(IEnumerable<IThreatIntelAssistant> providers, ILogger<LocalModelProbe> log) : BackgroundService
+{
+    public static readonly TimeSpan Interval = TimeSpan.FromMinutes(5);
+
+    protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+    {
+        if (providers.OfType<LocalModelAssistant>().FirstOrDefault() is not { } local) return;
+        try { await Task.Delay(TimeSpan.FromSeconds(30), stoppingToken); }   // after start-up
+        catch (OperationCanceledException) { return; }
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            try { await local.ProbeAsync(stoppingToken); }
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }
+            catch (Exception ex) { log.LogWarning(ex, "Checking the local model failed; it's checked again in {Minutes} minutes.", Interval.TotalMinutes); }
+            try { await Task.Delay(Interval, stoppingToken); }
+            catch (OperationCanceledException) { return; }
+        }
+    }
 }

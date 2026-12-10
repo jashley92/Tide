@@ -76,6 +76,7 @@ public static class DependencyInjection
         // The AI providers, as the interface only: SuggestionPipeline takes them all and picks one per request.
         services.AddSingleton<IThreatIntelAssistant, AzureOpenAiAssistant>();
         services.AddSingleton<IThreatIntelAssistant, LocalModelAssistant>();
+        services.AddHostedService<LocalModelProbe>();
         services.AddScoped<DatabaseInitializer>();
         return services;
     }

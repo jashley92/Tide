@@ -100,6 +100,7 @@ public static class DependencyInjection
         services.AddScoped<ArticleHandoffService>();
         services.AddScoped<Notices.NoticeService>();
         services.AddScoped<SuggestionPipeline>();
+        services.AddSingleton<AiHostHealth>();
         services.AddScoped<AssistService>();
         services.AddScoped<ProseAssistService>();
         services.AddScoped<HolidayService>();

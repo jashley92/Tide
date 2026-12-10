@@ -252,6 +252,8 @@ Notes for the next release, kept here until it's tagged.
   (`BaseUrl`, `Model`, an optional `ApiKey`, and `InternalHosts`). `Ai:Provider` now names the preferred provider
   (`AzureOpenAI` or `Local`); with it blank, nothing is sent, as before. Nothing to do unless you want one: see
   [integrations.md](operations/integrations.md#a-local-model-server).
+- **The local model's health (epic 17.4).** With a local model set up, Diagnostics shows a *Local model host* line,
+  checked every 5 minutes. The host guide is in [integrations.md](operations/integrations.md#running-a-local-model-host).
 - **A ceiling per provider (epic 17.2).** `Ai:Providers:Azure:MaxTlp` and `Ai:Providers:Local:MaxTlp` lower
   `Ai:MaxTlp` for one provider; they never raise it. **AMBER+STRICT now goes only to a provider on our network**, so an
   install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI now sends Azure AMBER at most: AMBER+STRICT drafts are refused

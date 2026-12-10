@@ -427,6 +427,18 @@ jobs. Run it there." on such a server.
 - **Where to look:** the editor's message; the log's "Azure OpenAI answered HTTP {Status}", "The local model answered
   HTTP {Status}" or "couldn't be reached".
 
+### The local model host is unreachable
+
+- **Symptom:** Diagnostics shows *Local model host* as a Problem, "unreachable: … (3 checks in a row)", and drafts say
+  "The local model didn't answer; copy a prompt instead." or "couldn't be reached".
+- **Cause:** the server isn't running (an app that stopped when its user signed out), it's still loading a model, its
+  firewall doesn't let the TIDE server in, it listens on loopback only (Ollama without `OLLAMA_HOST`), or the address
+  rule refuses it ("is a private address": the host isn't in `Ai:Providers:Local:InternalHosts`).
+- **Where to look:** the line's reason; from the TIDE server, `Invoke-RestMethod <BaseUrl>/models`; the server's own log.
+- **Fix:** run it as a service ([integrations.md](integrations.md#running-a-local-model-host)), open its port to the
+  TIDE server, list the host. The line turns Ok at the next check (5 minutes) or the next draft it answers. *Attention*,
+  "doesn't list the model": pull the model on the host, or correct `Ai:Providers:Local:Model`.
+
 ## Metrics drop folder: files aren't imported
 
 - **Cause:**
