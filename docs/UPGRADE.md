@@ -227,6 +227,44 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.18.2
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds one migration, `MetricNoteByPerson` (a column on
+`MetricValues` saying a person wrote the note, so a file read again keeps it). None of the earlier ones change. On a
+DbaApplies install, the DBA applies it first.
+
+No new settings, and no new outbound hosts.
+
+**Changes**
+- **Raising an edition's ceiling asks again** about the outside addresses on its list, naming them and the new
+  marking, before it's saved ([configuration](operations/configuration.md#distribution)).
+- **The `action.overdue` webhook** also posts for an action reopened or moved past its due date, not only one whose due
+  date just passed. **`brief.sent`** posts once for a send the relay took a few seconds over.
+- **Diagnostics says when a job's mail or posts were refused.** A reminder scan whose emails the relay refused, and a
+  webhook whose receiver refuses its posts, show as failing, not as sent. A removed file whose bytes can't be deleted
+  isn't marked purged; the next day's run tries it again. The *setspn* fix names the computer account in the server's
+  domain, not `IIS APPPOOL`.
+- **A weekly digest missed on its day** (TIDE down or standing by) goes at the next poll that week.
+- **CVE enrichment:** a failed run or a refresh by hand no longer delays the next scheduled run (`Cve:LastRun`), and a
+  KEV item counts as KEV-listed at once.
+
+**Fixes**
+- **Access.** A Visitor seated in a meeting can't read the open action through the API, or read anything through a
+  seat they present from. A presenter whose access is cut mid-meeting stops presenting. A reviewer an article is
+  handed to can't approve it while writing it. The send log shows a send's recipients only to analysts.
+- **Saving over a colleague's change.** Saving Access's lists and ceilings, SLA targets, a card rule, a hunt query or a
+  template's CC no longer puts back or erases a colleague's newer change; a hunt query changed since you opened it is
+  refused. Raising the same meeting note or Coverage gap from two places at once makes one action.
+- **Screens that showed an older read.** Pages and filters changed quickly (Actions, Reports, the article editor and
+  others) show the one chosen last, not a slower earlier one.
+- **Data.** Raising *Feed items kept* no longer brings pruned items back into Triage. Restoring a deleted action brings
+  its purged files back as removed. An edit saved while search rebuilds is no longer missing from search. Two sources
+  listing the same new link no longer fail a poll.
+- **The meeting and the brief.** Skipping the open actions stays skipped once the meeting starts; ending from the
+  company-wide edition offers to carry the team-only articles not discussed; sending the other edition while a
+  colleague's send is out goes without asking again; an action due on a weekend or holiday groups as *This week*.
+- **Audit log search** ignores case for accented and non-Latin letters too.
+
 ### v1.18.1
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds one migration, `CveSsvcExploitation` (two nullable
