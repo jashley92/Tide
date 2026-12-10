@@ -217,7 +217,7 @@ public class AssistServiceTests : IDisposable
         fetched.Text.Should().Contain("TLP:RED");
 
         await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftAsync(article, await Form(article), fetched.Text, fetched.Origin))
-            .Should().ThrowAsync<InvalidOperationException>().WithMessage("This text is marked TLP:RED ('…TLP:RED…', line 1), above the AMBER+STRICT ceiling, so nothing is sent.");
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("This text is marked TLP:RED ('…TLP:RED…', line 1), and TLP:RED is never sent to a model.");
         _db.Ai.Asked.Should().BeEmpty();
     }
 
@@ -243,9 +243,31 @@ public class AssistServiceTests : IDisposable
 
         var status = await assist.StatusAsync(article, TlpLevel.Red);
         status.MaxTlp.Should().Be(TlpLevel.AmberStrict);
-        status.Blocked.Should().Be("This article is TLP:RED and the AI limit is TLP:AMBER+STRICT, so nothing is sent.");
-        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
-        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*nothing is sent*");
+        status.Blocked.Should().Be("This article is TLP:RED, and TLP:RED is never sent to a model.", "no limit would let it go, so none is suggested");
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AMarkingInTheFeedSummary_OrTheTitle_CountsToo()
+    {
+        var (article, _) = await Promoted();
+        var titled = await Form(article);
+        titled.Title = "TLP:AMBER+STRICT Ivanti flaws chained";
+        await FluentActions.Invoking(async () => await _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber }).PromptAsync(article, titled, "Unmarked text.", null))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER+STRICT ('…TLP:AMBER+STRICT…', line 1 of the title), above the AMBER ceiling, so nothing is sent.");
+
+        await using (var ctx = _db.Context())
+        {
+            var item = await ctx.FeedItems.SingleAsync(i => i.ArticleId == article);
+            item.Excerpt = "Partner bulletin.\n[TLP-AMBER] Two Ivanti flaws are being chained.";
+            await ctx.SaveChangesAsync();
+        }
+        await FluentActions.Invoking(async () => await _db.Assist().PromptAsync(article, await Form(article), "Unmarked text.", null))
+            .Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER ('…TLP-AMBER…', line 2 of the feed summary), above the GREEN ceiling, so nothing is sent.");
         _db.Ai.Asked.Should().BeEmpty();
     }
 

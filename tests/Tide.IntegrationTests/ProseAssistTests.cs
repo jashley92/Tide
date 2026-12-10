@@ -75,6 +75,24 @@ public class ProseAssistTests : IDisposable
     }
 
     [Fact]
+    public async Task ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling()
+    {
+        var brief = await Brief(new DateOnly(2026, 9, 9), BriefStatus.Draft,
+            Article("Ivanti flaws chained", "Attackers chained 2 flaws.", TlpLevel.AmberStrict),
+            Article("Named-recipient brief", "Only for the named readers.", TlpLevel.Red));
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Red);
+        _db.Ai.Json = """{"line": "Ivanti."}""";
+
+        var draft = await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftTitleLineAsync(brief);
+
+        _db.Ai.Asked.Single().Input.Should().Contain("Ivanti flaws chained").And.NotContain("Named-recipient").And.NotContain("named readers");
+        draft.InputTlp.Should().Be(TlpLevel.AmberStrict);
+        draft.BasedOn.Should().EndWith("(at or under TLP:AMBER+STRICT)");
+        (await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).TitleLinePromptAsync(brief)).Should().NotContain("Named-recipient");
+    }
+
+    [Fact]
     public async Task WithNoProvider_APromptIsCopied_AndThePastedAnswerIsCheckedTheSameWay()
     {
         var brief = await ThreeArticleBrief();

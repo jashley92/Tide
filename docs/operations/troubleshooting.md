@@ -404,10 +404,12 @@ jobs. Run it there." on such a server.
   - "This article is TLP:AMBER and the AI limit is TLP:GREEN, so nothing is sent." The input's TLP (the article's,
     or its feed's if higher) is above `Ai:MaxTlp`. By design (ADR
     [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). Draft by hand, or raise `Ai:MaxTlp` only with your
-    data owner's approval. A TLP:RED article is never sent, whatever the limit.
+    data owner's approval.
+  - "This article is TLP:RED, and TLP:RED is never sent to a model." No setting changes this; draft by hand.
   - "This text is marked TLP:AMBER ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." The pasted
-    or fetched text carries a TLP marking above `Ai:MaxTlp`: the quote and line show what was read. By design; draft
-    by hand. A sentence that only mentions TLP isn't a marking, but "TLP AMBER" written that way is.
+    or fetched text (or the title, or the feed summary) carries a TLP marking above `Ai:MaxTlp`: the quote and line show
+    what was read. By design; draft by hand. A sentence that only mentions TLP isn't a marking, but "TLP AMBER" or
+    "[TLP-AMBER]" written that way is. Text marked TLP:RED says "and TLP:RED is never sent to a model" instead.
   - Diagnostics says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." RED is never sent to a model; set
     `Ai:MaxTlp` to `AmberStrict` or lower to clear it.
   - "No AI provider is set up." `Ai:Provider`, an `https` `Ai:Endpoint`, `Ai:Deployment` and `Ai__ApiKey` are all
