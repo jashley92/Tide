@@ -20,6 +20,7 @@ Before changing a rule, read [reference/business-rules.md](../reference/business
 - [Add a webhook event](#add-a-webhook-event)
 - [Add a hunt query dialect](#add-a-hunt-query-dialect)
 - [Add an indicator kind](#add-an-indicator-kind)
+- [Add an AI feature](#add-an-ai-feature)
 - [Make a page live (a ChangeFeed topic)](#make-a-page-live)
 - [Add a user preference](#add-a-user-preference)
 - [Add an ADR](#add-an-adr)
@@ -409,6 +410,31 @@ Hunt queries are generated text from templates; TIDE never signs in to a SIEM
    or rename one.
 7. **Tests:** `IndicatorTests` (detection, refang, defang), the golden files (add a fixture row in
    `HuntQueryTests.Fixture` and regenerate), `ExportTests`.
+
+## Add an AI feature
+
+Example: a report section's assessment and the brief's title slide line (`ProseAssistService`). Every AI feature goes
+through `SuggestionPipeline` ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)); never inject
+`IThreatIntelAssistant`.
+
+1. **Its kind.** Append an `AiDraftKind` with an explicit number (`src/Tide.Domain/Enums/AppEnums.cs`). Name the record
+   it's for in `AiDraft.Subject` (or `ArticleId` for an article's), and update
+   [data-model.md](../architecture/data-model.md)'s enum.
+2. **The prompt.** A versioned prompt and strict JSON schema as an `AssistRequest`, as `DraftPrompt` and `ProsePrompt`
+   build theirs. Bump the version whenever the instructions or schema change: drafts record it.
+3. **The check.** A deterministic check of the answer that uses no model (`DraftChecks`, `ReportDraftChecks`): what's
+   kept, what's flagged for the person, and how many suggestions are offered (`Checked<T>`).
+4. **The service.** In the feature's service: check who may ask first (whoever may write the text, never wider), cut
+   the material to the TLP cap (`AiOptions.MaxTlp`, lowered by any ceiling of the feature's own) and build a
+   `SuggestionSpec<T>` with its `InputTlp` (the highest TLP read), the texts to read for markings (`Material`), any
+   `Cap`, and `BasedOn`. Then call the pipeline's `AskAsync`, `Prompt` and `PastedAsync`: they give it the RED stop, the
+   ceiling and markings check, the provider call, *Copy a prompt*, a pasted answer and the `AiDraft` record. Count the
+   person's decision on the draft (`Accepted`, `Rejected`) in the feature's service, behind the same check.
+5. **Nothing saved by the draft.** The page shows the suggestion; the person edits and saves it as before.
+6. **Tests:** the feature's integration tests with `FakeAssistant` (`TestDb.Ai`): above the cap nothing is sent,
+   copied or recorded; a pasted answer is checked the same way; and the permission check.
+   `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if the feature calls the provider itself.
+   Add the rule to [business-rules.md](../reference/business-rules.md) and amend ADR 0004's list of uses.
 
 ## Make a page live
 
