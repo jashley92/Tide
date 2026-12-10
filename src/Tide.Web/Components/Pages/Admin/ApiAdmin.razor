@@ -4,6 +4,7 @@
 @using Tide.Application.Api
 @inject ApiTokenService Tokens
 @inject WebhookService Webhooks
+@inject Tide.Application.Actions.TeamService Teams
 @inject OrgClock Clock
 @inject TimeProvider Time
 @inject ToastService Toasts
@@ -47,18 +48,18 @@
     {
         <TableScroll LabelledBy="api-callers">
             <table class="table table-sm align-middle">
-                <thead><tr><th scope="col">Caller</th><th scope="col">Scopes</th><th scope="col">Reads up to</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Revoke</span></th></tr></thead>
+                <thead><tr><th scope="col">Caller</th><th scope="col">Scopes</th><th scope="col">Reads up to</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Renew or revoke</span></th></tr></thead>
                 <tbody>
                     @foreach (var t in _tokens)
                     {
                         var active = t.Active(Time.GetUtcNow());
                         <tr class="@(active ? "" : "tide-muted")">
-                            <td><strong>@t.Name</strong> <span class="tide-data small">····@t.Hint</span></td>
+                            <td><strong>@t.Name</strong> <span class="tide-data small">····@t.Hint</span>@if (t.Addresses.Count > 0) { <div class="small text-body-secondary">from @string.Join(", ", t.Addresses)</div> }@if (t.Teams.Count > 0) { <div class="small text-body-secondary">actions of @string.Join(", ", t.Teams.Select(TeamName))</div> }</td>
                             <td class="small">@string.Join(" ", t.Scopes)</td>
                             <td><TlpBadge Level="t.MaxTlp" /></td>
-                            <td class="small">@(t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= Time.GetUtcNow() ? "expired" : Ui.When(Clock, t.ExpiresAtUtc))</td>
-                            <td class="small">@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "never")</td>
-                            <td class="text-end">@if (active) { <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Revoke(t)">Revoke</button> }</td>
+                            <td class="small">@(t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= Time.GetUtcNow() ? "expired" : Ui.When(Clock, t.ExpiresAtUtc))@if (t.ExpiryStage(Time.GetUtcNow()) is not null) { <span class="badge text-bg-warning ms-1">expires soon</span> }</td>
+                            <td class="small">@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "never")@if (t.Unused(Time.GetUtcNow())) { <span class="badge text-bg-secondary ms-1">unused</span> }</td>
+                            <td class="text-end text-nowrap">@if (active) { <button type="button" class="btn btn-sm btn-outline-secondary me-1" @onclick="() => Renew(t)">Renew</button><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Revoke(t)">Revoke</button> }</td>
                         </tr>
                     }
                 </tbody>
@@ -92,6 +93,28 @@
             </div>
         }
     </fieldset>
+    <div class="row g-2 mt-1">
+        <div class="col-md-6">
+            <label class="tide-field-label" for="tok-addresses">Only from (optional)</label>
+            <input id="tok-addresses" class="form-control form-control-sm tide-data" maxlength="@Tide.Domain.Entities.ApiToken.MaxAddresses" placeholder="10.20.0.0/16 192.0.2.7" @bind="_addresses" />
+            <div class="form-text">IP addresses or CIDR ranges it may call from. A call from anywhere else is refused, and is a security event. Empty: anywhere.</div>
+        </div>
+        @if (_teams.Count > 0)
+        {
+            <fieldset class="col-md-6">
+                <legend class="tide-field-label">Only these teams' actions (optional, for <code>actions:write</code>)</legend>
+                @foreach (var team in _teams)
+                {
+                    <div class="form-check form-check-inline">
+                        <input class="form-check-input" type="checkbox" id="@($"tok-team-{team.Id:N}")" checked="@_tokenTeams.Contains(team.Id)"
+                               @onchange="e => { if (e.Value is true) _tokenTeams.Add(team.Id); else _tokenTeams.Remove(team.Id); }" />
+                        <label class="form-check-label small" for="@($"tok-team-{team.Id:N}")">@team.Name</label>
+                    </div>
+                }
+                <div class="form-text">None ticked: every team's.</div>
+            </fieldset>
+        }
+    </div>
     <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="Issue"><span class="bi bi-plus-lg" aria-hidden="true"></span> Issue the token</button>
 </section>
 
@@ -188,8 +211,15 @@
 
     protected override Task OnInitializedAsync() => Load();
 
+    private string? _addresses;
+    private IReadOnlyList<Tide.Domain.Entities.Team> _teams = [];
+    private readonly HashSet<Guid> _tokenTeams = [];
+
+    private string TeamName(Guid id) => _teams.FirstOrDefault(t => t.Id == id)?.Name ?? "a removed team";
+
     private async Task Load()
     {
+        _teams = await Teams.ListAsync();
         _tokens = await Tokens.ListAsync();
         _hooks = await Webhooks.ListAsync();
     }
@@ -208,14 +238,33 @@
         var name = (_name ?? "").Trim();
         try
         {
-            var issued = await Tokens.IssueAsync(name, _scopes, _tlp, _days);
+            var issued = await Tokens.IssueAsync(name, _scopes, _tlp, _days, addresses: _addresses, teams: _tokenTeams);
             _issued = new Shown(name, issued.Token);
-            (_name, _days) = (null, 90);
+            (_name, _days, _addresses) = (null, 90, null);
             _scopes.Clear();
+            _tokenTeams.Clear();
             await Load();
         }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+    }
+
+    // Roadmap 22.2: the same name, scopes and ceiling, for as long as the old one; shown once. The old one keeps working.
+    internal async Task Renew(ApiTokenRow t)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var issued = await Tokens.RenewAsync(t.Id);
+            _issued = new Shown(t.Name, issued.Token);
+            var dropped = issued.DroppedTeams switch { 0 => "", 1 => " One of its teams has been removed, so the new token isn't held to it.", var n => $" {n} of its teams have been removed, so the new token isn't held to them." };
+            Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.{dropped}");
+        }
+        catch (KeyNotFoundException) { Toasts.Show($"The token for {t.Name} no longer exists."); }
+        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+        await Load();
     }
 
     internal async Task Revoke(ApiTokenRow t)

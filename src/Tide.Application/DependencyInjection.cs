@@ -46,6 +46,8 @@ public static class DependencyInjection
         services.Configure<Api.WebhookOptions>(config.GetSection("Webhooks"));
         services.Configure<EmailBoundaryOptions>(config.GetSection("Email"));
         services.AddSingleton<JobMonitor>();
+        // Security events for a SOC (roadmap 22.3): the log, and the Windows event log where the host adds its sink.
+        services.AddSingleton<Security.SecurityEventLog>();
         services.AddSingleton<PerformanceMonitor>();
         services.Configure<DiagnosticsOptions>(config.GetSection("Diagnostics"));
         services.Configure<Tide.Application.History.AuditOptions>(config.GetSection("Audit"));
@@ -111,6 +113,7 @@ public static class DependencyInjection
         services.AddScoped<Api.ApiTokenService>();
         services.AddScoped<Api.WebhookService>();
         services.AddScoped<Api.ApiService>();
+        services.AddScoped<Api.AuditFeedService>();
         services.AddScoped<Adversaries.AdversaryService>();
         services.AddScoped<Detections.DetectionService>();
         services.AddScoped<Reviews.ReviewService>();

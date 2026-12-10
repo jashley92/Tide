@@ -770,9 +770,9 @@ public static class DemoSeeder
         private async Task TokensAsync(CancellationToken ct)
         {
             var tokens = sp.GetRequiredService<ApiTokenService>();
-            await tokens.IssueAsync("SOAR playbooks", [ApiScopes.ActionsRead, ApiScopes.ActionsWrite, ApiScopes.BriefsRead], TlpLevel.Amber, 180, ct);
-            await tokens.IssueAsync("Metrics importer", [ApiScopes.MetricsWrite], TlpLevel.Clear, 90, ct);
-            await tokens.IssueAsync("Detection pipeline", [ApiScopes.DetectionsWrite, ApiScopes.StackRead], TlpLevel.Green, 300, ct);
+            await tokens.IssueAsync("SOAR playbooks", [ApiScopes.ActionsRead, ApiScopes.ActionsWrite, ApiScopes.BriefsRead], TlpLevel.Amber, 180, ct: ct);
+            await tokens.IssueAsync("Metrics importer", [ApiScopes.MetricsWrite], TlpLevel.Clear, 90, ct: ct);
+            await tokens.IssueAsync("Detection pipeline", [ApiScopes.DetectionsWrite, ApiScopes.StackRead], TlpLevel.Green, 300, ct: ct);
         }
 
         // A season of AI drafts for AI quality (Administration): article drafts by the provider on two prompt versions and
