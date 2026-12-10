@@ -168,6 +168,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             ArticleAssessment.Threat => q.Where(a => a.Classification == Classification.Threat),
             ArticleAssessment.Informational => q.Where(a => a.Classification == Classification.Informational),
             ArticleAssessment.P1P2 => q.Where(a => a.Priority == Priority.P1 || a.Priority == Priority.P2),
+            ArticleAssessment.Flashed => q.Where(a => db.BriefSends.Any(s => s.FlashArticleId == a.Id && !s.IsTest && s.Status == SendStatus.Sent)),
             _ => q,
         };
         // The filter's keys are lower-case; a key an older bundle import stored with capitals still matches (SQLite compares

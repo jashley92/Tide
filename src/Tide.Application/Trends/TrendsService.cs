@@ -171,6 +171,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
                 "threat" => new ArticleFilter { Assessment = ArticleAssessment.Threat },
                 "p1-p2" => new ArticleFilter { Assessment = ArticleAssessment.P1P2 },
                 "informational" => new ArticleFilter { Assessment = ArticleAssessment.Informational },
+                "flashed" => new ArticleFilter { Assessment = ArticleAssessment.Flashed },
                 _ => null,
             },
             ("tag", 2) => new ArticleFilter { Tag = parts[1] },
@@ -237,12 +238,18 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
             return split.Select(p => (IReadOnlyList<Guid>)p.OrderBy(id => countedOn[id]).ToList()).ToList();
         }
 
+        // Articles sent as a flash (ADR 0032), in the period they count in (the flash's, as it's almost always their first
+        // send), so how often the team warned out of cycle shows with its own label. The list's "Sent as a flash" matches.
+        var flashed = await articleQuery.Where(a => db.BriefSends.Any(s => s.FlashArticleId == a.Id && !s.IsTest && s.Status == SendStatus.Sent))
+            .Select(a => a.Id).ToListAsync(ct);
+
         var articleRows = new List<TrendRow>
         {
             new("articles:all", "Articles", "Articles", Split(counted), IsRollup: true),
             new("articles:threat", "Threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Threat).Select(a => a.Id))),
             new("articles:p1-p2", "P1 and P2 threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Priority is Priority.P1 or Priority.P2).Select(a => a.Id))),
             new("articles:informational", "Informational", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Informational).Select(a => a.Id))),
+            new("articles:flashed", "Sent as a flash", "Articles", Split(flashed.Where(countedOn.ContainsKey))),
         };
 
         // Tags under their category, the category line first. Retired ones only when something counted carries them.
