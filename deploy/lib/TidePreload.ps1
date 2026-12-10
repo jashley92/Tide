@@ -71,7 +71,7 @@ function Get-TideAppcmdAppName([string] $IisPath) {
 function Get-TidePreload {
     # The application's preloadEnabled ('true' or 'false'), or $null when appcmd can't say.
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)] [string] $IisPath, [string] $Appcmd = (Join-Path $env:WINDIR 'System32\inetsrv\appcmd.exe'))
+    param([Parameter(Mandatory = $true)] [string] $IisPath, [string] $Appcmd = "$env:WINDIR\System32\inetsrv\appcmd.exe")
     if (-not (Test-Path $Appcmd)) { return $null }
     $ErrorActionPreference = 'Continue'
     $out = & $Appcmd list app (Get-TideAppcmdAppName $IisPath) /text:preloadEnabled 2>&1
@@ -82,7 +82,7 @@ function Get-TidePreload {
 function Set-TidePreload {
     # Sets the application's preloadEnabled to true. Returns ExitCode (0 when it worked) and Output.
     [CmdletBinding()]
-    param([Parameter(Mandatory = $true)] [string] $IisPath, [string] $Appcmd = (Join-Path $env:WINDIR 'System32\inetsrv\appcmd.exe'))
+    param([Parameter(Mandatory = $true)] [string] $IisPath, [string] $Appcmd = "$env:WINDIR\System32\inetsrv\appcmd.exe")
     if (-not (Test-Path $Appcmd)) { throw "appcmd.exe not found at $Appcmd - is the IIS 'Web-Server' role installed?" }
     $ErrorActionPreference = 'Continue'
     $out = & $Appcmd set app (Get-TideAppcmdAppName $IisPath) /preloadEnabled:true 2>&1
@@ -115,7 +115,7 @@ function Set-TideAlwaysStarted {
     param(
         [Parameter(Mandatory = $true)] [string] $IisPath,
         [Parameter(Mandatory = $true)] [string] $AppPoolName,
-        [string] $Appcmd = (Join-Path $env:WINDIR 'System32\inetsrv\appcmd.exe')
+        [string] $Appcmd = "$env:WINDIR\System32\inetsrv\appcmd.exe"
     )
     $changed = @()
     $feature = Get-TideAppInitFeature

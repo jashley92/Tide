@@ -91,7 +91,7 @@ public static class ExportEndpoints
     // An export at GREEN or below isn't: the access log has it.
     private static void RecordSecurityEvent(HttpContext http, string route, string key, TlpLevel? ceiling, long? bytes)
     {
-        var kind = ceiling > TlpLevel.Green ? SecurityEventKind.ExportAboveGreen
+        var kind = ceiling.Above(TlpLevel.Green) ? SecurityEventKind.ExportAboveGreen
             : route.Contains("files/", StringComparison.OrdinalIgnoreCase) ? SecurityEventKind.FileDownloaded : (SecurityEventKind?)null;
         if (kind is not { } k) return;
         http.RequestServices.GetRequiredService<SecurityEventLog>().Record(k, http.User.Identity?.Name ?? "anonymous", string.Create(CultureInfo.InvariantCulture,
