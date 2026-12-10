@@ -118,15 +118,7 @@ public partial class DeployScriptTests
         // IIS answers 401 before the app runs on a path that isn't carved out of Windows authentication, so an endpoint the
         // app maps anonymous only works if the installer opens its path, and on a site upgraded from before it was added
         // only if the upgrade opens it too.
-        var program = Read("src", "Tide.Web", "Program.cs");
-        var maps = MappedRoute().Matches(program).ToList();
-        var anonymous = maps
-            .Select((m, i) => (Path: m.Groups["path"].Value, Body: program[m.Index..(i + 1 < maps.Count ? maps[i + 1].Index : program.Length)]))
-            .Where(x => x.Body.Contains(".AllowAnonymous()", StringComparison.Ordinal))
-            .Select(x => x.Path)
-            // Under /demo/: mapped only in Development with Demo:Seed (the screenshot tool's), never on an installed site.
-            .Where(p => !p.StartsWith("/demo/", StringComparison.Ordinal))
-            .ToList();
+        var anonymous = AnonymousRoutes();
         anonymous.Should().Contain(["/health", "/health/live"]);
 
         var lib = Read("deploy", "lib", "TideIis.ps1");
@@ -310,11 +302,28 @@ public partial class DeployScriptTests
         release.IndexOf("deploy/sql/tide-schema-sqlserver.sql", StringComparison.Ordinal)
             .Should().BeLessThan(release.IndexOf("zip -qr", StringComparison.Ordinal));
         release.Should().Contain("tide-${version}.zip.sha256");
-        release.Should().Contain("\"bundle/tide-${version}.zip.sig\" \"${args[@]}\"", "the signature is published with the bundle");
+        release.Should().Contain("\"bundle/tide-${version}.zip.sig\" \"bundle/tide-${version}.sbom.cdx.json\"", "the signature and the SBOM are published with the bundle")
+            .And.Contain("\"bundle/tide-${version}.sbom.cdx.json.sig\" \"${args[@]}\"", "and the SBOM's signature");
+        release.IndexOf("- name: SBOM", StringComparison.Ordinal).Should().BeLessThan(release.IndexOf("- name: Sign the bundle", StringComparison.Ordinal),
+            "the SBOM is signed with the bundle");
         release.Should().Contain("RELEASE_SIGNING_KEY: ${{ secrets.RELEASE_SIGNING_KEY }}").And.Contain("The RELEASE_SIGNING_KEY secret isn't set");
         release.IndexOf("- name: Sign the bundle", StringComparison.Ordinal).Should().BeLessThan(release.IndexOf("gh release create", StringComparison.Ordinal));
         var script = Read("deploy", "Upgrade-Tide.ps1");
         script.Should().Contain("-Filter 'migrations-sqlserver.txt'").And.Contain("tide-$Version.zip").And.Contain(@"src\Tide.Migrations.SqlServer\Migrations");
+    }
+
+    [Fact]
+    public void No_signing_secret_reaches_a_tag_before_the_tag_is_checked_to_be_on_main()
+    {
+        // The version job checks the tag's form and that its commit is on main; every job that holds a signing secret
+        // needs it, so a tag on an unreviewed commit never gets its scripts signed or its signing script the certificate.
+        var release = Read(".github", "workflows", "release.yml").ReplaceLineEndings("\n");
+        var version = release[release.IndexOf("\n  version:\n", StringComparison.Ordinal)..release.IndexOf("\n  sign-scripts:\n", StringComparison.Ordinal)];
+        version.Should().Contain("git merge-base --is-ancestor \"$GITHUB_SHA\" origin/main").And.Contain("fetch-depth: 0")
+            .And.NotContain("secrets.", "the check itself holds no secret");
+        release.Should().Contain("  sign-scripts:\n    needs: [version, gates]\n", "the Authenticode certificate is used only on a tag on main")
+            .And.Contain("  release:\n    needs: [version, gates, sign-scripts]\n", "and the release key");
+        release.Should().Contain("CODE_SIGNING_CERTIFICATE: ${{ secrets.CODE_SIGNING_CERTIFICATE }}");
     }
 
     [GeneratedRegex(@"function\s+Get-TideServerSettingPaths\s*\{\s*return\s+@\(([^)]*)\)", RegexOptions.None, 1000)]
@@ -338,6 +347,20 @@ public partial class DeployScriptTests
             SettingsCatalog.InApp.Where(s => s.Key == path || s.Key.StartsWith(path + ":", StringComparison.OrdinalIgnoreCase))
                 .Should().BeEmpty("{0} is set on the server only", path);
         }
+    }
+
+    /// <summary>The routes <c>Program.cs</c> maps with <c>.AllowAnonymous()</c> on an installed site.</summary>
+    internal static IReadOnlyList<string> AnonymousRoutes()
+    {
+        var program = Read("src", "Tide.Web", "Program.cs");
+        var maps = MappedRoute().Matches(program).ToList();
+        return maps
+            .Select((m, i) => (Path: m.Groups["path"].Value, Body: program[m.Index..(i + 1 < maps.Count ? maps[i + 1].Index : program.Length)]))
+            .Where(x => x.Body.Contains(".AllowAnonymous()", StringComparison.Ordinal))
+            .Select(x => x.Path)
+            // Under /demo/: mapped only in Development with Demo:Seed (the screenshot tool's), never on an installed site.
+            .Where(p => !p.StartsWith("/demo/", StringComparison.Ordinal))
+            .ToList();
     }
 
     [GeneratedRegex(@"app\.Map(Get|Post|HealthChecks)\(\s*""(?<path>/[^""]*)""", RegexOptions.None, 1000)]

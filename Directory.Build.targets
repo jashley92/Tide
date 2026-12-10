@@ -1,0 +1,10 @@
+<Project>
+  <!-- The SDK adds one package of its own to a Blazor web project, Microsoft.AspNetCore.App.Internal.Assets (blazor.web.js
+       and the framework's other static assets), at the ASP.NET Core version it bundles. Each SDK patch bundles a newer one,
+       so the lock file would change with whichever SDK ran the restore, and CI's locked restore (on the newest 10.0.x SDK)
+       would fail. It's pinned here instead, to TideAspNetCoreAssetsVersion in Directory.Packages.props, like every other
+       package (docs/development/testing.md, "Package versions and lock files"). -->
+  <ItemGroup>
+    <KnownAspNetCorePack Update="Microsoft.AspNetCore.App.Internal.Assets" AspNetCorePackVersion="$(TideAspNetCoreAssetsVersion)" />
+  </ItemGroup>
+</Project>
