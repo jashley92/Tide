@@ -462,12 +462,12 @@ else if (_canSend)
 
     // What an email the relay took says: who it went to, and how many addresses the relay refused, if any (the error a
     // sent email keeps, SendOutcome.Error), so a partly refused send never reads as wholly delivered.
-    private static string WentTo(string lead, int recipients, string? refused) =>
+    internal static string WentTo(string lead, int recipients, string? refused) =>
         $"{lead} {Ui.Plural(recipients, "recipient")}." + (refused is null ? "" : $" {refused}");
 
     // What an email's send or correction says (WentTo once the relay took it), and whether it's clean: taken, with no
     // address refused. Anything else is shown as an error, so a partly refused send never toasts as a success.
-    private static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
+    internal static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
         status == SendStatus.Sent ? (WentTo(lead, recipients, error), error is null) : (error ?? "The relay didn't take the message.", false);
 
     private void Toast(string text, bool clean)

@@ -649,6 +649,7 @@ public sealed partial class DistributionService(
         var sends = await PublishedAsync(int.MaxValue, ct);
         await using var db = await dbs.CreateAsync(ct);
 
+        var editionDays = sends.Select(s => s.BriefDate).ToHashSet();
         // The day's flashes (ADR 0032) are listed with it; a day with flashes and no edition shows them alone.
         var flashes = (await Published(db).Where(s => s.FlashArticleId != null)
                 .Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, SentAtUtc = s.SentAtUtc, Marking = s.Marking, FlashArticleId = s.FlashArticleId })
@@ -659,10 +660,10 @@ public sealed partial class DistributionService(
         var withdrawn = (await Withdrawn(db)
                 .Select(s => new BriefSend { Id = s.Id, BriefDate = s.BriefDate, SentAtUtc = s.SentAtUtc, Marking = s.Marking })
                 .ToListAsync(ct))
-            .Where(w => sends.All(s => s.BriefDate != w.BriefDate) && !flashes.Contains(w.BriefDate))
-            .GroupBy(w => w.BriefDate).Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToList();
-        var flashOnly = flashes.Where(g => sends.All(s => s.BriefDate != g.Key))
-            .Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToList();
+            .Where(w => !editionDays.Contains(w.BriefDate) && !flashes.Contains(w.BriefDate))
+            .GroupBy(w => w.BriefDate).Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToHashSet();
+        var flashOnly = flashes.Where(g => !editionDays.Contains(g.Key))
+            .Select(g => g.OrderByDescending(s => s.SentAtUtc).First()).ToHashSet();
         var all = sends.Concat(withdrawn).Concat(flashOnly).OrderByDescending(s => s.BriefDate).ToList();
         // Without a filter, only the days asked for are read; a filter reads every day.
         var shown = PublishedContent.Words(query).Count == 0 ? all.Take(take).ToList() : all;
@@ -694,7 +695,11 @@ public sealed partial class DistributionService(
             var fixes = corrections[s.BriefDate].OrderByDescending(c => c.SentAtUtc).ToList();
             var own = isWithdrawn || isFlashOnly ? PublishedContent.Empty : Read(s.Id);
             var dayFlashes = flashes[s.BriefDate].OrderByDescending(f => f.SentAtUtc)
-                .Select(f => (Flash: new PublishedFlash(f.Id, f.SentAtUtc, f.Marking, Read(f.Id).Headlines.FirstOrDefault() ?? ""), Content: Read(f.Id)))
+                .Select(f =>
+                {
+                    var read = Read(f.Id);
+                    return (Flash: new PublishedFlash(f.Id, f.SentAtUtc, f.Marking, read.Headlines.Count > 0 ? read.Headlines[0] : ""), Content: read);
+                })
                 .ToList();
             var content = own.With(fixes.Select(f => Read(f.Id))).With(dayFlashes.Select(f => f.Content));
             if (content.Matches(query))

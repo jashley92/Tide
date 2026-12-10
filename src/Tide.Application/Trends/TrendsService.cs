@@ -240,8 +240,9 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
 
         // Articles sent as a flash (ADR 0032), in the period they count in (the flash's, as it's almost always their first
         // send), so how often the team warned out of cycle shows with its own label. The list's "Sent as a flash" matches.
-        var flashed = await articleQuery.Where(a => db.BriefSends.Any(s => s.FlashArticleId == a.Id && !s.IsTest && s.Status == SendStatus.Sent))
-            .Select(a => a.Id).ToListAsync(ct);
+        // Read from the flashes themselves (few, indexed by article) rather than running the counted query again.
+        var flashed = (await ArticleDates.SentFlashes(db).Select(s => s.FlashArticleId!.Value).Distinct().ToListAsync(ct))
+            .Where(countedOn.ContainsKey).ToList();
 
         var articleRows = new List<TrendRow>
         {
@@ -249,7 +250,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
             new("articles:threat", "Threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Threat).Select(a => a.Id))),
             new("articles:p1-p2", "P1 and P2 threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Priority is Priority.P1 or Priority.P2).Select(a => a.Id))),
             new("articles:informational", "Informational", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Informational).Select(a => a.Id))),
-            new("articles:flashed", "Sent as a flash", "Articles", Split(flashed.Where(countedOn.ContainsKey))),
+            new("articles:flashed", "Sent as a flash", "Articles", Split(flashed)),
         };
 
         // Tags under their category, the category line first. Retired ones only when something counted carries them.
@@ -318,15 +319,15 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
         var sent = ArticleDates.SentDays(db);
         var onABrief = db.Briefs.Where(b => b.BriefDate >= first && b.BriefDate <= last)
             .Join(db.BriefItems, b => b.Id, i => i.BriefId, (b, i) => i.ArticleId)
-            .Concat(db.BriefSends.Where(s => s.FlashArticleId != null && !s.IsTest && s.Status == SendStatus.Sent && s.BriefDate >= first && s.BriefDate <= last)
-                .Select(s => s.FlashArticleId!.Value));
+            .Concat(ArticleDates.FlashedDays(db).Where(d => d.Day >= first && d.Day <= last).Select(d => d.ArticleId));
         var firstBriefs = sent.Where(d => onABrief.Contains(d.ArticleId))
             .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.Day) })
             .Where(f => f.Day >= first);
         var briefed = db.Articles.AsNoTracking().Join(firstBriefs, a => a.Id, f => f.ArticleId, (a, f) => new CountedArticle
             { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = f.Day });
         var written = db.Articles.AsNoTracking()
-            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft && !sent.Any(d => d.ArticleId == a.Id))
+            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft
+                        && !db.BriefItems.Any(i => i.ArticleId == a.Id) && !ArticleDates.SentFlashes(db).Any(s => s.FlashArticleId == a.Id))
             .Select(a => new CountedArticle
                 { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = null });
         return briefed.Concat(written);

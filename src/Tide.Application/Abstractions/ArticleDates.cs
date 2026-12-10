@@ -19,9 +19,19 @@ internal static class ArticleDates
     /// by their article), both indexed by article.
     /// </summary>
     public static IQueryable<ArticleDay> SentDays(IAppDbContext db) =>
-        db.BriefItems.Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new ArticleDay { ArticleId = i.ArticleId, Day = b.BriefDate })
-            .Concat(db.BriefSends.Where(s => s.FlashArticleId != null && !s.IsTest && s.Status == SendStatus.Sent)
-                .Select(s => new ArticleDay { ArticleId = s.FlashArticleId!.Value, Day = s.BriefDate }));
+        BriefedDays(db).Concat(FlashedDays(db));
+
+    /// <summary>Each brief an article was on, by its day.</summary>
+    public static IQueryable<ArticleDay> BriefedDays(IAppDbContext db) =>
+        db.BriefItems.Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new ArticleDay { ArticleId = i.ArticleId, Day = b.BriefDate });
+
+    /// <summary>Each flash of an article the relay took (not a test), by its day: what counts as the article going out.</summary>
+    public static IQueryable<ArticleDay> FlashedDays(IAppDbContext db) =>
+        SentFlashes(db).Select(s => new ArticleDay { ArticleId = s.FlashArticleId!.Value, Day = s.BriefDate });
+
+    /// <summary>The flashes the relay took (ADR 0032), tests aside.</summary>
+    public static IQueryable<Tide.Domain.Entities.BriefSend> SentFlashes(IAppDbContext db) =>
+        db.BriefSends.Where(s => s.FlashArticleId != null && !s.IsTest && s.Status == SendStatus.Sent);
 
     /// <summary>The day each article was first on a brief or flashed, for those that have been: every article's, or only
     /// those in <paramref name="articleIds"/>.</summary>

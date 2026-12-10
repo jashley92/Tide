@@ -130,7 +130,7 @@
                 Toasts.Error(why);
                 return;
             }
-            (_reason, _busy) = (null, false);
+            _reason = null;
             _checked.Clear();
             _notes.Clear();
             await LoadPlans();
@@ -163,15 +163,11 @@
         {
             var sent = await Distribution.SendFlashAsync(plan, _reason);
             _checked.Remove(plan.Edition);
-            var name = BriefRenderer.EditionName(plan.Edition);
-            _notes[plan.Edition] = sent.Send.Status switch
-            {
-                SendStatus.Sent => $"Flashed to {Ui.Plural(sent.Send.RecipientCount, "recipient")}."
-                                   + (sent.CarriedTo is { } day ? $" It's on the brief for {Ui.ShortDay(day)}." : ""),
-                SendStatus.Unknown => $"Whether the {name.ToLowerInvariant()} flash went isn't known: {sent.Send.Error} Check with a recipient before sending again.",
-                _ => $"The {name.ToLowerInvariant()} flash didn't go: {sent.Send.Error}",
-            };
-            if (sent.Send.Status == SendStatus.Sent) Toasts.Show($"{name} flash sent.");
+            // As the brief's send says it: a partly refused flash never reads as wholly delivered.
+            var (text, clean) = DistributePanel.Outcome("Flashed to", sent.Send.Status, sent.Send.RecipientCount, sent.Send.Error);
+            _notes[plan.Edition] = text + (sent.CarriedTo is { } day ? $" It's on the brief for {Ui.ShortDay(day)}." : "");
+            if (clean) Toasts.Show(text);
+            else Toasts.Error(text);
             _plans[plan.Edition] = await Distribution.FlashPlanAsync(ArticleId, plan.Edition);
             await Sent.InvokeAsync(sent);
         }

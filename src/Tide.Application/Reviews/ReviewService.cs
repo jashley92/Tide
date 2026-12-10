@@ -261,16 +261,7 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     internal static async Task RequireApprovedAsync(IAppDbContext db, DateOnly day, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
     {
         if (articles.Count == 0) return;
-        Refuse((await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList(), before);
-    }
-
-    /// <summary>The EP-80 hold on articles that aren't on a brief (a flash's, ADR 0032): refused as a brief's send would be
-    /// when an administrator requires review and one of them has no current approval.</summary>
-    internal static async Task RequireApprovedArticlesAsync(IAppDbContext db, IReadOnlyList<Guid> articles, string before, CancellationToken ct) =>
-        Refuse((await GapsOfAsync(db, articles, ct)).Where(g => g.Required).ToList(), before);
-
-    private static void Refuse(IReadOnlyList<ReviewGap> required, string before)
-    {
+        var required = (await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList();
         if (required.Count > 0)
             throw new InvalidOperationException($"Review is required before {before}: " + string.Join("; ", required.Select(g => $"“{g.Title}” ({g.Why})")) + ".");
     }

@@ -141,13 +141,20 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         return await RecipientsIn(db, edition, ct, urgent: true);
     }
 
-    /// <summary>Who an edition's flash goes to: its list, then its urgent list, each address once.</summary>
-    public async Task<IReadOnlyList<string>> GetFlashRecipientsAsync(Edition edition, CancellationToken ct = default)
+    /// <summary>Who an edition's flash goes to: its list, then its urgent list, each address once; and how many of them
+    /// are on the urgent list alone.</summary>
+    public async Task<(IReadOnlyList<string> All, int UrgentOnly)> GetFlashRecipientsAsync(Edition edition, CancellationToken ct = default)
     {
         RequireFlashRecipients();
         await using var db = await dbs.CreateAsync(ct);
-        return (await RecipientsIn(db, edition, ct)).Concat(await RecipientsIn(db, edition, ct, urgent: true))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return await FlashListIn(db, edition, ct);
+    }
+
+    private async Task<(IReadOnlyList<string> All, int UrgentOnly)> FlashListIn(IAppDbContext db, Edition edition, CancellationToken ct)
+    {
+        var own = await RecipientsIn(db, edition, ct);
+        var all = own.Concat(await RecipientsIn(db, edition, ct, urgent: true)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return (all, all.Count - own.Distinct(StringComparer.OrdinalIgnoreCase).Count());
     }
 
     private void RequireFlashRecipients()
@@ -157,27 +164,24 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
 
     private async Task<IReadOnlyList<string>> RecipientsIn(IAppDbContext db, Edition edition, CancellationToken ct, bool urgent = false)
     {
-        var key = ListKey(edition, urgent);
+        var (key, configured) = ListOf(edition, urgent);
         var saved = await db.Settings.AsNoTracking().Where(s => s.Key == key).Select(s => s.Value).FirstOrDefaultAsync(ct);
-        if (saved is not null) return Split(saved);
-        var d = defaults.Value;
-        var configured = (edition, urgent) switch
-        {
-            (Edition.Public, false) => d.PublicRecipients,
-            (Edition.Public, true) => d.PublicUrgentRecipients,
-            (_, false) => d.TeamRecipients,
-            _ => d.TeamUrgentRecipients,
-        };
-        return Split(string.Join(';', configured ?? []));
+        return Split(saved ?? string.Join(';', configured ?? []));
     }
 
-    private static string ListKey(Edition edition, bool urgent) => (edition, urgent) switch
+
+    // An edition's list, or its urgent list: its settings key and the server's default.
+    private (string Key, string[]? Defaults) ListOf(Edition edition, bool urgent)
     {
-        (Edition.Public, false) => PublicRecipientsKey,
-        (Edition.Public, true) => PublicUrgentRecipientsKey,
-        (_, false) => TeamRecipientsKey,
-        _ => TeamUrgentRecipientsKey,
-    };
+        var d = defaults.Value;
+        return (edition, urgent) switch
+        {
+            (Edition.Public, false) => (PublicRecipientsKey, d.PublicRecipients),
+            (Edition.Public, true) => (PublicUrgentRecipientsKey, d.PublicUrgentRecipients),
+            (_, false) => (TeamRecipientsKey, d.TeamRecipients),
+            _ => (TeamUrgentRecipientsKey, d.TeamUrgentRecipients),
+        };
+    }
 
     /// <summary>Saves an edition's urgent list as its own list is saved: administrators only, every address valid, and one
     /// outside the organization that the list didn't have refused (<see cref="Distribution.OutsideAddressesException"/>)
@@ -200,7 +204,7 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
                     $"The {(edition == Edition.Public ? "company-wide" : "team")} edition's flashes go there with everything marked up to {max}.")), confirmed: false);
             }
         }
-        await Upsert(db, ListKey(edition, urgent: true), value, ct);
+        await Upsert(db, ListOf(edition, urgent: true).Key, value, ct);
         await db.SaveChangesAsync(ct);
     }
 
@@ -276,8 +280,8 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
         foreach (var (edition, max, now) in new[] { (Edition.Public, publicMax, pub), (Edition.Team, teamMax, team) })
             if (max > now)
                 // Its urgent list too: it gets the edition's flashes, cut at the same ceiling.
-                raised.AddRange((await RecipientsIn(db, edition, ct)).Concat(await RecipientsIn(db, edition, ct, urgent: true))
-                    .Distinct(StringComparer.OrdinalIgnoreCase).Select(a => ((string?)a, GoesThere(edition, max.Value, "will go"))));
+                raised.AddRange((await FlashListIn(db, edition, ct)).All
+                    .Select(a => ((string?)a, GoesThere(edition, max.Value, "will go"))));
         boundary.CurrentOrUnknown().Check(raised, confirmed: false);
     }
 

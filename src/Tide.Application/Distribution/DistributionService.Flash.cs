@@ -1,9 +1,7 @@
-using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
-using Tide.Application.Files;
 using Tide.Application.Reviews;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
@@ -85,9 +83,7 @@ public sealed partial class DistributionService
 
     private async Task<FlashPlan> FlashPlanForAsync(BriefEdition cut, Guid articleId, CancellationToken ct)
     {
-        var recipients = await settings.GetFlashRecipientsAsync(cut.Edition, ct);
-        var own = (await settings.GetRecipientsAsync(cut.Edition, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        var urgent = recipients.Count(r => !own.Contains(r));
+        var (recipients, urgent) = await settings.GetFlashRecipientsAsync(cut.Edition, ct);
         BriefSend? last;
         await using (var db = await dbs.CreateAsync(ct))
         {
@@ -212,9 +208,8 @@ public sealed partial class DistributionService
     private async Task<Dictionary<Guid, DateTimeOffset>> FlashedIn(IAppDbContext db, IReadOnlyCollection<Guid> articleIds, Edition? edition, CancellationToken ct)
     {
         if (articleIds.Count == 0) return [];
-        var rows = await db.BriefSends.AsNoTracking()
-            .Where(s => s.FlashArticleId != null && articleIds.Contains(s.FlashArticleId.Value) && !s.IsTest && s.Status == SendStatus.Sent
-                        && (edition == null || s.Edition == edition))
+        var rows = await ArticleDates.SentFlashes(db).AsNoTracking()
+            .Where(s => articleIds.Contains(s.FlashArticleId!.Value) && (edition == null || s.Edition == edition))
             .Select(s => new { ArticleId = s.FlashArticleId!.Value, s.SentAtUtc })
             .ToListAsync(ct);
         // DateTimeOffset doesn't order on SQLite, so the first is picked here.

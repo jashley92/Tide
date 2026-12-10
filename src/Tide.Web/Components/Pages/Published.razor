@@ -73,10 +73,6 @@
                         {
                             <div class="small tide-muted">Withdrawn: something in it went above its audience's marking.</div>
                         }
-                        else if (p.FlashOnly)
-                        {
-                            @* A day with flashes and no edition: the flashes are the day (ADR 0032). *@
-                        }
                         else if (p.Headlines.Count > 0)
                         {
                             <ol class="tide-published-heads">
@@ -86,8 +82,9 @@
                                 }
                             </ol>
                         }
-                        else
+                        else if (!p.FlashOnly)
                         {
+                            @* A day with flashes and no edition shows the flashes alone (ADR 0032). *@
                             <SectionEmpty Icon="@Icons.Edition">Nothing in this edition.</SectionEmpty>
                         }
                         @if (p.Flashes.Count > 0)
