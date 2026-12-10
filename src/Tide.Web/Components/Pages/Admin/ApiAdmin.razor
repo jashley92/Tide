@@ -5,7 +5,6 @@
 @inject ApiTokenService Tokens
 @inject WebhookService Webhooks
 @inject TeamService Teams
-@inject Tide.Application.Settings.DistributionSettings Editions
 @inject OrgClock Clock
 @inject TimeProvider Time
 @inject ToastService Toasts
@@ -263,7 +262,7 @@
         _hooks = await Webhooks.ListAsync();
         _teams = await Teams.ListAsync();
         // A webhook carries at most the team edition's ceiling, and never RED.
-        _hookTlpMax = (await Editions.GetAsync()).Team.Lower(TlpLevel.AmberStrict);
+        _hookTlpMax = await Webhooks.HighestCeilingAsync();
     }
 
     private static void Toggle<T>(HashSet<T> set, T value, ChangeEventArgs e)

@@ -113,6 +113,15 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>The highest ceiling a webhook may be set to now: the team edition's, and never RED (named recipients only).</summary>
+    public async Task<TlpLevel> HighestCeilingAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return Highest((await editions.ReadAsync(ct)).Team);
+    }
+
+    private static TlpLevel Highest(TlpLevel team) => team.Lower(TlpLevel.AmberStrict);
+
     // The setup checked, then set on the hook. The ceiling is never RED (named recipients only) and never above the team
     // edition's: a receiver gets no more than that edition's readers do.
     private async Task ApplyAsync(IAppDbContext db, Webhook hook, WebhookSetup setup, CancellationToken ct)
@@ -224,8 +233,11 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             var ceiling = hook.MaxTlp.Lower(teamCeiling);
             var sent = hook.SkipAboveCeiling ? ceiling : teamCeiling;
             var teams = TeamsOf(hook.Teams);
-            IQueryable<ActionRow> Chosen(IQueryable<ActionRow> rows) =>
-                teams is null ? rows.Where(a => Tlp.Within(a.Tlp, sent)) : rows.Where(a => Tlp.Within(a.Tlp, sent) && a.TeamId != null && teams.Contains(a.TeamId.Value));
+            IQueryable<ActionRow> Chosen(IQueryable<ActionRow> rows)
+            {
+                rows = rows.Where(a => Tlp.Within(a.Tlp, sent));
+                return teams is null ? rows : rows.Where(a => a.TeamId != null && teams.Contains(a.TeamId.Value));
+            }
             async Task<bool> Post(string name, string id, Notice data)
             {
                 var result = await PostAsync(hook, name, id, data, ct);
@@ -269,7 +281,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             {
                 // One marked Sent after complete (the relay took a few seconds) waits: the watermark passes its time, so the
                 // next run posts it as marked, and only then. Posted now too, it would go twice.
-                var briefs = sends.Where(s => s.Marking.Within(sent)).ToList();
+                var briefs = sends.Where(s => s.Marking.Within(sent));
                 due.AddRange(briefs.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete
                         && (s.OutcomeAtUtc == null || s.OutcomeAtUtc <= complete))
                     .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s, ceiling), s.SentAtUtc, SendPlace(s.Id))));
@@ -324,7 +336,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                         if (left == 0 || Spent()) { stopped = true; break; }
                         if (!(ok = await Post(ActionOverdue, OverdueId(a), Action(ActionOverdue, a, ceiling)))) break;
                         left--;
-                        hook.OverdueCursor = $"{day.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}|{a.Number.ToString(CultureInfo.InvariantCulture)}";
+                        hook.OverdueCursor = $"{Day(day.Key)}|{a.Number.ToString(CultureInfo.InvariantCulture)}";
                     }
                     if (!ok || stopped) break;
                     (hook.OverdueSentFor, hook.OverdueCursor) = (day.Key, null);
@@ -389,7 +401,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     // or its outcome saved after the in-flight time. It's posted as of when it was marked (its OutcomeAtUtc). Should one
     // already have been posted (a run that stopped between its time and its marking), the repeat keeps its id, so a
     // receiver drops it.
-    private IEnumerable<(string, string, Notice, DateTimeOffset, string)> MarkedSent(List<BriefSend> sends, DateTimeOffset after, DateTimeOffset upTo, TlpLevel ceiling) =>
+    private IEnumerable<(string, string, Notice, DateTimeOffset, string)> MarkedSent(IEnumerable<BriefSend> sends, DateTimeOffset after, DateTimeOffset upTo, TlpLevel ceiling) =>
         sends.Where(s => s.OutcomeAtUtc > after && s.OutcomeAtUtc <= upTo && s.Status == SendStatus.Sent && s.SentAtUtc <= after)
             .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s, ceiling), s.OutcomeAtUtc!.Value, SendPlace(s.Id)));
 
@@ -427,8 +439,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     private async Task<(int? Status, string? Error)> PostAsync(Webhook hook, string name, string id, Notice notice, CancellationToken ct)
     {
         if (secrets.Unprotect(SecretPurpose, hook.Secret) is not { } secret) return (null, "The signing secret can't be read (the server's keys changed). Add the webhook again.");
-        var body = WebhookBodies.Of(hook.Format, id, name, time.GetUtcNow(), notice);
-        var timestamp = time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var at = time.GetUtcNow();
+        var body = WebhookBodies.Of(hook.Format, id, name, at, notice);
+        var timestamp = at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var headers = new Dictionary<string, string>
         {
             ["X-Tide-Event"] = name,
@@ -458,7 +471,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     private static string OverdueId(ActionRow a) =>
-        $"{ActionOverdue}:{a.Id}:{a.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        $"{ActionOverdue}:{a.Id}:{(a.DueDate is { } due ? Day(due) : null)}";
 
     private void Record(Webhook hook, (int? Status, string? Error) result)
     {
@@ -474,16 +487,12 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         var (label, url, marking) = ($"A-{a.Number}", Link($"actions/{a.Number}"), a.Tlp is { } tlp ? Tlp.Label(tlp) : null);
         var what = name == ActionOverdue ? $"{label}{For(a.Team)} is overdue" : $"{label} raised{For(a.Team)}";
-        if (a.Tlp.Above(ceiling))
-            return new Notice(new
-            {
-                number = a.Number, label, status = a.Status.ToString(), team = a.Team, dueDate = a.DueDate, url, marking, redacted = true,
-            }, Redacted(what, a.Tlp!.Value), url, marking);
-        return new Notice(new
+        var data = new Dictionary<string, object?>
         {
-            number = a.Number, label, a.Title, priority = a.Priority.ToString(), status = a.Status.ToString(), team = a.Team,
-            dueDate = a.DueDate, url, marking, redacted = false,
-        }, $"{what}: {a.Title}", url, marking);
+            ["number"] = a.Number, ["label"] = label, ["status"] = a.Status.ToString(), ["team"] = a.Team, ["dueDate"] = a.DueDate,
+            ["url"] = url, ["marking"] = marking,
+        };
+        return Content(data, what, a.Tlp, ceiling, url, marking, a.Title, ("title", a.Title), ("priority", a.Priority.ToString()));
     }
 
     private static string For(string? team) => team is null ? "" : $" for {team}";
@@ -491,26 +500,35 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     // A brief sent, above the hook's ceiling: the day and the edition, without the subject.
     private Notice Sent(BriefSend s, TlpLevel ceiling)
     {
-        var (day, marking) = (s.BriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), Tlp.Label(s.Marking));
+        var (day, marking) = (Day(s.BriefDate), Tlp.Label(s.Marking));
         var url = Link($"briefs/{day}");
         var what = $"The {BriefRenderer.EditionName(s.Edition).ToLowerInvariant()} of the {day} brief was sent";
-        if (s.Marking.Above(ceiling))
-            return new Notice(new { briefDate = s.BriefDate, edition = s.Edition.ToString(), marking, sentAtUtc = s.SentAtUtc, url, redacted = true },
-                Redacted(what, s.Marking), url, marking);
-        return new Notice(new { briefDate = s.BriefDate, edition = s.Edition.ToString(), s.Subject, marking, sentAtUtc = s.SentAtUtc, url, redacted = false },
-            $"{what}: {s.Subject}", url, marking);
+        var data = new Dictionary<string, object?>
+        {
+            ["briefDate"] = s.BriefDate, ["edition"] = s.Edition.ToString(), ["marking"] = marking, ["sentAtUtc"] = s.SentAtUtc, ["url"] = url,
+        };
+        return Content(data, what, s.Marking, ceiling, url, marking, s.Subject, ("subject", s.Subject));
     }
 
-    // "A-123 raised for Network, marked AMBER: open TIDE".
-    private static string Redacted(string what, TlpLevel marking) => $"{what}, marked {Tlp.Label(marking)["TLP:".Length..]}: open TIDE";
+    // The one place content joins a post: within the ceiling, the content fields and "what: headline"; above it, neither,
+    // and the summary says which and where to look ("A-123 raised for Network, marked AMBER: open TIDE").
+    private static Notice Content(Dictionary<string, object?> data, string what, TlpLevel? item, TlpLevel ceiling, string url, string? marking,
+        string headline, params (string Name, object Value)[] content)
+    {
+        var hide = item.Above(ceiling);
+        if (!hide) foreach (var (name, value) in content) data[name] = value;
+        data["redacted"] = hide;
+        return new Notice(data, hide ? $"{what}, marked {Tlp.ShortLabel(item!.Value)}: open TIDE" : $"{what}: {headline}", url, marking);
+    }
+
+    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private string Link(string path) => app.Value.BaseUrl.TrimEnd('/') + "/" + path;
 
     private static IReadOnlyList<string> EventsOf(string events) => Events.Where(e => events.Split(' ').Contains(e)).ToList();
 
-    // A hook's team filter: null for every team.
-    private static List<Guid>? TeamsOf(string? teams) =>
-        teams?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(t => Guid.TryParse(t, out var id) ? id : Guid.Empty).ToList();
+    // A hook's team filter: null for every team. Only ApplyAsync writes it, always valid ids.
+    private static List<Guid>? TeamsOf(string? teams) => teams?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
 
     private void RequireAdmin()
     {
