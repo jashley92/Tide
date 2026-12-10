@@ -1,8 +1,8 @@
-using Microsoft.EntityFrameworkCore.Migrations;
+﻿using Microsoft.EntityFrameworkCore.Migrations;
 
 #nullable disable
 
-namespace Tide.Migrations.SqlServer.Migrations
+namespace Tide.Infrastructure.Persistence.Migrations
 {
     /// <inheritdoc />
     public partial class ArticleConfidence : Migration
@@ -13,20 +13,20 @@ namespace Tide.Migrations.SqlServer.Migrations
             migrationBuilder.AddColumn<int>(
                 name: "Confidence",
                 table: "Articles",
-                type: "int",
+                type: "INTEGER",
                 nullable: true);
 
             migrationBuilder.AddColumn<string>(
                 name: "ConfidenceBasis",
                 table: "Articles",
-                type: "nvarchar(300)",
+                type: "TEXT",
                 maxLength: 300,
                 nullable: true);
 
             migrationBuilder.AddColumn<int>(
                 name: "ConfidenceBasisTlp",
                 table: "Articles",
-                type: "int",
+                type: "INTEGER",
                 nullable: false,
                 defaultValue: 0);
         }
