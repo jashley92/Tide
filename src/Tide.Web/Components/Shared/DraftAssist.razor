@@ -265,15 +265,26 @@
     }
 
     // The lowest the text's TLP can go (the article's, or a marking in the text when higher), and what it goes at: the
-    // analyst's pick, never below that.
-    internal Tide.Domain.Enums.TlpLevel TextFloor => AssistService.TextFloor(_status?.InputTlp ?? Form.Tlp, _sourceText);
+    // analyst's pick, never below that. The floor is read again only when the text or the article's TLP changes: the box
+    // redraws on every keystroke, and the text can be 60,000 characters.
+    internal Tide.Domain.Enums.TlpLevel TextFloor
+    {
+        get
+        {
+            var article = _status?.InputTlp ?? Form.Tlp;
+            if (!ReferenceEquals(_floorOf.Text, _sourceText) || _floorOf.Article != article)
+                _floorOf = (_sourceText, article, AssistService.TextFloor(article, _sourceText));
+            return _floorOf.Floor;
+        }
+    }
+    private (string? Text, Tide.Domain.Enums.TlpLevel Article, Tide.Domain.Enums.TlpLevel Floor) _floorOf;
 
-    internal Tide.Domain.Enums.TlpLevel TextTlp => _textTlp is { } picked && picked > TextFloor ? picked : TextFloor;
+    internal Tide.Domain.Enums.TlpLevel TextTlp => _textTlp > TextFloor ? _textTlp.Value : TextFloor;
 
     internal void PickTlp(Tide.Domain.Enums.TlpLevel level) => _textTlp = level;
 
-    // What the draft goes at, as far as the card can tell: the article's, raised by the text's TLP when there's text.
-    private Tide.Domain.Enums.TlpLevel SentTlp => string.IsNullOrWhiteSpace(_sourceText) || _status is null || TextTlp <= _status.InputTlp ? _status?.InputTlp ?? Form.Tlp : TextTlp;
+    // What the draft goes at, as far as the card can tell: the text's TLP when there's text (never below the article's).
+    private Tide.Domain.Enums.TlpLevel SentTlp => string.IsNullOrWhiteSpace(_sourceText) ? _status!.InputTlp : TextTlp;
 
     // What the draft is made from: the article's own text at its TLP, then each other report that has text and is ticked.
     internal List<DraftSource> Sources()

@@ -216,13 +216,19 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
     private AssistStatus Status(TlpLevel articleTlp, Source? source)
     {
         var o = options.CurrentValue;
-        var input = Tlp.Checked(articleTlp);
-        if (source is not null && source.DefaultTlp > input) input = source.DefaultTlp;
+        var input = ArticleTlp(articleTlp, source);
         var blocked = input > o.MaxTlp
             ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
             : null;
         return new(ai.Configured, ai.Configured ? ai.Provider : null, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
             NotesTlp <= o.MaxTlp, blocked);
+    }
+
+    // The article's TLP, raised to its own feed's default.
+    private static TlpLevel ArticleTlp(TlpLevel articleTlp, Source? source)
+    {
+        var tlp = Tlp.Checked(articleTlp);
+        return source is not null && source.DefaultTlp > tlp ? source.DefaultTlp : tlp;
     }
 
     private static IReadOnlyList<string> Names(DraftInput input) => DraftPrompt.Numbered(input).Select(x => x.Name).ToList();
@@ -260,7 +266,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, I
         }
         // The TLP the analyst picked for a text says what it really is, as a marking would: a raise only. The editor never
         // offers lower, and a hand-made request can't send lower either.
-        var articleTlp = Status(form.Tlp, source).InputTlp;
+        var articleTlp = ArticleTlp(form.Tlp, source);
         foreach (var s in sources)
         {
             if (s.Tlp is not { } picked) continue;
