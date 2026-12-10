@@ -117,6 +117,30 @@ public class MigrationFillTests
         }
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task WebhookCeiling_GivesExistingHooksTheTeamEditionsCeiling_ToReview(string provider)
+    {
+        // A team edition an administrator lowered to AMBER, and one left at the default (AMBER+STRICT).
+        foreach (var (saved, expected) in new (string?, TlpLevel)[] { ("Amber", TlpLevel.Amber), (null, TlpLevel.AmberStrict) })
+        {
+            using var database = new MigratedDatabase(provider);
+            await using (var ctx = database.Context())
+            {
+                ctx.Webhooks.Add(new Webhook { Url = "https://xsoar.example.org/hooks/tide", Events = "action.raised", Secret = "x" });
+                if (saved is not null) ctx.Settings.Add(new AppSetting { Key = "Distribution:TeamMaxTlp", Value = saved, UpdatedAtUtc = Decided, UpdatedBy = "x" });
+                await ctx.SaveChangesAsync();
+            }
+
+            database.UpgradeAgainFrom("WebhookCeiling");
+
+            await using (var ctx = database.Context())
+                (await ctx.Webhooks.AsNoTracking().SingleAsync()).Should().Match<Webhook>(w =>
+                    w.MaxTlp == expected && w.CeilingCarriedOver && !w.SkipAboveCeiling && w.Format == WebhookFormat.Json && w.Teams == null,
+                    $"saved as {saved ?? "nothing"}, nothing changes on upgrade");
+        }
+    }
+
     private static AuditLogEntry Audit(string type, string action, Guid key, DateTimeOffset at, string changes) => new()
     {
         AtUtc = at, UserId = "x", UserName = "X", Action = action, EntityType = type, EntityKey = key.ToString(), ChangesJson = changes,

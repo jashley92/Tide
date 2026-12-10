@@ -138,18 +138,31 @@
         <code>X-Tide-Timestamp</code> value, a dot and the body, so the receiver can tell it came from TIDE. A failed post is tried again
         at the next run, with the same <code>X-Tide-Event-Id</code> (the body's <code>id</code>), so the receiver can drop a repeat.
         An action is posted with its article's TLP as <code>marking</code>, and one raised from an article above the team edition's
-        ceiling isn't posted at all: a webhook gets what the team edition's readers do.</p>
+        ceiling isn't posted at all. Each webhook also has its own ceiling, GREEN unless you choose more, as its receiver may be
+        wider than the team edition's list: an event above it is posted without its title or subject (which team, which number,
+        where to look), or not at all, as you set it.</p>
+    <p class="small">A Microsoft Teams or Slack webhook gets a message it can post to a channel. Neither checks TIDE's signature,
+        though it's still sent: keep the address secret and use the channel's own controls on who can read it.</p>
     @if (_hooks is { Count: > 0 })
     {
         <TableScroll LabelledBy="api-hooks">
             <table class="table table-sm align-middle">
-                <thead><tr><th scope="col">Address</th><th scope="col">Events</th><th scope="col">Last post</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
+                <thead><tr><th scope="col">Address</th><th scope="col">Events</th><th scope="col">Carries up to</th><th scope="col">Last post</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
                 <tbody>
                     @foreach (var h in _hooks)
                     {
                         <tr class="@(h.Enabled ? "" : "tide-muted")">
-                            <td class="tide-data small">@h.Url</td>
-                            <td class="small">@string.Join(" · ", h.Events)</td>
+                            <td class="tide-data small">@h.Url
+                                @if (h.Format != WebhookFormat.Json) { <div class="tide-sub">@FormatName(h.Format)</div> }
+                            </td>
+                            <td class="small">@string.Join(" · ", h.Events)
+                                @if (h.Teams.Count > 0) { <div class="tide-sub">For @string.Join(", ", h.Teams.Select(HookTeamName))</div> }
+                            </td>
+                            <td class="small">
+                                <TlpBadge Level="h.Ceiling" />
+                                <div class="tide-sub">@(h.SkipAboveCeiling ? "Nothing posted above it" : "Posted without content above it")</div>
+                                @if (h.CeilingCarriedOver) { <div class="tide-field-error">Ceiling carried over from the team edition: review</div> }
+                            </td>
                             <td class="small">
                                 @if (h.LastAtUtc is { } at)
                                 {
@@ -160,6 +173,7 @@
                                 else { <span>none yet</span> }
                             </td>
                             <td class="text-end text-nowrap">
+                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Change(h)">Change</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => Test(h)">Send a test</button>
                                 <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Enable(h, !h.Enabled)">@(h.Enabled ? "Turn off" : "Turn on")</button>
                                 <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(h)">Remove</button>
@@ -170,26 +184,73 @@
             </table>
         </TableScroll>
     }
-    <h3 class="tide-subhead mt-3">Add a webhook</h3>
-    <div class="row g-2 align-items-end">
-        <div class="col-md-7">
-            <label class="tide-field-label" for="hook-url">Address (https)</label>
-            <input id="hook-url" type="url" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="https://xsoar.example.org/hooks/tide" @bind="_hookUrl" />
+    <h3 class="tide-subhead mt-3">@(_changing is { } changing ? $"Change the webhook for {changing.Url}" : "Add a webhook")</h3>
+    @if (_changing is null)
+    {
+        <div class="row g-2 align-items-end">
+            <div class="col-md-7">
+                <label class="tide-field-label" for="hook-url">Address (https)</label>
+                <input id="hook-url" type="url" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="https://xsoar.example.org/hooks/tide" @bind="_hookUrl" />
+            </div>
+            <div class="col-md-5">
+                <fieldset>
+                    <legend class="tide-field-label">Events</legend>
+                    @foreach (var e in WebhookService.Events)
+                    {
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" id="@($"ev-{e.Replace('.', '-')}")" checked="@_events.Contains(e)" @onchange="x => Toggle(_events, e, x)" />
+                            <label class="form-check-label small" for="@($"ev-{e.Replace('.', '-')}")">@e</label>
+                        </div>
+                    }
+                </fieldset>
+            </div>
+        </div>
+    }
+    <div class="row g-2 mt-1">
+        <div class="col-md-3">
+            <label class="tide-field-label" for="hook-tlp">Carries up to</label>
+            @* Never RED, and never above the team edition's ceiling. *@
+            <TlpSelect Id="hook-tlp" Value="@_hookTlp" ValueChanged="v => _hookTlp = v" Ceiling="@_hookTlpMax" Label="The highest TLP whose content it carries" />
+        </div>
+        <div class="col-md-4">
+            <label class="tide-field-label" for="hook-above">Above that</label>
+            <select id="hook-above" class="form-select form-select-sm" @bind="_hookSkip">
+                <option value="False">Post it without its title or subject</option>
+                <option value="True">Post nothing</option>
+            </select>
         </div>
         <div class="col-md-5">
-            <fieldset>
-                <legend class="tide-field-label">Events</legend>
-                @foreach (var e in WebhookService.Events)
+            <label class="tide-field-label" for="hook-format">Format</label>
+            <select id="hook-format" class="form-select form-select-sm" @bind="_hookFormat">
+                @foreach (var f in Enum.GetValues<WebhookFormat>())
                 {
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="checkbox" id="@($"ev-{e.Replace('.', '-')}")" checked="@_events.Contains(e)" @onchange="x => Toggle(_events, e, x)" />
-                        <label class="form-check-label small" for="@($"ev-{e.Replace('.', '-')}")">@e</label>
-                    </div>
+                    <option value="@f">@FormatName(f)</option>
                 }
-            </fieldset>
+            </select>
         </div>
     </div>
-    <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="AddHook"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add the webhook</button>
+    @if (TeamChoices() is { Count: > 0 } choices)
+    {
+        <fieldset class="mt-2">
+            <legend class="tide-field-label">Actions for (none chosen: every team)</legend>
+            @foreach (var (id, name) in choices)
+            {
+                <div class="form-check form-check-inline">
+                    <input class="form-check-input" type="checkbox" id="@($"hook-team-{id:N}")" checked="@_hookTeams.Contains(id)" @onchange="x => Toggle(_hookTeams, id, x)" />
+                    <label class="form-check-label small" for="@($"hook-team-{id:N}")">@name</label>
+                </div>
+            }
+        </fieldset>
+    }
+    @if (_changing is { } editing)
+    {
+        <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="() => SaveHook(editing)">Save the webhook</button>
+        <button type="button" class="btn btn-link btn-sm mt-2" @onclick="ResetHookForm">Cancel</button>
+    }
+    else
+    {
+        <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="AddHook"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add the webhook</button>
+    }
 </section>
 
 <ConfirmDialog @ref="_confirm" />
@@ -203,13 +264,23 @@
     private int _days = 90;
     private readonly HashSet<string> _scopes = [];
     private readonly HashSet<string> _events = [WebhookService.ActionRaised];
+    private IReadOnlyList<Team> _hookTeamList = [];
+    private WebhookRow? _changing;
+    private TlpLevel _hookTlp = TlpLevel.Green, _hookTlpMax = TlpLevel.AmberStrict;
+    private bool _hookSkip;
+    private WebhookFormat _hookFormat;
+    private readonly HashSet<Guid> _hookTeams = [];
     private bool _busy;
     private sealed record Shown(string Name, string Value);
     private sealed record ShownSecret(string Url, string Value);
     private Shown? _issued;
     private ShownSecret? _secret;
 
-    protected override Task OnInitializedAsync() => Load();
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        _hookTlp = TlpLevel.Green.Lower(_hookTlpMax);
+    }
 
     private string? _addresses;
     private IReadOnlyList<Tide.Domain.Entities.Team> _teams = [];
@@ -222,9 +293,12 @@
         _teams = await Teams.ListAsync();
         _tokens = await Tokens.ListAsync();
         _hooks = await Webhooks.ListAsync();
+        _hookTeamList = await Teams.ListAsync(includeRetired: true);
+        // A webhook carries at most the team edition's ceiling, and never RED.
+        _hookTlpMax = await Webhooks.HighestCeilingAsync();
     }
 
-    private static void Toggle(HashSet<string> set, string value, ChangeEventArgs e)
+    private static void Toggle<T>(HashSet<T> set, T value, ChangeEventArgs e)
     {
         if (e.Value is true) set.Add(value);
         else set.Remove(value);
@@ -286,14 +360,63 @@
         var url = (_hookUrl ?? "").Trim();
         try
         {
-            var added = await Webhooks.AddAsync(url, _events);
+            var added = await Webhooks.AddAsync(url, _events, HookSetup());
             _secret = new ShownSecret(url, added.Secret);
-            _hookUrl = null;
+            ResetHookForm();
             await Load();
         }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
     }
+
+    private WebhookSetup HookSetup() => new(_hookTlp, _hookSkip, _hookFormat, _hookTeams.ToList());
+
+    // The form below the list, filled with the hook's settings: saving it changes them (and marks a carried-over
+    // ceiling reviewed).
+    internal void Change(WebhookRow h)
+    {
+        (_changing, _hookTlp, _hookSkip, _hookFormat) = (h, h.Ceiling, h.SkipAboveCeiling, h.Format);
+        _hookTeams.Clear();
+        _hookTeams.UnionWith(h.Teams);
+    }
+
+    private void ResetHookForm()
+    {
+        (_changing, _hookUrl, _hookTlp, _hookSkip, _hookFormat) = (null, null, TlpLevel.Green.Lower(_hookTlpMax), false, WebhookFormat.Json);
+        _hookTeams.Clear();
+    }
+
+    internal async Task SaveHook(WebhookRow h)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await Webhooks.UpdateAsync(h.Id, HookSetup());
+            Toasts.Show($"Saved the webhook for {h.Url}.");
+            ResetHookForm();
+            await Load();
+        }
+        catch (KeyNotFoundException) { Removed(h); ResetHookForm(); await Load(); }
+        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+    }
+
+    private static string FormatName(WebhookFormat f) => f switch
+    {
+        WebhookFormat.Teams => "Microsoft Teams (a Workflows channel post)",
+        WebhookFormat.Slack => "Slack (an incoming webhook)",
+        _ => "JSON (a SOAR, a ticket queue)",
+    };
+
+    private string HookTeamName(Guid id) => _hookTeamList.FirstOrDefault(t => t.Id == id) is { } t ? t.IsRetired ? $"{t.Name} (retired)" : t.Name : "a removed team";
+
+    // The teams a hook can be filtered to: every active one, and any the hook already names that's since been retired or
+    // removed, so it can be unticked. Never dropped unseen: saving without one the admin didn't untick would refuse,
+    // rather than widen the filter.
+    private List<(Guid Id, string Name)> TeamChoices() =>
+        [.. _hookTeamList.Where(t => !t.IsRetired).Select(t => (t.Id, t.Name)),
+         .. _hookTeams.Where(id => !_hookTeamList.Any(t => t.Id == id && !t.IsRetired)).Select(id => (id, HookTeamName(id)))];
 
     internal async Task Test(WebhookRow h)
     {

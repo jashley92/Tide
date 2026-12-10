@@ -256,7 +256,7 @@ the tables and columns are in [data model](../architecture/data-model.md).
 |---|---|---|
 | **Watched** | An adversary profile the team follows closely. Triage marks items that name it ("Watching: Scattered Spider"), and Coverage puts the gaps it uses first. | `Adversary.Watched` |
 | **We run** | The *Our stack* products an article is about, tagged under "why it matters". | `ArticleProduct`, `SearchCombobox` |
-| **Webhook** | An address TIDE posts to, signed with HMAC-SHA256, when an action is raised or becomes overdue and when a brief is sent. | `Webhook`, `WebhookService` |
+| **Webhook** | An address TIDE posts to, signed with HMAC-SHA256, when an action is raised or becomes overdue and when a brief is sent: as JSON, a Microsoft Teams card or Slack blocks, held to its own TLP ceiling (GREEN by default). | `Webhook`, `WebhookService` |
 | **Why it matters to us** | The article's paragraph on what it means for this organization, usually naming our own systems, so it has its own TLP, starting at AMBER on a threat. | `Article.WhyItMatters`, `Article.WhyItMattersTlp`, `Article.DefaultWhyItMattersTlp` |
 | **Working days** | Monday to Friday less *holidays*. Every rule that counts days uses it. | `WorkingDays`, `OrgClock.Days` |
 | **Workload** | Each team's open actions, what's late, and who holds what. | `/workload`, `ActionService` (`TeamLoad`) |

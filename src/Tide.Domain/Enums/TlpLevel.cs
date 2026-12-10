@@ -71,6 +71,9 @@ public static class Tlp
         _ => "TLP:AMBER"
     };
 
+    /// <summary>The marking without its "TLP:" prefix, e.g. "AMBER+STRICT".</summary>
+    public static string ShortLabel(TlpLevel level) => Label(level)["TLP:".Length..];
+
     /// <summary>The marking as it's written in an address or file name ("amber-strict"); <see cref="Parse"/> reads it back.</summary>
     public static string Key(TlpLevel level) => level == TlpLevel.AmberStrict ? "amber-strict" : level.ToString().ToLowerInvariant();
 

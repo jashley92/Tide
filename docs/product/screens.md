@@ -1315,7 +1315,10 @@ Coverage.
 - A caller signs in with an API token issued under Administration › API access (scoped, expiring, shown once, stored
   as a hash) or as a server's gMSA with Windows.
 - Webhooks post, signed with HMAC-SHA256, when an action is raised or becomes overdue and when a brief is sent
-  (checked every minute; a raise or a send is posted once it's at least 30 seconds old).
+  (checked every minute; a raise or a send is posted once it's at least 30 seconds old). Each webhook has its own TLP
+  ceiling (GREEN by default), above which an event is posted without its title or subject, or not at all; a format
+  (JSON, Microsoft Teams or Slack); and, optionally, the owning teams whose actions it's sent. **Change** edits those.
+  A webhook carried over from before per-webhook ceilings shows "Ceiling carried over from the team edition: review".
 
 See [ADR 0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md).
 

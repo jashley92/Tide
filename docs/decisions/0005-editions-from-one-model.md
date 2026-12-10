@@ -28,4 +28,7 @@ Keeping two hand-edited copies invites a restricted bullet leaking into the publ
 ## Consequences
 
 - One function decides what an audience sees, and its tests are the leak tests.
+- Ways out that aren't an edition hold to the team edition's ceiling and may narrow it, never widen it: an API token's
+  ceiling and, since 2026-12-10, a webhook's own (GREEN by default, never RED;
+  [ADR 0016](0016-api-tokens-scopes-and-signed-webhooks.md)).
 - An analyst marks content once, where it's written, and never edits a copy.

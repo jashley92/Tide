@@ -1,7 +1,6 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -21,8 +20,16 @@ public interface IWebhookPoster
     Task<(int? Status, string? Error)> PostAsync(string url, string body, IReadOnlyDictionary<string, string> headers, CancellationToken ct = default);
 }
 
-/// <summary>A webhook as the API page lists it: never its secret.</summary>
-public sealed record WebhookRow(Guid Id, string Url, IReadOnlyList<string> Events, bool Enabled, DateTimeOffset? LastAtUtc, int? LastStatus, string? LastError);
+/// <summary>A webhook as the API page lists it: never its secret. <paramref name="Ceiling"/> is the one it's held to
+/// now: its own, or the team edition's where that's since been set lower.</summary>
+public sealed record WebhookRow(Guid Id, string Url, IReadOnlyList<string> Events, bool Enabled, DateTimeOffset? LastAtUtc, int? LastStatus, string? LastError,
+    TlpLevel Ceiling, bool SkipAboveCeiling, bool CeilingCarriedOver, WebhookFormat Format, IReadOnlyList<Guid> Teams);
+
+/// <summary>How a webhook posts: the highest TLP whose content it carries (never RED, never above the team edition's),
+/// whether an event above that is posted without its content or not at all, its body's format, and the owning teams
+/// whose actions it's sent (none: every team).</summary>
+public sealed record WebhookSetup(TlpLevel Ceiling = TlpLevel.Green, bool SkipAboveCeiling = false, WebhookFormat Format = WebhookFormat.Json,
+    IReadOnlyCollection<Guid>? Teams = null);
 
 /// <summary>A run of the webhook job: the posts the receivers took (a 2xx), and for each hook whose post failed, its
 /// address and why.</summary>
@@ -37,7 +44,9 @@ public sealed record AddedWebhook(Guid Id, string Secret);
 /// of the <c>X-Tide-Timestamp</c> value, a dot, and the body. The background job sends what happened since the last
 /// run, once it's at least <see cref="SettleDelay"/> old; a failed post is tried again on the next, and the page shows the last result. An action is held at its article's
 /// TLP, as the team edition holds it: one raised from an article above the team edition's ceiling is never posted, and
-/// each action posted carries its article's marking.
+/// each action posted carries its article's marking. Each hook also has its own ceiling (<see cref="Webhook.MaxTlp"/>,
+/// GREEN for a new one), as its receiver may be wider than the team edition's list: an event above it is posted without
+/// its title or subject (which team, which number, where to look), or not at all, as the hook is set.
 /// </summary>
 public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, ISecretProtector secrets, IWebhookPoster poster, OrgClock clock,
     IOptions<AppOptions> app, TimeProvider time, Settings.DistributionSettings editions, ILogger<WebhookService> log)
@@ -66,24 +75,69 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     public async Task<IReadOnlyList<WebhookRow>> ListAsync(CancellationToken ct = default)
     {
         RequireAdmin();
+        var (_, team) = await editions.ReadAsync(ct);
         await using var db = await dbs.CreateAsync(ct);
         return (await db.Webhooks.AsNoTracking().OrderBy(w => w.Url).ToListAsync(ct))
-            .Select(w => new WebhookRow(w.Id, w.Url, EventsOf(w.Events), w.Enabled, w.LastAtUtc, w.LastStatus, w.LastError)).ToList();
+            .Select(w => new WebhookRow(w.Id, w.Url, EventsOf(w.Events), w.Enabled, w.LastAtUtc, w.LastStatus, w.LastError,
+                w.MaxTlp.Lower(team), w.SkipAboveCeiling, w.CeilingCarriedOver, w.Format, TeamsOf(w.Teams) ?? []))
+            .ToList();
     }
 
-    public async Task<AddedWebhook> AddAsync(string url, IReadOnlyCollection<string> events, CancellationToken ct = default)
+    /// <summary>Adds a webhook, set as <paramref name="setup"/> says (by default: GREEN, an event above it posted
+    /// without its content, TIDE's JSON, every team).</summary>
+    public async Task<AddedWebhook> AddAsync(string url, IReadOnlyCollection<string> events, WebhookSetup? setup = null, CancellationToken ct = default)
     {
         RequireAdmin();
         if (!Uri.TryCreate((url ?? "").Trim(), UriKind.Absolute, out var u) || u.Scheme != Uri.UriSchemeHttps || u.ToString().Length > 2000)
             throw new ArgumentException("A webhook needs an https address: what it's sent can include action titles.");
         var chosen = Events.Where(events.Contains).ToList();
         if (chosen.Count == 0) throw new ArgumentException("Choose at least one event.");
+        setup ??= new WebhookSetup();
         var secret = Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(32));
         await using var db = await dbs.CreateAsync(ct);
         var hook = new Webhook { Url = u.ToString(), Events = string.Join(' ', chosen), Secret = secrets.Protect(SecretPurpose, secret), SentUpToUtc = time.GetUtcNow() };
+        await ApplyAsync(db, hook, setup, ct);
         db.Webhooks.Add(hook);
         await db.SaveChangesAsync(ct);
         return new AddedWebhook(hook.Id, secret);
+    }
+
+    /// <summary>Changes how a webhook posts. Saved by an administrator, a ceiling carried over on upgrade counts as reviewed.</summary>
+    public async Task UpdateAsync(Guid id, WebhookSetup setup, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        await using var db = await dbs.CreateAsync(ct);
+        var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
+        await ApplyAsync(db, hook, setup, ct);
+        hook.CeilingCarriedOver = false;
+        await db.SaveChangesAsync(ct);
+    }
+
+    /// <summary>The highest ceiling a webhook may be set to now: the team edition's, and never RED (named recipients only).</summary>
+    public async Task<TlpLevel> HighestCeilingAsync(CancellationToken ct = default)
+    {
+        RequireAdmin();
+        return Highest((await editions.ReadAsync(ct)).Team);
+    }
+
+    private static TlpLevel Highest(TlpLevel team) => team.Lower(TlpLevel.AmberStrict);
+
+    // The setup checked, then set on the hook. The ceiling is never RED (named recipients only) and never above the team
+    // edition's: a receiver gets no more than that edition's readers do.
+    private async Task ApplyAsync(IAppDbContext db, Webhook hook, WebhookSetup setup, CancellationToken ct)
+    {
+        var ceiling = Tlp.Checked(setup.Ceiling);
+        if (ceiling == TlpLevel.Red) throw new ArgumentException("A webhook can't carry TLP:RED: RED is for named recipients only.");
+        var (_, team) = await editions.ReadAsync(ct);
+        if (ceiling.Above(team))
+            throw new ArgumentException($"A webhook can't carry more than the team edition does ({Tlp.Label(team)}). Choose that or lower.");
+        if (!Enum.IsDefined(setup.Format)) throw new ArgumentException("That isn't a webhook format.");
+        var teams = (setup.Teams ?? []).Distinct().ToList();
+        if (teams.Count > Webhook.MaxTeams) throw new ArgumentException($"A webhook can be filtered to at most {Webhook.MaxTeams} teams.");
+        if (teams.Count > 0 && await db.Teams.CountAsync(t => teams.Contains(t.Id), ct) != teams.Count)
+            throw new ArgumentException("A team chosen for the webhook no longer exists. Reload the page and choose again.");
+        (hook.MaxTlp, hook.SkipAboveCeiling, hook.Format) = (ceiling, setup.SkipAboveCeiling, setup.Format);
+        hook.Teams = teams.Count == 0 ? null : string.Join(' ', teams);
     }
 
     public async Task SetEnabledAsync(Guid id, bool enabled, CancellationToken ct = default)
@@ -120,7 +174,8 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var hook = await db.Webhooks.AsNoTracking().FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
-        var result = await PostAsync(hook, "ping", $"ping:{Guid.NewGuid()}", new { message = "A test from TIDE." }, ct);
+        const string Ping = "A test from TIDE.";
+        var result = await PostAsync(hook, "ping", $"ping:{Guid.NewGuid()}", new Notice(new { message = Ping }, Ping, Link(""), null), ct);
         Record(hook, result);
         await SaveAsync(db, hook, null, ct);
         return result;
@@ -153,10 +208,10 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         // before a post, so a slow one can overrun by a post) is first in line next run.
         var hooks = (await db.Webhooks.AsNoTracking().Where(w => w.Enabled).ToListAsync(ct)).OrderBy(w => w.LastAtUtc).ThenBy(w => w.Id).ToList();
         if (hooks.Count == 0) return new WebhookRun(0, []);
-        // A receiver is at least as wide as the team edition's list (a SOAR, a ticket queue), so it gets what that edition
-        // would: an action raised from an article above its ceiling is left out, as the brief leaves the article out with
-        // its actions. Left out of the query, it's passed by the watermark like anything already sent.
-        var (_, ceiling) = await editions.ReadAsync(ct);
+        // No receiver gets more than the team edition's readers: an action raised from an article above that edition's
+        // ceiling is left out, as the brief leaves the article out with its actions. Left out of the query, it's passed by
+        // the watermark like anything already sent. Each hook is then held to its own ceiling (below).
+        var (_, teamCeiling) = await editions.ReadAsync(ct);
         // Brief sends are a few a day: read once for every hook, from the oldest watermark of those that post them.
         var sends = await SendsAsync(db, hooks, ct);
         var posted = 0;
@@ -172,7 +227,18 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             bool Spent() => outOfTime = outOfTime || time.GetElapsedTime(runStarted) >= deadline;
             var after = hook.SentUpToUtc;
             var events = EventsOf(hook.Events);
-            async Task<bool> Post(string name, string id, object data)
+            // The hook's own ceiling, held to the team edition's should that have been lowered since. Above it, an event
+            // goes without its content, or, for a hook set so, is left out of the query (and passed by the watermark) as
+            // one above the team edition's is. Its team filter, if any, chooses the actions it's sent.
+            var ceiling = hook.MaxTlp.Lower(teamCeiling);
+            var sent = hook.SkipAboveCeiling ? ceiling : teamCeiling;
+            var teams = TeamsOf(hook.Teams);
+            IQueryable<ActionRow> Chosen(IQueryable<ActionRow> rows)
+            {
+                rows = rows.Where(a => Tlp.Within(a.Tlp, sent));
+                return teams is null ? rows : rows.Where(a => a.TeamId != null && teams.Contains(a.TeamId.Value));
+            }
+            async Task<bool> Post(string name, string id, Notice data)
             {
                 var result = await PostAsync(hook, name, id, data, ct);
                 Record(hook, result);
@@ -198,10 +264,10 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             // watermark can't tell those apart), so a backlog isn't loaded whole; complete is then that last moment. A brief
             // send after it waits for a later run, as an action after it does.
             var complete = upTo;
-            var due = new List<(string Event, string Id, object Data, DateTimeOffset At, string Place)>();
+            var due = new List<(string Event, string Id, Notice Data, DateTimeOffset At, string Place)>();
             if (events.Contains(ActionRaised))
             {
-                var raised = Rows(db.Actions).Where(a => a.CreatedAtUtc > after && a.CreatedAtUtc <= upTo && Tlp.Within(a.Tlp, ceiling));
+                var raised = Chosen(Rows(db.Actions).Where(a => a.CreatedAtUtc > after && a.CreatedAtUtc <= upTo));
                 var oldest = await raised.OrderBy(a => a.CreatedAtUtc).ThenBy(a => a.Number).Take(MaxPerRun).ToListAsync(ct);
                 if (oldest.Count == MaxPerRun)
                 {
@@ -209,16 +275,17 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                     complete = at;
                     oldest.AddRange(await raised.Where(a => a.CreatedAtUtc == at && a.Number > last).OrderBy(a => a.Number).ToListAsync(ct));
                 }
-                due.AddRange(oldest.Select(a => (ActionRaised, $"{ActionRaised}:{a.Id}", Action(a), a.CreatedAtUtc, ActionPlace(a.Number))));
+                due.AddRange(oldest.Select(a => (ActionRaised, $"{ActionRaised}:{a.Id}", Action(ActionRaised, a, ceiling), a.CreatedAtUtc, ActionPlace(a.Number))));
             }
             if (events.Contains(BriefSent))
             {
                 // One marked Sent after complete (the relay took a few seconds) waits: the watermark passes its time, so the
                 // next run posts it as marked, and only then. Posted now too, it would go twice.
-                due.AddRange(sends.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete
+                var briefs = sends.Where(s => s.Marking.Within(sent));
+                due.AddRange(briefs.Where(s => s.Status == SendStatus.Sent && s.SentAtUtc > after && s.SentAtUtc <= complete
                         && (s.OutcomeAtUtc == null || s.OutcomeAtUtc <= complete))
-                    .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s), s.SentAtUtc, SendPlace(s.Id))));
-                due.AddRange(MarkedSent(sends, after, complete));
+                    .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s, ceiling), s.SentAtUtc, SendPlace(s.Id))));
+                due.AddRange(MarkedSent(briefs, after, complete, ceiling));
             }
 
             // Oldest first, and those stamped at one moment in a fixed order (actions by number, then sends), so a backlog
@@ -254,9 +321,8 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                 var overdueFrom = hook.OverdueSentFor?.AddDays(1) ?? today.AddDays(-1);
                 var (changedFrom, changedBefore) = (clock.StartOfDay(overdueFrom), clock.StartOfDay(today));
                 var within = OverdueCursorOf(hook.OverdueCursor);
-                var days = (await Rows(db.Actions.WhereOpen())
-                    .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.ChangedAtUtc >= changedFrom && a.ChangedAtUtc < changedBefore))
-                        && Tlp.Within(a.Tlp, ceiling))
+                var days = (await Chosen(Rows(db.Actions.WhereOpen())
+                    .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.ChangedAtUtc >= changedFrom && a.ChangedAtUtc < changedBefore))))
                     .ToListAsync(ct))
                     .Select(a => (Day: a.DueDate >= overdueFrom ? a.DueDate!.Value : clock.DayOf(a.ChangedAtUtc), Action: a))
                     .Where(d => within is not (var day, var number) || d.Day != day || d.Action.Number > number)
@@ -268,9 +334,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                     foreach (var a in day)
                     {
                         if (left == 0 || Spent()) { stopped = true; break; }
-                        if (!(ok = await Post(ActionOverdue, OverdueId(a), Action(a)))) break;
+                        if (!(ok = await Post(ActionOverdue, OverdueId(a), Action(ActionOverdue, a, ceiling)))) break;
                         left--;
-                        hook.OverdueCursor = $"{day.Key.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}|{a.Number.ToString(CultureInfo.InvariantCulture)}";
+                        hook.OverdueCursor = $"{Day(day.Key)}|{a.Number.ToString(CultureInfo.InvariantCulture)}";
                     }
                     if (!ok || stopped) break;
                     (hook.OverdueSentFor, hook.OverdueCursor) = (day.Key, null);
@@ -300,6 +366,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         public Priority Priority { get; init; }
         public ActionStatus Status { get; init; }
         public string? Team { get; init; }
+        public Guid? TeamId { get; init; }
         public DateOnly? DueDate { get; init; }
         public TlpLevel? Tlp { get; init; }
         public DateTimeOffset CreatedAtUtc { get; init; }
@@ -310,7 +377,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
 
     private static IQueryable<ActionRow> Rows(IQueryable<ActionItem> actions) => actions.Select(a => new ActionRow
     {
-        Id = a.Id, Number = a.Number, Title = a.Title, Priority = a.Priority, Status = a.Status, Team = a.Team == null ? null : a.Team.Name,
+        Id = a.Id, Number = a.Number, Title = a.Title, Priority = a.Priority, Status = a.Status, Team = a.Team == null ? null : a.Team.Name, TeamId = a.TeamId,
         DueDate = a.DueDate, Tlp = a.Article == null ? null : a.Article.Tlp, CreatedAtUtc = a.CreatedAtUtc,
         ChangedAtUtc = a.ModifiedAtUtc ?? a.CreatedAtUtc,
     });
@@ -338,9 +405,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     // or its outcome saved after the in-flight time. It's posted as of when it was marked (its OutcomeAtUtc). Should one
     // already have been posted (a run that stopped between its time and its marking), the repeat keeps its id, so a
     // receiver drops it.
-    private static IEnumerable<(string, string, object, DateTimeOffset, string)> MarkedSent(List<BriefSend> sends, DateTimeOffset after, DateTimeOffset upTo) =>
+    private IEnumerable<(string, string, Notice, DateTimeOffset, string)> MarkedSent(IEnumerable<BriefSend> sends, DateTimeOffset after, DateTimeOffset upTo, TlpLevel ceiling) =>
         sends.Where(s => s.OutcomeAtUtc > after && s.OutcomeAtUtc <= upTo && s.Status == SendStatus.Sent && s.SentAtUtc <= after)
-            .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s), s.OutcomeAtUtc!.Value, SendPlace(s.Id)));
+            .Select(s => (BriefSent, $"{BriefSent}:{s.Id}", Sent(s, ceiling), s.OutcomeAtUtc!.Value, SendPlace(s.Id)));
 
     // An event's place among those stamped at one moment, compared ordinally: actions first, by number, then sends.
     private static string ActionPlace(int number) => "A" + number.ToString("D10", CultureInfo.InvariantCulture);
@@ -372,11 +439,13 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         "sha256=" + Convert.ToHexStringLower(HMACSHA256.HashData(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(timestamp + "." + body)));
 
     // The id is the same each time an event is posted again (after a failure), so a receiver can drop a repeat.
-    private async Task<(int? Status, string? Error)> PostAsync(Webhook hook, string name, string id, object data, CancellationToken ct)
+    // The signature is sent in every format, though a Teams or Slack receiver doesn't check it.
+    private async Task<(int? Status, string? Error)> PostAsync(Webhook hook, string name, string id, Notice notice, CancellationToken ct)
     {
         if (secrets.Unprotect(SecretPurpose, hook.Secret) is not { } secret) return (null, "The signing secret can't be read (the server's keys changed). Add the webhook again.");
-        var body = JsonSerializer.Serialize(new { id, @event = name, sentAtUtc = time.GetUtcNow(), data }, Json);
-        var timestamp = time.GetUtcNow().ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
+        var at = time.GetUtcNow();
+        var body = WebhookBodies.Of(hook.Format, id, name, at, notice);
+        var timestamp = at.ToUnixTimeSeconds().ToString(CultureInfo.InvariantCulture);
         var headers = new Dictionary<string, string>
         {
             ["X-Tide-Event"] = name,
@@ -406,7 +475,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     private static string OverdueId(ActionRow a) =>
-        $"{ActionOverdue}:{a.Id}:{a.DueDate?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)}";
+        $"{ActionOverdue}:{a.Id}:{(a.DueDate is { } due ? Day(due) : null)}";
 
     private void Record(Webhook hook, (int? Status, string? Error) result)
     {
@@ -417,19 +486,53 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     // marking: the TLP of the article the action was raised from (null when none), as the reminder emails mark their lists.
-    private object Action(ActionRow a) => new
+    // Above the hook's ceiling, it goes without its title and priority: which team, which number, and where to look.
+    private Notice Action(string name, ActionRow a, TlpLevel ceiling)
     {
-        number = a.Number, label = $"A-{a.Number}", a.Title, priority = a.Priority.ToString(), status = a.Status.ToString(), team = a.Team,
-        dueDate = a.DueDate, url = Link($"actions/{a.Number}"), marking = a.Tlp is { } tlp ? Tlp.Label(tlp) : null,
-    };
+        var (label, url, marking) = ($"A-{a.Number}", Link($"actions/{a.Number}"), a.Tlp is { } tlp ? Tlp.Label(tlp) : null);
+        var what = name == ActionOverdue ? $"{label}{For(a.Team)} is overdue" : $"{label} raised{For(a.Team)}";
+        var data = new Dictionary<string, object?>
+        {
+            ["number"] = a.Number, ["label"] = label, ["status"] = a.Status.ToString(), ["team"] = a.Team, ["dueDate"] = a.DueDate,
+            ["url"] = url, ["marking"] = marking,
+        };
+        return Content(data, what, a.Tlp, ceiling, url, marking, a.Title, ("title", a.Title), ("priority", a.Priority.ToString()));
+    }
 
-    private static object Sent(BriefSend s) => new { briefDate = s.BriefDate, edition = s.Edition.ToString(), s.Subject, marking = Tlp.Label(s.Marking), sentAtUtc = s.SentAtUtc };
+    private static string For(string? team) => team is null ? "" : $" for {team}";
+
+    // A brief sent, above the hook's ceiling: the day and the edition, without the subject.
+    private Notice Sent(BriefSend s, TlpLevel ceiling)
+    {
+        var (day, marking) = (Day(s.BriefDate), Tlp.Label(s.Marking));
+        var url = Link($"briefs/{day}");
+        var what = $"The {BriefRenderer.EditionName(s.Edition).ToLowerInvariant()} of the {day} brief was sent";
+        var data = new Dictionary<string, object?>
+        {
+            ["briefDate"] = s.BriefDate, ["edition"] = s.Edition.ToString(), ["marking"] = marking, ["sentAtUtc"] = s.SentAtUtc, ["url"] = url,
+        };
+        return Content(data, what, s.Marking, ceiling, url, marking, s.Subject, ("subject", s.Subject));
+    }
+
+    // The one place content joins a post: within the ceiling, the content fields and "what: headline"; above it, neither,
+    // and the summary says which and where to look ("A-123 raised for Network, marked AMBER: open TIDE").
+    private static Notice Content(Dictionary<string, object?> data, string what, TlpLevel? item, TlpLevel ceiling, string url, string? marking,
+        string headline, params (string Name, object Value)[] content)
+    {
+        var hide = item.Above(ceiling);
+        if (!hide) foreach (var (name, value) in content) data[name] = value;
+        data["redacted"] = hide;
+        return new Notice(data, hide ? $"{what}, marked {Tlp.ShortLabel(item!.Value)}: open TIDE" : $"{what}: {headline}", url, marking);
+    }
+
+    private static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     private string Link(string path) => app.Value.BaseUrl.TrimEnd('/') + "/" + path;
 
     private static IReadOnlyList<string> EventsOf(string events) => Events.Where(e => events.Split(' ').Contains(e)).ToList();
 
-    private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
+    // A hook's team filter: null for every team. Only ApplyAsync writes it, always valid ids.
+    private static List<Guid>? TeamsOf(string? teams) => teams?.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(Guid.Parse).ToList();
 
     private void RequireAdmin()
     {

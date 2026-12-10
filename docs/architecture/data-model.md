@@ -573,6 +573,8 @@ erDiagram
         string Url
         string Events
         string Secret "data-protected"
+        int MaxTlp
+        int Format
         datetimeoffset SentUpToUtc
     }
     NotificationMarks {
@@ -1020,7 +1022,7 @@ row itself is kept. Written by `CorrectionService`; `DistributionService` reads 
 ### `Teams` (S, A, V) and `TeamMembers` (A)
 
 A team owns follow-up actions. `Key` is stable and **unique**. A team that has never owned an action and isn't named by
-a card rule is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
+a card rule, a stack product or a webhook's team filter is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
 used for its digest and for reminders about unassigned actions. Columns: `Name` nvarchar(100), `Description`
 nvarchar(500), `Email` nvarchar(256), `SortOrder`, `IsRetired`, `EditVersion`, and the stamps. A team that handed an
 action on (`Actions.HandedFromTeamId`) counts as having owned one, so it's retired too.
@@ -1527,6 +1529,11 @@ An address TIDE posts to when something happens, signed with HMAC-SHA256. Writte
 | `Events` | nvarchar(200) | no | Space-separated, for example `action.raised brief.sent`. |
 | `Secret` | nvarchar(1000) | no | The signing secret, encrypted with ASP.NET Core data protection (`DataProtectionSecrets`). The audit log records it only as set. |
 | `Enabled` | bit | no | |
+| `MaxTlp` | int | no | The highest TLP whose content it carries (`TlpLevel`): GREEN for a new one, never RED, held to the lower of it and the team edition's ceiling. Above it an event is posted without its title or subject. A webhook from before this column got the team edition's ceiling at upgrade (`WebhookCeiling` migration). |
+| `SkipAboveCeiling` | bit | no | Nothing is posted for an event above `MaxTlp`, rather than a redacted post. |
+| `CeilingCarriedOver` | bit | no | `MaxTlp` was carried over from the team edition on upgrade and no administrator has saved the webhook since: the page asks for a review. |
+| `Format` | int | no | The body it's posted as (`WebhookFormat`): 0 TIDE's JSON, 1 a Microsoft Teams Adaptive Card, 2 Slack blocks. |
+| `Teams` | nvarchar(1110) | yes | The owning teams whose actions it's sent, space-separated ids (at most 30); null for every team. |
 | `SentUpToUtc` | datetimeoffset | no | Everything up to this moment has been sent or tried. |
 | `OverdueSentFor` | date | yes | The last day whose newly overdue actions were sent. |
 | `MomentCursor` | nvarchar(64) | yes | How far into the moment just after `SentUpToUtc` a run that stopped inside it got: the moment's ticks and the last event posted (`{ticks}\|A0000000012` for an action, `\|B{send}` for a brief). |
