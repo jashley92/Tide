@@ -257,8 +257,9 @@ No new settings, and no new outbound hosts.
   refused. Raising the same meeting note or Coverage gap from two places at once makes one action.
 - **Screens that showed an older read.** Pages and filters changed quickly (Actions, Reports, the article editor and
   others) show the one chosen last, not a slower earlier one.
-- **Data.** Raising *Feed items kept* no longer brings pruned items back into Triage. Restoring a deleted action brings its purged files back as removed. An edit saved while
-  search rebuilds is no longer missing from search. Two sources listing the same new link no longer fail a poll.
+- **Data.** Raising *Feed items kept* no longer brings pruned items back into Triage. Restoring a deleted action brings
+  its purged files back as removed. An edit saved while search rebuilds is no longer missing from search. Two sources
+  listing the same new link no longer fail a poll.
 - **The meeting and the brief.** Skipping the open actions stays skipped once the meeting starts; ending from the
   company-wide edition offers to carry the team-only articles not discussed; sending the other edition while a
   colleague's send is out goes without asking again; an action due on a weekend or holiday groups as *This week*.
