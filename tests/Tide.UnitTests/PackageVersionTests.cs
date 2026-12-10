@@ -14,9 +14,10 @@ public partial class PackageVersionTests
 {
     private static string Root => DeployScriptTests.RepoRoot();
 
-    private static IEnumerable<string> Projects() =>
-        Directory.EnumerateFiles(Root, "*.csproj", SearchOption.AllDirectories)
-            .Where(p => !Path.GetRelativePath(Root, p).Split(Path.DirectorySeparatorChar).Any(d => d.StartsWith('.') || d is "node_modules" or "bin" or "obj"));
+    // Every project in Tide.sln, rather than a walk of the whole tree (node_modules, worktrees).
+    private static readonly IReadOnlyList<string> Projects = [.. SolutionProject()
+        .Matches(File.ReadAllText(Path.Combine(Root, "Tide.sln")))
+        .Select(m => Path.Combine(Root, m.Groups[1].Value.Replace('\\', Path.DirectorySeparatorChar)))];
 
     [Fact]
     public void EveryPackageVersion_IsExact_AndSetCentrally()
@@ -34,8 +35,8 @@ public partial class PackageVersionTests
     [Fact]
     public void NoProject_CarriesAVersionOfItsOwn()
     {
-        Projects().Should().NotBeEmpty();
-        var own = Projects()
+        Projects.Should().NotBeEmpty();
+        var own = Projects
             .SelectMany(p => XDocument.Load(p).Descendants("PackageReference")
                 .Where(r => r.Attribute("Version") is not null || r.Attribute("VersionOverride") is not null
                     || r.Element("Version") is not null || r.Element("VersionOverride") is not null)
@@ -48,7 +49,7 @@ public partial class PackageVersionTests
     {
         XDocument.Load(Path.Combine(Root, "Directory.Build.props")).Descendants("RestorePackagesWithLockFile").Single().Value
             .Should().Be("true");
-        Projects().Where(p => !File.Exists(Path.Combine(Path.GetDirectoryName(p)!, "packages.lock.json")))
+        Projects.Where(p => !File.Exists(Path.Combine(Path.GetDirectoryName(p)!, "packages.lock.json")))
             .Select(p => Path.GetRelativePath(Root, p))
             .Should().BeEmpty("each project's packages.lock.json is committed (dotnet restore writes it)");
     }
@@ -61,7 +62,7 @@ public partial class PackageVersionTests
         var props = XDocument.Load(Path.Combine(Root, "Directory.Packages.props"));
         var pinned = props.Descendants("PackageVersion").ToDictionary(v => (string)v.Attribute("Include")!, v => (string)v.Attribute("Version")!);
         pinned["Microsoft.AspNetCore.App.Internal.Assets"] = props.Descendants("TideAspNetCoreAssetsVersion").Single().Value;
-        var unpinned = Projects()
+        var unpinned = Projects
             .Select(p => Path.Combine(Path.GetDirectoryName(p)!, "packages.lock.json"))
             .Where(File.Exists)
             .SelectMany(f => JsonNode.Parse(File.ReadAllText(f))!["dependencies"]!.AsObject()
@@ -87,6 +88,9 @@ public partial class PackageVersionTests
 
     [GeneratedRegex(@"^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$", RegexOptions.None, 1000)]
     private static partial Regex ExactVersion();
+
+    [GeneratedRegex(@"""([^""]+\.csproj)""", RegexOptions.None, 1000)]
+    private static partial Regex SolutionProject();
 
     [GeneratedRegex(@"dotnet restore[^\n]*", RegexOptions.None, 1000)]
     private static partial Regex DotnetRestore();

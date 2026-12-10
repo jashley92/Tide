@@ -19,7 +19,8 @@
     It refuses a -ScratchDatabase named like the live database, on any instance, and replaces an existing database of
     the scratch name only when an earlier drill restored it (it marks each with a TideRestoreDrill extended property).
     The findings are written as restore-check-<time>.json in the set, with how long the database restore took
-    (restoreSeconds). A failed check exits with code 2, which a scheduled task reports. The scratch database is dropped afterwards unless -KeepRestored.
+    (restoreSeconds). A failed check exits with code 2, which a scheduled task reports. The scratch database is dropped
+    afterwards unless -KeepRestored.
 
     Run it as an account that can restore databases on -SqlInstance (dbcreator, or sysadmin) and read the backup.
 

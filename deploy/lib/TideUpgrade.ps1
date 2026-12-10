@@ -267,8 +267,8 @@ function Invoke-TideBundleCheck {
 
 # Checks the CycloneDX SBOM a release publishes beside its bundle, tide-<v>.sbom.cdx.json, against the pinned keys as the
 # bundle is checked, and throws when it's refused: its .sig doesn't verify, or it has none while keys are pinned (unless
-# -AllowUnsigned). Releases from before the SBOM have none beside them, which is only a note. Returns Path (or $null),
-# KeyId (or $null), Notes and Warnings.
+# -AllowUnsigned). Releases from before the SBOM have none beside them, which is only a note. Returns KeyId (or $null),
+# Notes and Warnings.
 function Invoke-TideSbomCheck {
     param(
         [Parameter(Mandatory = $true)] [string] $ZipPath,
@@ -278,12 +278,11 @@ function Invoke-TideSbomCheck {
     $Keys = @($Keys)
     $sbom = ((Resolve-Path -LiteralPath $ZipPath).Path -replace '\.zip$', '') + '.sbom.cdx.json'
     $name = Split-Path -Leaf $sbom
-    $r = [pscustomobject]@{ Path = $null; KeyId = $null; Notes = @(); Warnings = @() }
+    $r = [pscustomobject]@{ KeyId = $null; Notes = @(); Warnings = @() }
     if (-not (Test-Path -LiteralPath $sbom -PathType Leaf)) {
         $r.Notes = @("No SBOM beside it ($name): releases from before the SBOM publish none.")
         return $r
     }
-    $r.Path = $sbom
     if (Test-Path -LiteralPath "$sbom.sig" -PathType Leaf) {
         if ($Keys.Count -eq 0) {
             $r.Notes = @("$name.sig is beside it, but this script pins no release key to check it with.")
