@@ -501,20 +501,26 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 var kevRead = await db.CveRecords.AsNoTracking().Where(c => c.KevCheckedAtUtc != null).Select(c => c.KevCheckedAtUtc).FirstOrDefaultAsync(ct);
                 db.CveRecords.Add(r = new CveRecord { CveId = id, KevCheckedAtUtc = kevRead });
             }
-            var errors = new List<string>();
-            void Read(string source, HttpFetch fetch, Action<Stream> apply)
+            // What the source couldn't answer, or null once its answer is applied.
+            static string? Read(string source, HttpFetch fetch, Action<Stream> apply)
             {
                 try
                 {
-                    if (fetch is { Status: FetchStatus.Ok, Content: { } bytes }) { using var ms = new MemoryStream(bytes, writable: false); apply(ms); }
-                    else errors.Add($"{source}: {fetch.Error ?? "not fetched"}");
+                    if (fetch is not { Status: FetchStatus.Ok, Content: { } bytes }) return $"{source}: {fetch.Error ?? "not fetched"}";
+                    using var ms = new MemoryStream(bytes, writable: false);
+                    apply(ms);
+                    return null;
                 }
-                catch (FormatException ex) { errors.Add($"{source}: {ex.Message}"); }
+                catch (FormatException ex) { return $"{source}: {ex.Message}"; }
             }
-            Read("EPSS", epss.Result, s => ApplyEpss(r, CveParsers.ParseEpss(s).FirstOrDefault(e => e.CveId == id), now));
-            Read("NVD", nvd.Result.Fetch, s => ApplyNvd(r, CveParsers.ParseNvd(s), now));
-            if (NoCveOrgRecord(cveOrg.Result)) r.SsvcCheckedAtUtc = now;
-            else Read("CVE.org", cveOrg.Result, s => ApplySsvc(r, s, now));
+            var noCveOrgRecord = NoCveOrgRecord(cveOrg.Result);
+            if (noCveOrgRecord) r.SsvcCheckedAtUtc = now;
+            var errors = new[]
+            {
+                Read("EPSS", epss.Result, s => ApplyEpss(r, CveParsers.ParseEpss(s).FirstOrDefault(e => e.CveId == id), now)),
+                Read("NVD", nvd.Result.Fetch, s => ApplyNvd(r, CveParsers.ParseNvd(s), now)),
+                noCveOrgRecord ? null : Read("CVE.org", cveOrg.Result, s => ApplySsvc(r, s, now)),
+            }.OfType<string>().ToList();
 
             await db.SaveChangesAsync(ct);
             return new CveLookup(r, errors.Count == 0 ? null : Trim(string.Join(" ", errors), 300));
