@@ -120,7 +120,7 @@ public partial class MarkdownToolbarTests(TideApp app) : IClassFixture<TideApp>
     public async Task ThePage_LoadsTheToolbarsScript_ByARelativeAddress()
     {
         var html = await app.CreateClient().GetStringAsync($"/articles/{await NewArticle()}");
-        html.Should().Contain("<script src=\"js/markdown-toolbar.js?v=").And.NotContain("src=\"/js/markdown-toolbar.js");
+        html.Should().MatchRegex(@"<script src=""js/markdown-toolbar\.[a-z0-9]+\.js""").And.NotContain("src=\"/js/markdown-toolbar");
         var js = await app.CreateClient().GetStringAsync("/js/markdown-toolbar.js");
         js.Should().Contain("execCommand('insertText'").And.Contain("tide-md-toolbar");
     }
