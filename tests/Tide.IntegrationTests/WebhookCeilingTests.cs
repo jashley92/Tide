@@ -278,6 +278,69 @@ public class WebhookCeilingTests : IDisposable
 
         (await _db.Webhooks().ListAsync()).Single().Should().Match<WebhookRow>(h => !h.CeilingCarriedOver && h.Ceiling == TlpLevel.AmberStrict);
     }
+
+    // --- a team ceiling lowered later, and the filter's limits ---
+
+    [Fact]
+    public async Task ATeamCeilingLoweredAfterTheHookWasMade_HoldsTheHookToIt()
+    {
+        await _db.Webhooks().AddAsync(Url, [WebhookService.ActionRaised], new WebhookSetup(TlpLevel.AmberStrict));
+        var network = await _db.Teams().AddAsync("Network", null, null);
+        var strict = await _db.Articles().CreateAsync("Partner note", "Partner", null, TlpLevel.AmberStrict);
+        var amber = await _db.Articles().CreateAsync("ISAC note", "ISAC", null, TlpLevel.Amber);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Reset the partner's keys", TeamId = network, ArticleId = strict });
+        var shared = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = network, ArticleId = amber });
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Amber);
+        (await _db.Webhooks().ListAsync()).Single().Ceiling.Should().Be(TlpLevel.Amber, "the page shows the ceiling it's held to");
+
+        _db.User.Roles = new HashSet<AppRole>();
+        await Deliver();
+
+        // The AMBER+STRICT one is now above the team edition, so it isn't posted at all; the AMBER one goes whole.
+        var data = JsonElement.Parse(_db.Posts.Posted.Single().Body).GetProperty("data");
+        (data.GetProperty("number").GetInt32(), data.GetProperty("redacted").GetBoolean()).Should().Be((shared, false));
+        _db.Posts.Posted.Single().Body.Should().NotContain("partner");
+    }
+
+    [Fact]
+    public async Task MoreThanThirtyTeams_AreRefused()
+    {
+        var teams = Enumerable.Range(0, Webhook.MaxTeams + 1).Select(_ => Guid.NewGuid()).ToList();
+        await FluentActions.Invoking(() => _db.Webhooks().AddAsync(Url, [WebhookService.ActionRaised], new WebhookSetup(Teams: teams)))
+            .Should().ThrowAsync<ArgumentException>().WithMessage($"*at most {Webhook.MaxTeams} teams*");
+    }
+
+    [Fact]
+    public async Task ATeamAWebhookIsFilteredTo_IsRetiredNotDeleted_AndTheHookStillSaves()
+    {
+        var network = await _db.Teams().AddAsync("Network", null, null);
+        var spare = await _db.Teams().AddAsync("Spare", null, null);
+        var hook = await _db.Webhooks().AddAsync(Url, [WebhookService.ActionRaised], new WebhookSetup(Teams: [network]));
+
+        await _db.Teams().SetRetiredAsync(network, true);
+        await _db.Teams().SetRetiredAsync(spare, true);
+
+        await using (var db = _db.Context())
+        {
+            (await db.Teams.AsNoTracking().SingleAsync(t => t.Id == network)).IsRetired.Should().BeTrue("a webhook's filter names it");
+            (await db.Teams.AnyAsync(t => t.Id == spare)).Should().BeFalse("nothing names it, so it's deleted, as before");
+        }
+        await _db.Webhooks().UpdateAsync(hook.Id, new WebhookSetup(Teams: [network]));
+        (await _db.Webhooks().ListAsync()).Single().Teams.Should().Equal([network]);
+    }
+
+    [Fact]
+    public async Task ATeamsCard_ShowsMarkdownInATitle_AsWritten()
+    {
+        await _db.Webhooks().AddAsync(Url, [WebhookService.ActionRaised], new WebhookSetup(Format: WebhookFormat.Teams));
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = @"Block [this](https://evil.example) *now* _a\b_", TeamId = await _db.Teams().AddAsync("Network", null, null) });
+
+        await Deliver();
+
+        var card = JsonElement.Parse(_db.Posts.Posted.Single().Body).GetProperty("attachments")[0].GetProperty("content");
+        card.GetProperty("body")[0].GetProperty("text").GetString()
+            .Should().Be($@"A-{number} raised for Network: Block \[this\](https://evil.example) \*now\* \_a\\b\_");
+    }
 }
 
 /// <summary>The API access page shows each webhook's ceiling and format, and asks for a review of one carried over on upgrade.</summary>
@@ -300,5 +363,42 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
         var html = await page.Html();
         html.Should().Contain("Ceiling carried over from the team edition: review").And.Contain("Microsoft Teams")
             .And.Contain("Carries up to").And.Contain("Post nothing");
+    }
+
+    // The page as drawn now: a method called straight, not from a click, doesn't render it again on its own.
+    private static async Task<string> Drawn<T>(ComponentHarness.Rendered<T> r) where T : Microsoft.AspNetCore.Components.ComponentBase
+    {
+        await r.Renderer.Dispatcher.InvokeAsync(() => typeof(Microsoft.AspNetCore.Components.ComponentBase)
+            .GetMethod("StateHasChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(r.Component, null));
+        return await r.Html();
+    }
+
+    [Fact]
+    public async Task AHookFilteredToARetiredOrRemovedTeam_SaysSo_AndOffersItToUntick()
+    {
+        const string url = "https://hooks.example.org/retired-team";
+        var gone = Guid.NewGuid();
+        Guid retired;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var teams = scope.ServiceProvider.GetRequiredService<TeamService>();
+            retired = await teams.AddAsync("Retired Ops " + Guid.NewGuid().ToString("N")[..6], null, null);
+            var hook = await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised], new WebhookSetup(Teams: [retired]));
+            await teams.SetRetiredAsync(retired, true);
+            // A filter that names a team gone some other way (a database from before teams named by a filter were kept).
+            await using var db = await scope.ServiceProvider.GetRequiredService<Tide.Application.Abstractions.IAppDbContextFactory>().CreateAsync();
+            await db.Webhooks.Where(w => w.Id == hook.Id).ExecuteUpdateAsync(u => u.SetProperty(w => w.Teams, $"{retired} {gone}"));
+        }
+
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        WebhookRow row;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            row = (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Url == url);
+        (await r.Html()).Should().Contain("(retired)").And.Contain("a removed team");
+
+        await r.Click(c => { c.Change(row); return Task.CompletedTask; });
+        var html = await Drawn(r);
+        html.Should().Contain($"id=\"hook-team-{retired:N}\"").And.Contain($"id=\"hook-team-{gone:N}\"",
+            "both can be unticked; neither is dropped unseen, which would widen the filter to every team");
     }
 }

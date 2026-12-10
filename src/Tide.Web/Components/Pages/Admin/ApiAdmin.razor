@@ -207,15 +207,15 @@
             </select>
         </div>
     </div>
-    @if (_teams is { Count: > 0 })
+    @if (TeamChoices() is { Count: > 0 } choices)
     {
         <fieldset class="mt-2">
             <legend class="tide-field-label">Actions for (none chosen: every team)</legend>
-            @foreach (var t in _teams)
+            @foreach (var (id, name) in choices)
             {
                 <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="checkbox" id="@($"hook-team-{t.Id:N}")" checked="@_hookTeams.Contains(t.Id)" @onchange="x => Toggle(_hookTeams, t.Id, x)" />
-                    <label class="form-check-label small" for="@($"hook-team-{t.Id:N}")">@t.Name</label>
+                    <input class="form-check-input" type="checkbox" id="@($"hook-team-{id:N}")" checked="@_hookTeams.Contains(id)" @onchange="x => Toggle(_hookTeams, id, x)" />
+                    <label class="form-check-label small" for="@($"hook-team-{id:N}")">@name</label>
                 </div>
             }
         </fieldset>
@@ -254,13 +254,17 @@
     private Shown? _issued;
     private ShownSecret? _secret;
 
-    protected override Task OnInitializedAsync() => Load();
+    protected override async Task OnInitializedAsync()
+    {
+        await Load();
+        _hookTlp = TlpLevel.Green.Lower(_hookTlpMax);
+    }
 
     private async Task Load()
     {
         _tokens = await Tokens.ListAsync();
         _hooks = await Webhooks.ListAsync();
-        _teams = await Teams.ListAsync();
+        _teams = await Teams.ListAsync(includeRetired: true);
         // A webhook carries at most the team edition's ceiling, and never RED.
         _hookTlpMax = await Webhooks.HighestCeilingAsync();
     }
@@ -321,7 +325,7 @@
 
     // The form below the list, filled with the hook's settings: saving it changes them (and marks a carried-over
     // ceiling reviewed).
-    private void Change(WebhookRow h)
+    internal void Change(WebhookRow h)
     {
         (_changing, _hookTlp, _hookSkip, _hookFormat) = (h, h.Ceiling, h.SkipAboveCeiling, h.Format);
         _hookTeams.Clear();
@@ -330,7 +334,7 @@
 
     private void ResetHookForm()
     {
-        (_changing, _hookUrl, _hookTlp, _hookSkip, _hookFormat) = (null, null, TlpLevel.Green, false, WebhookFormat.Json);
+        (_changing, _hookUrl, _hookTlp, _hookSkip, _hookFormat) = (null, null, TlpLevel.Green.Lower(_hookTlpMax), false, WebhookFormat.Json);
         _hookTeams.Clear();
     }
 
@@ -357,7 +361,14 @@
         _ => "JSON (a SOAR, a ticket queue)",
     };
 
-    private string TeamName(Guid id) => _teams?.FirstOrDefault(t => t.Id == id)?.Name ?? "a removed team";
+    private string TeamName(Guid id) => _teams?.FirstOrDefault(t => t.Id == id) is { } t ? t.IsRetired ? $"{t.Name} (retired)" : t.Name : "a removed team";
+
+    // The teams a hook can be filtered to: every active one, and any the hook already names that's since been retired or
+    // removed, so it can be unticked. Never dropped unseen: saving without one the admin didn't untick would refuse,
+    // rather than widen the filter.
+    private List<(Guid Id, string Name)> TeamChoices() =>
+        [.. (_teams ?? []).Where(t => !t.IsRetired).Select(t => (t.Id, t.Name)),
+         .. _hookTeams.Where(id => _teams?.Any(t => t.Id == id && !t.IsRetired) != true).Select(id => (id, TeamName(id)))];
 
     internal async Task Test(WebhookRow h)
     {

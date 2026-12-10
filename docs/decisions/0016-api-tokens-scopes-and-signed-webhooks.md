@@ -53,7 +53,9 @@ action's title. So, as an API token does:
   action's title and priority or the brief's subject. Redacted is the default, so the receiver still learns something
   happened. Above the team edition's ceiling, nothing is posted, as before.
 - **Existing webhooks carry over** with a ceiling equal to the team edition's at upgrade time, so nothing changes until
-  an administrator lowers it; the page asks for a review until the webhook is saved.
+  an administrator lowers it; the page asks for a review until the webhook is saved. The exception is a RED team
+  edition: a webhook can't carry RED, so it carries over at AMBER+STRICT, and an action from a RED article, posted
+  whole before, is now posted redacted.
 - **A webhook can post as a Microsoft Teams Adaptive Card or as Slack blocks**, besides TIDE's JSON, and can be filtered
   to owning teams. The channel formats are built from the same redacted notice as the JSON, and their links name only a
   record. Teams and Slack don't check the signature; it's still sent, and the docs advise a secret address and the

@@ -29,8 +29,8 @@ internal static class WebhookBodies
     // a channel: the line, the marking under it, and a button back to TIDE.
     private static object Teams(Notice n)
     {
-        var body = new List<object> { new { type = "TextBlock", text = n.Summary, wrap = true, weight = "Bolder" } };
-        if (n.Marking is { } marking) body.Add(new { type = "TextBlock", text = marking, wrap = true, isSubtle = true, size = "Small" });
+        var body = new List<object> { new { type = "TextBlock", text = Markdown(n.Summary), wrap = true, weight = "Bolder" } };
+        if (n.Marking is { } marking) body.Add(new { type = "TextBlock", text = Markdown(marking), wrap = true, isSubtle = true, size = "Small" });
         return new Dictionary<string, object?>
         {
             ["type"] = "message",
@@ -65,4 +65,17 @@ internal static class WebhookBodies
     }
 
     private static string Escape(string text) => text.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    // A TextBlock reads a little Markdown (links, bold, italic): a title with [ ] * _ in it is shown as written, not as a
+    // link or emphasis. A backslash escapes each, and itself.
+    private static string Markdown(string text)
+    {
+        var b = new System.Text.StringBuilder(text.Length + 8);
+        foreach (var c in text)
+        {
+            if (c is '\\' or '[' or ']' or '*' or '_') b.Append('\\');
+            b.Append(c);
+        }
+        return b.ToString();
+    }
 }

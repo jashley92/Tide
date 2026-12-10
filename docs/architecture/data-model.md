@@ -1020,7 +1020,7 @@ row itself is kept. Written by `CorrectionService`; `DistributionService` reads 
 ### `Teams` (S, A, V) and `TeamMembers` (A)
 
 A team owns follow-up actions. `Key` is stable and **unique**. A team that has never owned an action and isn't named by
-a card rule is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
+a card rule, a stack product or a webhook's team filter is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
 used for its digest and for reminders about unassigned actions. Columns: `Name` nvarchar(100), `Description`
 nvarchar(500), `Email` nvarchar(256), `SortOrder`, `IsRetired`, `EditVersion`, and the stamps. A team that handed an
 action on (`Actions.HandedFromTeamId`) counts as having owned one, so it's retired too.

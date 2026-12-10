@@ -653,7 +653,10 @@ In **Administration › API access › Webhooks** (administrators only):
    - **Format**: TIDE's JSON (for a SOAR or a ticket queue), Microsoft Teams, or Slack. See
      [Teams and Slack](#teams-and-slack).
    - **Actions for**: the owning teams whose actions it's sent (at most 30). With none chosen it gets every team's.
-     A `brief.sent` isn't any one team's, so it isn't filtered.
+     A `brief.sent` isn't any one team's, so it isn't filtered. A team a webhook is filtered to is retired, not deleted,
+     when an administrator removes it, and the page lists it as "(retired)" so it can be unticked; a filter that names
+     a team gone some other way shows it as "a removed team" to untick. Neither is dropped unseen, which would widen
+     the filter to every team.
 
    TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
    the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
@@ -706,7 +709,9 @@ Each action posted carries `marking`, its article's TLP, or null when it has no 
 above a ceiling). A brief's `marking` is the send's own marking.
 
 **On upgrade** (the `WebhookCeiling` migration), a webhook made before webhooks had their own ceiling is given the
-team edition's ceiling at that moment (the saved one, or AMBER+STRICT), and posts exactly as before. The page marks it
+team edition's ceiling at that moment (the saved one, or AMBER+STRICT), and posts as before. The one exception: where
+the team edition's ceiling is RED, the webhook gets AMBER+STRICT (a webhook never carries RED), so an action raised from
+a RED article, posted whole before, is now posted redacted. The page marks it
 "Ceiling carried over from the team edition: review" until an administrator saves it with **Change**.
 
 ### Payloads
