@@ -206,7 +206,7 @@ public static class BriefSteps
     public static IReadOnlyList<Edition> NothingToSend(TlpLevel? lowest, TlpLevel teamMax, TlpLevel publicMax) =>
         lowest is not { } low ? []
         : new[] { (Edition: Edition.Team, Max: teamMax), (Edition: Edition.Public, Max: publicMax) }
-            .Where(e => low > e.Max).Select(e => e.Edition).ToList();
+            .Where(e => low.Above(e.Max)).Select(e => e.Edition).ToList();
 
     /// <summary>"1 number" or "3 numbers".</summary>
     public static string Numbers(int count) => count == 1 ? "1 number" : $"{count} numbers";

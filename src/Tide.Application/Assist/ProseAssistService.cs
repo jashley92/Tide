@@ -131,7 +131,7 @@ public sealed class ProseAssistService(IAppDbContextFactory dbs, ICurrentUser us
     {
         var max = options.CurrentValue.MaxTlp;
         var team = (await editions.ReadAsync(ct)).Team;
-        return max < team ? max : team;
+        return max.Lower(team);
     }
 
     /// <summary>The marking a report section's numbers carry, as the page shows them (<see cref="ReportService.Marking"/>

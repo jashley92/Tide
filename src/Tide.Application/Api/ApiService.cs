@@ -76,7 +76,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         var brief = await BriefService.Load(db.Briefs.AsNoTracking()).FirstOrDefaultAsync(b => b.BriefDate == day, ct);
         if (brief is null) return null;
         var (_, teamMax) = await editions.GetAsync(ct);
-        var ceiling = callerCeiling is { } c && c < teamMax ? c : teamMax;
+        var ceiling = callerCeiling is { } c ? c.Lower(teamMax) : teamMax;
         var cut = BriefEditions.Build(brief, Edition.Team, ceiling, await BriefEditions.ActionsAsync(db, brief, ct));
         var emailed = brief.Status == BriefStatus.Sent
                       && await db.BriefSends.AnyAsync(s => s.BriefId == brief.Id && !s.IsTest && s.Status == SendStatus.Sent, ct);

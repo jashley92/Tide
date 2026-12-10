@@ -34,6 +34,9 @@ internal sealed class TlpQueries : IQueryExpressionInterceptor
                 _ => (ExpressionType?)null
             };
             if (compare is not { } op) return base.VisitMethodCall(node);
+            if (node.Arguments.Count != 2 || node.Arguments[1].Type != typeof(TlpLevel)
+                || (node.Arguments[0].Type != typeof(TlpLevel) && node.Arguments[0].Type != typeof(TlpLevel?)))
+                throw new InvalidOperationException($"Tlp.{node.Method.Name}({string.Join(", ", node.Arguments.Select(a => a.Type.Name))}) has no rewrite for a query.");
 
             var marking = Visit(node.Arguments[0]);
             var ceiling = Visit(node.Arguments[1]);

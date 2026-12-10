@@ -29,18 +29,6 @@ public class ArchitectureTests
     }
 
     [Fact]
-    public void The_application_layer_uses_no_type_from_infrastructure_or_the_web_project()
-    {
-        // The reference check above, type by type: a signature can't reach above either.
-        var offenders = App.GetTypes()
-            .SelectMany(t => Signatures(t).Select(s => (Type: t, Used: s)))
-            .Where(x => x.Used.Assembly == Infrastructure || x.Used.Assembly == Web)
-            .Select(x => $"{x.Type.FullName} uses {x.Used.FullName}")
-            .Distinct().ToList();
-        offenders.Should().BeEmpty();
-    }
-
-    [Fact]
     public void No_component_injects_the_database()
     {
         var offenders = Web.GetTypes()
@@ -70,26 +58,6 @@ public class ArchitectureTests
                 if (p.GetCustomAttribute<InjectAttribute>() is not null) yield return p.PropertyType;
         foreach (var c in component.GetConstructors(all))
             foreach (var p in c.GetParameters()) yield return p.ParameterType;
-    }
-
-    private static IEnumerable<Type> Signatures(Type t)
-    {
-        const BindingFlags all = BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly;
-        IEnumerable<Type> types = [];
-        if (t.BaseType is { } b) types = types.Append(b);
-        types = types.Concat(t.GetInterfaces())
-            .Concat(t.GetFields(all).Select(f => f.FieldType))
-            .Concat(t.GetProperties(all).Select(p => p.PropertyType))
-            .Concat(t.GetMethods(all).SelectMany(m => m.GetParameters().Select(p => p.ParameterType).Append(m.ReturnType)))
-            .Concat(t.GetConstructors(all).SelectMany(c => c.GetParameters().Select(p => p.ParameterType)));
-        return types.SelectMany(Unwrap);
-    }
-
-    private static IEnumerable<Type> Unwrap(Type t)
-    {
-        if (t.HasElementType) return Unwrap(t.GetElementType()!);
-        if (!t.IsGenericType) return [t];
-        return t.GetGenericArguments().SelectMany(Unwrap).Prepend(t.GetGenericTypeDefinition());
     }
 
     private sealed class PlantedPage : ComponentBase

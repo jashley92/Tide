@@ -586,7 +586,7 @@ public static partial class OutreachFill
                     case OutreachTokenKind.Open:
                         var (_, value, tlp, _) = Look(t.Name, t.Modifier);
                         (inside, has, inElse) = (true, !string.IsNullOrWhiteSpace(value), false);
-                        if (has && tlp > marking) marking = tlp;
+                        if (has) marking = marking.Higher(tlp);
                         break;
                     case OutreachTokenKind.Else: inElse = true; break;
                     default: inside = false; break;
@@ -672,7 +672,7 @@ public static partial class OutreachFill
             if (t.Name == TlpName) { used.Add(t.Name); return TlpSlot; }   // filled once the marking is known
             var (label, value, tlp, above) = Look(t.Name, t.Modifier);
             if (string.IsNullOrWhiteSpace(value)) return Empty(t, label, above);
-            if (tlp > marking) marking = tlp;
+            marking = marking.Higher(tlp);
             return value;
         });
         var filledSubject = Restored(Gone(Replace(subject).ReplaceLineEndings(" ")).Trim(), cveValues, oneLine: true);

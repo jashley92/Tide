@@ -45,16 +45,16 @@ public partial class TlpComparisonTests
         }
     }
 
-    // What a TLP marking is called where it's compared: a name ending in Tlp, Marking or Ceiling (a.Tlp, IntroTlp,
-    // send.Marking, ceiling), a part's effective marking, or a named level. A name is matched, not a type, so a new
-    // spelling needs adding here; the cases below pin what's caught.
-    private const string Marking = @"(?:(?:[\w!]+\??\.)*(?:\w*(?:Tlp|Marking|Ceiling)|ceiling)\b(?![(.])|(?:\w+\.)?Effective\([^()]*\)|TlpLevel\.\w+)";
+    // What a TLP marking is called where it's compared: a name ending in Tlp, Marking or Ceiling, an edition's
+    // max (a.Tlp, IntroTlp, send.Marking, teamMax, ceiling, tlp; a bare max is usually a length, so it isn't), a part's effective marking, or a named level. A name is matched, not a type,
+    // so a new spelling needs adding here; the cases below pin what's caught.
+    private const string Marking = @"(?:(?:[\w!]+\??\.)*(?:\w*(?:Tlp|Marking|Ceiling)|(?:[Tt]eam|[Pp]ublic|[Cc]ompany|[Cc]aller)Max|tlp|marking|ceiling)\b(?![(.])|(?:\w+\.)?Effective\([^()]*\)|TlpLevel\.\w+)";
 
     /// <summary>
-    /// A relational operator, spaced as the code base writes one, with a marking on either side: <c>=&gt;</c>, generics
-    /// and markup (<c>&lt;TlpBadge</c>, <c>&gt;Ceiling</c>) aren't.
+    /// A relational operator, spaced or not, with a marking on either side. Not <c>=&gt;</c>, a generic
+    /// (<c>Max&lt;T&gt;</c>), or markup (<c>&lt;TlpBadge</c>, <c>Tlp&lt;/td&gt;</c>, <c>span&gt;Ceiling</c>).
     /// </summary>
-    [GeneratedRegex(@"(?<![\w.!?])" + Marking + @"\s+(?:<=|>=|<|>)\s|(?<![=\-<>])\s(?:<=|>=|<|>)\s+" + Marking)]
+    [GeneratedRegex(@"(?<![\w.!?])" + Marking + @"\s*(?:<=|>=|<(?![/<]|\w+>)|>)|(?<![=\-<>\w""'])(?:<=|>=|<|>)\s*" + Marking)]
     private static partial Regex RawComparison();
 
     [Theory]
@@ -73,6 +73,15 @@ public partial class TlpComparisonTests
     [InlineData("var ceiling = current < send.Ceiling ? current : send.Ceiling;", true)]
     [InlineData("if (SectionMarking <= cut)", true)]
     [InlineData("return cut > 0 && trimmed.Length > 2;", false)]
+    [InlineData("if (a.Tlp<=ceiling) return;", true)]
+    [InlineData("    <= ceiling)", true)]
+    [InlineData("var c = callerCeiling is { } c && c < teamMax ? c : teamMax;", true)]
+    [InlineData("return max < team ? max : team;", false)]  // a bare max is a length far more often; this one was converted by hand
+    [InlineData("if (t.Length > max) throw;", false)]
+    [InlineData("if (has && tlp > marking) marking = tlp;", true)]
+    [InlineData("if (publicMax > teamMax) throw;", true)]
+    [InlineData("<td>@a.Tlp</td>", false)]
+    [InlineData("var top = rows.Max<TlpLevel>();", false)]
     [InlineData("a.Effective(a.WhyItMattersTlp) >= TlpLevel.Amber", true)]
     [InlineData("<span>Ceiling</span> <TlpBadge Level=\"ea.Marking\" />", false)]
     [InlineData("if (count > 0 && x.Tlp.Within(ceiling))", false)]
@@ -83,9 +92,9 @@ public partial class TlpComparisonTests
     public void No_TLP_marking_is_compared_with_a_raw_operator_outside_the_helper()
     {
         var src = Path.Combine(DeployScriptTests.RepoRoot(), "src");
-        var helper = Path.Combine(src, "Tide.Domain", "Enums") + Path.DirectorySeparatorChar;
+        var helper = Path.Combine(src, "Tide.Domain", "Enums", "TlpLevel.cs");
         var offenders = DeployScriptTests.SourceFiles(".cs", ".razor")
-            .Where(f => !f.StartsWith(helper, StringComparison.Ordinal))
+            .Where(f => f != helper)
             .SelectMany(f => File.ReadLines(f).Select((line, i) => (f, line, i)))
             .Where(x => !x.line.TrimStart().StartsWith("//", StringComparison.Ordinal) && RawComparison().IsMatch(x.line))
             .Select(x => $"{Path.GetRelativePath(src, x.f)}:{x.i + 1}: {x.line.Trim()}")
