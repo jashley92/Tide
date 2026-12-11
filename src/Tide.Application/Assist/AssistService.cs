@@ -25,6 +25,9 @@ public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Rou
 
     public bool CanDraft => ProviderReady && Blocked is null;
 
+    /// <summary>Whether <see cref="MaxTlp"/> is the team edition's ceiling, below <c>Ai:MaxTlp</c>, so a refusal names it.</summary>
+    public bool TeamCeiling { get; init; }
+
     /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
     public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
 
@@ -33,12 +36,12 @@ public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Rou
 
     /// <summary>
     /// Why our notes (<see cref="NotesTlp"/>) stay out of a draft whose material is at <paramref name="tlp"/>: they're above
-    /// <c>Ai:MaxTlp</c>, or above the ceiling of the provider that would answer that material. Notes never move a draft to
+    /// <c>Ai:MaxTlp</c> or the team edition's ceiling, or above the ceiling of the provider that would answer that material. Notes never move a draft to
     /// another provider: a GREEN article goes to the preferred provider without them, not to another one with them. Null
     /// when they go.
     /// </summary>
     public string? NotesStay(TlpLevel tlp) =>
-        Tlp.Above(NotesTlp, MaxTlp) ? $"above the {TlpMarkings.Bare(MaxTlp)} limit"
+        Tlp.Above(NotesTlp, MaxTlp) ? TeamCeiling ? $"above the team edition's ceiling ({TlpMarkings.Bare(MaxTlp)})" : $"above the {TlpMarkings.Bare(MaxTlp)} limit"
         : RouteFor(tlp) is { } route && Tlp.Above(NotesTlp, route.Ceiling) ? $"above what {route.Name} is sent ({TlpMarkings.Bare(route.Ceiling)})"
         : null;
 }
@@ -235,7 +238,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
             : Tlp.Above(input, team) ? $"This article is {Tlp.Label(input)}, above the team edition's ceiling ({Tlp.Label(team)}), so nothing is sent."
             : null;
         return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp.Lower(team), source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            blocked);
+            blocked) { TeamCeiling = Tlp.Above(o.MaxTlp, team) };
     }
 
     // The article's TLP, raised to its own feed's default.

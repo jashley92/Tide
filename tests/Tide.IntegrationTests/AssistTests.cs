@@ -371,7 +371,7 @@ public class AssistServiceTests : IDisposable
 
         var status = await assist.StatusAsync(article, TlpLevel.Green);
         status.CanDraft.Should().BeTrue();
-        status.SendsOurNotes(TlpLevel.Green).Should().BeFalse("our notes are AMBER, above the team edition's GREEN");
+        status.NotesStay(TlpLevel.Green).Should().Be("above the team edition's ceiling (GREEN)", "the team edition holds them back, not Ai:MaxTlp");
         await assist.DraftAsync(article, await Form(article), "Attackers chained two flaws.", null);
         _db.Ai.Asked.Should().ContainSingle().Which.Input.Should().NotContain("Two gateways");
     }

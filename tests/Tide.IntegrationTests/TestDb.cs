@@ -32,6 +32,7 @@ public sealed class FakeUser(params AppRole[] roles) : ICurrentUser
     public IReadOnlySet<AppRole> Roles { get; set; } = roles.ToHashSet();
     public IReadOnlySet<Permission> Permissions => Application.Security.RoleDefinitions.PermissionsFor(Roles);
     public bool Has(Permission permission) => Permissions.Contains(permission);
+    public IReadOnlyCollection<Guid> TokenTeams { get; set; } = [];
 }
 
 /// <summary>Records what would have been emailed, and answers with <see cref="Result"/>.</summary>
