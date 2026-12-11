@@ -35,7 +35,4 @@ public static class Confidences
         Confidence.High => 85,
         _ => throw new ArgumentOutOfRangeException(nameof(level)),
     };
-
-    /// <summary>What a reader sees beside the bottom line: "Confidence: High".</summary>
-    public static string Line(Confidence level) => "Confidence: " + level;
 }

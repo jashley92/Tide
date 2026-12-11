@@ -291,12 +291,16 @@ never saves and then refuses; the service refuses with the same words.
 
 How sure we are of the assessment, so a leadership reader can tell a single-source rumor from vendor-confirmed
 exploitation (epic 02). Owner decision: ICD 203's three words, Low, Moderate and High (`Confidence`,
-`src/Tide.Domain/Enums/Confidence.cs`), not the Admiralty letter and number pair.
+`src/Tide.Domain/Enums/Confidence.cs`), not the Admiralty letter and number pair. An administrator can rename the three
+and edit what each means on Organization settings (`ConfidenceLabels`, see
+[Administration](administration.md#confidence-levels)); every place below shows the words in force, and this page says
+Low, Moderate and High for the defaults.
 
 - **Setting it.** The *Confidence* list (Not set, Low, Moderate, High) in the Assessment card's first row, beside
   priority and the article's TLP. Once a level is set, a *Confidence based on* line shows under the row ("Vendor advisory
   plus two reports of exploitation"), with a TLP picker of its own; a line already written stays shown even if the level
-  is cleared, so it's never hidden while it would still go out. Both save with the article
+  is cleared, so it's never hidden while it would still go out. Under the row, what the chosen level means, in the
+  organization's words (each option's tooltip says it too). Both save with the article
   (`ArticleService.SaveAsync`, `WriteArticles`), under the usual stale-save rule: a colleague's save meanwhile is
   refused, not written over. The history lists them as *Confidence*, *Confidence based on* and *Based on marking*.
 - **Optional.** An article saves without one. A P1 or P2 threat with none is warned about (below), never blocked.
@@ -316,7 +320,10 @@ exploitation (epic 02). Owner decision: ICD 203's three words, Low, Moderate and
   (`ArticleService.SetConfidenceAsync`, checked against the copy the page showed, only ever filling an empty value).
 - **Where readers see it.** "Confidence: High" under the bottom line on the slide, in both editions' emails, the
   SharePoint copy, the previews and the API (`ApiArticle.Confidence`), with the "based on" line where its marking
-  allows. A STIX report carries `confidence` (Low 15, Moderate 50, High 85); it never carries the "based on" line.
+  allows. A STIX report carries `confidence` (Low 15, Moderate 50, High 85, by level whatever the labels say); it never
+  carries the "based on" line. The API gives the level's name (`Low`, `Moderate`, `High`), not the label.
+- **The monthly report** counts the period's articles by confidence: see
+  [Metrics and trends](metrics-and-trends.md#confidence-in-the-report).
 
 ## Screenshots
 

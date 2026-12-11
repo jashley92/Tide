@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.Extensions.Options;
+using Tide.Application.Articles;
 using Tide.Application.Briefs;
 using Tide.Application.Actions;
 using Tide.Application.Content;
@@ -66,8 +68,11 @@ public sealed record RenderedBrief(string Subject, string EmailHtml, string Text
 /// filter to drift: nothing withheld can appear. Metrics, indicators and follow-up actions are drawn only on the team edition
 /// (the edition carries them only there).
 /// </summary>
-public sealed class BriefRenderer(IMarkdownService markdown)
+public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<ConfidenceOptions>? confidence = null)
 {
+    // The confidence labels in force as each rendering starts (ConfidenceLabels): ICD 203's unless an administrator renamed them.
+    private ConfidenceLabels Labels => confidence is null ? ConfidenceLabels.Standard : ConfidenceLabels.From(confidence.CurrentValue);
+
     /// <summary>The most indicators an article lists in an edition; the rest are in the export.</summary>
     public const int MaxIndicatorsShown = 15;
 
@@ -295,6 +300,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     private string ArticleBlock(EditionArticle ea, int number, BriefRenderContext ctx, IReadOnlyDictionary<Guid, RenderImage> imageFor)
     {
         var a = ea.Article;
+        var labels = Labels;
         var sb = new StringBuilder();
         var threat = a.Classification == Classification.Threat;
         var badge = threat
@@ -309,7 +315,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             """);
         // How sure we are, under the bottom line; its "based on" line only where the edition carries it.
         var confidence = new List<string>();
-        if (a.Confidence is { } c) confidence.Add($"<strong style=\"color:{Palette.Text};\">{Esc(Confidences.Line(c))}</strong>");
+        if (a.Confidence is { } c) confidence.Add($"<strong style=\"color:{Palette.Text};\">{Esc(labels.Line(c))}</strong>");
         if (ea.Basis is { } basis) confidence.Add($"Based on: {Esc(basis)}{RaisedMark(a, a.ConfidenceBasisTlp)}");
         if (confidence.Count > 0)
             sb.Append(Invariant, $"<p style=\"margin:0 0 10px;font-size:13px;line-height:1.5;color:{Palette.Muted};\">{string.Join(" &middot; ", confidence)}</p>");
@@ -415,6 +421,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     {
         images ??= ImagesOf(edition, ctx.Sizes);
         var imageFor = images.ToDictionary(i => i.Shot.Id);
+        var labels = Labels;
         var brief = edition.Brief;
         var sb = new StringBuilder();
         sb.Append(Invariant, $"<h1>{Esc(ctx.TeamName)} {What(edition)}: {Esc(DayText(brief.BriefDate))}</h1>\n");
@@ -435,7 +442,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             sb.Append(Invariant, $"<p><em>{Esc(kind)} &middot; {Esc(Tlp.Label(a.Tlp))}{(string.IsNullOrWhiteSpace(a.SourceName) ? "" : " &middot; " + Esc(a.SourceName))}</em></p>\n");
             sb.Append(Invariant, $"<p><strong>Bottom line:</strong> {Esc(a.Bluf)}</p>\n");
             // Each on a line of its own, so a correction compares (and leaves out) the "based on" line by itself.
-            if (a.Confidence is { } confidence) sb.Append(Invariant, $"<p><strong>{Esc(Confidences.Line(confidence))}</strong></p>\n");
+            if (a.Confidence is { } level) sb.Append(Invariant, $"<p><strong>{Esc(labels.Line(level))}</strong></p>\n");
             if (ea.Basis is { } basis) sb.Append(Invariant, $"<p>Based on: {Esc(basis)}{PlainRaisedMark(a, a.ConfidenceBasisTlp)}</p>\n");
             if (ctx.Flashed.TryGetValue(a.Id, out var flashed)) sb.Append(Invariant, $"<p><em>{Esc(FlashedLine(flashed))}</em></p>\n");
             if (ea.Bullets.Count > 0)

@@ -37,6 +37,7 @@
 @inject PrerenderHandoff Handoff
 @inject TimeProvider Time
 @inject PaletteCommands PaletteVerbs
+@inject ConfidenceLabels ConfidenceWords
 @implements IDisposable
 
 <PageTitle>@(_form?.Title ?? "Article") · TIDE</PageTitle>
@@ -158,11 +159,12 @@ else
                         <label class="tide-field-label" for="conf">Confidence</label>
                         @{ var suggested = _canWrite && _form.Confidence is null ? _suggestion : null; }
                         <select id="conf" class="form-select form-select-sm" disabled="@(!_canWrite)" value="@(_form.Confidence?.ToString() ?? "")" @onchange="SetConfidence"
-                                title="@(suggested is { } confTip ? $"Suggested: {confTip.Value} ({confTip.Reason})" : null)">
-                            <option value="">@(suggested is { } confHint ? $"Not set (suggested: {confHint.Value})" : "Not set")</option>
+                                title="@(suggested is { } confTip ? $"Suggested: {ConfidenceWords.Label(confTip.Value)} ({confTip.Reason})" : null)"
+                                aria-describedby="@(_form.Confidence is null ? null : "conf-means")">
+                            <option value="">@(suggested is { } confHint ? $"Not set (suggested: {ConfidenceWords.Label(confHint.Value)})" : "Not set")</option>
                             @foreach (var c in Confidences.All)
                             {
-                                <option value="@c">@(suggested?.Value == c ? $"{c}: suggested, {suggested.Reason}" : c.ToString())</option>
+                                <option value="@c" title="@ConfidenceWords.Description(c)">@(suggested?.Value == c ? $"{ConfidenceWords.Label(c)}: suggested, {suggested.Reason}" : ConfidenceWords.Label(c))</option>
                             }
                         </select>
                     </div>
@@ -172,6 +174,11 @@ else
                     </div>
                 </div>
                 <div class="form-text mt-0 mb-2">Threat: something should be done. Informational: worth knowing, no action expected. Bullets and screenshots can be marked higher than the article, never lower.</div>
+                @* What the chosen confidence means, in the organization's words (ConfidenceLabels). *@
+                @if (_form.Confidence is { } chosen)
+                {
+                    <div class="form-text mt-0 mb-2" id="conf-means"><strong>@ConfidenceWords.Label(chosen) confidence:</strong> @ConfidenceWords.Description(chosen)</div>
+                }
                 @* What the confidence rests on, once there's a confidence (or a line kept from before): its own TLP, so a sensitive
                    source can stay out of the company-wide edition. *@
                 @if (_form.Confidence is not null || !string.IsNullOrWhiteSpace(_form.ConfidenceBasis))

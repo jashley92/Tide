@@ -131,6 +131,10 @@ public static class SettingsCatalog
         new("Organization", "Show me around links: days shown", OperationalSettings.GuideLinkDays, EditedIn: OrganizationPage),
         new("Organization", "Brief sent by", OperationalSettings.SentBy, EditedIn: OrganizationPage),
         new("Organization", "SharePoint copy posted by", OperationalSettings.PostedBy, EditedIn: OrganizationPage),
+        new("Confidence", "Labels: Low, Moderate and High", OperationalSettings.ConfidenceLabels, EditedIn: OrganizationPage),
+        new("Confidence", "What Low means", OperationalSettings.ConfidenceLowDescription, EditedIn: OrganizationPage),
+        new("Confidence", "What Moderate means", OperationalSettings.ConfidenceModerateDescription, EditedIn: OrganizationPage),
+        new("Confidence", "What High means", OperationalSettings.ConfidenceHighDescription, EditedIn: OrganizationPage),
 
         new("Reminders", "Reminder time", OperationalSettings.ReminderTime, EditedIn: TeamsPage),
         new("Reminders", "Due soon", OperationalSettings.DueSoon, EditedIn: TeamsPage),

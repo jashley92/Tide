@@ -5,6 +5,7 @@
    keyboard path; focus stays on the moved row), and take it off. The page does the saving, through the callbacks. *@
 @implements IAsyncDisposable
 @inject IJSRuntime JS
+@inject ConfidenceLabels ConfidenceWords
 
 @if (Items.Count == 0)
 {
@@ -67,7 +68,7 @@
                                 @foreach (var level in Confidences.All)
                                 {
                                     <button type="button" class="btn btn-outline-secondary btn-sm tide-need-fix tide-need-level" disabled="@Busy"
-                                            aria-label="Set the confidence on “@a.Title” to @level" @onclick="() => Pick(item, level)">@level</button>
+                                            aria-label="Set the confidence on “@a.Title” to @ConfidenceWords.Label(level)" @onclick="() => Pick(item, level)">@ConfidenceWords.Label(level)</button>
                                 }
                             }
                         }

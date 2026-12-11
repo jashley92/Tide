@@ -104,6 +104,13 @@ public static class OperationalSettings
     /// <summary>The confidence each source reliability grade suggests for an article (<see cref="Articles.ConfidenceTable"/>).</summary>
     public const string ConfidenceByGrade = "Intake:ConfidenceByGrade";
 
+    /// <summary>What each confidence level is called and what it means (<see cref="Articles.ConfidenceLabels"/>): ICD 203's
+    /// words until an administrator saves others.</summary>
+    public const string ConfidenceLabels = Articles.ConfidenceLabels.LabelsKey;
+    public static readonly string ConfidenceLowDescription = Articles.ConfidenceLabels.DescriptionKey(Domain.Enums.Confidence.Low);
+    public static readonly string ConfidenceModerateDescription = Articles.ConfidenceLabels.DescriptionKey(Domain.Enums.Confidence.Moderate);
+    public static readonly string ConfidenceHighDescription = Articles.ConfidenceLabels.DescriptionKey(Domain.Enums.Confidence.High);
+
     public const string CveEnabled = "Cve:Enabled";
     public const string CveRefreshHours = "Cve:RefreshHours";
 
@@ -184,6 +191,10 @@ public static class OperationalSettings
         [GroupWindowHours] = Number("How far apart two reports of one event can be", TriageGroups.MinWindowHours, TriageGroups.MaxWindowHours),
         [GroupIgnoredWords] = TriageGroups.NormalizeWords,
         [ConfidenceByGrade] = Articles.ConfidenceTable.Normalize,
+        [ConfidenceLabels] = Articles.ConfidenceLabels.NormalizeLabels,
+        [ConfidenceLowDescription] = Articles.ConfidenceLabels.NormalizeDescription,
+        [ConfidenceModerateDescription] = Articles.ConfidenceLabels.NormalizeDescription,
+        [ConfidenceHighDescription] = Articles.ConfidenceLabels.NormalizeDescription,
         [CveEnabled] = Switch,
         [CveRefreshHours] = Number("The CVE refresh", 1, 168),
         [DropFolderEnabled] = Switch,
@@ -297,6 +308,13 @@ public static class OperationalSettings
         s.Use(GroupWindowHours, v => o.GroupWindowHours = int.Parse(v, Invariant));
         s.Use(GroupIgnoredWords, v => o.GroupIgnoredWords = v);
         s.Use(ConfidenceByGrade, v => o.ConfidenceByGrade = v);
+    }
+
+    internal static void Apply(SavedSettings s, Articles.ConfidenceOptions o)
+    {
+        s.Use(ConfidenceLabels, v => o.Labels = v);
+        foreach (var level in Domain.Enums.Confidences.All)
+            s.Use(Articles.ConfidenceLabels.DescriptionKey(level), v => Articles.ConfidenceLabels.SetDescription(o, level, v));
     }
 
     internal static void Apply(SavedSettings s, CveOptions o)

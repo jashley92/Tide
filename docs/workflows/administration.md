@@ -43,7 +43,7 @@ role holds it; an administrator also holds every other permission
 | Group › page | Route | What it changes | Service | Kept in |
 |---|---|---|---|---|
 | Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
-| Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
+| Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
 | Organization › Teams & SLA | `/admin/teams` | internal teams, members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
@@ -241,6 +241,27 @@ sequenceDiagram
     T->>ST: reload
     R->>ST: next overdue scan renders the new wording
 ```
+
+## Confidence levels
+
+Organization settings › Confidence levels renames Low, Moderate and High and says what each means (epic 02,
+`ConfidenceLabels`). Until an administrator saves them, ICD 203's words hold, so nothing changes on an upgrade.
+
+- **Stored** as operational settings, not in `appsettings.json`: `Confidence:Labels` holds the three labels
+  ("Low=Unlikely; Moderate=Roughly even; High=Almost certain"), and `Confidence:LowDescription`,
+  `Confidence:ModerateDescription` and `Confidence:HighDescription` what each means. Saved, imported and read back,
+  each is checked (`OperationalSettings`): every level labelled, 1 to 30 characters on one line, the three labels
+  distinct ignoring case (so readers can tell them apart), no `;` or `=` in a label; a description 1 to 300 characters
+  on one line. A save that fails a check saves nothing. A saved value that no longer passes is ignored, and the default
+  holds.
+- **Where the words show.** The editor's *Confidence* list (and the description of the level chosen, under the row),
+  the reader preview and the article's edition view, the slide, both editions' emails and web copies, the readiness
+  check's picker (editor and running order), the suggested-confidence table on Sources, and the monthly report and
+  its CSV. A rename takes effect at once; a send already frozen keeps the words it went with.
+- **What doesn't change.** The level is stored by number and exported by level: STIX keeps `confidence` 15, 50 and 85,
+  and the API's `confidence` stays `Low`, `Moderate` or `High`, so a consumer's mapping doesn't break.
+- **The configuration bundle** carries the four settings like any other operational setting, and an import checks
+  them the same way (a value that fails is listed as skipped).
 
 ## Holidays
 

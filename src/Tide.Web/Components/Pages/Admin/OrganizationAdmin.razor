@@ -6,6 +6,7 @@
 @inject OrgClock Clock
 @inject HolidayService Holidays
 @inject ToastService Toasts
+@inject Microsoft.Extensions.Options.IOptionsMonitor<ConfidenceOptions> ConfidenceOptionsMonitor
 
 <PageTitle>Organization settings · TIDE</PageTitle>
 
@@ -134,6 +135,32 @@
     <button type="button" class="btn btn-primary btn-sm mt-3" disabled="@_busy" @onclick="Save">Save</button>
 </section>
 
+@* What each confidence level is called and what it means (ConfidenceLabels): ICD 203's words until saved here. The
+   level stays what's stored and exported; only its words change. *@
+<section class="tide-card" aria-labelledby="conf-title">
+    <h2 id="conf-title"><span class="bi bi-speedometer2" aria-hidden="true"></span> Confidence levels</h2>
+    <p class="small tide-muted">What analysts choose from in the editor, and what readers see beside each bottom line, on the slide and in
+        both editions ("Confidence: High"). ICD 203's words until you change them here. Each label must differ from the others.
+        Exports keep the level itself: STIX gives Low 15, Moderate 50 and High 85, whatever they're called.</p>
+    <div class="row g-3">
+        @foreach (var level in Confidences.All)
+        {
+            var key = level.ToString().ToLowerInvariant();
+            <div class="col-lg-4" @key="level">
+                <label class="tide-field-label" for="conf-label-@key">Label for @level</label>
+                <input id="conf-label-@key" class="form-control form-control-sm mb-2" maxlength="@ConfidenceLabels.MaxLabel"
+                       value="@ConfidenceLabel[level]" @onchange="e => ConfidenceLabel[level] = Typed(e)" />
+                <label class="tide-field-label" for="conf-desc-@key">What @level means</label>
+                <textarea id="conf-desc-@key" class="form-control form-control-sm" rows="4" maxlength="@ConfidenceLabels.MaxDescription"
+                          value="@ConfidenceDescription[level]" @onchange="e => ConfidenceDescription[level] = Typed(e)"></textarea>
+            </div>
+        }
+    </div>
+    <div class="form-text">A label is 1 to @ConfidenceLabels.MaxLabel characters; a description, on one line, 1 to @ConfidenceLabels.MaxDescription.
+        The editor shows the description of the level chosen.</div>
+    <button type="button" class="btn btn-primary btn-sm mt-3" disabled="@_busy" @onclick="SaveConfidence">Save confidence levels</button>
+</section>
+
 @* EP-82: the days the team doesn't work besides weekends. *@
 <section class="tide-card" aria-labelledby="holidays-title">
     <h2 id="holidays-title"><span class="bi bi-calendar-x" aria-hidden="true"></span> Holidays</h2>
@@ -259,9 +286,49 @@
     private string _newName = "";
     private IReadOnlyList<string> _skipped = [];
 
+    // Each level's label and description as shown and typed (internal so a test can type them).
+    internal Dictionary<Confidence, string> ConfidenceLabel { get; } = [];
+    internal Dictionary<Confidence, string> ConfidenceDescription { get; } = [];
+    private Dictionary<string, string?> _confidenceLoaded = [];
+
+    private static string Typed(ChangeEventArgs e) => e.Value?.ToString() ?? "";
+
+    private void LoadConfidence()
+    {
+        var words = ConfidenceLabels.From(ConfidenceOptionsMonitor.CurrentValue);
+        foreach (var level in Confidences.All) (ConfidenceLabel[level], ConfidenceDescription[level]) = (words.Label(level), words.Description(level));
+        _confidenceLoaded = ConfidenceValues();
+    }
+
+    private Dictionary<string, string?> ConfidenceValues()
+    {
+        var values = new Dictionary<string, string?>
+        {
+            [OperationalSettings.ConfidenceLabels] = ConfidenceLabels.LabelsText(ConfidenceLabel[Confidence.Low], ConfidenceLabel[Confidence.Moderate], ConfidenceLabel[Confidence.High]),
+        };
+        foreach (var level in Confidences.All) values[ConfidenceLabels.DescriptionKey(level)] = ConfidenceDescription[level];
+        return values;
+    }
+
+    // Saves only what was changed here, as the other settings do.
+    internal async Task SaveConfidence()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            await Settings.SaveAsync(ConfidenceValues(), loaded: _confidenceLoaded);
+            LoadConfidence();
+            Toasts.Show("Confidence levels saved.");
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+    }
+
     protected override async Task OnInitializedAsync()
     {
         Load();
+        LoadConfidence();
         _newDate = Clock.Today;
         await LoadHolidays();
     }
