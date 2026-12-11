@@ -316,9 +316,11 @@ app.UseStatusCodePages(context =>
     // inside the Blazor circuit is logged where it's shown (UserFacingError).
     if (http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/_blazor"))
     {
+        // The path is the caller's to choose: kept to one line, so a request can't write a line of its own in the log.
         var who = http.User.Identity?.Name ?? "anonymous";
-        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", who, http.Request.Method, path.Value);
-        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who, $"Refused at {http.Request.Method} {path.Value}.");
+        var at = (path.Value ?? "").Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
+        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", who, http.Request.Method, at);
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who, $"Refused at {http.Request.Method} {at}.");
     }
     if (isPage && http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/access-denied"))
         http.Response.Redirect(http.Request.PathBase + "/access-denied?from=" + Uri.EscapeDataString(path.Value ?? ""));

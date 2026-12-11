@@ -780,7 +780,9 @@ public static class DemoSeeder
         // straight to the rows, as the save would date them now.
         private static async Task AiDraftsAsync(IAppDbContext db, Guid articleId, CancellationToken ct)
         {
+#pragma warning disable S2245 // demo data, seeded so it comes out the same each time: nothing secret is drawn
             var rng = new Random(18);   // its own, so the draws after it are as they were
+#pragma warning restore S2245
             var drafts = new List<(AiDraft Draft, int DaysAgo)>();
             for (var i = 0; i < 24; i++)
             {

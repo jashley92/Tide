@@ -42,7 +42,7 @@ internal static class WebhookBodies
                     ["contentUrl"] = null,
                     ["content"] = new Dictionary<string, object?>
                     {
-                        ["$schema"] = "http://adaptivecards.io/schemas/adaptive-card.json",
+                        ["$schema"] = "https://adaptivecards.io/schemas/adaptive-card.json",
                         ["type"] = "AdaptiveCard",
                         ["version"] = "1.4",
                         ["body"] = body,
