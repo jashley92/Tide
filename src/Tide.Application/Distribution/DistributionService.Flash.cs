@@ -117,8 +117,10 @@ public sealed partial class DistributionService
     /// <summary>
     /// Sends the article as a flash of one edition, as confirmed in <paramref name="confirmed"/>, to the edition's list and
     /// its urgent list, with <paramref name="reason"/> (why it can't wait for the next brief; required, kept for the log,
-    /// never in the email). It's cut by <see cref="BriefEditions.Flash"/>, frozen with copies of its images, then emailed,
-    /// and its outcome kept, as a brief's send is. Once the relay takes it, the article is put on the next brief that
+    /// and shown to readers under "Why it's a flash" where <see cref="BriefEditions.WithFlashReason"/> lets the edition carry
+    /// it). It's cut by <see cref="BriefEditions.Flash"/>, frozen with copies of its images, then emailed, and its outcome
+    /// kept, as a brief's send is. The confirmation is of the article as cut; the reason is the sender's own words, added
+    /// after the check, and never raises the marking they confirmed. Once the relay takes it, the article is put on the next brief that
     /// hasn't gone (started if there's none), so the meeting still discusses it. Refused for a draft, an article something
     /// blocks, one held for review, an edition the article is above, and if anything the confirmation showed has changed.
     /// </summary>
@@ -141,6 +143,7 @@ public sealed partial class DistributionService
         if (now.Recipients.Count == 0)
             throw new InvalidOperationException($"No one is set to receive the {BriefRenderer.EditionName(confirmed.Edition).ToLowerInvariant()}. An administrator sets the list under Access & distribution.");
 
+        cut = BriefEditions.WithFlashReason(cut, why);
         var (rendered, files) = await RenderForEmailAsync(cut, ct);
         var send = NewSend(cut, rendered.Subject, now.Recipients, isTest: false, null);
         send.BriefId = null;

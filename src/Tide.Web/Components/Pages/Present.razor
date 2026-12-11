@@ -27,6 +27,7 @@
 @inject Tide.Application.Stack.StackService StackSvc
 @inject PrerenderHandoff Handoff
 @inject ILogger<Present> Log
+@inject ConfidenceLabels ConfidenceWords
 @implements IAsyncDisposable
 
 <PageTitle>Presenting @Ui.ShortDay(_date) · TIDE</PageTitle>
@@ -508,7 +509,7 @@ else
                         @if (a.Confidence is not null || ea.Basis is not null)
                         {
                             <div class="tide-slide-confidence">
-                                @if (a.Confidence is { } confidence) { <strong>@Confidences.Line(confidence)</strong> }
+                                @if (a.Confidence is { } confidence) { <strong>@ConfidenceWords.Line(confidence)</strong> }
                                 @if (ea.Basis is { } basis)
                                 {
                                     <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }

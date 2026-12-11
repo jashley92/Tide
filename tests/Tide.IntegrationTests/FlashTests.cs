@@ -28,6 +28,9 @@ public class FlashTests : IDisposable
 
     private const string Reason = "Exploited in the wild since this morning; patch tonight.";
 
+    // A reason that names an AMBER source: it counts at AMBER, so it's above the company-wide edition.
+    private const string AmberReason = "TLP:AMBER a sector partner was hit through it this morning.";
+
     // What must never reach the company-wide edition: an AMBER bullet, a RED screenshot's caption, an AMBER "why it
     // matters". The RED caption is above the team edition's ceiling too.
     private static readonly string[] AboveGreen = ["ISAC-only bullet", "secret caption", "our exposed gateways"];
@@ -73,13 +76,13 @@ public class FlashTests : IDisposable
         var id = await ReadyArticle();
         var other = await _db.Articles().CreateAsync("Something else on the brief", "Vendor");
 
-        var pub = await Flash(id, Edition.Public);
-        var team = await Flash(id, Edition.Team);
+        var pub = await Flash(id, Edition.Public, AmberReason);
+        var team = await Flash(id, Edition.Team, AmberReason);
 
         pub.Send.Status.Should().Be(SendStatus.Sent);
         var pubMail = _db.Email.Sent.Single(m => m.To.Contains("everyone@example.org"));
         pubMail.Subject.Should().Contain("flash").And.Contain("Edge VPN zero-day exploited").And.EndWith("[TLP:CLEAR]");
-        foreach (var leak in AboveGreen.Append("Something else on the brief").Append(Reason))
+        foreach (var leak in AboveGreen.Append("Something else on the brief").Append(AmberReason).Append(BriefRenderer.FlashReasonHeading))
         {
             pubMail.Html.Should().NotContain(leak);
             pubMail.Text.Should().NotContain(leak);
@@ -89,7 +92,9 @@ public class FlashTests : IDisposable
         pubMail.Images.Should().ContainSingle("the RED screenshot is left out").Which.Bytes.Should().Equal(TestDb.Png);
 
         var teamMail = _db.Email.Sent.Single(m => m.To.Contains("cti@example.org"));
-        teamMail.Html.Should().Contain("ISAC-only bullet").And.Contain("our exposed gateways").And.NotContain("secret caption");
+        teamMail.Html.Should().Contain("ISAC-only bullet").And.Contain("our exposed gateways").And.Contain(AmberReason).And.NotContain("secret caption");
+        teamMail.Text.Should().Contain(AmberReason);
+        team.Send.WebHtml.Should().Contain(AmberReason);
         teamMail.Text.Should().NotContain("secret caption");
         teamMail.Images.Should().ContainSingle("RED is above the team edition's ceiling too");
         teamMail.Subject.Should().EndWith("[TLP:AMBER]");
@@ -97,12 +102,30 @@ public class FlashTests : IDisposable
 
         await using var ctx = _db.Context();
         var rows = await ctx.BriefSends.Include(s => s.Images).Where(s => s.FlashArticleId == id).ToListAsync();
-        rows.Should().HaveCount(2).And.OnlyContain(s => s.BriefId == null && s.FlashReason == Reason && s.BriefDate == _db.Clock.Today);
+        rows.Should().HaveCount(2).And.OnlyContain(s => s.BriefId == null && s.FlashReason == AmberReason && s.BriefDate == _db.Clock.Today);
         rows.Should().OnlyContain(s => s.Images.Count == 1 && s.Images[0].FileId != s.Images[0].SourceFileId && _db.Store.Files.ContainsKey(s.Images[0].FileId),
             "the send is frozen with copies of its images");
         rows.Single(s => s.Edition == Edition.Public).EmailHtml.Should().Be(pubMail.Html);
         (await ctx.Briefs.AnyAsync(b => b.Status == BriefStatus.Sent)).Should().BeFalse("a flash finishes no brief");
         _ = other;
+    }
+
+    [Fact]
+    public async Task TheReason_IsInEachEditionItsMarkingAllows_Encoded_AndARedOneInNone()
+    {
+        var id = await ReadyArticle();
+
+        await Flash(id, Edition.Public, "Exploited <b>now</b> & spreading.");
+        var pubMail = _db.Email.Sent.Single();
+        pubMail.Html.Should().Contain(BriefRenderer.FlashReasonHeading).And.Contain("Exploited &lt;b&gt;now&lt;/b&gt; &amp; spreading.").And.NotContain("<b>now</b>");
+        pubMail.Text.Should().Contain("Exploited <b>now</b> & spreading.");
+        pubMail.Subject.Should().EndWith("[TLP:CLEAR]", "an unmarked reason counts at the article's TLP");
+
+        var red = await Flash(id, Edition.Team, "[TLP-RED] the victim is named.");
+        var teamMail = _db.Email.Sent.Single(m => m.To.Contains("cti@example.org"));
+        foreach (var output in new[] { teamMail.Html, teamMail.Text, red.Send.WebHtml })
+            output.Should().NotContain("the victim is named").And.NotContain(BriefRenderer.FlashReasonHeading);
+        red.Send.FlashReason.Should().Be("[TLP-RED] the victim is named.", "the log keeps it for the team");
     }
 
     [Fact]

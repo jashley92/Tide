@@ -189,9 +189,6 @@ public static class CorrectionRenderer
         $"{n} {(n == 1 ? "line that went is" : "lines that went are")} restricted now, so {(n == 1 ? "it isn't" : "they aren't")} repeated here.";
 
     // A note is plain text: escaped, its line breaks kept.
-    private static string Lines(string? text) =>
-        string.Join("<br>", (text ?? "").Trim().Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(Esc));
-
     // --- web copy ------------------------------------------------------------------------------------------------
 
     private static string Web(CorrectionContent c)

@@ -5,6 +5,7 @@
    yet. Whatever those slots say stays in the editor: the email and SharePoint copies have their own renderer. *@
 @using Tide.Application.Distribution
 @using Tide.Application.Indicators
+@inject ConfidenceLabels ConfidenceWords
 
 @{ var a = Article.Article; }
 <article class="tide-edition-article">
@@ -38,7 +39,7 @@
     @if (a.Confidence is not null || Article.Basis is not null || (LeftOut is not null && !string.IsNullOrWhiteSpace(a.ConfidenceBasis)))
     {
         <div class="tide-confidence small mb-1">
-            @if (a.Confidence is { } c) { <strong>@Confidences.Line(c)</strong> }
+            @if (a.Confidence is { } c) { <strong>@ConfidenceWords.Line(c)</strong> }
             @if (Article.Basis is { } basis)
             {
                 <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }

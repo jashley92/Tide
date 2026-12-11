@@ -22,6 +22,7 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject PrerenderHandoff Handoff
+@inject ConfidenceLabels ConfidenceWords
 @implements IAsyncDisposable
 
 <section class="tide-card tide-reader" aria-label="Beside the article">
@@ -489,7 +490,7 @@
                 <div class="btn-group btn-group-sm" role="group" aria-label="Set the confidence">
                     @foreach (var level in Confidences.All)
                     {
-                        <button type="button" class="btn btn-outline-secondary" @onclick="() => OnConfidence.InvokeAsync(level)">@level</button>
+                        <button type="button" class="btn btn-outline-secondary" title="@ConfidenceWords.Description(level)" @onclick="() => OnConfidence.InvokeAsync(level)">@ConfidenceWords.Label(level)</button>
                     }
                 </div>
             </div>

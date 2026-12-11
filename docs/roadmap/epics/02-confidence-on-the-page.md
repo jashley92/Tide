@@ -94,6 +94,9 @@ Notes: a leak test that the "based on" line above an edition's ceiling never app
 
 ## Open questions
 
-- Low, Moderate, High (ICD 203 style), or the Admiralty letter and number pair? (Proposed: the three words, with
-  labels as settings.)
-- Should Monthly report sections carry a confidence too?
+- Low, Moderate, High (ICD 203 style), or the Admiralty letter and number pair? **Decided:** the three words, with
+  their labels and descriptions as operational settings an administrator edits on Organization settings
+  ([administration.md](../../workflows/administration.md#confidence-levels)).
+- Should Monthly report sections carry a confidence too? **Decided:** the report counts the period's articles by
+  confidence under its headlines
+  ([metrics-and-trends.md](../../workflows/metrics-and-trends.md#confidence-in-the-report)); its sections don't carry one.

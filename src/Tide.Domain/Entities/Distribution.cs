@@ -27,7 +27,8 @@ public class BriefSend : Entity
     public Guid? FlashArticleId { get; set; }
 
     /// <summary>Why the article couldn't wait for the next brief, as the analyst said. Kept for the team's log and the
-    /// count of flashes; never in the email, which carries only the article as the edition cuts it.</summary>
+    /// count of flashes; the email and its web copy carry it only where the edition's marking covers it
+    /// (<c>BriefEditions.WithFlashReason</c>), so a Reader's page never gets it from here.</summary>
     public string? FlashReason { get; set; }
 
     /// <summary>Whether it's a flash rather than a send of a brief.</summary>

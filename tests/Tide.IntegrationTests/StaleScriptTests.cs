@@ -57,7 +57,9 @@ public class StaleScriptTests
     public async Task TheRunningOrder_KeepsThePage_WhenTheBrowsersScriptLacksAFocusCall(string action, string call)
     {
         var js = new OlderScript(call);
-        await using var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
+        // RunningOrder shows each article's confidence in the words set on Organization settings: the standard ones here.
+        await using var services = new ServiceCollection().AddSingleton<IJSRuntime>(js)
+            .AddSingleton(Tide.Application.Articles.ConfidenceLabels.Standard).BuildServiceProvider();
         using var renderer = new Capturing(services);
         var item = new BriefItem { Article = new Article { Title = "Edge VPN zero-day" } };
         var order = await renderer.Mount<RunningOrder>(new() { [nameof(RunningOrder.Items)] = new[] { item }, [nameof(RunningOrder.CanFix)] = true });

@@ -39,6 +39,9 @@ public static class DependencyInjection
         services.Configure<ReminderOptions>(config.GetSection("Notifications"));
         services.AddSingleton<ReminderLog>();
         services.Configure<IntakeOptions>(config.GetSection("Intake"));
+        services.Configure<ConfidenceOptions>(config.GetSection("Confidence"));
+        // The confidence labels in force, read afresh by each page and service that shows one.
+        services.AddTransient(sp => ConfidenceLabels.Of(sp.GetRequiredService<IOptionsMonitor<ConfidenceOptions>>()));
         services.Configure<MetricImportOptions>(config.GetSection("Metrics:Import"));
         services.Configure<CveOptions>(config.GetSection("Cve"));
         services.Configure<UpdateOptions>(config.GetSection("Updates"));
@@ -75,6 +78,7 @@ public static class DependencyInjection
         Overlay<OrgOptions>(services, OperationalSettings.Apply);
         Overlay<ReminderOptions>(services, OperationalSettings.Apply);
         Overlay<IntakeOptions>(services, OperationalSettings.Apply);
+        Overlay<ConfidenceOptions>(services, OperationalSettings.Apply);
         Overlay<CveOptions>(services, OperationalSettings.Apply);
         Overlay<MetricImportOptions>(services, OperationalSettings.Apply);
         Overlay<UpdateOptions>(services, OperationalSettings.Apply);

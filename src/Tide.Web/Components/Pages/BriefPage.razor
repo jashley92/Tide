@@ -10,6 +10,7 @@
 @inject Tide.Application.Rotation.RotationService Rotation
 @inject Tide.Application.Distribution.DistributionService Sends
 @inject Tide.Application.Metrics.MetricsService MetricsSvc
+@inject ConfidenceLabels ConfidenceWords
 @inject IntakeService Intake
 @inject ArticleService ArticleSvc
 @inject ActionService ActionSvc
@@ -926,7 +927,7 @@ else
         var set = false;
         return Run(async () => set = await ArticleSvc.SetConfidenceAsync(article.Id, article.EditVersion, _brief.Id, level), null,
             () => Toasts.Show(set
-                ? $"Confidence on “{article.Title}” is now {level}."
+                ? $"Confidence on “{article.Title}” is now {ConfidenceWords.Label(level)}."
                 : $"“{article.Title}” already has a confidence."));
     }
 

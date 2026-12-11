@@ -12,6 +12,7 @@
 @inject Microsoft.Extensions.Options.IOptionsMonitor<CveOptions> CveOptionsMonitor
 @inject SponsoredLog Sponsored
 @inject Tide.Application.Assist.AssistService Assist
+@inject ConfidenceLabels ConfidenceWords
 @using Tide.Application.Settings
 
 <PageTitle>Sources · TIDE</PageTitle>
@@ -444,7 +445,7 @@
                     <th scope="row" class="fw-normal"><label for="conf-@grade"><span class="tide-reliability">@grade</span> @ReliabilityText(grade)</label></th>
                     <td>
                         <select id="conf-@grade" class="form-select form-select-sm" value="@ConfidenceGrades.For(grade)" @onchange="e => SetGrade(grade, e)">
-                            @foreach (var level in Confidences.All) { <option value="@level">@level</option> }
+                            @foreach (var level in Confidences.All) { <option value="@level">@ConfidenceWords.Label(level)</option> }
                         </select>
                     </td>
                 </tr>
