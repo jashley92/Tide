@@ -72,6 +72,13 @@ public sealed record BriefEdition(
     /// (<see cref="BriefEditions.Flash"/>), never the day's. Rendered as a flash, not as the daily brief.</summary>
     public bool IsFlash { get; init; }
 
+    /// <summary>A flash's reason (why it couldn't wait for the next brief) when this edition carries it, otherwise null:
+    /// set by <see cref="BriefEditions.WithFlashReason"/>, and every rendering reads it through this.</summary>
+    public string? FlashReason { get; init; }
+
+    /// <summary>Whether the flash was given a reason this edition leaves out (<see cref="BriefEditions.WithFlashReason"/>).</summary>
+    public bool FlashReasonLeftOut { get; init; }
+
     /// <summary>Whether this edition carries the team's opening note (<see cref="Brief.TeamNote"/>): the team edition,
     /// when the note isn't blank. The company-wide edition never does, whatever its ceiling. Everything that shows the
     /// note (the slide, the email, the preview) asks this, so nothing reads the note past an edition that leaves it out.</summary>
@@ -140,6 +147,31 @@ public static class BriefEditions
             Items = [new BriefItem { ArticleId = article.Id, Article = article }],
         };
         return Build(brief, edition, ceiling, actions) with { IsFlash = true };
+    }
+
+    /// <summary>
+    /// <paramref name="flash"/> with the analyst's <paramref name="reason"/> for it, trimmed and cut as analyst text is,
+    /// where the edition may carry it. The reason is free text with no marking of its own, so it counts as text given to the
+    /// assistant does (<see cref="Assist.TlpMarkings"/>): at the article's TLP or the highest marking written in it,
+    /// whichever is higher. It's shown only when that's within the edition's marking, which is within its ceiling: never
+    /// above the ceiling, and never raising the marking the sender confirmed. Otherwise it's left out
+    /// (<see cref="BriefEdition.FlashReasonLeftOut"/>). A brief (not a flash) carries none.
+    /// </summary>
+    public static BriefEdition WithFlashReason(BriefEdition flash, string? reason)
+    {
+        var text = Articles.ArticleService.TidyOrNull(reason, multiline: true) is { } t ? Content.Words.Ellipsis(t, BriefSend.MaxFlashReason) : null;
+        if (!flash.IsFlash || text is null || flash.Articles.Count == 0) return flash with { FlashReason = null, FlashReasonLeftOut = false };
+        return ReasonTlp(flash.Articles[0].Article.Tlp, text) is { } level && Tlp.Within(level, flash.Marking)
+            ? flash with { FlashReason = text, FlashReasonLeftOut = false }
+            : flash with { FlashReason = null, FlashReasonLeftOut = true };
+    }
+
+    // The TLP free text counts at: its article's, or the highest marking written in it. Null when it can't be read in time,
+    // so it's never passed as unmarked.
+    private static TlpLevel? ReasonTlp(TlpLevel article, string text)
+    {
+        try { return Assist.TlpMarkings.Highest(text) is { } m ? Tlp.Higher(article, m.Level) : article; }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>

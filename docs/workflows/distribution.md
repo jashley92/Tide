@@ -451,10 +451,20 @@ flowchart LR
   blocks a send, or a review an administrator requires stops it with a toast; a warning (a "why it matters" that would
   reach everyone) is listed at the top of the dialog. Today's brief needn't have gone.
 - **The dialog** (`FlashDialog.razor`) asks why it can't wait for the next brief (required, at most 500 characters;
-  kept in the flash log and the audit, never in the email or the published copy). Each edition shows its plan
+  kept in the flash log and the audit). Readers see it too, under "Why it's a flash" before the article, in the email
+  (HTML and text) and its web copy, wherever the edition may carry it (below). Each edition shows its plan
   (`FlashPlan`): marking, subject ("<team> flash, Wed Dec 9: <title> [TLP:…]"), every recipient, parts left out, the checked version, a
   preview as readers get it and the email in a new tab (`/articles/{id}/flash/{edition}/email`), then a tick and
   "Flash to N". An edition the article is above shows "Nothing in this edition" and has no tick.
+- **The reason in the flash** (`BriefEditions.WithFlashReason`). It's free analyst text: trimmed, cut at 500
+  characters, HTML-encoded, its line breaks kept, never read as Markdown. It has no marking of its own, so it counts as
+  text given to the assistant does (`TlpMarkings`): at the article's TLP, or the highest marking written in it
+  ("TLP:AMBER", "[TLP-RED]"), whichever is higher. An edition carries it only when that is within the edition's
+  marking, which is within its ceiling: so it's never above the ceiling, and it never raises the marking the sender
+  confirmed. Otherwise it's left out of that edition, and the dialog says so beside it. An unmarked reason on an article
+  an edition carries is in that edition. The new-tab email preview has no reason (it's typed in the dialog); the
+  dialog's own preview shows it. The flash log on a Reader's published page still leaves the raw reason out: the copy
+  shows it only where the edition carried it.
 - **The send** (`SendFlashAsync`) re-runs the readiness checks, refuses an edition the article is above, compares the
   plan with the one confirmed (fingerprint, marking, images, recipients, last flash) and refuses one that changed,
   refuses while another flash of the article's edition is with the relay or if one went since the confirmation (one

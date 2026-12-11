@@ -974,7 +974,7 @@ Rows are never deleted. The FK to `Briefs` is **restrict**, so a brief with send
 | `Id` | uniqueidentifier | no | |
 | `BriefId` | uniqueidentifier | yes | FK → `Briefs`, **restrict**. Indexed with `SentAtUtc`. Null for a flash. |
 | `FlashArticleId` | uniqueidentifier | yes | The article a flash sent (ADR 0032); null for a brief's send. Indexed. **No FK**, so deleting the article leaves the frozen send. |
-| `FlashReason` | nvarchar(500) | yes | Why the flash couldn't wait for the next brief. Kept for the team; never in the email or the published copy. |
+| `FlashReason` | nvarchar(500) | yes | Why the flash couldn't wait for the next brief, as the analyst wrote it. Kept for the team's log; the email and web copy carry it only where the edition's marking covers it (ADR 0032). |
 | `BriefDate` | date | no | Copied from the brief (a flash: the day it was sent), for the archive's index. |
 | `Edition` | int | no | `Edition`: 0 Team, 1 Public. |
 | `IsTest` | bit | no | A test copy to the sender only. It isn't archived and doesn't mark the brief sent. |

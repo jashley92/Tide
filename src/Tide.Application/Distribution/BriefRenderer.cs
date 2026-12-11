@@ -159,6 +159,8 @@ public sealed class BriefRenderer(IMarkdownService markdown)
 
         // The team's opening note, before the numbers: the team edition only (the edition carries it nowhere else).
         if (edition.TeamNote is { } note) sb.Append(TeamNoteBlock(note, ctx.Links));
+        // A flash's reason, before its article, where the edition carries it (BriefEditions.WithFlashReason).
+        if (edition.FlashReason is { } reason) sb.Append(FlashReasonBlock(reason));
         if (edition.Edition == Edition.Team && ctx.Metrics is { Any: true } metrics) sb.Append(MetricsBlock(metrics));
         // Overdue actions, after the numbers: the team edition only, never the company-wide one (ADR 0005).
         if (edition.Edition == Edition.Team && ctx.Open is { Any: true } open) sb.Append(OpenActionsBlock(open, ctx.AppUrl));
@@ -203,6 +205,16 @@ public sealed class BriefRenderer(IMarkdownService markdown)
 
     /// <summary>The heading of the team's opening note, in the email and the plain copy.</summary>
     public const string TeamNoteHeading = "Opening note";
+
+    /// <summary>The heading over a flash's reason (<see cref="BriefEdition.FlashReason"/>), in the email and the plain copy.</summary>
+    public const string FlashReasonHeading = "Why it's a flash";
+
+    // The reason as written: encoded, its line breaks kept. Analyst text, never Markdown.
+    private static string ReasonHtml(string reason) => Esc(reason).Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "<br>", StringComparison.Ordinal);
+
+    private static string FlashReasonBlock(string reason) =>
+        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{FlashReasonHeading}</div>" +
+        $"<p style=\"margin:0;font-size:15px;line-height:1.5;color:{Palette.Text};\">{ReasonHtml(reason)}</p></td></tr>";
 
     private string TeamNoteBlock(string note, LinkRoot links) =>
         $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{TeamNoteHeading}</div>" +
@@ -410,6 +422,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
         sb.Append(Invariant, $"<p><strong>{Esc(Tlp.Label(edition.Marking))}</strong> {Esc(Tlp.Meaning(edition.Marking))} {Esc(char.ToUpperInvariant(from[0]) + from[1..])}.</p>\n");
         // An h3, not an h2: an h2 starts an article's section when a correction reads the frozen copy back (SentSections).
         if (edition.TeamNote is { } note) sb.Append(Invariant, $"<h3>{TeamNoteHeading}</h3>\n").Append(Plain(markdown.ToHtml(note, ctx.Links)));
+        if (edition.FlashReason is { } reason) sb.Append(Invariant, $"<h3>{FlashReasonHeading}</h3>\n<p>{ReasonHtml(reason)}</p>\n");
         if (edition.ShowIntro) sb.Append(Plain(markdown.ToHtml(brief.Intro, ctx.Links)));
         if (edition.Articles.Count == 0) sb.Append("<p>Nothing in this edition today.</p>\n");
         for (var i = 0; i < edition.Articles.Count; i++)

@@ -21,10 +21,22 @@ should raise.
   ceiling has nothing in that edition, and that edition can't be ticked.
 - **Who and when.** Anyone with `PresentBriefs` may flash, while email is on. The article must be Ready (not a draft),
   pass the readiness checks that block a send, and have the review an administrator requires. The dialog asks for a
-  reason (why it can't wait), kept in the log and audit and never in the email or the published copy. Each edition is
+  reason (why it can't wait), kept in the log and audit. Each edition is
   confirmed with a tick and refused if its fingerprint, marking, images or recipients changed since
   (ADR [0007](0007-frozen-sends-and-cid-email.md)). One flash of an article's edition at a time: refused while another
   is with the relay.
+- **No Manager approval.** A flash goes on the sender's word, as a brief does: there is no approval step by a Manager
+  or anyone else. The checks are the brief's own: readiness, the review an administrator requires before any send, and
+  the sender's tick per edition. A flash is for something that can't wait, and an approval step would make it wait.
+- **The reason is in the flash, within the edition's marking** (amended 2026-12-10). Readers see the reason under
+  "Why it's a flash", before the article, in the email (HTML and text) and its web copy. It's free text with no marking
+  of its own, so it counts as text given to the assistant does (`TlpMarkings`, ADR
+  [0004](0004-opt-in-ai-with-tlp-ceiling.md)): at the article's TLP or the highest marking written in it, whichever is
+  higher. `BriefEditions.WithFlashReason` puts it in an edition only when that is within the edition's marking, which
+  is within its ceiling: it's never above the ceiling, and it never raises the marking the sender confirmed, since the
+  confirmation (and its fingerprint) is of the article as cut, before the reason is final. Otherwise that edition leaves
+  it out and the dialog says so. It's trimmed and cut at 500 characters, and HTML-encoded. Both editions can carry it;
+  restricting it to the team edition wasn't needed, as the same cut applies to both.
 - **Urgent lists.** Each edition may have an urgent list (`Distribution:TeamUrgentRecipients`,
   `Distribution:PublicUrgentRecipients`), edited by an administrator on Access. A flash goes to the edition's list and
   the urgent list, each address once; a daily brief never goes to the urgent list. The urgent list holds to its
@@ -50,7 +62,9 @@ should raise.
   `BriefSends` gains `FlashArticleId` (indexed, no foreign key, so deleting an article leaves its frozen sends) and
   `FlashReason`.
 - Webhooks post `brief.sent` for a flash as for any send, with `flash` true and the article's id.
-- Timeliness is unchanged: it measures briefs.
+- **Timeliness is unchanged** (a decision, not an oversight): it measures briefs, sent by the day's deadline. A flash
+  is neither a brief nor late or on time, and it doesn't stand in for the day's brief, so it neither helps nor hurts
+  the day's analyst.
 - A flash has no brief whose edit version would serialize two confirmations of it, so flashes and their corrections
   are checked and frozen one at a time in the process (ADR 0001): of two analysts confirming the same flash in the same
   instant, only the first sends it.

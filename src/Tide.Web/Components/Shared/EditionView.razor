@@ -24,6 +24,15 @@
             <Md Text="@note" />
         </section>
     }
+    @* A flash's reason, before its article as its email has it, where the edition carries it (BriefEditions.WithFlashReason). *@
+    @if (Edition.FlashReason is { } reason)
+    {
+        var heading = Tide.Application.Distribution.BriefRenderer.FlashReasonHeading;
+        <section class="tide-ed-teamnote" aria-label="@heading">
+            <h3 class="tide-ed-numbers-head">@heading</h3>
+            <p class="mb-0">@foreach (var (line, i) in reason.Split('\n').Select((l, i) => (l, i))) { @if (i > 0) { <br /> } @line }</p>
+        </section>
+    }
     @if (Edition.Edition == Tide.Domain.Enums.Edition.Team && Metrics is { Any: true } day)
     {
         <EditionNumbers Day="day" />

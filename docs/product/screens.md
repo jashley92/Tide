@@ -874,7 +874,8 @@ When a ready article can't wait for the next brief, an analyst sends it alone as
 the head of a saved article that isn't a draft, for anyone who sends the brief while email is on. The readiness checks
 run first: a draft, a gap that blocks a send or a review an administrator requires stops it with a toast saying why.
 
-The dialog asks why it can't wait (kept in the team's log, never in the email), then shows each edition as the brief's
+The dialog asks why it can't wait (kept in the team's log; readers see it under *Why it's a flash* in each edition whose
+marking covers it, and the dialog says where it's left out), then shows each edition as the brief's
 Send step does: marking, subject, every recipient (the edition's list and its urgent list), a preview as readers get
 it, the email in a new tab, a tick and *Flash to N*. An edition the article is above says *Nothing in this edition*
 and can't be ticked.

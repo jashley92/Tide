@@ -97,7 +97,8 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         await using var page = await RenderAsync<Tide.Web.Components.Pages.Published>(app, "/published/" + day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
             new() { ["Day"] = day.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) }, reader);
         var html = await page.HtmlOnce("tide-published-flash");
-        html.Should().Contain("an open bullet").And.NotContain("Exploited.", "the reason is the team's");
+        html.Should().Contain("an open bullet").And.Contain(BriefRenderer.FlashReasonHeading)
+            .And.Contain("Exploited.", "an unmarked reason counts at the article's TLP, so the copy carries it");
     }
 
     [Fact]
