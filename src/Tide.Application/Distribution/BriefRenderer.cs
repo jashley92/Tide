@@ -1,5 +1,7 @@
 using System.Globalization;
 using System.Text;
+using Microsoft.Extensions.Options;
+using Tide.Application.Articles;
 using Tide.Application.Briefs;
 using Tide.Application.Actions;
 using Tide.Application.Content;
@@ -43,8 +45,13 @@ public sealed record BriefRenderContext(
     string? AppUrl,
     Func<RenderImage, string> ImageSrc,
     IReadOnlyDictionary<Guid, (int Width, int Height)>? Sizes = null,
-    Actions.OpenActionsReview? Open = null)
+    Actions.OpenActionsReview? Open = null,
+    IReadOnlyDictionary<Guid, DateTime>? FlashedAt = null)
 {
+    /// <summary>When each article this edition already went out as a flash (ADR 0032), in the organization's time: the
+    /// brief says "First sent as a flash" beside it, so readers don't take it as new.</summary>
+    public IReadOnlyDictionary<Guid, DateTime> Flashed { get; } = FlashedAt ?? new Dictionary<Guid, DateTime>();
+
     /// <summary>Where a root-relative link in the brief's Markdown ("/actions/12") points: at <see cref="AppUrl"/>, or
     /// nowhere (its text kept) when that isn't set. The copy leaves TIDE, so it has no page to be relative to. Worked out
     /// once, from the AppUrl the context is made with.</summary>
@@ -61,8 +68,11 @@ public sealed record RenderedBrief(string Subject, string EmailHtml, string Text
 /// filter to drift: nothing withheld can appear. Metrics, indicators and follow-up actions are drawn only on the team edition
 /// (the edition carries them only there).
 /// </summary>
-public sealed class BriefRenderer(IMarkdownService markdown)
+public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<ConfidenceOptions>? confidence = null)
 {
+    // The confidence labels in force (ConfidenceLabels): ICD 203's unless an administrator renamed them.
+    private ConfidenceLabels Labels => confidence is null ? ConfidenceLabels.Standard : ConfidenceLabels.Of(confidence);
+
     /// <summary>The most indicators an article lists in an edition; the rest are in the export.</summary>
     public const int MaxIndicatorsShown = 15;
 
@@ -76,10 +86,25 @@ public sealed class BriefRenderer(IMarkdownService markdown)
 
     public static string EditionName(Edition e) => e == Edition.Public ? "Company-wide edition" : "Security team edition";
 
-    /// <summary>The subject line: team, day, edition and marking.</summary>
+    /// <summary>The subject line: team, day, edition and marking; a flash's names its article too.</summary>
     public static string Subject(BriefEdition edition, string teamName) =>
-        SingleLine($"{teamName} daily brief, {edition.Brief.BriefDate.ToString("ddd MMM d", Invariant)}" +
+        SingleLine($"{teamName} {What(edition)}, {edition.Brief.BriefDate.ToString("ddd MMM d", Invariant)}" +
+                   (edition.IsFlash && edition.Articles.Count > 0 ? ": " + Content.Words.Ellipsis(edition.Articles[0].Article.Title, MaxFlashTitle) : "") +
                    $"{(edition.Edition == Edition.Team ? " (security team)" : "")} [{Tlp.Label(edition.Marking)}]");
+
+    /// <summary>The most of a flash's headline its subject carries.</summary>
+    public const int MaxFlashTitle = 150;
+
+    // "daily brief", or "flash" (ADR 0032).
+    private static string What(BriefEdition edition) => edition.IsFlash ? "flash" : "daily brief";
+
+    // Who it's from: the brief's presenter, or the analyst who sent a flash.
+    private static string From(BriefEdition edition) =>
+        (edition.IsFlash ? "sent by " : "presented by ") + BriefService.PresentedBy(edition.Brief);
+
+    /// <summary>The line beside an article a brief carries after it went out as a flash (ADR 0032).</summary>
+    public static string FlashedLine(DateTime local) =>
+        $"First sent as a flash on {local.ToString("ddd MMM d", Invariant)} at {local.ToString("HH:mm", Invariant)}.";
 
     /// <summary>The screenshots the edition shows, numbered in order, each with a Content-ID. <paramref name="include"/>,
     /// when given, keeps only the screenshots it accepts (an email leaves out one whose file is gone).</summary>
@@ -124,8 +149,8 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             <tr><td style="background:{Palette.Header};padding:18px 24px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="top" style="color:{Palette.HeaderText};font-family:{FontStack};">
-                  <div style="font-size:19px;font-weight:700;">{Esc(ctx.TeamName)} daily brief</div>
-                  <div style="font-size:13px;color:{Palette.HeaderMuted};margin-top:3px;">{Esc(DayText(brief.BriefDate))} &middot; presented by {Esc(BriefService.PresentedBy(brief))}</div>
+                  <div style="font-size:19px;font-weight:700;">{Esc(ctx.TeamName)} {What(edition)}</div>
+                  <div style="font-size:13px;color:{Palette.HeaderMuted};margin-top:3px;">{Esc(DayText(brief.BriefDate))} &middot; {Esc(From(edition))}</div>
                 </td>
                 <td valign="top" align="right" style="font-family:{FontStack};">
                   {TlpLabel(edition.Marking, 13)}
@@ -139,6 +164,8 @@ public sealed class BriefRenderer(IMarkdownService markdown)
 
         // The team's opening note, before the numbers: the team edition only (the edition carries it nowhere else).
         if (edition.TeamNote is { } note) sb.Append(TeamNoteBlock(note, ctx.Links));
+        // A flash's reason, before its article, where the edition carries it (BriefEditions.WithFlashReason).
+        if (edition.FlashReason is { } reason) sb.Append(FlashReasonBlock(reason));
         if (edition.Edition == Edition.Team && ctx.Metrics is { Any: true } metrics) sb.Append(MetricsBlock(metrics));
         // Overdue actions, after the numbers: the team edition only, never the company-wide one (ADR 0005).
         if (edition.Edition == Edition.Team && ctx.Open is { Any: true } open) sb.Append(OpenActionsBlock(open, ctx.AppUrl));
@@ -156,8 +183,12 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             sb.Append(Invariant, $"<tr><td style=\"padding:12px 24px;font-size:13px;font-style:italic;color:{Palette.Muted};border-top:1px solid {Palette.Border};\">" +
                       $"{Withheld(edition.WithheldArticles)}</td></tr>");
 
+        // The team's flash opens its article; everything else, the day's page (the published one for the company).
+        var path = edition.Edition == Edition.Public ? "/published/" + brief.BriefDate.ToString("yyyy-MM-dd", Invariant)
+            : edition.IsFlash && edition.Articles.Count > 0 ? "/articles/" + edition.Articles[0].Article.Id
+            : "/briefs/" + brief.BriefDate.ToString("yyyy-MM-dd", Invariant);
         var link = string.IsNullOrWhiteSpace(ctx.AppUrl) ? "" :
-            $" &middot; <a style=\"color:{Palette.Link};\" href=\"{Esc(ctx.AppUrl!.TrimEnd('/') + (edition.Edition == Edition.Public ? "/published/" : "/briefs/") + brief.BriefDate.ToString("yyyy-MM-dd", Invariant))}\">Open in TIDE</a>";
+            $" &middot; <a style=\"color:{Palette.Link};\" href=\"{Esc(ctx.AppUrl!.TrimEnd('/') + path)}\">Open in TIDE</a>";
         sb.Append(Invariant, $"""
             <tr><td style="padding:14px 24px;background:{Palette.Page};border-top:1px solid {Palette.Border};font-size:12px;line-height:1.6;color:{Palette.Muted};">
               {TlpLabel(edition.Marking, 11)} {Esc(Tlp.Meaning(edition.Marking))}<br>
@@ -180,9 +211,18 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     /// <summary>The heading of the team's opening note, in the email and the plain copy.</summary>
     public const string TeamNoteHeading = "Opening note";
 
-    private string TeamNoteBlock(string note, LinkRoot links) =>
-        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{TeamNoteHeading}</div>" +
-        $"{InlineStyles(markdown.ToHtml(note, links))}</td></tr>";
+    /// <summary>The heading over a flash's reason (<see cref="BriefEdition.FlashReason"/>), in the email and the plain copy.</summary>
+    public const string FlashReasonHeading = "Why it's a flash";
+
+    // A block under a small uppercase heading: the team's opening note, a flash's reason.
+    private static string HeadedBlock(string heading, string bodyHtml) =>
+        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{heading}</div>" +
+        $"{bodyHtml}</td></tr>";
+
+    private static string FlashReasonBlock(string reason) =>
+        HeadedBlock(FlashReasonHeading, $"<p style=\"margin:0;font-size:15px;line-height:1.5;color:{Palette.Text};\">{Lines(reason)}</p>");
+
+    private string TeamNoteBlock(string note, LinkRoot links) => HeadedBlock(TeamNoteHeading, InlineStyles(markdown.ToHtml(note, links)));
 
     private static string MetricsBlock(MetricDay day)
     {
@@ -259,6 +299,7 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     private string ArticleBlock(EditionArticle ea, int number, BriefRenderContext ctx, IReadOnlyDictionary<Guid, RenderImage> imageFor)
     {
         var a = ea.Article;
+        var labels = Labels;
         var sb = new StringBuilder();
         var threat = a.Classification == Classification.Threat;
         var badge = threat
@@ -271,12 +312,20 @@ public sealed class BriefRenderer(IMarkdownService markdown)
               <h2 style="margin:8px 0 6px;font-size:19px;line-height:1.3;font-weight:700;color:{Palette.Text};">{number}. {Esc(a.Title)}</h2>
               <p style="margin:0 0 10px;font-size:15px;line-height:1.55;font-weight:600;color:{Palette.Text};">{Esc(a.Bluf)}</p>
             """);
+        // How sure we are, under the bottom line; its "based on" line only where the edition carries it.
+        var confidence = new List<string>();
+        if (a.Confidence is { } c) confidence.Add($"<strong style=\"color:{Palette.Text};\">{Esc(labels.Line(c))}</strong>");
+        if (ea.Basis is { } basis) confidence.Add($"Based on: {Esc(basis)}{RaisedMark(a, a.ConfidenceBasisTlp)}");
+        if (confidence.Count > 0)
+            sb.Append(Invariant, $"<p style=\"margin:0 0 10px;font-size:13px;line-height:1.5;color:{Palette.Muted};\">{string.Join(" &middot; ", confidence)}</p>");
+        if (ctx.Flashed.TryGetValue(a.Id, out var flashed))
+            sb.Append(Invariant, $"<p style=\"margin:0 0 10px;font-size:13px;font-weight:600;color:{Palette.Warn};\">{Esc(FlashedLine(flashed))}</p>");
         if (ea.Bullets.Count > 0)
         {
             sb.Append(Invariant, $"<ul style=\"margin:0 0 10px;padding-left:22px;\">");
             foreach (var b in ea.Bullets)
             {
-                var mark = a.Effective(b.Tlp) > a.Tlp ? " " + TlpLabel(a.Effective(b.Tlp), 10) : "";
+                var mark = Tlp.Above(b.Tlp, a.Tlp) ? " " + TlpLabel(b.Tlp, 10) : "";
                 sb.Append(Invariant, $"<li style=\"margin:0 0 5px;font-size:15px;line-height:1.5;color:{Palette.Text};\">{InlineStyles(markdown.ToInlineHtml(b.Text, ctx.Links))}{mark}</li>");
             }
             sb.Append("</ul>");
@@ -338,7 +387,10 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     }
 
     // A part's TLP label, when it's raised above its article's.
-    private static string RaisedMark(Article a, TlpLevel part) => a.Effective(part) > a.Tlp ? " " + TlpLabel(a.Effective(part), 10) : "";
+    private static string RaisedMark(Article a, TlpLevel part) => Tlp.Above(part, a.Tlp) ? " " + TlpLabel(part, 10) : "";
+
+    // The semantic copy's twin of RaisedMark: " (TLP:AMBER)" after a part marked above its article, else nothing.
+    private static string PlainRaisedMark(Article a, TlpLevel part) => Tlp.Above(part, a.Tlp) ? $" ({Esc(Tlp.Label(part))})" : "";
 
     private static string MoreIndicators(int total) =>
         $"Showing {MaxIndicatorsShown} of {total}. Export the brief's indicators from TIDE for the full list.";
@@ -368,12 +420,15 @@ public sealed class BriefRenderer(IMarkdownService markdown)
     {
         images ??= ImagesOf(edition, ctx.Sizes);
         var imageFor = images.ToDictionary(i => i.Shot.Id);
+        var labels = Labels;
         var brief = edition.Brief;
         var sb = new StringBuilder();
-        sb.Append(Invariant, $"<h1>{Esc(ctx.TeamName)} daily brief: {Esc(DayText(brief.BriefDate))}</h1>\n");
-        sb.Append(Invariant, $"<p><strong>{Esc(Tlp.Label(edition.Marking))}</strong> {Esc(Tlp.Meaning(edition.Marking))} Presented by {Esc(BriefService.PresentedBy(brief))}.</p>\n");
+        sb.Append(Invariant, $"<h1>{Esc(ctx.TeamName)} {What(edition)}: {Esc(DayText(brief.BriefDate))}</h1>\n");
+        var from = From(edition);
+        sb.Append(Invariant, $"<p><strong>{Esc(Tlp.Label(edition.Marking))}</strong> {Esc(Tlp.Meaning(edition.Marking))} {Esc(char.ToUpperInvariant(from[0]) + from[1..])}.</p>\n");
         // An h3, not an h2: an h2 starts an article's section when a correction reads the frozen copy back (SentSections).
         if (edition.TeamNote is { } note) sb.Append(Invariant, $"<h3>{TeamNoteHeading}</h3>\n").Append(Plain(markdown.ToHtml(note, ctx.Links)));
+        if (edition.FlashReason is { } reason) sb.Append(Invariant, $"<h3>{FlashReasonHeading}</h3>\n<p>{Lines(reason)}</p>\n");
         if (edition.ShowIntro) sb.Append(Plain(markdown.ToHtml(brief.Intro, ctx.Links)));
         if (edition.Articles.Count == 0) sb.Append("<p>Nothing in this edition today.</p>\n");
         for (var i = 0; i < edition.Articles.Count; i++)
@@ -385,21 +440,22 @@ public sealed class BriefRenderer(IMarkdownService markdown)
             sb.Append(Invariant, $"<h2 {SentSections.ArticleAttribute}=\"{a.Id}\">{i + 1}. {Esc(a.Title)}</h2>\n");
             sb.Append(Invariant, $"<p><em>{Esc(kind)} &middot; {Esc(Tlp.Label(a.Tlp))}{(string.IsNullOrWhiteSpace(a.SourceName) ? "" : " &middot; " + Esc(a.SourceName))}</em></p>\n");
             sb.Append(Invariant, $"<p><strong>Bottom line:</strong> {Esc(a.Bluf)}</p>\n");
+            // Each on a line of its own, so a correction compares (and leaves out) the "based on" line by itself.
+            if (a.Confidence is { } level) sb.Append(Invariant, $"<p><strong>{Esc(labels.Line(level))}</strong></p>\n");
+            if (ea.Basis is { } basis) sb.Append(Invariant, $"<p>Based on: {Esc(basis)}{PlainRaisedMark(a, a.ConfidenceBasisTlp)}</p>\n");
+            if (ctx.Flashed.TryGetValue(a.Id, out var flashed)) sb.Append(Invariant, $"<p><em>{Esc(FlashedLine(flashed))}</em></p>\n");
             if (ea.Bullets.Count > 0)
             {
                 sb.Append("<ul>\n");
                 foreach (var b in ea.Bullets)
                 {
-                    var mark = a.Effective(b.Tlp) > a.Tlp ? $" <strong>({Esc(Tlp.Label(a.Effective(b.Tlp)))})</strong>" : "";
+                    var mark = Tlp.Above(b.Tlp, a.Tlp) ? $" <strong>({Esc(Tlp.Label(b.Tlp))})</strong>" : "";
                     sb.Append(Invariant, $"<li>{Plain(markdown.ToInlineHtml(b.Text, ctx.Links))}{mark}</li>\n");
                 }
                 sb.Append("</ul>\n");
             }
             if (ea.ShowWhy)
-            {
-                var mark = a.Effective(a.WhyItMattersTlp) > a.Tlp ? $" ({Esc(Tlp.Label(a.Effective(a.WhyItMattersTlp)))})" : "";
-                sb.Append(Invariant, $"<h3>Why it matters to us{mark}</h3>\n").Append(Plain(markdown.ToHtml(a.WhyItMatters, ctx.Links)));
-            }
+                sb.Append(Invariant, $"<h3>Why it matters to us{PlainRaisedMark(a, a.WhyItMattersTlp)}</h3>\n").Append(Plain(markdown.ToHtml(a.WhyItMatters, ctx.Links)));
             if (!string.IsNullOrWhiteSpace(a.RecommendedActions)) sb.Append("<h3>Recommended actions</h3>\n").Append(Plain(markdown.ToHtml(a.RecommendedActions, ctx.Links)));
             foreach (var s in ea.Screenshots)
             {

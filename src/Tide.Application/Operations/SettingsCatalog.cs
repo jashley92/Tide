@@ -71,10 +71,21 @@ public static class SettingsCatalog
 
         new("Updates", "Release repository", "Updates:Repository"),
 
-        new("AI drafting", "Provider", "Ai:Provider"),
-        new("AI drafting", "Azure OpenAI resource", "Ai:Endpoint", SettingKind.Url),
-        new("AI drafting", "Model deployment", "Ai:Deployment"),
-        new("AI drafting", "API key", "Ai:ApiKey", SettingKind.Secret),
+        new("AI drafting", "Preferred provider", "Ai:Provider"),
+        new("AI drafting", "Azure OpenAI resource", "Ai:Providers:Azure:Endpoint", SettingKind.Url),
+        new("AI drafting", "Azure OpenAI deployment", "Ai:Providers:Azure:Deployment"),
+        new("AI drafting", "Azure OpenAI key", "Ai:Providers:Azure:ApiKey", SettingKind.Secret),
+        new("AI drafting", "Highest TLP sent to Azure OpenAI", "Ai:Providers:Azure:MaxTlp"),
+        new("AI drafting", "Azure OpenAI resource (before 17, still read)", "Ai:Endpoint", SettingKind.Url),
+        new("AI drafting", "Azure OpenAI deployment (before 17, still read)", "Ai:Deployment"),
+        new("AI drafting", "API key (Azure OpenAI)", "Ai:ApiKey", SettingKind.Secret),
+        new("AI drafting", "Local model server", "Ai:Providers:Local:BaseUrl", SettingKind.Url),
+        new("AI drafting", "Local model", "Ai:Providers:Local:Model"),
+        new("AI drafting", "Local model key", "Ai:Providers:Local:ApiKey", SettingKind.Secret),
+        new("AI drafting", "Local model's internal hosts", "Ai:Providers:Local:InternalHosts"),
+        new("AI drafting", "Local model's name on drafts", "Ai:Providers:Local:Name"),
+        new("AI drafting", "Local model is on our network", "Ai:Providers:Local:OnOurNetwork"),
+        new("AI drafting", "Highest TLP sent to the local model", "Ai:Providers:Local:MaxTlp"),
         new("AI drafting", "Highest TLP sent", "Ai:MaxTlp"),
         new("AI drafting", "Web search for open sources", "Ai:WebGrounding"),
         new("AI drafting", "Time limit (seconds)", "Ai:TimeoutSeconds"),
@@ -84,6 +95,8 @@ public static class SettingsCatalog
         new("Telemetry (OTLP)", "Headers", "Telemetry:Headers", SettingKind.Secret),
         new("Telemetry (OTLP)", "Request traces", "Telemetry:Traces"),
         new("Telemetry (OTLP)", "Share of requests traced", "Telemetry:TraceSampleRatio"),
+
+        new("Security events", "Windows event log source", "SecurityEvents:EventLogSource"),
     ];
 
     /// <summary>The settings an administrator can change in the app; the server's value is the default until then. The
@@ -94,6 +107,8 @@ public static class SettingsCatalog
         new("Distribution", "Team edition ceiling", "Distribution:TeamMaxTlp", EditedIn: "admin/access"),
         new("Distribution", "Team edition recipients", "Distribution:TeamRecipients", EditedIn: "admin/access"),
         new("Distribution", "Company-wide edition recipients", "Distribution:PublicRecipients", EditedIn: "admin/access"),
+        new("Distribution", "Team edition urgent list (flashes)", "Distribution:TeamUrgentRecipients", EditedIn: "admin/access"),
+        new("Distribution", "Company-wide edition urgent list (flashes)", "Distribution:PublicUrgentRecipients", EditedIn: "admin/access"),
         new("Distribution", "SharePoint posting required", OperationalSettings.RequireSharePoint, EditedIn: "admin/access"),
         new("Distribution", "Organization's email domains", OperationalSettings.OrganizationDomains, EditedIn: "admin/access"),
         new("Distribution", "Review required before send", ReviewService.RuleKey, EditedIn: "admin/access"),
@@ -116,6 +131,10 @@ public static class SettingsCatalog
         new("Organization", "Show me around links: days shown", OperationalSettings.GuideLinkDays, EditedIn: OrganizationPage),
         new("Organization", "Brief sent by", OperationalSettings.SentBy, EditedIn: OrganizationPage),
         new("Organization", "SharePoint copy posted by", OperationalSettings.PostedBy, EditedIn: OrganizationPage),
+        new("Confidence", "Labels: Low, Moderate and High", OperationalSettings.ConfidenceLabels, EditedIn: OrganizationPage),
+        new("Confidence", "What Low means", OperationalSettings.ConfidenceLowDescription, EditedIn: OrganizationPage),
+        new("Confidence", "What Moderate means", OperationalSettings.ConfidenceModerateDescription, EditedIn: OrganizationPage),
+        new("Confidence", "What High means", OperationalSettings.ConfidenceHighDescription, EditedIn: OrganizationPage),
 
         new("Reminders", "Reminder time", OperationalSettings.ReminderTime, EditedIn: TeamsPage),
         new("Reminders", "Due soon", OperationalSettings.DueSoon, EditedIn: TeamsPage),
@@ -155,6 +174,7 @@ public static class SettingsCatalog
         new("Intake", "Custom user agent", OperationalSettings.CustomUserAgent, EditedIn: SourcesPage),
         new("Intake", "How far apart two reports of one event can be (hours)", OperationalSettings.GroupWindowHours, EditedIn: SourcesPage),
         new("Intake", "Extra words triage grouping ignores", OperationalSettings.GroupIgnoredWords, EditedIn: SourcesPage),
+        new("Intake", "Confidence each source grade suggests", OperationalSettings.ConfidenceByGrade, EditedIn: SourcesPage),
 
         new("CVE enrichment", "Enrichment", OperationalSettings.CveEnabled, EditedIn: SourcesPage),
         new("CVE enrichment", "Refresh (hours)", OperationalSettings.CveRefreshHours, EditedIn: SourcesPage),

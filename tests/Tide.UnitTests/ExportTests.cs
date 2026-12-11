@@ -22,7 +22,7 @@ public class ExportTests
         {
             Id = new Guid("11111111-1111-4111-8111-111111111111"), Title = "Edge VPN zero-day", Bluf = "Exploited for initial access.",
             SourceName = "Vendor", SourceUrl = "https://vendor.example/advisory", Tlp = TlpLevel.Clear,
-            Classification = Classification.Threat, Priority = Priority.P1, CreatedAtUtc = Day1,
+            Classification = Classification.Threat, Priority = Priority.P1, Confidence = Confidence.High, CreatedAtUtc = Day1,
             Indicators =
             [
                 new() { Type = IndicatorType.IpAddress, Value = "203.0.113.45", Note = "C2" },

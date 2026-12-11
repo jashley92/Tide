@@ -82,9 +82,21 @@
                                 }
                             </ol>
                         }
-                        else
+                        else if (!p.FlashOnly)
                         {
+                            @* A day with flashes and no edition shows the flashes alone (ADR 0032). *@
                             <SectionEmpty Icon="@Icons.Edition">Nothing in this edition.</SectionEmpty>
+                        }
+                        @if (p.Flashes.Count > 0)
+                        {
+                            @* The day's flashes, each labelled: beside the edition, never in its place. *@
+                            <ul class="tide-published-heads tide-published-flashes">
+                                @foreach (var f in p.Flashes)
+                                {
+                                    <li><Badge Tone="BadgeTone.Danger" Icon="bi-lightning-charge">Flash</Badge> @f.Headline
+                                        <span class="tide-muted small">@Ui.When(Clock, f.SentAtUtc)</span></li>
+                                }
+                            </ul>
                         }
                     </li>
                 }
@@ -129,6 +141,10 @@ else
                 {
                     <p class="small mb-0"><a href="@($"{PublishedUrl(_date)}#edition")">The edition it corrects</a></p>
                 }
+                else if (!c.IsTlpSlip && _flashes.Any(f => f.Id == c.CorrectsSendId))
+                {
+                    <p class="small mb-0"><a href="@($"{PublishedUrl(_date)}#flash-{c.CorrectsSendId:N}")">The flash it corrects</a></p>
+                }
                 else if (c.IsTlpSlip && CurrentUser.Has(Permission.ReadTeamEdition))
                 {
                     @* Hidden from Readers only: the team keeps the frozen send for its record. *@
@@ -136,9 +152,18 @@ else
                 }
             </section>
         }
+        @* The day's company-wide flashes (ADR 0032), newest first, each its frozen web copy under a Flash heading. *@
+        @foreach (var f in _flashes)
+        {
+            var id = $"flash-{f.Id:N}";
+            <section class="tide-published tide-published-flash" aria-labelledby="@id">
+                <h2 id="@id"><Badge Tone="BadgeTone.Danger" Icon="bi-lightning-charge">Flash</Badge> Sent @Ui.When(Clock, f.SentAtUtc) <TlpBadge Level="f.Marking" /></h2>
+                @((MarkupString)DistributionService.WithImageUrls(f.WebHtml ?? "", f.Images, i => Ui.ImageUrl(i)))
+            </section>
+        }
         @if (_send?.WebHtml is null)
         {
-            @if (_corrections.Count == 0)
+            @if (_corrections.Count == 0 && _flashes.Count == 0)
             {
                 <div class="tide-card"><EmptyState Icon="bi-newspaper" Title="No company-wide edition was published for this day." /></div>
             }
@@ -167,6 +192,7 @@ else
     private string _text = "";
     private BriefSend? _send;
     private IReadOnlyList<BriefCorrection> _corrections = [];
+    private IReadOnlyList<BriefSend> _flashes = [];
     private DateOnly _date;
     private bool _valid, _loaded, _failed;
 
@@ -196,7 +222,9 @@ else
                 var send = _valid ? await Distribution.GetPublishedAsync(date) : null;
                 IReadOnlyList<BriefCorrection> corrections = _valid ? await Distribution.PublishedCorrectionsAsync(date) : [];
                 if (Day != day) return;
-                (_date, _send, _corrections) = (date, send, corrections);
+                IReadOnlyList<BriefSend> flashes = _valid ? await Distribution.PublishedFlashesAsync(date) : [];
+                if (Day != day) return;
+                (_date, _send, _corrections, _flashes) = (date, send, corrections, flashes);
             }
             _loaded = true;
         }

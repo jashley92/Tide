@@ -22,6 +22,7 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject PrerenderHandoff Handoff
+@inject ConfidenceLabels ConfidenceWords
 @implements IAsyncDisposable
 
 <section class="tide-card tide-reader" aria-label="Beside the article">
@@ -173,6 +174,9 @@
 
     /// <summary>Makes a check's one-click fix (ArticleEditorPanel.FixAsync), offered to someone who can edit.</summary>
     [Parameter] public EventCallback<ArticleFix> OnFix { get; set; }
+
+    /// <summary>Sets the confidence, from the picker beside "No confidence set" (ArticleEditorPanel.PickConfidenceAsync).</summary>
+    [Parameter] public EventCallback<Confidence> OnConfidence { get; set; }
 
     /// <summary>Adds text to why it matters (ArticleEditorPanel.MentionAsync), for Similar articles' "Mention".</summary>
     [Parameter] public EventCallback<string> OnMention { get; set; }
@@ -458,7 +462,7 @@
     }
 
     // A warning about a part that's written (its TLP) is checked, not written.
-    private static string GoText(ArticleCheck c) => c.ToCheck || c.Fix is not null ? "Check it" : c.Part switch
+    private static string GoText(ArticleCheck c) => c.ToCheck || c.Fix is not null and not ArticleFix.PickConfidence ? "Check it" : c.Part switch
     {
         ArticlePart.BottomLine or ArticlePart.WhyItMatters or ArticlePart.Recommended => "Write it",
         ArticlePart.Bullets => "Add one",
@@ -475,10 +479,23 @@
         _ => "Fix it",
     };
 
-    // A gap's button, and beside it, for a check with a one-click fix and someone who can edit, the fix.
+    // A gap's button, and beside it, for a check with a one-click fix and someone who can edit, the fix: for a missing
+    // confidence, a button for each level.
     private RenderFragment PlaceholderFor(ArticleCheck c) => __builder =>
     {
-        if (c.Fix is { } fix && State.CanWrite)
+        if (c.Fix == ArticleFix.PickConfidence && State.CanWrite)
+        {
+            <div class="tide-placeholder-row">
+                @GapButton(c)
+                <div class="btn-group btn-group-sm" role="group" aria-label="Set the confidence">
+                    @foreach (var level in Confidences.All)
+                    {
+                        <button type="button" class="btn btn-outline-secondary" title="@ConfidenceWords.Description(level)" @onclick="() => OnConfidence.InvokeAsync(level)">@ConfidenceWords.Label(level)</button>
+                    }
+                </div>
+            </div>
+        }
+        else if (c.Fix is { } fix && State.CanWrite)
         {
             <div class="tide-placeholder-row">
                 @GapButton(c)

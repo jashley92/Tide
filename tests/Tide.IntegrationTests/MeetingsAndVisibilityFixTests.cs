@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// A meeting is never started before its brief's day (it couldn't be ended until then), and one that is (the time zone
 /// moved under it) is cleared; the meeting's start and end keep to one rule.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class MeetingDayTests : IDisposable
 {
     // 2026-11-13, 11:00 in New York (the default zone).
@@ -82,6 +83,7 @@ public sealed class MeetingDayTests : IDisposable
 }
 
 /// <summary>/actions/new is for those who may create an action; everyone else gets the access-denied page.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class NewActionAccessTests
 {
     [Theory]
@@ -106,6 +108,7 @@ public sealed class NewActionAccessTests
 
 /// <summary>Smaller fixes: the list's group headings as they're heard, the board's All open, and a top bar that goes
 /// quietly with its circuit.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed partial class SmallFixesTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

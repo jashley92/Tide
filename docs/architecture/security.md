@@ -35,7 +35,7 @@ team. What it protects, from whom, and the main control for each:
 | The browser session | Script injected through stored text (bullets, notes, feed items) | Markdown with raw HTML off, link schemes filtered, strict CSP with `script-src 'self'` |
 | Analysts' machines | Malware samples and evidence files added to actions | Files are always attachments, sniffed, sandboxed, risky ones zipped with the password `infected` |
 | The server's own network | A feed or its redirect, or a webhook address, pointing at loopback, metadata or internal addresses (SSRF) | `AddressPolicy`, checked on each redirect hop and each connection (`AddressGuard`) |
-| Secrets (SMTP password, API keys, webhook secrets, tokens) | Anyone reading the audit log, the settings pages, logs or a config export | Hashes for tokens, Data Protection for webhook secrets, masking in the audit trail and on display |
+| Secrets (SMTP password, API keys, webhook secrets, tokens) | Anyone reading the audit log, the settings pages, logs or a config export | Hashes for tokens, Data Protection for webhook secrets and the three secrets saved in the app, masking in the audit trail and on display |
 | The app itself | A misconfigured server signing everyone in as an administrator | `AuthModeGuard` refuses to start Production without Windows sign-in |
 | The server, through an upgrade | A changed or substitute release bundle (a tampered download, a copy on a file share) | Bundles signed with TIDE's release key; the installed upgrade script checks the signature against its pinned keys before it expands or runs anything ([below](#release-integrity-and-authenticity)) |
 
@@ -96,18 +96,31 @@ The order in `Program.cs` matters for security:
 
 | Order | Middleware | Why here |
 |---|---|---|
-| 1 | `UsePathBase` (when configured), `UseRouting` | Everything after sees the path below the base. |
+| 1 | `UsePathBase` (when configured) | Everything after sees the path below the base. |
 | 2 | Outside Development: `UseExceptionHandler("/error")`, `UseHsts`, `UseHttpsRedirection` | No stack traces to users; HTTPS only. |
 | 3 | `UseStatusCodePages` | A page GET's 403 becomes `/access-denied`, a 404 `/not-found`. Every 403 outside the circuit is logged with who and where. |
 | 4 | `SecurityHeadersMiddleware` | Headers on every response, static files included. |
 | 5 | `CircuitOriginMiddleware` | Refuses `/_blazor` requests from a foreign `Origin` before sign-in runs. |
-| 6 | `UseStaticFiles`, `UseAuthentication` | Static files are public; the rest needs a user. |
+| 6 | `UseRouting`, `MapStaticAssets().ShortCircuit()`, `UseAuthentication` | Static files are public (answered at routing, before sign-in); the rest needs a user. |
 | 7 | A logging scope with the user and request id | Every log line can be tied to a person and request. |
 | 8 | `UserMirrorMiddleware` | Records the signed-in person in `AppUser` (name, email, roles), throttled. |
 | 9 | `UseAuthorization`, `UseAntiforgery`, `UseRateLimiter` | Policies, form tokens, per-user limits. |
 
 The fallback authorization policy requires an authenticated user, so every endpoint needs sign-in unless it says
-otherwise. Only the health probes (`/health` and `/health/live`) are `AllowAnonymous`.
+otherwise. Only the three health probes are `AllowAnonymous`. Each answers one word (`Healthy`, `Degraded` or
+`Unhealthy`), never the detail, and is rate-limited by the `health` policy (below); the installer opens their path in
+IIS (`Get-TideAnonymousPaths`).
+
+<!-- anonymous-endpoints:start (each route Program.cs maps with AllowAnonymous(); SecurityDocTests checks the first column) -->
+| Endpoint | Answers |
+|---|---|
+| `/health/live` | Liveness: the process answers. Runs no check. |
+| `/health` | Readiness: the database answers (`DatabaseHealthCheck`, the checks tagged `ready`). The upgrade and `Verify-Install.ps1` probe it. |
+| `/health/jobs` | The background jobs (`JobsHealthCheck`): `Degraded` (still 200) or `Unhealthy` (503) when one is failing or late. The detail is on Diagnostics. |
+<!-- anonymous-endpoints:end -->
+
+`/api/v1` is also opened in IIS, but not in the app: every API call needs a token ([API tokens](#api-tokens-and-webhooks)).
+`/demo/activity` is mapped only with `Demo:Seed` in Development, for the screenshot tool.
 
 ## Roles from AD groups
 
@@ -155,9 +168,10 @@ sequenceDiagram
   (`RoleClaimsTransformer.GroupsIncomplete`), and `UserMirrorMiddleware` then doesn't store its short role list as the
   person's roles.
 - **The user id.** `CurrentUser.IdOf` takes the `NameIdentifier` claim, else the UPN, else the account name. A dev
-  sign-in sets `NameIdentifier`; an API token's is `api:{token id}`. **Needs verification:** nothing appears to add
-  `NameIdentifier` to a Windows principal, so a production user id may be the UPN or `DOMAINsam` rather than the SID.
-  Reading `AppUser` rows on a domain-joined install would confirm it.
+  sign-in sets `NameIdentifier`; an API token's is `api:{token id}`. A Windows principal carries no `NameIdentifier`
+  (the API rate limiter in `Program.cs` relies on that too), so a production user id is the UPN or `DOMAIN\sam`, not
+  the SID. **Needs verification (maintainer, 2026-12-10):** which of the two, on a domain-joined install. Reading
+  `AppUser.UserId` there would confirm it; a renamed account would then read as a new person.
 - **The grants identity.** Roles, permission claims (`AppClaimTypes.Permission`, `perm`) and the AD `mail` address
   ride on an unauthenticated identity labelled `TIDE grants`, added once per principal.
 - **Mappings.** `RoleDirectory` (Infrastructure, a singleton) caches the `RoleMappings` table as group to role names.
@@ -208,6 +222,7 @@ enums in `src/Tide.Domain/Enums/AppEnums.cs`.
 | 8 | `MeetingNotes` | Add notes to a meeting, and change or delete one's own. |
 | 9 | `JoinMeetings` | Join and follow a live meeting in present mode, and raise a hand. |
 | 10 | `ManagePeople` | See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo that). |
+| 11 | `ReadAuditLog` | Read the audit log's rows (who, when, what kind of change to which record, never the values) through `GET /api/v1/audit`; granted to a token by the `audit:read` scope. |
 
 ### Roles and their bundles
 
@@ -227,6 +242,7 @@ permission added later.
 | `MeetingNotes` | Yes | Yes | Yes | Yes | Yes | No | No |
 | `JoinMeetings` | Yes | Yes | Yes | Yes | Yes | Yes | No |
 | `ManagePeople` | Yes | No | Yes | No | No | No | No |
+| `ReadAuditLog` | Yes | No | No | No | No | No | No |
 
 What each role is (`RoleDefinitions.Describe`): an **Analyst** is the CTI team; an **Action owner** is another team's
 member who reads the team edition and works their team's actions; a **Reader** is anyone else in the company; a
@@ -340,6 +356,10 @@ ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md) records t
 - **Claims.** The caller's identity is `api:{token id}`, its name, one `tide:scope` claim per scope, the permission
   claims those scopes grant (`ApiScopes.Permissions`) and its ceiling (`tide:tlp`). It never has a role, and
   `RoleClaimsTransformer` and the session re-check leave it alone (`ApiTokenAuthenticationHandler.IsToken`).
+- **Teams.** A token held to teams carries a `tide:team` claim for each (`ICurrentUser.TokenTeams`), and its
+  `actions:write` grants `WorkActions` without `WriteArticles`. `ActionService.CanWork` lets it work those teams'
+  actions as a member would; another team's is refused (403 and a security event, `ApiService.UpdateActionAsync`
+  first). A token held to no team keeps `WriteArticles` and works any team's, as an analyst would (ADR 0016).
 - **Scope check.** Each endpoint's `.Scope(...)` filter refuses a token without that scope (403). A person signed in
   through Windows isn't held to scopes, only to their permissions.
 - **Ceiling.** `ApiTokenAuthenticationHandler.Ceiling` gives the token's TLP; the services cut at the lower of it and
@@ -381,6 +401,13 @@ ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md) records t
   for it, the host is checked before the post instead. A refused post reports
   `Refused: <host> is <kind of address>, which webhooks aren't sent to.`, with nothing about the connection.
 - Actions raised from an article above the team edition's ceiling are never posted.
+- Each webhook has its own TLP ceiling (`Webhook.MaxTlp`): GREEN for a new one, no higher than the team edition's,
+  never RED. An event above it is posted redacted (no title, priority or subject; `redacted: true`) or not at all, as
+  the webhook is set. A webhook made before per-webhook ceilings carried the team edition's ceiling over on upgrade and
+  is marked for review on the page.
+- Microsoft Teams and Slack receivers don't check the signature (it's still sent). Their address is the credential:
+  anyone holding it can post to the channel. The docs advise keeping it secret and relying on the channel's own access
+  controls; the same ceiling and redaction apply to those formats, and their links carry no content.
 
 ## HTTP protections
 
@@ -422,9 +449,11 @@ Endpoints that serve content of their own override it:
 - **Every other endpoint is a GET** that changes nothing.
 - **Data Protection keys** protect the antiforgery tokens, circuit state and webhook secrets. With
   `DataProtection:KeyPath` set (it must be absolute) the ring is kept there, encrypted with machine-scope DPAPI on
-  Windows, under the fixed application name `TIDE`, so a recycle doesn't sign everyone out. **Needs verification:** because the
-  keys are DPAPI-protected to the machine, a key folder restored onto another server likely can't be read there, so
-  webhook secrets would need re-adding and sessions would sign in again.
+  Windows, under the fixed application name `TIDE`, so a recycle doesn't sign everyone out. Machine-scope DPAPI ties
+  the ring to the server: a key folder restored onto another server can't be read there, so webhook secrets and saved
+  secrets must be entered again and everyone signs in again. `DataProtection:CertificateThumbprint` protects it with a
+  certificate instead, which a standby or new server can hold
+  ([backup-and-recovery.md](../operations/backup-and-recovery.md)).
 
 ### Rate limits
 
@@ -435,7 +464,7 @@ Token buckets per minute, keyed by the signed-in user (or the address when there
 | `files` | 300 | `/files/{id}/inline`, `/download`, `/zip` |
 | exports | 60 | CSVs, STIX, email previews, the SharePoint zip, the calendar file, the audit CSV |
 | `api` | 120 per caller | `/api/v1/*` |
-| `health` | 120 per address | `/health`, `/health/live` (no sign-in) |
+| `health` | 120 per address | `/health`, `/health/live`, `/health/jobs` (no sign-in) |
 
 ## Markdown and email HTML
 
@@ -555,27 +584,66 @@ one client, `IOutboundHttp` (`src/Tide.Infrastructure/Notifications/OutboundHttp
 
 Email goes to the configured SMTP relay only (`SmtpClientFactory`, backed off by `OutboundCircuit`). Webhooks use their
 own client with the same address check on each connection, but with their own private-network setting,
-`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `Ai:Endpoint` with its own client, through
-`Intake:Proxy` when set, but not through `AddressPolicy`.
+`Webhooks:AllowPrivateNetworks` (above). The Azure OpenAI assistant posts to the configured `https` resource with its own client, through
+`Intake:Proxy` when set, but not through `AddressPolicy`. The local model (`LocalModelAssistant`) is reached direct, never
+through a proxy, with redirects off, and every connection goes through `AddressGuard.ConnectAsync` with one exception for
+the configured host: loopback only when `Ai:Providers:Local:BaseUrl` names this machine, and a private address only for a
+host in `Ai:Providers:Local:InternalHosts`. Link-local and cloud metadata addresses are refused whatever is listed, and
+plain `http` is accepted only for such a host.
 
 ## AI data handling
 
 AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)).
 
-- **Off by default.** With `Ai:Provider` blank nothing is ever sent. The one provider today is Azure OpenAI
-  (`AzureOpenAiAssistant`): one request with a strict JSON schema, no tools, `store: false`.
-- **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. `AssistService.Status` takes the highest of the
-  article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the ceiling nothing is sent and the
-  editor says why (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway.
-- **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then
-  counts as AMBER.
+- **Off by default.** With `Ai:Provider` blank nothing is ever sent. Two providers: Azure OpenAI
+  (`AzureOpenAiAssistant`: one Responses request with a strict JSON schema, no tools, `store: false`), and an
+  OpenAI-compatible server of our own (`LocalModelAssistant`: one Chat Completions request with a strict JSON schema
+  and no tools, and no web search).
+- **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. An article's draft is also held to the team
+  edition's ceiling (`Distribution:TeamMaxTlp`), as every AI use is: `AssistService.StatusOfAsync` takes the highest of
+  the article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the lower of the two nothing is
+  sent and the editor says which held it back (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway (the
+  pipeline's `Cap` repeats it).
+- **Markings in the text.** Pasted text has no feed, and a fetched page can be marked higher than its feed, so
+  `PrepareAsync` also reads the TLP markings written in the title, every source's text and the feed summary
+  (`TlpMarkings`: the marking forms only, such as `TLP:AMBER`, `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`,
+  `TLP:AMBER+STRICT` with any whitespace, `+`, `_` or `-` between, in any case; the highest wins). One above the ceiling
+  refuses the draft, the copied prompt and a pasted answer alike, quoting the marking and its line; one within it raises
+  the draft's recorded `InputTlp`, and the editor shows it before a draft is asked for. Text that can't be checked in time
+  is refused, never passed as unmarked.
+- **The TLP the analyst picks.** The editor's picker for the article text (`DraftSource.Tlp`) only raises: it starts at
+  `AssistService.TextFloor` (the article's TLP, or a higher marking in the text) and offers nothing lower, and
+  `PrepareAsync` refuses a pick below that floor, so a crafted request can't lower it. A pick above the ceiling refuses
+  the draft, the copied prompt and a pasted answer; one within it raises the recorded `InputTlp`.
+- **RED is never sent.** `AiOptions.MaxTlp` is never above AMBER+STRICT, whatever `Ai:MaxTlp` says, so every AI use
+  (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
+- **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling (the lower of `Ai:MaxTlp` and the
+  team edition's) allows AMBER, and the draft then counts as AMBER.
+- **One route.** Every AI use goes through `SuggestionPipeline`, which repeats the guard on each route (the provider,
+  the copied prompt, a pasted answer) whatever the feature checked first: RED refused, nothing above `Ai:MaxTlp` or the
+  feature's own cap, and the markings in the feature's material (for a report assessment or the title slide line, each
+  article's title and bottom line). Its routes are internal to `Tide.Application`, and
+  `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` fails if anything else names
+  `IThreatIntelAssistant`.
 - **Web lookup** by the provider happens only when TIDE's own fetch failed, the source is marked Open, the input is
   TLP:CLEAR and `Ai:WebGrounding` is on, and only the address and title are sent.
 - **Checked, then accepted by a person.** `DraftChecks` keeps only techniques in the ATT&CK catalog and configured tags,
   cross-checks indicators against the deterministic extractor, reduces Markdown links to text, and verifies cited
   quotes. The analyst accepts or rejects each suggestion.
-- **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`; the
-  source text isn't kept. Drafting is analysts only (`WriteArticles`).
+- **A ceiling per provider.** Each provider is sent at most the lower of `Ai:MaxTlp` and its own `MaxTlp`, and
+  AMBER+STRICT only when it's on our network (`AiOptions.Ceiling`): Azure never is, and a local model is only when the
+  administrator says so and its host is this machine or listed in `InternalHosts`. A provider's ceiling never raises
+  `Ai:MaxTlp`. `SuggestionPipeline.AskAsync` sends a draft only to a provider whose ceiling takes it, and to none
+  otherwise; the editor says which ("Sent to gpu01 (on our network) at AMBER").
+- **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`, and how
+  its checks went as counts (flagged bullets, dropped items, numbers not found); the source text isn't kept. Drafting
+  is analysts only (`WriteArticles`). **AI quality** (Administration) sums those counts for administrators only
+  (`AiQualityService` checks `Administer`, as do the page and its CSV); it reads no suggestion or text.
+- **The evaluation set** lives in the test project (`tests/Tide.UnitTests/AiEvaluation`), so it never ships: no TIDE
+  assembly holds it, and nothing on a server can run it. It sends only its own TLP:CLEAR text (`EvaluationSet` refuses a
+  case, or tags, marked higher) and records nothing. Its script, `AiEvaluationRun`, is skipped unless asked for and
+  checks `AiEvaluation.Refusal` before it builds a provider, failing in CI and wherever the environment isn't
+  Development.
 - **Report assessments and the title slide line** (`ProseAssistService`). Drafted only from titles, bottom lines and the
   report's counts, cut at the lower of `Ai:MaxTlp` and the team edition's ceiling, so nothing above either is read. The
   counts go at the page's marking (AMBER), so below an AMBER cut nothing from the report goes at all. Every number in the answer is checked against the material (`ReportDraftChecks.Numbers`). Only whoever
@@ -607,6 +675,14 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (`/admin/system/config-bundle.json`, `/admin/system/tide.config.psd1`) and the audit log's own CSV. The row is
   written before the answer is sent, so a download the log can't record isn't sent. A refusal, a redirect or a "not
   found" isn't recorded as a download.
+- **Security events.** For a SOC, `SecurityEventLog` (`src/Tide.Application/Security/SecurityEvents.cs`, singleton)
+  writes access denials, token sign-in failures, tokens issued and revoked, role mapping and ceiling changes, exports
+  above GREEN, file downloads and refused circuit origins, each under a fixed event id (7301 to 7309, listed in
+  [troubleshooting.md](../operations/troubleshooting.md#security-events)), with who, what and when and never content.
+  They go to the log (`Tide.Security`, Information) and, through `WindowsEventLogSink`, to the Application event log
+  under the source `TIDE` the installer registers. Role mapping and ceiling changes come from
+  `SecurityEventInterceptor`, so every path that saves them is heard. A failure is held to one event a minute for each
+  person, token hint or origin, with a count.
 - **Edits are versioned.** Articles, briefs and other edited records carry an `EditVersion` concurrency token; a save
   from a stale copy is refused with `StaleEditException`.
 
@@ -648,13 +724,29 @@ flowchart LR
 - **Elsewhere.** Setting sources and Diagnostics show a secret only as set, a connection string with only its
   allow-listed parts (`SecretMask.ConnectionString`), and an address without its key. The readiness probe's log line
   scrubs exception text. The configuration bundle and install answers file carry no secret.
-- **Where secrets live.** Security-sensitive and infrastructure settings (sign-in, hosting, the database, files, all
-  of email, intake's proxy and limits, the CVE addresses and NVD key, the update repository) stay in server
-  configuration and are never saved in the app. `SavedSettings` reads back only the operational keys
+- **Where secrets live.** Security-sensitive and infrastructure settings (sign-in, hosting, the database, files, the
+  email relay's address and account, intake's proxy and limits, the CVE addresses, the update repository) stay in
+  server configuration and are never saved in the app. `SavedSettings` reads back only the operational keys
   (`OperationalSettings.Keys`), each checked again, and a configuration bundle import refuses any key that isn't in
-  `SettingsCatalog.InApp` (`ConfigBundleService`). API tokens are stored as hashes; webhook secrets encrypted.
-  No in-app setting is a secret today, so masking a setting is a guard for a row named like one. A source's address is
-  stored as typed, any key in it included; only the trail and the screens mask it.
+  `SettingsCatalog.InApp` (`ConfigBundleService`). API tokens are stored as hashes; webhook secrets encrypted. No
+  operational setting is a secret, so masking one is a guard for a row named like one. A source's address is stored
+  as typed, any key in it included; only the trail and the screens mask it.
+- **The secrets an administrator may save in the app.** Three, in Administration › System › Secrets
+  (`StoredSecretService`, administrators only), each stored in the `StoredSecrets` table encrypted with Data
+  Protection under a purpose of its own, so one never opens as another or as a webhook's. The page and the audit trail
+  show only when and by whom one was saved, never the value. Each fills its setting only where the server's
+  configuration leaves it blank: an environment variable on the app pool always wins
+  ([configuration.md](../operations/configuration.md#secrets-and-environment-variables)). One that won't decrypt (a
+  database restored without its key ring) is left out, logged, and marked *Won't decrypt* on the page.
+
+<!-- stored-secrets:start (StoredSecretDefinition.All; SecurityDocTests checks the first column and the purpose) -->
+| Setting | What it is | Data Protection purpose |
+|---|---|---|
+| `Email:SmtpPassword` | The mail relay account's password | `Tide.Secrets.SmtpPassword.v1` |
+| `Cve:NvdApiKey` | The NVD API key, for CVE enrichment | `Tide.Secrets.NvdApiKey.v1` |
+| `Ai:ApiKey` | The Azure OpenAI key, for drafting help | `Tide.Secrets.AiApiKey.v1` |
+| `Ai:Providers:Local:ApiKey` | The local model server's key, if it needs one | `Tide.Secrets.LocalAiApiKey.v1` |
+<!-- stored-secrets:end -->
 
 ## Release integrity and authenticity
 
@@ -677,6 +769,18 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
   warning. A bundle whose SHA-256 doesn't match `-ExpectedSha256` or the `.sha256` beside it. With no key pinned
   (v1.8.0 and earlier), the hash checks are all there is, and an unsigned bundle with no hash at hand is checked
   against the release's `.sha256` on github.com when the host can reach it, or warned about when it can't.
+- **What's in it, and where it was built.** Each release also publishes a CycloneDX SBOM,
+  `tide-<v>.sbom.cdx.json` (every NuGet package the app carries, with version, licence and hash), signed with the same
+  key; `Test-TideBundle.ps1` refuses one whose `.sig` doesn't verify, or whose version isn't the bundle's
+  (`Invoke-TideSbomCheck`). A GitHub
+  build-provenance attestation (`actions/attest`) ties the zip and the SBOM to the commit and workflow run that built
+  them: `gh attestation verify tide-<v>.zip -R jashley92/Tide`. Package versions are exact and locked
+  ([testing.md](../development/testing.md#package-versions-and-lock-files)), so the SBOM lists what CI tested.
+- **Authenticode, for execution policy.** When the owner has set up a code-signing certificate, every deploy script
+  in the bundle is also Authenticode-signed (`tools/signing/Set-DeployScriptSignatures.ps1`), so a server on
+  `AllSigned` runs it. That answers Windows' policy, not the bundle check: the installed script still trusts only its
+  pinned release keys. No certificate is configured yet, so releases ship the scripts unsigned
+  ([releasing.md](../development/releasing.md#authenticode-signed-deploy-scripts)).
 - **The SHA-256 alone** proves a bundle matches what the release page says, not who made it: whoever could change a
   download could change its `.sha256` too. The signature is what ties the bundle to TIDE's key.
 - **Limits.** A first install can't be checked by the bundle it comes in: check it first with `Test-TideBundle.ps1`
@@ -696,16 +800,16 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Permissions and roles | `src/Tide.Application/Security/Security.cs` (`RoleDefinitions`, `Policies`), `Capabilities.cs`, `AppClaimTypes.cs`, `StoredRoles.cs` | `CapabilitiesTests.cs`, `ViewerVisitorRoleTests.cs` |
 | Visitor window | `src/Tide.Application/Briefs/MeetingsInProgress.cs` (`MeetingAccess`), `src/Tide.Web/Services/LiveMeetings.cs` | `ViewerVisitorRoleTests.cs`, `ViewerVisitorAppTests.cs` |
 | API tokens | `src/Tide.Application/Api/ApiTokens.cs`, `src/Tide.Web/Security/ApiTokenAuthentication.cs`, `src/Tide.Web/Api/ApiEndpoints.cs` | `ApiTests.cs` (`AToken_IsStoredOnlyAsAHash_AndStopsWhenRevokedOrExpired`, `AScopeNotHeld_IsRefused_AndABadTokenIsntSignedIn`) |
-| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`) |
+| Webhooks | `src/Tide.Application/Api/Webhooks.cs`, `src/Tide.Web/Api/WebhookServices.cs` | `ApiTests.cs` (`Webhooks_PostWhatHappened_Signed_AndTryAgainAfterAFailure`, `ASecretThatCantBeRead_IsReported_NotSent`); `WebhookCeilingTests.cs` (each webhook's own ceiling, in every event and format) |
 | Headers and origin | `src/Tide.Web/Security/SecurityHeadersMiddleware.cs`, `CircuitOriginMiddleware.cs`, `Program.cs` (`EmailPage`) | `Audit/SecurityAuditTests.cs` (`AForeignOrigin_GetsNoConnection`, `TheOriginRule`) |
 | Markdown | `src/Tide.Application/Content/MarkdownService.cs` | `tests/Tide.UnitTests/Audit/SecurityAuditTests.cs` (`AnUnsafeLinkScheme_HoweverItIsSpelled_IsNeutralised`, `AProtocolRelativeLink_IsNotALinkToAnotherHost`) |
 | Email | `src/Tide.Application/Distribution/EmailComposer.cs`, `BriefRenderer.cs`, `EmailTemplates.cs` | `tests/Tide.UnitTests/BriefRendererTests.cs` (`Email_EscapesWhatAnalystsTyped`), `EmailTemplateTests.cs` |
 | Files | `src/Tide.Application/Files/FileRisk.cs`, `ImageSniffer.cs`, `ScreenshotService.cs`, `src/Tide.Web/Security/FileDownloads.cs` | `ActionFilesTests.cs` (`ThePlainFile_IsAnAttachment_NeverSniffed_AndSandboxed`, `ARiskyFile_DownloadsInAZip_ThatOpensWithThePasswordInfected`), `Audit/SecurityAuditTests.cs` (`AReader_SeesNoScreenshotThatWasNeverPublished_ByAnyRoute`) |
 | Outbound | `src/Tide.Infrastructure/Notifications/AddressPolicy.cs`, `AddressGuard.cs`, `OutboundHttp.cs`, `OutboundCircuit.cs`, `src/Tide.Web/Api/WebhookServices.cs` (`HttpWebhookPoster`) | `OutboundHttpTests.cs` (`Get_ALoopbackAddress_IsRefusedByDefault_BeforeAnyRequest`, `Get_ARedirectToARefusedAddress_IsNotFollowed`), `Audit/InfraAuditTests.cs` (`WebhookAddressGuardTests`) |
-| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
+| AI | `src/Tide.Application/Assist/AssistService.cs`, `DraftChecks.cs`, `src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`, `LocalModelAssistant.cs` | `AssistTests.cs` (`AboveTheLimit_NothingIsSent_NorCopied`, `OurNotes_GoOnlyWhenTheLimitAllowsAmber_AndThenTheInputCountsAsAmber`) |
 | Download records and zip first | `src/Tide.Web/Api/ExportEndpoints.cs` (`Recorded`, `AsExport`, `AuditedWhen`), `src/Tide.Application/History/DownloadAudit.cs`, `src/Tide.Web/Program.cs` (`/files/{id}/download`) | `AccessAuditTests.cs` (`DownloadAuditTests`) |
-| Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
-| Release signing | `.github/workflows/release.yml` (Sign the bundle), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`) |
+| Audit and secrets | `src/Tide.Infrastructure/Persistence/AuditInterceptor.cs`, `src/Tide.Application/Operations/SecretMask.cs`, `SettingsCatalog.cs` (`IsSecret`), `src/Tide.Application/Settings/StoredSecrets.cs`, `src/Tide.Application/History/AuditLogService.cs` | `AuditLogTests.cs` (`ASecret_ShowsOnlyAsSetOrChanged_OnThePageAndInTheCsv_AndIsntSearchable`), `Audit/SecurityAuditTests.cs` (`TheAuditTrail_NeverHoldsASettingNamedLikeASecret`) |
+| Release signing, the SBOM and provenance | `.github/workflows/release.yml` (SBOM, Sign the bundle and the SBOM, Build provenance), `deploy/lib/TideUpgrade.ps1` (`Invoke-TideBundleCheck`, `Invoke-TideSbomCheck`, `Test-TideReleaseSignature`), `deploy/lib/TideReleaseKeys.ps1`, `deploy/Test-TideBundle.ps1`, `tools/signing/New-ReleaseSigningKey.ps1` | `tests/Tide.UnitTests/ReleaseSigningTests.cs` (`A_bundle_signed_by_a_pinned_key_is_accepted_and_one_changed_or_signed_by_another_key_is_refused`, `A_bundle_signed_by_the_Release_workflows_openssl_command_verifies_in_PowerShell`, `Test_TideBundle_checks_the_SBOM_beside_the_bundle_against_the_pinned_keys`) |
 
 Related: [editions-and-tlp.md](editions-and-tlp.md), [business-rules.md](../reference/business-rules.md),
 [configuration.md](../operations/configuration.md), [API.md](../API.md).

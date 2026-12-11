@@ -13,6 +13,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Tide.Application;
 using Tide.Application.Abstractions;
+using Tide.Application.Assist;
 using Tide.Application.Distribution;
 using Tide.Application.Exports;
 using Tide.Application.Files;
@@ -130,6 +131,9 @@ builder.Services.AddAuthentication()
     .AddPolicyScheme(ApiTokenAuthenticationHandler.ApiScheme, "TIDE API", o => o.ForwardDefaultSelector = ctx =>
         ApiTokenAuthenticationHandler.Bearer(ctx.Request) is not null ? ApiTokenAuthenticationHandler.SchemeName
         : useWindows ? NegotiateDefaults.AuthenticationScheme : DevAuthenticationHandler.SchemeName);
+// Security events also go to the Windows event log, under the source the installer registers (roadmap 22.3).
+builder.Services.AddSingleton<WindowsEventLogSink>();
+builder.Services.AddSingleton<ISecurityEventSink>(sp => sp.GetRequiredService<WindowsEventLogSink>());
 builder.Services.AddSingleton<Tide.Application.Abstractions.ISecretProtector, Tide.Web.Security.DataProtectionSecrets>();
 builder.Services.AddScoped<Tide.Application.Api.IWebhookPoster, HttpWebhookPoster>();
 builder.Services.AddHttpClient(HttpWebhookPoster.Client, c => c.Timeout = TimeSpan.FromSeconds(15))
@@ -199,6 +203,8 @@ if (demoMode && DemoWorkingDayClock.From(builder.Configuration) is { } workingDa
     builder.Services.AddSingleton<TimeProvider>(workingDay);
 // First, so it stops last: it writes the jobs' last runs and lets the job lease go once they've stopped.
 builder.Services.AddHostedService<JobUpkeepHostedService>();
+// Early, so it stops late: its last flush writes the counts of failure bursts the other services' stopping left.
+builder.Services.AddHostedService<SecurityEventFlushHostedService>();
 builder.Services.AddHostedService<ReminderHostedService>();
 builder.Services.AddHostedService<IntakeHostedService>();
 builder.Services.AddHostedService<MetricImportHostedService>();
@@ -211,6 +217,7 @@ builder.Services.AddHostedService<ActivityFileHostedService>();
 builder.Services.AddHostedService<AuditArchiveHostedService>();
 builder.Services.AddHostedService<SystemStatsHostedService>();
 builder.Services.AddHostedService<FilePurgeHostedService>();
+builder.Services.AddHostedService<TokenExpiryHostedService>();
 builder.Services.AddHostedService<IndicatorKeyFillHostedService>();
 builder.Services.AddHostedService<SearchIndexHostedService>();
 builder.Services.AddHostedService<MeetingAttendanceHostedService>();
@@ -244,11 +251,10 @@ builder.Services.AddRateLimiter(o =>
 var app = builder.Build();
 
 // Optional sub-path hosting. Installed as an IIS application within another site (/tide), IIS sets the path base itself
-// and this stays blank. Behind another reverse proxy that forwards a sub-path, App:PathBase names it. Routing follows it,
-// so routes match the path below the base.
+// and this stays blank. Behind another reverse proxy that forwards a sub-path, App:PathBase names it. Routing (below)
+// follows it, so routes match the path below the base.
 if (PathBaseSetting.Normalize(app.Configuration["App:PathBase"]) is { } pathBase)
     app.UsePathBase(pathBase);
-app.UseRouting();
 
 // Migrate, seed role mappings and the scorecard starter set (and sample data in Development). Then read the settings
 // saved in Administration, which from here on win over the server's.
@@ -309,7 +315,16 @@ app.UseStatusCodePages(context =>
     // Every refusal leaves a trace: who, and where. A 403 here comes from a policy on a page or an endpoint; a refusal
     // inside the Blazor circuit is logged where it's shown (UserFacingError).
     if (http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/_blazor"))
-        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", http.User.Identity?.Name ?? "anonymous", http.Request.Method, path.Value);
+    {
+        // The method and path are the caller's to choose (and a name may be): each kept to one line, so a request can't
+        // write a line of its own in the log.
+        static string OneLine(string? s) => (s ?? "").Replace("\r", "", StringComparison.Ordinal).Replace("\n", "", StringComparison.Ordinal);
+        var who = OneLine(http.User.Identity?.Name ?? "anonymous");
+        var method = OneLine(http.Request.Method);
+        var at = OneLine(path.Value);
+        accessLog.LogWarning("Access denied for {User} at {Method} {Path}", who, method, at);
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who, $"Refused at {method} {at}.");
+    }
     if (isPage && http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/access-denied"))
         http.Response.Redirect(http.Request.PathBase + "/access-denied?from=" + Uri.EscapeDataString(path.Value ?? ""));
     else if (isPage && http.Response.StatusCode == StatusCodes.Status404NotFound && !path.StartsWithSegments("/not-found"))
@@ -320,7 +335,11 @@ app.UseStatusCodePages(context =>
 app.UseMiddleware<SecurityHeadersMiddleware>();
 // A circuit is offered to this site's own pages only (the browser sends Windows credentials with any site's request).
 app.UseMiddleware<CircuitOriginMiddleware>();
-app.UseStaticFiles();
+// Routing here, after the security headers: a static asset short-circuits at it, so it carries those headers but skips
+// sign-in, as public files did under UseStaticFiles. The build fingerprints each wwwroot file (@Assets["…"] in
+// App.razor is its hashed address, served cached for good); the plain address still answers, revalidated.
+app.UseRouting();
+app.MapStaticAssets().ShortCircuit();
 app.UseAuthentication();
 // Every line logged during a request carries who made it and the request's trace id, so an unhandled error or a refusal
 // in the access log can be tied to a person and a request.
@@ -406,6 +425,14 @@ app.MapGet("/briefs/{day}/email/{edition}", async (string day, string edition, D
         var html = await distribution.PreviewEmailAsync(date, ed, id => $"{http.Request.PathBase}/files/{id}/inline", ct);
         return EmailPage(http, html);
     }
+    catch (KeyNotFoundException) { return Results.NotFound(); }
+}).AsExport();
+
+// An article's flash email as it would go now (ADR 0032), for the flash dialog's "The email in a new tab".
+app.MapGet("/articles/{id:guid}/flash/{edition}/email", async (Guid id, string edition, DistributionService distribution, HttpContext http, CancellationToken ct) =>
+{
+    if (!EnumNames.TryParse<Edition>(edition, out var ed, ignoreCase: true)) return Results.NotFound();
+    try { return EmailPage(http, await distribution.PreviewFlashEmailAsync(id, ed, f => $"{http.Request.PathBase}/files/{f}/inline", ct)); }
     catch (KeyNotFoundException) { return Results.NotFound(); }
 }).AsExport();
 
@@ -545,6 +572,14 @@ app.MapGet("/admin/system/audit.csv", async (HttpContext http, Tide.Application.
     var rows = await audit.ExportAsync(filter, ct);
     return CsvFile(Tide.Application.History.AuditCsv.Write(rows, clock), $"tide-audit-log-{clock.Today:yyyy-MM-dd}.csv");
 }).AsExport(Policies.Administer, AuditedWhen.Always);
+
+// Administration > Intelligence > AI quality over the last ?days= (30, 90, 180 or 365; 90 otherwise), a row per month for
+// each kind, provider, model and prompt version, as CSV. Counts only: no draft's text. The service checks the user too.
+app.MapGet("/admin/ai-quality/export.csv", async (int? days, AiQualityService quality, CancellationToken ct) =>
+{
+    var report = await quality.BuildAsync(days, ct);
+    return CsvFile(AiQualityService.ToCsv(report), $"tide-ai-quality-{report.To:yyyy-MM-dd}-{report.Days}d.csv");
+}).AsExport(Policies.Administer);
 
 // Health probes for IIS, a load balancer or uptime monitoring: status only, no detail, no sign-in.
 // The framework logs an Error for each failing probe (one every few seconds from a load balancer during an outage); its

@@ -15,17 +15,18 @@ it's "ready". How an article is cut by TLP for each audience is on
 4. [Saving, and two people editing at once](#saving-and-two-people-editing-at-once)
 5. [Article status](#article-status)
 6. [Readiness checks](#readiness-checks)
-7. [Screenshots](#screenshots)
-8. [Indicators, CVEs and the indicator finder](#indicators-cves-and-the-indicator-finder)
-9. [Draft from the sources (AI)](#draft-from-the-sources-ai)
-10. [We run and Threat actors](#we-run-and-threat-actors)
-11. [Reports, stories and similar articles](#reports-stories-and-similar-articles)
-12. [Review before send](#review-before-send)
-13. [History](#history)
-14. [Deleting an article](#deleting-an-article)
-15. [Permissions](#permissions)
-16. [Edge cases and the guards that handle them](#edge-cases-and-the-guards-that-handle-them)
-17. [Where it lives in code](#where-it-lives-in-code)
+7. [Confidence](#confidence)
+8. [Screenshots](#screenshots)
+9. [Indicators, CVEs and the indicator finder](#indicators-cves-and-the-indicator-finder)
+10. [Draft from the sources (AI)](#draft-from-the-sources-ai)
+11. [We run and Threat actors](#we-run-and-threat-actors)
+12. [Reports, stories and similar articles](#reports-stories-and-similar-articles)
+13. [Review before send](#review-before-send)
+14. [History](#history)
+15. [Deleting an article](#deleting-an-article)
+16. [Permissions](#permissions)
+17. [Edge cases and the guards that handle them](#edge-cases-and-the-guards-that-handle-them)
+18. [Where it lives in code](#where-it-lives-in-code)
 
 ## Starting an article
 
@@ -62,6 +63,7 @@ Up to 12 a person, their own; anyone who reads the team edition may keep them.
 | Source | `SourceName`, `SourceUrl`, `PublishedAtUtc` | Name 200. The link is a citation, kept live; an indicator is never put here. http or https only. |
 | Marking | `Tlp` | TLP 2.0. Every part counts at its own marking or the article's, whichever is higher (`Article.Effective`). |
 | Assessment | `Classification`, `Priority` | Threat (P1 to P4) or Informational. Priority is cleared on an informational article. |
+| Confidence | `Confidence`, `ConfidenceBasis`, `ConfidenceBasisTlp` | Low, Moderate or High (ICD 203's words), optional; how sure we are, where priority says how bad. The "based on" line is 300 characters (`Confidences.MaxBasis`) with its own TLP, so a sensitive source can be kept out of the company-wide edition. See [Confidence](#confidence). |
 | Bottom line | `Bluf` | 600 characters. One sentence on what happened and why it matters. |
 | Bullets | `ArticleBullet` (`Text`, `Tlp`, `SortOrder`) | Markdown, at most 30 (`Article.MaxBullets`), each 2,000. Blank bullets are dropped. |
 | Why it matters to us | `WhyItMatters`, `WhyItMattersTlp` | Markdown, 8,000. Its own TLP. On a threat it starts at AMBER (see below). |
@@ -97,7 +99,8 @@ raises, never touches one already written, and isn't a column default, so saved 
 ![The article editor](../screenshots/doc-article-editor.png)
 
 1. Section pills, which jump to each part of the article.
-2. Assessment: Threat or Informational, priority, the article's TLP, the source and its link, and other reports.
+2. Assessment: Threat or Informational, priority, the article's TLP, the confidence and what it's based on (with its
+   own TLP), the source and its link, and other reports.
 3. Each bullet's own TLP. A part can be marked higher than its article, never lower.
 4. *What readers get*, in the context rail: switch between the team and company-wide editions to see the article as
    each carries it.
@@ -277,11 +280,51 @@ never saves and then refuses; the service refuses with the same words.
 | Add the bottom line (BLUF). | Yes |
 | Add at least one bullet. | Yes |
 | A threat needs a priority. | Yes |
+| No confidence set (a P1 or P2 threat). Fix: a Low, Moderate or High button, which sets it. | No |
 | A threat should say what to do (recommended actions). | No |
 | Add a scorecard tag. | No |
 | Say where it came from (source or link). | No |
 | N screenshots have no caption. | No |
 | Why it matters is TLP:X and will reach the company-wide edition (`WhyReachesCompany`, threats only). Fix: mark it AMBER, offered when AMBER is above the company-wide ceiling. | No |
+
+## Confidence
+
+How sure we are of the assessment, so a leadership reader can tell a single-source rumor from vendor-confirmed
+exploitation (epic 02). Owner decision: ICD 203's three words, Low, Moderate and High (`Confidence`,
+`src/Tide.Domain/Enums/Confidence.cs`), not the Admiralty letter and number pair. An administrator can rename the three
+and edit what each means on Organization settings (`ConfidenceLabels`, see
+[Administration](administration.md#confidence-levels)); every place below shows the words in force, and this page says
+Low, Moderate and High for the defaults.
+
+- **Setting it.** The *Confidence* list (Not set, Low, Moderate, High) in the Assessment card's first row, beside
+  priority and the article's TLP. Once a level is set, a *Confidence based on* line shows under the row ("Vendor advisory
+  plus two reports of exploitation"), with a TLP picker of its own; a line already written stays shown even if the level
+  is cleared, so it's never hidden while it would still go out. Under the row, what the chosen level means, in the
+  organization's words (each option's tooltip says it too). Both save with the article
+  (`ArticleService.SaveAsync`, `WriteArticles`), under the usual stale-save rule: a colleague's save meanwhile is
+  refused, not written over. The history lists them as *Confidence*, *Confidence based on* and *Based on marking*,
+  the level by its name (Low, Moderate, High) whatever its label.
+- **Optional.** An article saves without one. A P1 or P2 threat with none is warned about (below), never blocked.
+- **The "based on" line's marking** counts like any other part's (`Article.Effective`): it starts at the article's,
+  raising the article's TLP pulls it up, a marking change waits for an explicit Save, and an edition whose ceiling is
+  below it leaves the line out and counts it as a withheld part. The level itself counts at the article's TLP, so it
+  goes wherever the article goes.
+- **The suggestion.** While no confidence is set, the list names one: it reads *Not set (suggested: High)*, the
+  suggested level reads *High: suggested, 2 sources, best A*, and the list's tooltip gives the same
+  (`ArticleService.SuggestConfidenceAsync`). It reads the reliability grade of every feed the
+  article was promoted or attached from (each feed once), takes the best, and maps it through the administrator's
+  table on Sources (`Intake:ConfidenceByGrade`, `ConfidenceTable`; by default A High, B and C Moderate, D, E and F Low).
+  An article from no feed has no suggestion. It's only ever a suggestion: nothing is saved until the analyst picks, and
+  it never replaces a value that's set.
+- **The readiness check.** *No confidence set* on a P1 or P2 threat, with a Low, Moderate and High button: in the
+  editor's preview they set the form (unsaved, like any edit); in the running order they save at once
+  (`ArticleService.SetConfidenceAsync`, checked against the copy the page showed, only ever filling an empty value).
+- **Where readers see it.** "Confidence: High" under the bottom line on the slide, in both editions' emails, the
+  SharePoint copy, the previews and the API (`ApiArticle.Confidence`), with the "based on" line where its marking
+  allows. A STIX report carries `confidence` (Low 15, Moderate 50, High 85, by level whatever the labels say); it never
+  carries the "based on" line. The API gives the level's name (`Low`, `Moderate`, `High`), not the label.
+- **The monthly report** counts the period's articles by confidence: see
+  [Metrics and trends](metrics-and-trends.md#confidence-in-the-report).
 
 ## Screenshots
 
@@ -319,7 +362,8 @@ The team edition lists each article's indicators. They can be exported as STIX o
 
 ## Draft from the sources (AI)
 
-Optional, and off until an administrator sets up a provider (`Ai:Provider`, Azure OpenAI today). ADR
+Optional, and off until an administrator sets up a provider (`Ai:Provider`: Azure OpenAI, or an OpenAI-compatible
+model on a server of our own). ADR
 [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md) is the decision; the settings are on
 [operations/configuration.md](../operations/configuration.md) and the provider on
 [operations/integrations.md](../operations/integrations.md).
@@ -360,6 +404,20 @@ is a numbered source, each cut to a fair share, at most 8 (`AssistService.MaxSou
 article's TLP, the source's default TLP, and the default TLP of every feed a source text came from; one AMBER report
 keeps the whole draft at AMBER. Our notes on what we run (Our stack) are AMBER, so they go only when the limit allows
 AMBER; the "based on" line says when they stayed behind.
+
+**Which provider.** With more than one provider set up, the pane says which one the draft goes to and at what TLP
+("Sent to gpu01 (on our network) at AMBER"), and the draft says it again. The preferred provider answers unless its own
+ceiling is below the draft's TLP; then another that can take it answers, and when none can, the pane says so and
+offers only *Copy a prompt* ([configuration.md](../operations/configuration.md#ai-drafting)).
+
+**The text's TLP.** Once the article-text box has text, a picker (*The text's TLP*, the shared `TlpSelect`) says what
+that text really is. It starts at the article's TLP (with its feed's), or at the highest TLP marking written in the text
+when that's higher (`AssistService.TextFloor`), and offers nothing below that: the analyst can raise it for unmarked
+text from a sensitive source, never lower it. The pick goes with the text (`DraftSource.Tlp`), and `PrepareAsync`
+checks it again, so a hand-made request can't send it lower either. It raises the draft's input TLP, which is recorded
+on the `AiDraft`; above the limit the draft, the copied prompt and a pasted answer are all refused ("You picked
+TLP:AMBER for this text, above the GREEN ceiling, so nothing is sent."; RED is never sent). Emptying the box, or fetching
+the article again, forgets the pick; once raised, the picker says what it was raised from.
 
 **The checks** (`DraftChecks.Check`, before the analyst sees anything):
 

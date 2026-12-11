@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// so the select kept the name picked. The fix redraws the select (a new <c>@key</c>, as the due box beside it does);
 /// these tests check that the key moves on a refusal and stays put otherwise.</para>
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentLeftoverTests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Robin = new("dev:leftover-robin", "Robin Analyst", "Analyst");

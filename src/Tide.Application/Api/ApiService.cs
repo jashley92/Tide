@@ -17,10 +17,13 @@ public sealed record ApiBullet(string Text, string Tlp);
 public sealed record ApiIndicator(string Type, string Value);
 public sealed record ApiEditionAction(int Number, string Title, string Team, DateOnly? DueDate, string Status);
 
-/// <summary>An article as the API gives it: the parts the caller's ceiling lets through, as the team edition cuts it.</summary>
+/// <summary>An article as the API gives it: the parts the caller's ceiling lets through, as the team edition cuts it.
+/// <see cref="Confidence"/> is Low, Moderate or High (null when unset); <see cref="ConfidenceBasis"/>, its "based on"
+/// line, only when its marking is within the caller's ceiling.</summary>
 public sealed record ApiArticle(Guid Id, string Title, string Tlp, string Marking, string Classification, string? Priority, string BottomLine,
     IReadOnlyList<ApiBullet> Bullets, string? WhyItMatters, string? RecommendedActions, IReadOnlyList<string> Cves,
-    IReadOnlyList<ApiIndicator> Indicators, IReadOnlyList<ApiEditionAction> Actions, string? SourceUrl, int WithheldParts);
+    IReadOnlyList<ApiIndicator> Indicators, IReadOnlyList<ApiEditionAction> Actions, string? SourceUrl, int WithheldParts,
+    string? Confidence = null, string? ConfidenceBasis = null);
 
 /// <summary>A brief as the API gives it. <see cref="FinishedAs"/> says how a Sent one was finished ("emailed",
 /// "distributed" or "notSent", <see cref="BriefSteps.FinishedAs"/>); null while it isn't.</summary>
@@ -76,7 +79,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         var brief = await BriefService.Load(db.Briefs.AsNoTracking()).FirstOrDefaultAsync(b => b.BriefDate == day, ct);
         if (brief is null) return null;
         var (_, teamMax) = await editions.GetAsync(ct);
-        var ceiling = callerCeiling is { } c && c < teamMax ? c : teamMax;
+        var ceiling = callerCeiling is { } c ? c.Lower(teamMax) : teamMax;
         var cut = BriefEditions.Build(brief, Edition.Team, ceiling, await BriefEditions.ActionsAsync(db, brief, ct));
         var emailed = brief.Status == BriefStatus.Sent
                       && await db.BriefSends.AnyAsync(s => s.BriefId == brief.Id && !s.IsTest && s.Status == SendStatus.Sent, ct);
@@ -90,7 +93,8 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         return new ApiArticle(a.Id, a.Title, Tlp.Label(a.Tlp), Tlp.Label(e.Marking), a.Classification.ToString(), a.Priority?.ToString(), a.Bluf,
             e.Bullets.Select(b => new ApiBullet(b.Text, Tlp.Label(a.Effective(b.Tlp)))).ToList(), e.ShowWhy ? a.WhyItMatters : null, a.RecommendedActions,
             a.Cves.Select(c => c.CveId).ToList(), e.Indicators.Select(i => new ApiIndicator(i.Type.ToString(), i.Value)).ToList(),
-            e.Actions.Select(x => new ApiEditionAction(x.Number, x.Title, x.TeamName, x.DueDate, x.Status.ToString())).ToList(), a.SourceUrl, e.WithheldParts);
+            e.Actions.Select(x => new ApiEditionAction(x.Number, x.Title, x.TeamName, x.DueDate, x.Status.ToString())).ToList(), a.SourceUrl, e.WithheldParts,
+            a.Confidence?.ToString(), e.Basis);
     }
 
     public async Task<IReadOnlyList<ApiAction>> ActionsAsync(ActionView view, TlpLevel? callerCeiling, CancellationToken ct = default)
@@ -127,9 +131,12 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     /// <summary>Changes an action's status (an outcome is needed to close it Done), noting why. Nothing else about it changes.</summary>
     public async Task<ApiAction?> UpdateActionAsync(int number, ApiActionUpdate update, TlpLevel? callerCeiling, string apiBase = "/api/v1",
-        CancellationToken ct = default)
+        IReadOnlyCollection<Guid>? callerTeams = null, CancellationToken ct = default)
     {
         if (await VisibleAsync(number, callerCeiling, ct) is not { } d) return null;
+        // Roadmap 22.6: a token held to some teams changes only their actions.
+        if (callerTeams is { Count: > 0 } && !callerTeams.Contains(d.Action.TeamId))
+            throw new ForbiddenException($"This token may change only its own teams' actions; A-{number} is another team's.");
         if (!EnumNames.TryParse<ActionStatus>(update.Status, out var status, ignoreCase: true))
             throw new ArgumentException("Give a status: " + string.Join(", ", Enum.GetNames<ActionStatus>()) + ".");
         var outcome = ActionOutcome.None;
@@ -158,10 +165,10 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
         var ids = articleIds.OfType<Guid>().Distinct().ToList();
         if (callerCeiling is not { } c || ids.Count == 0) return [];
         var (_, teamMax) = await editions.GetAsync(ct);
-        var ceiling = c < teamMax ? c : teamMax;
+        var ceiling = Tlp.Lower(c, teamMax);
         await using var db = await dbs.CreateAsync(ct);
         var tlps = await db.Articles.AsNoTracking().Where(a => ids.Contains(a.Id)).Select(a => new { a.Id, a.Tlp }).ToListAsync(ct);
-        return tlps.Where(a => a.Tlp > ceiling).Select(a => a.Id).ToHashSet();
+        return tlps.Where(a => Tlp.Above(a.Tlp, ceiling)).Select(a => a.Id).ToHashSet();
     }
 
     private static ApiAction Action(ActionRow r) => new(r.Number, r.Title, r.Kind.ToString(), r.Priority.ToString(), r.Status.ToString(),
@@ -172,7 +179,7 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     public async Task<IReadOnlyList<ApiProduct>> StackAsync(TlpLevel? callerCeiling, CancellationToken ct = default)
     {
-        var notes = callerCeiling is not { } c || c >= TlpLevel.Amber;
+        var notes = callerCeiling is not { } c || c.AtLeast(TlpLevel.Amber);
         return (await stack.ListAsync(ct: ct)).Select(r => new ApiProduct(r.Product.Id, r.Product.Name, r.Product.OtherNames, r.Product.Versions,
             notes ? r.Product.Notes : null, r.TeamName, r.Articles, r.OpenActions)).ToList();
     }

@@ -22,6 +22,7 @@ namespace Tide.IntegrationTests;
 /// no edition, only answers the warning, and only while the paragraph and its marking stay as they were kept. Checked,
 /// recorded and heard as "Set to AMBER" is.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class KeepWhyItMattersTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:keep-robin", "Robin Analyst", "Analyst");

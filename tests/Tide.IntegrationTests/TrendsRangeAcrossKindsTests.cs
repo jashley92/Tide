@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Trends' Range belongs to its period kind: switching Monthly to Quarterly doesn't read a count of months as a
 /// count of quarters.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TrendsRangeAcrossKindsTests(FollowLinkApp app) : IClassFixture<FollowLinkApp>
 {
     [Theory]

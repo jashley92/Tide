@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The action editor's assignee picker offers the team's members only; a holder from before the rule, not on the
 /// team, is still shown as the choice it has; an external team offers nobody.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionEditorAssigneeTests(TideApp app) : IClassFixture<TideApp>
 {
     private static Team TeamOf(string name, bool external = false, params (string Id, string Name)[] members)

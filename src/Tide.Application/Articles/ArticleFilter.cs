@@ -11,6 +11,9 @@ public enum ArticleAssessment
     Threat,
     P1P2,
     Informational,
+
+    /// <summary>Sent as a flash (ADR 0032): the trends line of how often the team warned out of cycle.</summary>
+    Flashed,
 }
 
 /// <summary>A filter chip: what it says, the filter without it, and which filter it is (its address name; the dates are "from").</summary>
@@ -115,6 +118,7 @@ public sealed record ArticleFilter
             ArticleAssessment.Threat => "threat",
             ArticleAssessment.P1P2 => "p1-p2",
             ArticleAssessment.Informational => "informational",
+            ArticleAssessment.Flashed => "flashed",
             _ => null,
         },
         ["tag"] = Tag,
@@ -144,6 +148,7 @@ public sealed record ArticleFilter
                 "threat" => ArticleAssessment.Threat,
                 "p1-p2" => ArticleAssessment.P1P2,
                 "informational" => ArticleAssessment.Informational,
+                "flashed" => ArticleAssessment.Flashed,
                 _ => null,
             },
             Tag = Text(get("tag"))?.ToLowerInvariant(),
@@ -199,6 +204,7 @@ public sealed record ArticleFilter
     {
         ArticleAssessment.Threat => "Threats",
         ArticleAssessment.P1P2 => "P1 and P2 threats",
+        ArticleAssessment.Flashed => "Sent as a flash",
         _ => "Informational",
     };
 

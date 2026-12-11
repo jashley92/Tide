@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// Company-wide edition tabs, and the old links: ?tab=team and ?tab=company open it, ?tab=distribute opens the Send
 /// dialog. The sample data has today's brief with three articles, one of them TLP:AMBER.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefPreviewTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;
@@ -122,6 +123,7 @@ public class BriefPreviewTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Sending from a day that isn't today, in its own app: a draft for the next business day.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class SendFromAnotherDayTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<DateOnly> ADraftForTheNextDay()
@@ -161,6 +163,7 @@ public class SendFromAnotherDayTests(TideApp app) : IClassFixture<TideApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ActionOwnerBriefPreviewTests(ActionOwnerApp app) : IClassFixture<ActionOwnerApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;
@@ -189,6 +192,7 @@ public class ActionOwnerBriefPreviewTests(ActionOwnerApp app) : IClassFixture<Ac
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ReaderBriefPreviewTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     [Fact]

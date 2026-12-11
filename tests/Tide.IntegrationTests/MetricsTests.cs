@@ -7,6 +7,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricsServiceTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// page. The board has a selected card, as the list has a selected row: named in the address, moved by the keys, and
 /// taken on with T.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static SignIn Owner() => new($"dev:ar-owner-{Guid.NewGuid():N}", "Rae Owner", "ActionOwner");

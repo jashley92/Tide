@@ -38,6 +38,14 @@ public class AiDraft : AuditableEntity
     /// <summary>The highest TLP of what was sent.</summary>
     public TlpLevel InputTlp { get; set; }
 
+    /// <summary>Whether the provider counted as on our network when it answered (the administrator's statement, honoured
+    /// only for a host that is ours); null for a pasted answer, and for drafts made before epic 17.</summary>
+    public bool? OnOurNetwork { get; set; }
+
+    /// <summary>The highest TLP the provider was allowed then (<c>AiOptions.Ceiling</c>); null for a pasted answer, and
+    /// for drafts made before epic 17.</summary>
+    public TlpLevel? Ceiling { get; set; }
+
     /// <summary>What the draft was based on, as the editor showed it ("article text, 4,120 chars (fetched by TIDE) · …").</summary>
     public string BasedOn { get; set; } = string.Empty;
 
@@ -47,4 +55,20 @@ public class AiDraft : AuditableEntity
     public int Offered { get; set; }
     public int Accepted { get; set; }
     public int Rejected { get; set; }
+
+    // How the checks went (epic 18.2), so quality is measured without the source text. Null where a kind has nothing of
+    // the sort to check, and on drafts made before they were kept.
+
+    /// <summary>An article draft's bullets, as checked.</summary>
+    public int? Bullets { get; set; }
+
+    /// <summary>Of <see cref="Bullets"/>, those flagged: citing no source, or quoting a phrase not in the source cited.</summary>
+    public int? UnsupportedBullets { get; set; }
+
+    /// <summary>An article draft's items the checks dropped: techniques not in the ATT&amp;CK catalog, tags not configured,
+    /// indicators that couldn't be read.</summary>
+    public int? Dropped { get; set; }
+
+    /// <summary>A prose draft's numbers the material didn't give (each flagged for the person to check).</summary>
+    public int? UnknownNumbers { get; set; }
 }

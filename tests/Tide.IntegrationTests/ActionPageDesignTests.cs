@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// Attach a screenshot) under them; the rail's "Also raised from it" rows lead with the number and end with the status;
 /// and the Files heading holds Add files, with the whole page taking a drop, for whoever may add files and no one else.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionPageDesignTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:design-viewer", "Design Viewer", "Viewer");

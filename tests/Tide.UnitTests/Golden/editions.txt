@@ -38,3 +38,13 @@ red Public TLP:GREEN: left out
 red Public TLP:AMBER: left out
 red Public TLP:AMBER+STRICT: left out
 red Public TLP:RED: shown, marked TLP:RED | bullets red (TLP:RED) | screenshots none | why Named people only. | withheld 0 | indicators none | actions none
+confident Team TLP:CLEAR: left out
+confident Team TLP:GREEN: shown, marked TLP:GREEN | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on none | withheld 1 | indicators IpAddress 203.0.113.7, Domain evil.example C2 | actions #7 Open, #9 InProgress
+confident Team TLP:AMBER: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators IpAddress 203.0.113.7, Domain evil.example C2 | actions #7 Open, #9 InProgress
+confident Team TLP:AMBER+STRICT: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators IpAddress 203.0.113.7, Domain evil.example C2 | actions #7 Open, #9 InProgress
+confident Team TLP:RED: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators IpAddress 203.0.113.7, Domain evil.example C2 | actions #7 Open, #9 InProgress
+confident Public TLP:CLEAR: left out
+confident Public TLP:GREEN: shown, marked TLP:GREEN | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on none | withheld 1 | indicators none | actions none
+confident Public TLP:AMBER: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators none | actions none
+confident Public TLP:AMBER+STRICT: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators none | actions none
+confident Public TLP:RED: shown, marked TLP:AMBER | bullets one (TLP:GREEN) | screenshots none | why none | confidence High, based on A partner's incident report (TLP:AMBER) | withheld 0 | indicators none | actions none

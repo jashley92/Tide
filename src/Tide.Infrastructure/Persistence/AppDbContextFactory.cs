@@ -11,12 +11,8 @@ namespace Tide.Infrastructure.Persistence;
 /// <c>Tide.Migrations.SqlServer</c> assembly). No database is contacted when adding a migration.
 /// </summary>
 /// <example>
-///   # Add a migration to both sets (PowerShell):
-///   dotnet ef migrations add &lt;Name&gt; --project src/Tide.Infrastructure --startup-project src/Tide.Web `
-///     --context AppDbContext --output-dir Persistence/Migrations
-///   $env:TIDE_MIGRATIONS_PROVIDER = 'SqlServer'
-///   dotnet ef migrations add &lt;Name&gt; --project src/Tide.Migrations.SqlServer --startup-project src/Tide.Web `
-///     --context AppDbContext --output-dir Migrations
+///   # Add a migration to both sets, and check neither has un-migrated model changes:
+///   .\tools\new-migration.ps1 -Name &lt;Name&gt;      (or tools/new-migration.sh &lt;Name&gt;)
 /// </example>
 public sealed class AppDbContextFactory : IDesignTimeDbContextFactory<AppDbContext>
 {

@@ -64,6 +64,7 @@ public sealed class SettingsRig : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class OperationalSettingsTests
 {
     private static readonly Dictionary<string, string?> Server = new()
@@ -472,6 +473,7 @@ public class OperationalSettingsTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class IntakeHostedServiceSettingsTests
 {
     private const string FeedUrl = "https://news.example.com/feed.xml";
@@ -538,6 +540,7 @@ public class IntakeHostedServiceSettingsTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class MetricImportHostedServiceTests
 {
     // The service as the app builds it, over a drop folder of its own and the options given.

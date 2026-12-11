@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// Reports › Brief timeliness moved on (another analyst, Everyone, Week or Month) while it's still reading the last view: the
 /// read it moved on from is dropped, so the page shows the view in the address.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefTimelinessOvertakenReadTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     private static readonly SignIn Lee = new("dev:lee", "Lee", "Manager");

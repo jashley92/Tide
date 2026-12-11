@@ -26,7 +26,7 @@ contributor; supersede one rather than editing it once it's accepted.
 | [0019](0019-outreach-emails-are-written-never-sent.md) | Outreach emails are written by TIDE and sent by the analyst, held to the template's TLP |
 | [0020](0020-external-teams-are-emailed-without-tide.md) | External teams are tracked in TIDE and emailed as people without it; Tracking and per-team active limits |
 | [0021](0021-escalation-is-an-administered-ladder.md) | Escalation is an administered ladder of steps from a fixed menu, run by the reminder sweep once per due date |
-| [0022](0022-releases-are-signed-with-a-pinned-key.md) | Releases are signed with a pinned key, checked by the installed upgrade script, and a bundle's hash can be checked offline |
+| [0022](0022-releases-are-signed-with-a-pinned-key.md) | Releases are signed with a pinned key, checked by the installed upgrade script, and a bundle's hash can be checked offline; the SBOM is signed with the same key, and the build is attested |
 | [0023](0023-the-context-rail-docks-from-1500px.md) | The context rail docks from 1500px and is an overlay below |
 | [0024](0024-presenter-controls-are-in-a-presenter-only-rail.md) | The presenter's controls are in a rail only the presenter's page draws |
 | [0025](0025-an-action-beside-the-slide-is-off-by-default.md) | An action beside the slide is a setting, off by default |
@@ -35,3 +35,4 @@ contributor; supersede one rather than editing it once it's accepted.
 | [0028](0028-pull-all-pulls-one-source-at-a-time.md) | Pull all pulls one source at a time, and stops with its page |
 | [0029](0029-the-layout-check-runs-in-slices-and-waits-for-stillness.md) | The layout check runs in slices side by side, and waits for the page to be still |
 | [0031](0031-an-article-has-an-author-and-a-writer.md) | An article has an author and a writer (Proposed) |
+| [0032](0032-a-flash-is-a-one-article-send.md) | A flash is a one-article send (Proposed) |

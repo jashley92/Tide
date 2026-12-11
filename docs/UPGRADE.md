@@ -9,7 +9,8 @@ How TIDE versions ship and how to move an install to a newer one. For a first in
 ## How releases ship
 
 Each version tag builds a **release bundle** attached to the matching
-[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip` and a `.sha256` beside it. The
+[GitHub Release](https://github.com/jashley92/Tide/releases): `tide-<version>.zip`, its `.sha256` and `.sig`, and a
+CycloneDX SBOM of the packages it carries (`tide-<version>.sbom.cdx.json`, signed too). The
 bundle holds the published app (`app/`), the deploy scripts (`deploy/`), the SQL Server migration ids it carries
 (`migrations-sqlserver.txt`) and a `VERSION.txt`. Deploying from it means **the server needs no .NET SDK and no NuGet
 access**. The version is stamped into the assemblies.
@@ -78,15 +79,26 @@ the newest pre-release). A server without outbound HTTPS: download the bundle el
 instead:
 
 ```powershell
-Unblock-File .\tide-v0.2.0.zip
 Expand-Archive .\tide-v0.2.0.zip -DestinationPath .
 cd .\tide-v0.2.0\deploy
 .\Upgrade-Tide.ps1 -BundleZip ..\..\tide-v0.2.0.zip
 ```
 
-Unblock the one file you copied: a downloaded zip is marked as coming from the internet, Windows carries the mark onto
-every file unzipped from it, and the scripts then won't run under the usual `RemoteSigned` policy. Don't loosen the
-machine's policy. With `-BundleZip`, the script checks the zip against the `.sha256` of the release its `VERSION.txt`
+A downloaded zip is marked as coming from the internet, and Windows carries the mark onto every file unzipped from it.
+A release whose scripts are **Authenticode-signed** runs as it is, under `RemoteSigned` and `AllSigned` alike:
+`Get-AuthenticodeSignature .\Upgrade-Tide.ps1` shows `Valid` and TIDE's publisher. The first time, PowerShell asks
+whether to trust that publisher; to answer once for the server, scheduled tasks included, put its certificate in the
+machine's Trusted Publishers store:
+
+```powershell
+(Get-AuthenticodeSignature .\Upgrade-Tide.ps1).SignerCertificate | Export-Certificate -FilePath .\tide-publisher.cer
+Import-Certificate .\tide-publisher.cer -CertStoreLocation Cert:\LocalMachine\TrustedPublisher
+```
+
+Signing needs a code-signing certificate, and a release made without one ships its scripts unsigned
+([releasing.md](development/releasing.md#authenticode-signed-deploy-scripts)): `Get-AuthenticodeSignature` then shows
+`NotSigned`, and under `RemoteSigned` the marked scripts won't run. For such a release only, clear the mark from the
+one file you copied before expanding it (`Unblock-File .\tide-v0.2.0.zip`). Don't loosen the machine's policy. With `-BundleZip`, the script checks the zip against the `.sha256` of the release its `VERSION.txt`
 names when the server can reach GitHub, and warns that it couldn't when it can't. The hash shows the bundle arrived
 whole; it doesn't show who published it, so take bundles only from this repository's
 [Releases](https://github.com/jashley92/Tide/releases) page.
@@ -189,8 +201,8 @@ running the upgrade again; a re-run's own backup is taken after those migrations
 ### A first install from a bundle
 
 1. Download `tide-<version>.zip` and its `.sha256` from [Releases](https://github.com/jashley92/Tide/releases), check
-   it (`(Get-FileHash .\tide-<version>.zip).Hash` matches the hash in the `.sha256`), then unblock and unzip it as
-   above.
+   it (`(Get-FileHash .\tide-<version>.zip).Hash` matches the hash in the `.sha256`), then unzip it as above
+   (unblocking it first only if its scripts aren't signed).
 2. From the bundle's `deploy` folder, with your `tide.config.psd1`, run `Install-Database.ps1`, then the installer
    ([INSTALL.md](INSTALL.md)):
 
@@ -226,6 +238,33 @@ anonymous request with 404, and the page says so.
 
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
+
+### Unreleased
+
+Notes for the next release, kept here until it's tagged.
+
+- **AI settings move under `Ai:Providers` (epic 17).** Azure OpenAI's `Ai:Endpoint` and `Ai:Deployment` are now
+  `Ai:Providers:Azure:Endpoint` and `Ai:Providers:Azure:Deployment`. The old keys are still read for this release where
+  the new ones are blank, and **Diagnostics** says to move them; move them before the next. Azure's key may stay as it
+  is: a key saved in **Administration › Secrets**, or `Ai__ApiKey`, is still read (`Ai:Providers:Azure:ApiKey` wins
+  when set).
+- **A local model can draft (epic 17.1).** `Ai:Providers:Local` points TIDE at an OpenAI-compatible server of your own
+  (`BaseUrl`, `Model`, an optional `ApiKey`, and `InternalHosts`). `Ai:Provider` now names the preferred provider
+  (`AzureOpenAI` or `Local`); with it blank, nothing is sent, as before. Nothing to do unless you want one: see
+  [integrations.md](operations/integrations.md#a-local-model-server).
+- **The local model's health (epic 17.4).** With a local model set up, Diagnostics shows a *Local model host* line,
+  checked every 5 minutes. The host guide is in [integrations.md](operations/integrations.md#running-a-local-model-host).
+- **A ceiling per provider (epic 17.2).** `Ai:Providers:Azure:MaxTlp` and `Ai:Providers:Local:MaxTlp` lower
+  `Ai:MaxTlp` for one provider; they never raise it. **AMBER+STRICT now goes only to a provider on our network**, so an
+  install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI now sends Azure AMBER at most: AMBER+STRICT drafts are refused
+  there with a note to copy a prompt, and **Diagnostics** says so. A local model takes AMBER+STRICT only with
+  `Ai:Providers:Local:OnOurNetwork` on and its host loopback or in `InternalHosts`.
+- **Article drafts are held to the team edition's ceiling too.** An article is drafted only at or under the lower of
+  `Ai:MaxTlp`, the provider's own ceiling and the team edition's ceiling (`Distribution:TeamMaxTlp`, Administration ›
+  Access), as report assessments and the title slide line already were. **An install with a GREEN team edition can no
+  longer draft AMBER articles**, whatever `Ai:MaxTlp` says: the Draft panel says the article is above the team
+  edition's ceiling, and *Copy a prompt* is refused too. Our stack's notes (AMBER) go with a draft only when that
+  ceiling is AMBER or above. Nothing to do unless you want AMBER drafts back: raise the team edition's ceiling.
 
 ### v1.18.2
 

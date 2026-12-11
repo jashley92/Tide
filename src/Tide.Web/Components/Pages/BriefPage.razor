@@ -10,6 +10,7 @@
 @inject Tide.Application.Rotation.RotationService Rotation
 @inject Tide.Application.Distribution.DistributionService Sends
 @inject Tide.Application.Metrics.MetricsService MetricsSvc
+@inject ConfidenceLabels ConfidenceWords
 @inject IntakeService Intake
 @inject ArticleService ArticleSvc
 @inject ActionService ActionSvc
@@ -331,6 +332,7 @@ else
     private Tide.Application.Metrics.MetricDay? _metrics;   // the day's numbers, for the team edition in the preview
 
     private IReadOnlyDictionary<Guid, IReadOnlyList<ArticleCheck>> _readiness = new Dictionary<Guid, IReadOnlyList<ArticleCheck>>();
+    private IReadOnlyDictionary<Guid, DateTimeOffset> _flashed = new Dictionary<Guid, DateTimeOffset>();
     private IReadOnlyList<AppUser> _people = [];
     private string _analystId = "";
     private string? _intro;
@@ -789,6 +791,10 @@ else
         if (brief is not null)
         {
             _readiness = BriefService.Readiness(brief, _publicMax);
+            // An article flashed before this brief (ADR 0032) says when, beside its title.
+            var flashed = await Sends.FlashedAsync(brief.Items.Select(i => i.ArticleId).ToList());
+            if (gone()) return;
+            _flashed = flashed;
             if (!keepDetails) (_analystId, _intro, _introTlp) = (brief.AnalystId, brief.Intro, brief.IntroTlp);
             if (!keepNote) _teamNote = brief.TeamNote;
             if (_canWrite)
@@ -911,6 +917,18 @@ else
             default:
                 return Task.CompletedTask;
         }
+    }
+
+    // The picker beside "No confidence set", from the running order: the article as this page showed it (its edit version),
+    // so a colleague's save in between is refused, not written over, and one set meanwhile is left as it is.
+    internal Task SetConfidence(Guid articleId, Confidence level)
+    {
+        if (!CanFix || _brief!.Items.FirstOrDefault(i => i.ArticleId == articleId)?.Article is not { } article) return Task.CompletedTask;
+        var set = false;
+        return Run(async () => set = await ArticleSvc.SetConfidenceAsync(article.Id, article.EditVersion, _brief.Id, level), null,
+            () => Toasts.Show(set
+                ? $"Confidence on “{article.Title}” is now {ConfidenceWords.Label(level)}."
+                : $"“{article.Title}” already has a confidence."));
     }
 
     // Who may edit the articles (as the editor has it), on a brief that hasn't gone out: after a send, what went out is
@@ -1169,8 +1187,8 @@ else
                         <span class="ms-auto small fw-normal tide-muted">@ArticleCount(_brief) &middot; @Ui.Plural(Count(Classification.Threat), "threat") &middot; @Count(Classification.Informational) informational</span></h2>
                     <RunningOrder Items="Ordered().ToList()" Readiness="@(_canWrite ? _readiness : NoReadiness)" CanEdit="@(_canWrite && _brief.Status != BriefStatus.Sent)" Busy="_busy"
                                   PublicMax="_publicMax" ShowDiscussed="@(_brief.Status is BriefStatus.Presented or BriefStatus.Sent)"
-                                  CanFix="CanFix" OnFix="f => Fix(f.Article, f.Fix)"
-                                  OnMove="m => Move(m.Item, m.By)" OnRemove="Remove" OnReorder="Reorder" />
+                                  CanFix="CanFix" OnFix="f => Fix(f.Article, f.Fix)" OnConfidence="c => SetConfidence(c.Article, c.Level)"
+                                  OnMove="m => Move(m.Item, m.By)" OnRemove="Remove" OnReorder="Reorder" Flashed="_flashed" />
                     @* Where a moved article went, for a screen reader: on screen the rows glide there (flip.js), so no toast. *@
                     <div class="visually-hidden" role="status" aria-live="polite">@_moved</div>
                     <div class="tide-order-foot">

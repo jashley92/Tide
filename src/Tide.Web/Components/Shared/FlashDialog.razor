@@ -1,0 +1,213 @@
+@* Sending one ready article as a flash (ADR 0032), from its page: "Send as flash" in the head, for someone who sends
+   the brief while email is on. It runs the readiness checks first (a draft, a gap that blocks, a review required) and
+   says why it can't go instead of opening; warnings are listed at the top of the dialog to look at. The dialog takes why
+   it can't wait for the next brief (kept in the log, and in each edition whose marking covers it), then shows each edition's confirmation as the
+   brief's send does: marking, subject, every recipient (the edition's list and its urgent list), a preview as readers
+   get it and the email in a new tab, a tick that they were checked and a send button held back until the tick. An
+   edition the article is above has nothing in it: it says so and can't be ticked. Each edition goes on its own, refused
+   if anything changed since it was shown. *@
+@using Tide.Application.Distribution
+@inject DistributionService Distribution
+@inject ICurrentUser CurrentUser
+@inject ToastService Toasts
+@inject OrgClock Clock
+
+@if (CanFlash)
+{
+    <button type="button" class="btn btn-outline-danger" id="flash-open" disabled="@_busy" @onclick="Open">
+        <span class="bi bi-lightning-charge" aria-hidden="true"></span> Send as flash…
+    </button>
+}
+<ConfirmDialog @ref="_dialog" CloseOnly="true" Wide="true" Title="@($"Flash: {Ui.Clip(Title)}")">
+    @if (_readiness is { } r)
+    {
+        @foreach (var check in r.Checks.Where(c => c.ToCheck || !c.Blocking))
+        {
+            <div class="small mb-1 text-warning-emphasis"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span> @check.Message</div>
+        }
+        @foreach (var gap in r.Reviews.Where(g => !g.Required))
+        {
+            <div class="small mb-1 tide-muted"><span class="bi bi-person-check" aria-hidden="true"></span> Review: @gap.Why</div>
+        }
+    }
+    <div class="mb-3">
+        <label class="form-label small fw-semibold" for="flash-reason">Why can't it wait for the next brief?</label>
+        <textarea id="flash-reason" class="form-control form-control-sm" rows="2" maxlength="@BriefSend.MaxFlashReason" disabled="@_busy"
+                  aria-describedby="flash-reason-help" value="@_reason" @oninput="e => ReasonTyped(e.Value?.ToString())"></textarea>
+        <div class="small tide-muted" id="flash-reason-help">Readers see it under "@BriefRenderer.FlashReasonHeading" in each edition whose marking covers it,
+            and it's kept in the flash log. It counts at the article's TLP, or a marking you write in it if that's higher.</div>
+    </div>
+    @foreach (var edition in Editions)
+    {
+        var plan = _plans.GetValueOrDefault(edition);
+        var id = $"flash-{edition.ToString().ToLowerInvariant()}";
+        <section class="tide-card tide-send-edition" aria-labelledby="@(id)-h" @key="edition">
+            <h3 class="tide-card-title" id="@(id)-h">@BriefRenderer.EditionName(edition)
+                @if (plan is { InEdition: true }) { <TlpBadge Level="plan.Marking" /> }</h3>
+            @if (plan is null)
+            {
+                <LoadingBlock Rows="2" Label="Loading the flash…" />
+            }
+            else if (!plan.InEdition)
+            {
+                <EmptyState Icon="bi-slash-circle" Title="Nothing in this edition." Compact="true">The article is above the @BriefRenderer.EditionName(edition).ToLowerInvariant()'s ceiling.</EmptyState>
+            }
+            else
+            {
+                @if (plan.LastSentAtUtc is { } last)
+                {
+                    <div class="small mb-1 text-danger"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
+                        @(plan.LastOutcomeUnknown ? "A flash" : "Already flashed") @Ui.When(Clock, last) by @plan.LastSentBy@(plan.LastOutcomeUnknown ? " may have gone. Check with a recipient before sending again." : ". Everyone on the list gets it again.")</div>
+                }
+                <div class="small mb-1">Marked <TlpBadge Level="plan.Marking" />: @Tlp.Meaning(plan.Marking)</div>
+                <div class="small mb-1">Subject: <strong>@plan.Subject</strong></div>
+                <div class="small mb-1">To @Ui.Plural(plan.Recipients.Count, "recipient")@(plan.Urgent > 0 ? $", {plan.Urgent} of them on the urgent list only" : ""):</div>
+                <div class="tide-recipients mb-2">@string.Join("; ", plan.Recipients)</div>
+                @if (plan.WithheldParts > 0)
+                {
+                    <div class="small mb-1 tide-muted">@Ui.Plural(plan.WithheldParts, "part") above the edition's ceiling left out.</div>
+                }
+                <div class="small tide-muted" title="@SendConfirmation.FingerprintHelp">Checked version <span class="tide-recipients">@SendConfirmation.ShortFingerprint(plan.Fingerprint)</span><span class="visually-hidden">: @SendConfirmation.FingerprintHelp</span></div>
+                @if (plan.Recipients.Count == 0 && CurrentUser.Has(Permission.Administer))
+                {
+                    <div class="small mt-1"><a href="admin/access">Set the list</a></div>
+                }
+                @if (_cuts.GetValueOrDefault(edition) is { } planned)
+                {
+                    var cut = Tide.Application.Briefs.BriefEditions.WithFlashReason(planned, _reason);
+                    @if (cut.FlashReason is not null && Withholds(cut))
+                    {
+                        <div class="small mb-1 text-warning-emphasis" id="@(id)-reason-parts"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
+                            Your reason goes to this edition; parts of the article don't. Check it doesn't repeat them.</div>
+                    }
+                    @if (cut.FlashReasonLeftOut)
+                    {
+                        <div class="small mb-1 text-warning-emphasis"><span class="bi bi-eye-slash" aria-hidden="true"></span> Your reason is left out of this
+                            edition: a marking in it is above the edition's <TlpBadge Level="plan.Marking" />.</div>
+                    }
+                    <details class="tide-send-preview">
+                        <summary>Preview the flash as readers get it</summary>
+                        <EditionView Edition="cut" />
+                    </details>
+                }
+                <div class="form-check mt-2 mb-0">
+                    <input class="form-check-input" type="checkbox" id="@(id)-checked" checked="@_checked.Contains(edition)" disabled="@_busy"
+                           @onchange="e => Tick(edition, e.Value is true)" />
+                    <label class="form-check-label small" for="@(id)-checked">I've checked the marking and the recipients</label>
+                </div>
+                <div class="d-flex gap-2 flex-wrap align-items-center mt-2">
+                    <button type="button" class="btn btn-danger btn-sm" id="@(id)-send"
+                            disabled="@(_busy || !_checked.Contains(edition) || string.IsNullOrWhiteSpace(_reason) || plan.Recipients.Count == 0 || !plan.EmailEnabled)"
+                            @onclick="() => Send(plan)"><span class="bi bi-lightning-charge" aria-hidden="true"></span> Flash to @plan.Recipients.Count</button>
+                    <a class="btn btn-link btn-sm" href="@($"articles/{ArticleId}/flash/{edition.ToString().ToLowerInvariant()}/email")" target="_blank" rel="noopener">The email in a new tab</a>
+                </div>
+            }
+            <div class="small mt-1" aria-live="polite">@_notes.GetValueOrDefault(edition)</div>
+        </section>
+    }
+</ConfirmDialog>
+
+@code {
+    [Parameter, EditorRequired] public Guid ArticleId { get; set; }
+
+    /// <summary>The article's title, for the dialog's.</summary>
+    [Parameter] public string Title { get; set; } = "";
+
+    /// <summary>A flash went: the page reloads its log (and the brief it was put on).</summary>
+    [Parameter] public EventCallback<FlashSent> Sent { get; set; }
+
+    internal static readonly Edition[] Editions = [Edition.Team, Edition.Public];
+
+    private ConfirmDialog _dialog = default!;
+    private FlashReadiness? _readiness;
+    private readonly Dictionary<Edition, FlashPlan> _plans = [];
+    private readonly Dictionary<Edition, Tide.Application.Briefs.BriefEdition> _cuts = [];
+    private readonly HashSet<Edition> _checked = [];
+    private readonly Dictionary<Edition, string> _notes = [];
+    private string? _reason;
+    private bool _busy;
+
+    // Someone who sends the brief, while email is on: a flash is an email.
+    private bool CanFlash => CurrentUser.Has(Permission.PresentBriefs) && Distribution.EmailEnabled;
+
+    internal async Task Open()
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            _readiness = await Distribution.FlashReadinessAsync(ArticleId);
+            if (_readiness.Blocked is { } why)
+            {
+                Toasts.Error(why);
+                return;
+            }
+            _reason = null;
+            _checked.Clear();
+            _notes.Clear();
+            await LoadPlans();
+            _ = _dialog.Ask("", null, "");
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _busy = false; }
+    }
+
+    private async Task LoadPlans()
+    {
+        foreach (var edition in Editions)
+        {
+            _plans[edition] = await Distribution.FlashPlanAsync(ArticleId, edition);
+            _cuts[edition] = await Distribution.FlashEditionToSendAsync(ArticleId, edition);
+        }
+    }
+
+    // The reason as typed. A changed reason changes what goes, so every edition's tick is cleared: it's confirmed again.
+    internal void ReasonTyped(string? text)
+    {
+        if (string.Equals(text, _reason, StringComparison.Ordinal)) return;
+        _reason = text;
+        _checked.Clear();
+        StateHasChanged();
+    }
+
+    // Whether this edition leaves out parts of the article the team edition carries: a reason shown here mustn't repeat them.
+    private bool Withholds(Tide.Application.Briefs.BriefEdition cut) =>
+        cut.Articles.Count > 0 && cut.Articles[0].WithheldParts > (_cuts.GetValueOrDefault(Edition.Team)?.Articles.FirstOrDefault()?.WithheldParts ?? 0);
+
+    internal void Tick(Edition edition, bool on)
+    {
+        if (on && _plans.GetValueOrDefault(edition) is { InEdition: true }) _checked.Add(edition);
+        else _checked.Remove(edition);
+        StateHasChanged();
+    }
+
+    internal async Task Send(FlashPlan plan)
+    {
+        if (_busy) return;
+        _busy = true;
+        try
+        {
+            var sent = await Distribution.SendFlashAsync(plan, _reason);
+            _checked.Remove(plan.Edition);
+            // As the brief's send says it: a partly refused flash never reads as wholly delivered.
+            var (text, clean) = DistributePanel.Outcome("Flashed to", sent.Send.Status, sent.Send.RecipientCount, sent.Send.Error);
+            _notes[plan.Edition] = text + (sent.CarriedTo is { } day ? $" It's on the brief for {Ui.ShortDay(day)}." : "");
+            if (clean) Toasts.Show(text);
+            else Toasts.Error(text);
+            _plans[plan.Edition] = await Distribution.FlashPlanAsync(ArticleId, plan.Edition);
+            await Sent.InvokeAsync(sent);
+        }
+        catch (Exception ex)
+        {
+            // Refused (it changed, or another flash is going): shown again as it is now, to check and tick again.
+            _notes[plan.Edition] = UserFacingError.For(ex);
+            _checked.Remove(plan.Edition);
+            try { await LoadPlans(); } catch (Exception) { /* the note says why; the old plan stays */ }
+        }
+        finally
+        {
+            _busy = false;
+            StateHasChanged();
+        }
+    }
+}

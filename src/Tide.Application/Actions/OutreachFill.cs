@@ -509,7 +509,7 @@ public static partial class OutreachFill
                     leftOut.Add(new($"Why it matters is {Tlp.Label(article.Effective(article.WhyItMattersTlp))}, above {Tlp.Label(ceiling)}: left out.", ["article.why-it-matters"]));
             }
         }
-        var own = ownIndicators > 0 && UnmarkedTlp <= ceiling;
+        var own = ownIndicators > 0 && Tlp.Within(UnmarkedTlp, ceiling);
         if (ownIndicators > 0 && !own)
             leftOut.Add(new($"The action's own indicators ({ownIndicators}) carry no marking, so count as {Tlp.Label(UnmarkedTlp)}, above {Tlp.Label(ceiling)}: left out.", [IndicatorsName]));
         // The article's indicators carry its marking, the action's own count as unmarked.
@@ -586,7 +586,7 @@ public static partial class OutreachFill
                     case OutreachTokenKind.Open:
                         var (_, value, tlp, _) = Look(t.Name, t.Modifier);
                         (inside, has, inElse) = (true, !string.IsNullOrWhiteSpace(value), false);
-                        if (has && tlp > marking) marking = tlp;
+                        if (has) marking = marking.Higher(tlp);
                         break;
                     case OutreachTokenKind.Else: inElse = true; break;
                     default: inside = false; break;
@@ -629,7 +629,7 @@ public static partial class OutreachFill
                         inside = inside[1..];
                     }
                     foreach (var id in ids) sb.Append(EachCve(inside, id));
-                    if (facts.Article!.Article.Tlp > marking) marking = facts.Article.Article.Tlp;
+                    marking = Tlp.Higher(marking, facts.Article!.Article.Tlp);
                 }
                 else if (otherwise is not null) sb.Append(text, otherwise.End, close.Index - otherwise.End);
                 sb.Append(GoneSlot);
@@ -672,7 +672,7 @@ public static partial class OutreachFill
             if (t.Name == TlpName) { used.Add(t.Name); return TlpSlot; }   // filled once the marking is known
             var (label, value, tlp, above) = Look(t.Name, t.Modifier);
             if (string.IsNullOrWhiteSpace(value)) return Empty(t, label, above);
-            if (tlp > marking) marking = tlp;
+            marking = marking.Higher(tlp);
             return value;
         });
         var filledSubject = Restored(Gone(Replace(subject).ReplaceLineEndings(" ")).Trim(), cveValues, oneLine: true);

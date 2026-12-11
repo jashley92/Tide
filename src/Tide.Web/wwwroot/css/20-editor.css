@@ -224,6 +224,10 @@ html:has(.tide-section-pills) { scroll-padding-top: calc(var(--tide-height-top) 
 .tide-edition article:last-child { border-bottom: 0; }
 .tide-edition h3 { font-size: 1.08rem; font-weight: var(--tide-weight-semibold); margin: .3rem 0; }
 .tide-edition .tide-bluf { font-weight: var(--tide-weight-medium); }
+/* The confidence under the bottom line, and its "based on" line beside it when the edition carries it. */
+.tide-confidence { display: flex; gap: .2rem .75rem; flex-wrap: wrap; align-items: baseline; color: var(--tide-text-muted); }
+.tide-confidence strong { color: var(--tide-text); font-weight: var(--tide-weight-semibold); }
+.tide-confidence .tide-left-out { margin: 0; }
 /* An article as an edition carries it: a long unbroken run (a hash list, a blob) wraps rather than widening the page. */
 .tide-edition-article { min-width: 0; overflow-wrap: anywhere; }
 .tide-edition ul { margin: .4rem 0; }

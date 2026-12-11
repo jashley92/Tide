@@ -106,15 +106,20 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     /// <summary>Whether <paramref name="rule"/> requires review for an article marked <paramref name="marking"/> of <paramref name="classification"/>.</summary>
     public static bool Requires(ReviewRule rule, TlpLevel marking, Classification classification) => rule switch
     {
-        ReviewRule.AmberAndAbove => marking >= TlpLevel.Amber,
+        ReviewRule.AmberAndAbove => marking.AtLeast(TlpLevel.Amber),
         ReviewRule.Threats => classification == Classification.Threat,
-        ReviewRule.AmberOrThreats => marking >= TlpLevel.Amber || classification == Classification.Threat,
+        ReviewRule.AmberOrThreats => marking.AtLeast(TlpLevel.Amber) || classification == Classification.Threat,
         _ => false,
     };
 
-    /// <summary>The highest TLP of anything an article holds: itself, why it matters, its bullets and screenshots.</summary>
+    /// <summary>The highest TLP of anything an article holds: itself, why it matters, the "based on" line, its bullets and
+    /// screenshots.</summary>
     public static TlpLevel Marking(Article a) =>
-        new[] { a.Tlp, string.IsNullOrWhiteSpace(a.WhyItMatters) ? TlpLevel.Clear : a.WhyItMattersTlp }
+        new[]
+            {
+                a.Tlp, string.IsNullOrWhiteSpace(a.WhyItMatters) ? TlpLevel.Clear : a.WhyItMattersTlp,
+                string.IsNullOrWhiteSpace(a.ConfidenceBasis) ? TlpLevel.Clear : a.ConfidenceBasisTlp,
+            }
             .Concat(a.Bullets.Select(b => b.Tlp)).Concat(a.Screenshots.Select(s => s.Tlp)).Max();
 
     /// <summary>
@@ -134,9 +139,14 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
             a.Indicators.Select(i => $"{i.Type}:{i.Value}:{i.Note}").Order(StringComparer.Ordinal),
             a.Cves.Select(c => c.CveId).Order(StringComparer.Ordinal),
             a.Techniques.Select(t => t.TechniqueId).Order(StringComparer.Ordinal),
-        });
+        }.Concat(ConfidenceContent(a)));
         return new Guid(SHA256.HashData(Encoding.UTF8.GetBytes(content)).AsSpan(0, 16));
     }
+
+    // The confidence and its "based on" line, only when either is set: an article without them fingerprints as it did
+    // before they existed, so an upgrade doesn't put every approval out of date.
+    private static object?[] ConfidenceContent(Article a) =>
+        a.Confidence is null && string.IsNullOrWhiteSpace(a.ConfidenceBasis) ? [] : [a.Confidence, a.ConfidenceBasis, a.ConfidenceBasisTlp];
 
     // Whether a review's recorded version is the article as it is now. A review decided on 0.1.0-alpha.9 recorded the
     // article's EditVersion instead of its content version; that one still holds while the article is unsaved since and
@@ -261,7 +271,18 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
     internal static async Task RequireApprovedAsync(IAppDbContext db, DateOnly day, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
     {
         if (articles.Count == 0) return;
-        var required = (await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList();
+        Refuse((await GapsAsync(db, day, ct)).Where(g => g.Required && articles.Contains(g.ArticleId)).ToList(), before);
+    }
+
+    /// <summary>As <see cref="RequireApprovedAsync"/>, for articles on no particular brief (a flash's): their own review.</summary>
+    internal static async Task RequireApprovedOfAsync(IAppDbContext db, IReadOnlySet<Guid> articles, string before, CancellationToken ct)
+    {
+        if (articles.Count == 0) return;
+        Refuse((await GapsOfAsync(db, articles.ToList(), ct)).Where(g => g.Required).ToList(), before);
+    }
+
+    private static void Refuse(IReadOnlyList<ReviewGap> required, string before)
+    {
         if (required.Count > 0)
             throw new InvalidOperationException($"Review is required before {before}: " + string.Join("; ", required.Select(g => $"“{g.Title}” ({g.Why})")) + ".");
     }
@@ -271,13 +292,20 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         // In the brief's running order.
         var ids = await db.BriefItems.AsNoTracking().Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, i.SortOrder, b.BriefDate })
             .Where(x => x.BriefDate == day).OrderBy(x => x.SortOrder).Select(x => x.ArticleId).ToListAsync(ct);
+        return await GapsOfAsync(db, ids, ct);
+    }
+
+    /// <summary>What hasn't had a current approval among <paramref name="ids"/>, in their order.</summary>
+    internal static async Task<IReadOnlyList<ReviewGap>> GapsOfAsync(IAppDbContext db, IReadOnlyList<Guid> ids, CancellationToken ct)
+    {
         if (ids.Count == 0) return [];
         var rule = await RuleAsync(db, ct);
         var articles = await WithContent(db).Where(a => ids.Contains(a.Id)).ToListAsync(ct);
         var reviews = (await db.ArticleReviews.AsNoTracking().Where(r => ids.Contains(r.ArticleId) && r.Status != ReviewStatus.Withdrawn).ToListAsync(ct))
             .GroupBy(r => r.ArticleId).ToDictionary(g => g.Key, g => g.OrderByDescending(r => r.RequestedAtUtc).First());
         var gaps = new List<ReviewGap>();
-        foreach (var a in articles.OrderBy(a => ids.IndexOf(a.Id)))
+        var order = ids.ToList();
+        foreach (var a in articles.OrderBy(a => order.IndexOf(a.Id)))
         {
             var r = reviews.GetValueOrDefault(a.Id);
             var changed = r is { Status: not (ReviewStatus.Asked or ReviewStatus.ChangesAsked), ReviewedVersion: not null } && !Unchanged(r, a);

@@ -16,7 +16,9 @@ change.
 - [The TLP leak tests](#the-tlp-leak-tests)
 - [The scale harness](#the-scale-harness)
 - [The query budget](#the-query-budget)
+- [The AI evaluation set](#the-ai-evaluation-set)
 - [Continuous integration](#continuous-integration)
+- [Package versions and lock files](#package-versions-and-lock-files)
 - [The upgrade test](#the-upgrade-test)
 - [What isn't covered](#what-isnt-covered)
 
@@ -45,17 +47,20 @@ mocking library.
 | Indicator extraction and normalization | `IndicatorTests.cs` |
 | Exports (STIX and CSV golden files) | `ExportTests.cs` |
 | Search text, history formatting, audit log kinds, email templates | `SearchTextTests.cs`, `HistoryFormatterTests.cs`, `AuditLogTests.cs`, `EmailTemplateTests.cs` |
-| AI assist and article cleanup | `AssistTests.cs`, `ArticleCleanupTests.cs` |
+| AI assist, TLP markings in source text, and article cleanup | `AssistTests.cs`, `TlpMarkingsTests.cs`, `ArticleCleanupTests.cs` |
+| The AI evaluation set and its scoring, with a fake provider; the opt-in run against a real one | `AiEvaluationTests.cs`, `AiEvaluationRun.cs` ([below](#the-ai-evaluation-set)) |
 | Markdown safety and the toolbar's output; root-relative links under a sub-path and in email | `MarkdownToolbarOutputTests.cs`, `Audit/AdversarialTests.cs` (`MarkdownInjectionTests`), `RootRelativeLinkTests.cs` (the page side in `Tide.IntegrationTests/RootRelativeLinkPageTests.cs`) |
 | Hostile input: CSV injection, extraction timing on hostile text, hostile XML | `Audit/AdversarialTests.cs`, `Audit/SecurityAuditTests.cs`, `Audit/BackendAuditTests.cs` |
-| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing and the bundle checks | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| The deploy scripts, run in PowerShell; the install answers file; release versions; release signing, the SBOM and the bundle checks; Authenticode signing of the scripts | `DeployScriptTests.cs`, `ReleaseSigningTests.cs`, `DeployScriptSigningTests.cs`, `DeployWebSocketTests.cs`, `InstallAnswersTemplateTests.cs`, `UpgradeCommandTests.cs`, `Audit/InfraAuditTests.cs` |
+| Package versions and lock files; the security policy and the security docs against the code | `PackageVersionTests.cs`, `SecurityPolicyTests.cs`, `SecurityDocTests.cs` |
 | Source hygiene: every `--tide-*` token used is defined; no HTML entity in a Razor attribute | `StyleTokenTests.cs`, `RazorAttributeTests.cs` |
 
 ### What the integration tests cover
 
 Files are named after the feature they test (`DistributionTests.cs`, `RotationTests.cs`, `ApiTests.cs`,
 `OutreachTests.cs` and so on). Files named `*BugRound*`, `BugPass*` or `*Round*` pin defects found in a review round,
-one test per defect. The `Audit/` folder holds the regression tests from the security, backend, frontend and
+one test per defect; each of their tests carries the area it pins (see [Which tests cover what](#which-tests-cover-what)).
+The `Audit/` folder holds the regression tests from the security, backend, frontend and
 infrastructure audits:
 
 | File | Holds |
@@ -71,6 +76,35 @@ infrastructure audits:
 `CapabilitiesTests.cs` holds each row of the "What each role can do" table to the service check or page policy it
 names, for every role.
 
+### Which tests cover what
+
+A test class, or a single test, carries the product area it covers as `[Trait(Areas.Trait, Areas.Distribution)]`
+(`tests/Shared/Areas.cs`; a test can carry more than one). `dotnet test --filter Area=<area>` runs them all: the
+feature files, picked by name, and every review-round test that pins a defect in the area. `AreaTraitTests` (in both
+test projects) fails a round-named test with no area, and an area that isn't one of the list's.
+
+| Area | Holds | Feature files, for example |
+|---|---|---|
+| `Actions` | Actions, the board, hunts, outreach, handoffs and external teams, escalation, card rules, playbooks | `Action*`, `Board*`, `Outreach*`, `Handoff*`, `Playbook*` |
+| `Administration` | Settings, the configuration bundle, role mappings, teams, jobs and Diagnostics, the audit log | `OperationalSettings*`, `ConfigBundle*`, `SystemAdmin*`, `AuditLog*`, `Capabilities*` |
+| `Adversaries` | Threat actor profiles, MITRE groups, ATT&CK tagging | `Adversary*`, `AttackMatrix*` |
+| `Api` | `/api/v1`, tokens, webhooks, the OpenAPI document | `ApiTests` |
+| `Articles` | The editor, reviews, indicators, related articles, an article's history and pickers | `Article*`, `Review*`, `Indicator*`, `Markdown*` |
+| `Briefs` | Today, a day's brief, the team note, taking an article off | `Brief*`, `Today*`, `TeamNote*` |
+| `Distribution` | Sending, editions, email, corrections, the published archive, SharePoint | `DistributionTests`, `Send*`, `Email*`, `Correction*`, `Published*` |
+| `Intake` | Sources, polling, triage, stories | `Intake*`, `Triage*`, `Source*`, `Story*` |
+| `Library` | Saved queries, the team library, query templates | `Library*`, `SavedQuery*`, `PlaybookLibrary*` |
+| `Metrics` | Metric entry, trends, the scorecard | `Metric*`, `Trend*`, `TeamScorecard*` |
+| `Platform` | What every page shares: text limits, the user mirror, the database provider, static assets | `StaticAssetTests`, `StaleScriptTests` |
+| `Present` | Present mode and the meeting, presence | `Present*`, `Meeting*` |
+| `Rotation` | The rota, covers and swaps, holidays | `Rotation*`, `Holiday*` |
+| `Search` | Search and exports | `Search*`, `Export*` |
+| `Stack` | Our stack: products and their tags | `Stack*`, `ProductPicker*` |
+
+Round tests move into the feature file for their area when they're next touched, one file at a time, not in one big
+rename. A new test goes in the feature file, which carries the area already; a new area goes in `Areas` and this
+table.
+
 ## Running tests
 
 ```bash
@@ -79,11 +113,13 @@ dotnet test tests/Tide.UnitTests               # one project
 dotnet test --filter "FullyQualifiedName~Tide.UnitTests.HuntQueryTests"   # one class
 dotnet test --filter "FullyQualifiedName~DistributionTests.Send_Public"   # tests whose name starts so
 dotnet test --filter "DisplayName~SqlServer"   # only the SQL Server rows (needs TIDE_TEST_SQL)
+dotnet test --filter Area=Distribution         # one area: its feature files and every round test for it
 dotnet test -c Release --collect "XPlat Code Coverage;Format=opencover"   # as CI runs it, with coverage
 ```
 
 The filter syntax is the standard `dotnet test --filter` one: `FullyQualifiedName`, `DisplayName` and `ClassName`
-with `=`, `!=` or `~` (contains), joined with `|` or `&`.
+with `=`, `!=` or `~` (contains), joined with `|` or `&`. `Area` is a trait ([above](#which-tests-cover-what)),
+filtered the same way.
 
 Environment variables the tests read:
 
@@ -94,6 +130,7 @@ Environment variables the tests read:
 | `TIDE_UPDATE_DOCS=1` | `CapabilitiesTests.TheInstallGuidesTable_IsTheCodesTable` writes the code's role table into `docs/INSTALL.md`. |
 | `TIDE_SCALE` (and `TIDE_SCALE_OUT`, `TIDE_SCALE_F`) | Runs the scale harness and writes its timings and SQL there; `TIDE_SCALE_F` scales its data (1 by default). |
 | `TIDE_UPDATE_BUDGET=1` | `QueryBudgetTests` writes what it measured into `tests/Tide.IntegrationTests/Golden/query-budget.json` instead of comparing. |
+| `TIDE_AI_EVAL=1` (and `TIDE_AI_EVAL_OUT`) | Runs the AI evaluation against the provider in the `Ai__*` variables, on a developer's machine only ([below](#the-ai-evaluation-set)). |
 
 ## The integration harness
 
@@ -148,7 +185,8 @@ The fakes, all in `TestDb.cs` unless noted:
 | `MisbehavingSmtpServer` (`EmailOutcomeTests.cs`) | An SMTP server on loopback that fails one chosen way (never answers after the data, drops the connection after it, refuses the sender, refuses the session), for which sends are Unknown and which Failed. |
 | `FakeHttp` | `IOutboundHttp`: answers GETs from canned responses by address prefix, records what was asked. |
 | `FakeSecrets`, `FakeWebhookPoster` | Webhook secret protection and posting. |
-| `FakeAssistant` | `IThreatIntelAssistant` (the AI provider). |
+| `FakeAssistant` | `IThreatIntelAssistant` (an AI provider): answers what a test gives it; its name, locality and ceiling are settable. |
+| `FakeChatServer` | An OpenAI-compatible server on loopback (`/v1/chat/completions`, `/v1/models`), for the real `LocalModelAssistant` with no model. |
 | `MemoryFileStore` | `IFileStore`. |
 | `TestHostEnvironment` | A host whose content root is the temp folder. |
 
@@ -263,6 +301,8 @@ file exists (see [recipes.md](recipes.md#add-a-hunt-query-dialect)).
 | `DeployScriptTests` | Every setting the upgrade adds (`Get-TideServerSettingPaths` in `deploy/lib/TideSettings.ps1`) is in `appsettings.json` and set on the server only; every anonymous endpoint in `Program.cs` is opened by the installer (`Get-TideAnonymousPaths`). |
 | `DeployWebSocketTests` | `docs/INSTALL.md` and `docs/UPGRADE.md` mention the WebSocket feature the scripts install. |
 | `OperationalSettingsTests.TheCatalog_ListsEachOperationalSettingInTheApp_AndNotOnTheServer` | `SettingsCatalog` lists every operational setting, once, as edited in the app. |
+| `SecurityDocTests` | `docs/architecture/security.md`: its anonymous-endpoints table is the routes `Program.cs` maps with `AllowAnonymous()`, its stored-secrets table is `StoredSecretDefinition.All` (key and purpose), and every **Needs verification** note names an owner and a date. Edit the table by hand; the test names what differs. |
+| `SecurityPolicyTests` | `SECURITY.md` names the supported versions, the private reporting route and the response; `README.md` and `docs/INSTALL.md` link to it. |
 
 ## The TLP leak tests
 
@@ -272,16 +312,41 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | Exit | Tests |
 |---|---|
 | The edition cut itself | `BriefEditionTests` (`Build_Public_LeavesOutArticlesAboveTheCeiling`, `…RestrictedBulletsAndScreenshots_IncludingCaptions`, `Build_APartCountsAtItsArticlesTlp_WhenThatsHigher`, `Build_WhyItMatters_HasItsOwnTlp_AndIsWithheldAboveTheCeiling`, the opening note, the golden file) |
+| The confidence's "based on" line | `ConfidenceTests` (unit: the cut, the email, its text and the SharePoint copy; integration: the API and the SharePoint copy and email preview through `DistributionService`); `CorrectionTests.CompanyWideCorrection_NeverRepeatsAConfidenceBasisRaisedToAmberSinceTheSend_OnEitherSide` (a line that went at GREEN and was raised to AMBER is in neither side of a company-wide correction); `PresentConfidenceTests` (the company-wide slide shows the confidence, not an AMBER line) |
 | The email and SharePoint copy | `BriefRendererTests` (`Email_Public_CarriesNothingAboveTheCeiling`, `SharePoint_Public_IsPlainSemanticHtml_WithNothingRestricted`, `ARestrictedWhyItMatters_IsLeftOutOfThePublicEdition`, `Email_AnOpeningNoteAboveTheCeiling_IsNotInTheEmailTextOrSharePointCopy`), `DistributionTests.Send_Public_EmailsOnlyWhatTheCeilingAllows_AsCidImages`, `Audit/AdversarialTests.TheCompanyWideEdition_NeverCarriesAnArticleAboveTheCeiling` |
 | Previews and the published archive | `BriefPreviewTests`, `ReaderPreviewTests`, `PublishedTests` (a Reader never sees an AMBER or unpublished article, not even through the filter) |
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
+| Flashes (ADR 0032) | `FlashTests.AFlash_EmailsOnlyThatArticle_CutToEachEditionsCeiling_InHtmlTextAndImages_AndIsFrozen` (per edition: nothing above its ceiling in the HTML, text, images or web copy, and no other article), `AnArticleAboveTheCompanyCeiling_HasNothingInTheCompanyWideEdition_AndCantBeFlashedThere`, `ACorrectionOfAFlash_DiffsAgainstTheFlashAsSent_AndGoesToTheFlashsRecipients`, `ACompanyWideFlash_IsListedOnItsDay_AsAFlash_BesideTheEdition_AndATeamFlashIsNot`, `ATlpSlipOfAFlash_WithdrawsIt_AsABriefWouldBe_AndItsImagesStopReachingReaders`; `FlashRenderTests.APublishedFlash_IsListedAsAFlash_AndShownOnItsDay_ForAReader` |
 | Exports | `ExportTests` (integration and unit) |
 | The API and webhooks | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld`, `Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
-| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied` |
+| A webhook's own ceiling | `WebhookCeilingTests.AnAmberItem_IsInAPost_OnlyWhereTheHooksCeilingAllowsIt` (every event, `action.raised`, `action.overdue` and `brief.sent`, at every ceiling a webhook can have, CLEAR to AMBER+STRICT, in every format, JSON, Teams and Slack, redacted or not posted: the title or subject is in the post exactly when AMBER is within the ceiling), `AHookAtGreen_PostsAnAmberAction_WithoutItsTitle_OrNotAtAll_AsItsSet`, `ABriefSentAboveTheHooksCeiling_NamesTheDayAndEdition_WithoutItsSubject` |
+| Outreach emails and AI drafting | `OutreachTests.WritingTheEmail_HoldsTheArticleToTheTemplatesCeiling_…`, `AssistTests.AboveTheLimit_NothingIsSent_NorCopied`, `PastedTextMarkedAboveTheLimit_IsNeverSent_NorCopied_NorChecked`, `AFetchedPageWithAMarking_IsCheckedTheSameWay`, `ARedArticle_IsNeverSent_WhateverTheLimit`, `AMarkingInTheFeedSummary_OrTheTitle_CountsToo`, `ProseAssistTests.ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling`, `AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor`, `SuggestionPipelineTests` (every route through the one pipeline), `ProviderCeilingTests` (each provider's own ceiling, AMBER+STRICT only on our network), `ProviderContractTests` (every provider gives the same checked draft from a fake endpoint, and has a case), `ArchitectureTests.Only_the_suggestion_pipeline_calls_the_AI_provider` |
 | Our stack | `CommentsAndStackDecisionTests.AProductsPage_NamesOnlyArticlesAtOrBelowTheTeamCeiling_AndCountsTheRest`, `StackTests.RightNow_NeverNamesACve_ThatComesOnlyFromAnArticleAboveTheTeamEditionsCeiling` (the list) |
 | Screenshots for a Reader | `ReaderTests` in `WebAppTests.cs` (a Reader never gets the sample brief's unsent screenshots) |
 
-A change to anything that renders or sends a brief, an export, the API or a webhook should add a case here.
+A change to anything that renders or sends a brief or a flash, an export, the API or a webhook should add a case here.
+
+Every exit asks its question the same way: `Tlp.Within(marking, ceiling)`, or `Above`, `Below`, `AtLeast`, `Higher`
+and `Lower`, in [TlpLevel.cs](../../src/Tide.Domain/Enums/TlpLevel.cs). An unmarked part (null) is within every
+ceiling. The helpers work inside EF queries: the context rewrites each call into the plain comparison before
+translation, so the SQL is unchanged (`TlpQueryTests`). `TlpComparisonTests` scans `src` and fails, naming the file and
+line, on any raw `<`, `<=`, `>` or `>=` next to a TLP-named value (a name ending in Tlp, Marking or Ceiling,
+`teamMax` and its kin, `Effective(...)`, or `TlpLevel.X`) outside `TlpLevel.cs`. It matches names, not types, so a
+marking held in a variable with another name isn't caught. LINQ's `.Max()` over markings is fine: it orders by the same
+rule.
+
+The other rules around every exit are tested too ([codebase map](../architecture/codebase-map.md#rules-the-tests-hold)).
+Two notes on how:
+
+- `ServiceCheckTests` probes each service that reads or writes articles or actions (the `Built` map) as a signed-in
+  user with no role. Its arguments name real rows, seeded first (an action and its comment, checklist item, indicator,
+  hunt, file and email; an article; a team), and pass validation, so each method gets as far as its check and must
+  refuse with `ForbiddenException`. A method that checks nothing because it holds nothing of the kind, or a download
+  that refuses by answering nothing, is in `Reviewed` by its full signature, with that outcome pinned and why it's
+  safe. Static methods aren't probed: they hold no database or file store. Probe a new service by adding it to `Built`.
+- The API tests (`ApiHttpTests.EveryEndpoint_NamesTheScopeATokenNeeds`, `…ATokenWithoutTheEndpointsScope_IsRefusedEverywhere`,
+  `VisitorAppTests.TheApi_RefusesAVisitor_OnEveryRoute_AsThePagesDo`) find every `/api/v1` route from the app's
+  endpoints, so a new route is covered as soon as it's mapped.
 
 ## The scale harness
 
@@ -319,7 +384,8 @@ seed, then runs each hot operation as its page or pass does and counts, through 
 The operations are Today (what the start page reads, but for the candidates), `Brief.Candidates`, each Triage tab
 (`Triage.Inbox(<status>)`: the page of items, the missed reports on New, the tab counts, the sources), the Actions
 board and list (Open, Mine, Closed), Search (text, CVE, indicator), Trends over 6 and 24 months, the monthly report,
-each reminder scan (`Reminders(<kind>)`) and the webhook pass. Each is compared with `Golden/query-budget.json`, which
+AI quality over 90 days (`AiQuality(90 days)`: the seed has two AI drafts a day going back, so a read of every draft
+rather than the window's shows), each reminder scan (`Reminders(<kind>)`) and the webhook pass. Each is compared with `Golden/query-budget.json`, which
 holds the numbers as last accepted for each provider: `Sqlite`, checked in the `build-test` job, and `SqlServer`,
 checked by the `sql-server` job (the theory's SQL Server row). A number may go over by a tenth, and at least by a read
 or a save or a few parameters or rows (`QueryBudgetTests.Allowance`), before the test fails; the failure names each
@@ -345,6 +411,51 @@ git diff tests/Tide.IntegrationTests/Golden/query-budget.json
 Without a SQL Server to hand ([a throwaway one in Docker](getting-started.md#a-throwaway-sql-server-in-docker) takes a
 minute), set the `SqlServer` entries to the numbers the `sql-server` job's failure names. A new hot operation is added
 to `QueryBudgetTests.MeasureAsync` and gets its budget the same way: until it has one, the test fails naming it.
+
+## The AI evaluation set
+
+A prompt or model change is judged on numbers before it ships (epic 18.3). `tests/Tide.UnitTests/AiEvaluation/evaluation-set.json`
+holds 30 TLP:CLEAR articles, each with approved bullets (the bullets a good draft of it would have), and the scorecard
+tags the prompts offer. The evaluation lives in the test project (`tests/Tide.UnitTests/AiEvaluation/AiEvaluation.cs`),
+so it never ships in TIDE's assemblies. `AiEvaluation.RunAsync` drafts each one with the editor's own prompt (`DraftPrompt`) and checks the answer with
+`DraftChecks`, as the editor would, then reports, over the set and for each article:
+
+| Measure | What it is |
+|---|---|
+| Answered | Articles the provider answered with the JSON asked for. |
+| Quote check passed | The share of drafted bullets that cite a source and quote it correctly. |
+| Items dropped | Techniques, tags and indicators the checks left out. |
+| Approved bullets matched | The share of approved bullets that a drafted bullet has at least half the words of (`AiEvaluation.MatchAt`; words of three letters or more, common ones aside). |
+| Mean overlap | For each approved bullet, the most of its words any drafted bullet has, averaged. |
+
+The set holds TLP:CLEAR only: `EvaluationSet.Parse` refuses a case marked higher, or whose title, source, text or the
+set's tags carry a higher marking (`TlpMarkings`), and `RunAsync` checks again before anything is sent.
+
+Today's cases are synthetic, and so are their approved bullets: the companies, products, groups and CVE numbers are
+fictional, the addresses and domains are reserved for documentation, and the bullets were written with the set, not
+reviewed by an analyst. That's a gap: the scores say how a model does against those bullets, not yet against an
+analyst's judgment. Replace the set from public TLP:CLEAR articles, with an analyst approving the bullets, refresh it
+each quarter, and raise nothing above CLEAR into it.
+
+`RunAsync` takes an `IThreatIntelAssistant` directly and records nothing; it doesn't go through `SuggestionPipeline`,
+which is the one route to a provider in the app (`ArchitectureTests` scans `src` for it, and the evaluation isn't there).
+
+The run calls a real model, so it's never part of a normal test run. `AiEvaluationRun` is skipped unless
+`TIDE_AI_EVAL=1`, and refused (it fails, sending nothing) in CI (`CI`, `GITHUB_ACTIONS` or `TF_BUILD` set) and wherever
+the environment isn't Development (`ASPNETCORE_ENVIRONMENT`, else `DOTNET_ENVIRONMENT`, else Production, as ASP.NET
+Core reads it: a server's is Production). It reads the provider from the `Ai__*` environment variables
+([configuration.md](../operations/configuration.md#ai-drafting)) and writes its results as Markdown to
+`TIDE_AI_EVAL_OUT` (or the temp folder), and to the test's output:
+
+```powershell
+$env:ASPNETCORE_ENVIRONMENT = 'Development'; $env:TIDE_AI_EVAL = '1'
+$env:Ai__Provider = 'AzureOpenAI'; $env:Ai__Endpoint = 'https://<resource>.openai.azure.com'
+$env:Ai__Deployment = '<deployment>'; $env:Ai__ApiKey = '<key>'
+dotnet test tests/Tide.UnitTests --filter "FullyQualifiedName~AiEvaluationRun" --logger "console;verbosity=detailed"
+```
+
+Run it on the current prompt and model, then on the change, and compare the two files. `AiEvaluationTests` holds the
+scoring, the set's rules and the refusals with a fake provider; no test calls a model.
 
 ## Continuous integration
 
@@ -394,11 +505,11 @@ Expect a lean pull request to show fewer checks. The `layout` check passes when 
 | Step | Fails when |
 |---|---|
 | SonarQube Cloud analysis begin and end (project `jashley92_Tide2`), around the build and test | The quality gate fails (`sonar.qualitygate.wait=true`). Skipped when `SONAR_TOKEN` is absent (forks) and on tags. A push is analysed as its branch (`sonar.branch.name`); a pull request as a pull request. |
+| Restore (`dotnet restore --locked-mode`) | A project's `packages.lock.json` doesn't match its packages and `Directory.Packages.props` (see [Package versions and lock files](#package-versions-and-lock-files)). |
 | Build (`-c Release -warnaserror`) | The build fails, or anything in it warns: a compiler or analyzer warning, a NuGet warning (see [Warnings and the analysis level](#warnings-and-the-analysis-level)). |
 | Test, with OpenCover coverage | Any test fails. |
 | Released migrations are immutable (`tools/ci/check-migrations-immutable.sh`) | A migration in any `v*` tag reachable from HEAD was edited, renamed or deleted, in either set (the model snapshots may change). |
 | No class the markup uses loses its style (`tools/ci/check-removed-css.sh`) | A change drops the last rule in the stylesheet (`css/*.css`, `palette.css`) for a `tide-*` class a Razor component or C# file still uses (compared with the PR's base, or the commit before on `main`). Its element would fall back to the browser's defaults, which no HTML test sees. |
-| Every changed script and stylesheet has a new `?v=` (`tools/ci/check-asset-versions.sh`) | A file under `wwwroot/js` or a `wwwroot` stylesheet changed since the same base, but `App.razor` still loads it with the same `?v=`. Browsers would keep serving the old copy, and a call only the new copy has would throw. Run it locally with `bash tools/ci/check-asset-versions.sh origin/main` (or your base). |
 | No un-migrated model changes | `dotnet ef migrations has-pending-model-changes` finds a model change with no migration, for SQL Server or SQLite. |
 | Vulnerable package scan | `dotnet list package --vulnerable --include-transitive` reports one. |
 | Deprecated package report | Never; informational. |
@@ -475,25 +586,55 @@ a `[GeneratedRegex]` method) is a suggestion by default; `.editorconfig` makes i
 ### `release.yml`
 
 Runs on a pushed `v*` tag. Its `gates` job runs `ci.yml` on the tagged commit (a tag can sit on a commit CI never ran,
-such as a docs-only one). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
+such as a docs-only one). Its `sign-scripts` job, on Windows, Authenticode-signs the deploy scripts when the
+`CODE_SIGNING_CERTIFICATE` secret is set, and does nothing else otherwise
+([releasing.md](releasing.md#authenticode-signed-deploy-scripts)). The `release` job then requires the tag to be on `main`, asks SonarQube Cloud whether the
 quality gate passed for that commit on `main` (`tools/ci/check-sonar-quality-gate.sh`, because CI skips Sonar on
 tags), checks the migrations again, extracts the release notes from `docs/UPGRADE.md`
 (`tools/ci/extract-release-notes.sh`), builds and publishes with the tag's version, generates the DBA schema script
 (`tools/ci/sqlserver-schema-script.sh`), assembles the bundle (the app, the `deploy` folder with that script in
-`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, signs it with the
-`RELEASE_SIGNING_KEY` secret (and fails without it, or when the repository doesn't pin its key), checks the signature
-with `deploy/Test-TideBundle.ps1`, and creates the GitHub Release with the zip, the `.sha256` and the `.sig` (a
-pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
+`deploy/sql`, `migrations-sqlserver.txt`, `VERSION.txt`), zips it with a SHA-256, writes a CycloneDX SBOM
+(`dotnet CycloneDX`), signs the zip and the SBOM with the `RELEASE_SIGNING_KEY` secret (and fails without it, or when
+the repository doesn't pin its key), checks both signatures with `deploy/Test-TideBundle.ps1`, records a
+build-provenance attestation for both (`actions/attest`), and creates the GitHub Release with the zip, its `.sha256`
+and `.sig`, and the SBOM and its `.sig` (a pre-release for `-alpha`, `-beta` or `-rc` tags). The key and the signing are in [releasing.md](releasing.md). How releases are cut is in [UPGRADE.md](../UPGRADE.md).
 
 ### Other checks
 
 - **CodeQL** runs through GitHub's default setup (repository settings), not a workflow here.
 - **Dependabot** (`.github/dependabot.yml`) proposes updates to the SHA-pinned GitHub Actions and to NuGet packages
-  weekly, after a seven-day cooldown. EF Core packages are pinned to an exact version, and they and the `dotnet-ef`
-  tool arrive in one grouped PR so the tool always matches the packages.
+  weekly, after a seven-day cooldown. A NuGet update changes the version in `Directory.Packages.props` and the lock
+  files together. EF Core packages and the `dotnet-ef` tool arrive in one grouped PR so the tool always matches the
+  packages.
 - **Snyk** isn't configured in this repository: no workflow or policy file names it. **Needs verification:** whether
   a Snyk check is attached to pull requests through a GitHub integration outside the repository; the checks listed on
   a recent pull request would confirm it.
+
+## Package versions and lock files
+
+A tag must rebuild the binaries CI tested, so nothing a build resolves depends on the day it runs:
+
+- **Versions are exact and central.** `Directory.Packages.props` (central package management) holds every NuGet
+  package's version, exact: no `10.*`, no ranges. A project's `<PackageReference>` names the package with no version.
+- **Each project has a lock file.** `RestorePackagesWithLockFile` (`Directory.Build.props`) makes `dotnet restore`
+  write `packages.lock.json` beside each project, transitive packages included, with their content hashes. The lock
+  files are committed.
+- **CI restores in locked mode.** `ci.yml` and `release.yml` run `dotnet restore --locked-mode`, and on a runner
+  (`CI=true`) `Directory.Build.props` sets `RestoreLockedMode`, so the restores inside `build`, `publish` and
+  `dotnet ef` are locked too. A lock file that doesn't match its project fails the restore (NU1004) rather than being
+  rewritten, and the NuGet cache key is the lock files' hash.
+- **The SDK's own package is pinned too.** The SDK adds `Microsoft.AspNetCore.App.Internal.Assets` (the framework's
+  static assets, `blazor.web.js` among them) to `Tide.Web` at the ASP.NET Core version it bundles, which changes with
+  each SDK patch, so the lock file would follow whichever SDK ran the restore. `Directory.Build.targets` pins it to
+  `TideAspNetCoreAssetsVersion` in `Directory.Packages.props`; move it with the other ASP.NET Core packages.
+- **Dependabot** changes a version in `Directory.Packages.props` and the lock files it moves, in one pull request.
+
+To add or change a package: set its version in `Directory.Packages.props`, add a `<PackageReference Include="..." />`
+without a version to the project, run `dotnet restore`, and commit the changed `packages.lock.json` files with it.
+A restore that fails with NU1004 on CI means a lock file wasn't committed: run `dotnet restore` and commit what it
+changes. `PackageVersionTests` (`tests/Tide.UnitTests`) fails on a version in a project file, a version that isn't
+exact, a project without a lock file, a lock file whose direct packages differ from `Directory.Packages.props`, or a
+workflow restore that isn't locked.
 
 ## The upgrade test
 
@@ -533,7 +674,7 @@ On Windows, if the app can't listen ("access permissions" on bind), its port is 
 | Windows (Negotiate) sign-in against a real domain | Tests build Windows-style principals and stub the role directory (`Audit/SecurityAuditTests.cs`). After install, `deploy/Verify-Install.ps1` checks the site refuses an anonymous request (401); a real sign-in is checked by hand ([INSTALL.md](../INSTALL.md#5-check-it)). |
 | IIS hosting, the installer and the upgrader end to end | `DeployScriptTests` parses every script and runs the pure functions in PowerShell; the IIS and SQL steps aren't run. `ReleaseSigningTests` runs the bundle checks and `Test-TideBundle.ps1` with throwaway keys, on Windows PowerShell 5.1 and PowerShell 7 where each is installed, and signs with openssl when it's on PATH; `Upgrade-Tide.ps1` itself is checked only for the order it does things in. |
 | A real SMTP relay with TLS or sign-in | `FakeSmtpServer` speaks plain SMTP on loopback; the relay is checked from Diagnostics after install. |
-| Real feeds, CVE services, GitHub releases, Azure OpenAI | `FakeHttp` and `FakeAssistant` answer from canned responses. |
+| Real feeds, CVE services, GitHub releases, Azure OpenAI, a local model server | `FakeHttp` and `FakeAssistant` answer from canned responses; `FakeChatServer` is an OpenAI-compatible server on loopback, so the local provider is tested through its real handler with no model or GPU. A model's quality is scored by hand, with the [AI evaluation set](#the-ai-evaluation-set) on a developer's machine. |
 | Browser behaviour: the JavaScript in `wwwroot/js`, layout, focus, keyboard, drag and drop | Only the layout check runs a browser in CI, and it checks layout rules, not script behaviour. Component tests check markup and semantics (`AccessibilityTests`, `MarkdownToolbarTests`), not script behaviour. Three scripts' logic runs in Node over a small stand-in for the page (`FilterMenuKeysTests` for `filters.js`, `AutogrowTests` for `autogrow.js`, `DialogTabTests` for `dialog.js`'s Tab cycle; Node must be on the PATH); the rest of the JavaScript has no tests, and none has coverage. |
 | How the email looks in mail clients | Render tests check its structure; open the `.eml` from development in Outlook. |
 | Long polling, reconnection after sleep, several server processes | Not simulated. TIDE runs as one process ([reference/known-issues.md](../reference/known-issues.md)). |

@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// and says why beside it, and pressing it anyway (a script, a stale page) says only that, rather than "Saved." and then
 /// that it isn't ready.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleMarkReadyTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(Action<Article>? fill = null)

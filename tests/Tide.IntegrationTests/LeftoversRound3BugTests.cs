@@ -46,6 +46,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
 
     // --- the new-comment box --------------------------------------------------------------------------------------
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Theory]
     [InlineData("Seen on two hosts", "Seen on two hosts", null)]
     [InlineData("Seen on two hosts\n\nAnd a third", "Seen on two hosts", "And a third")]
@@ -56,6 +57,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
     public void APost_ClearsOnlyWhatWasPosted_AndKeepsWhatWasTypedSince(string? box, string posted, string? left) =>
         ActionPage.Unposted(box, posted).Should().Be(left);
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task PostingAComment_EmptiesTheBox_AndShowsTheComment()
     {
@@ -70,6 +72,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
 
     // --- a comment's edit -----------------------------------------------------------------------------------------
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task SavingACommentEdit_ClosesIt()
     {
@@ -84,6 +87,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
         (await Reread(a)).Comments.Single().Text.Should().Be("Second go");
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task ACommentDeletedByAColleague_WhileItsEdited_ClosesTheEdit_AndSaysSo()
     {
@@ -101,6 +105,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
         Toasts(r).Select(t => t.Message).Should().Contain("Robin deleted the comment you were editing.");
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task ACommentChangedByAColleague_WhileItsEdited_KeepsTheEdit_AndSaysSoOnce()
     {
@@ -125,6 +130,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
 
     // --- the user mirror ------------------------------------------------------------------------------------------
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public async Task TheMirrorLookup_SaysWhenTheNameIsOnlyTheBareUsername()
     {
@@ -140,6 +146,7 @@ public class LeftoversRound3BugTests(TideApp app) : IClassFixture<TideApp>
         (await notAsked.ResolveForMirrorAsync(null)).Should().Be(((string?)null, true));
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public async Task TheMirror_KeepsAKnownName_WhenTheLookupTimesOut_AndUsesTheUsernameOnAFirstVisit()
     {

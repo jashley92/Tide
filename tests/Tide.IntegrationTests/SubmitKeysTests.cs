@@ -25,8 +25,8 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         { "Pages/BriefPage.razor", 1 },
         { "Today/MeetingCard.razor", 1 },
         { "Pages/ExternalTeams.razor", 2 },
-        { "Pages/Admin/AccessAdmin.razor", 2 },
-        { "Pages/Admin/SourcesAdmin.razor", 5 },
+        { "Pages/Admin/AccessAdmin.razor", 3 },   // recipients, urgent recipients (flashes), and the settings
+        { "Pages/Admin/SourcesAdmin.razor", 6 },  // ... and the suggested-confidence card
         { "Pages/Admin/TeamsAdmin.razor", 4 },
         { "Pages/Admin/EmailTemplatesAdmin.razor", 3 },   // the template, its copies, and the archive copy
         { "Pages/Admin/QueryTemplatesAdmin.razor", 1 },
@@ -114,7 +114,7 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     public async Task ThePageLoadsTheScript_ByARelativeAddress()
     {
         var html = await app.CreateClient().GetStringAsync("/articles");
-        html.Should().Contain("<script src=\"js/submitkeys.js?v=").And.NotContain("src=\"/js/submitkeys.js");
+        html.Should().MatchRegex(@"<script src=""js/submitkeys\.[a-z0-9]+\.js""").And.NotContain("src=\"/js/submitkeys");
         var js = await app.CreateClient().GetStringAsync("/js/submitkeys.js");
         js.Should().Contain("[data-submit-scope]").And.Contain("isComposing").And.Contain(".disabled");
     }

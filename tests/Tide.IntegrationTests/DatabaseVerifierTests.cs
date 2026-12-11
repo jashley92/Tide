@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// <c>--verify-database</c> says whether this build can run on a database: it answers, its migrations are all this build's
 /// and none of this build's is missing, and a page of each core table reads. It changes nothing.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class DatabaseVerifierTests : IDisposable
 {
     private readonly string _file = Path.Combine(Path.GetTempPath(), "tide-verify-" + Guid.NewGuid().ToString("N") + ".db");

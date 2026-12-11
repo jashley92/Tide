@@ -19,6 +19,7 @@ public class BugPass7Tests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task SomeoneTakenOffATeam_HandsTheirOpenActionsBackToIt(string provider)
@@ -43,6 +44,7 @@ public class BugPass7Tests : IDisposable
             .Should().Contain("Back to Cyber Defense, unassigned: Owner left the team.");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task MitreGroups_ThatShareAnAlias_StaySeparateProfiles()
     {
@@ -59,6 +61,7 @@ public class BugPass7Tests : IDisposable
         all.Single(a => a.MitreId == "G1031").Aliases.Should().NotContain("Bleeding Bear");
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
     [Theory]
     [InlineData("C2 at 45.77.12[.]3:8443 today", "45.77.12.3")]
     [InlineData("beacons to update-check[.]net:443", "update-check.net")]
@@ -67,6 +70,7 @@ public class BugPass7Tests : IDisposable
     public void ReportsUsualIndicatorForms_AreExtracted(string text, string expected) =>
         IocExtractor.Extract(text).Indicators.Select(i => i.Value).Should().Contain(expected);
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public void AHuntThatSearchesNothing_ClaimsNoWindow()
     {

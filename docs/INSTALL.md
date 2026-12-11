@@ -5,6 +5,9 @@ gets its own database, app pool, host name, web root and data folder, and the in
 site's bindings or certificates. If a host name of its own is hard to get, it can instead be installed under a path of
 an existing site, such as `https://intranet.contoso.com/tide` (see [Under another site](#under-another-site-optional)).
 
+Only the latest minor release gets security fixes, and vulnerabilities are reported privately: see
+[SECURITY.md](../SECURITY.md).
+
 ## 1. What you need
 
 - **Web server.** Windows Server 2019 or later with IIS. You need the Web-Server role and the Windows Authentication
@@ -253,6 +256,12 @@ The installer:
   own sign-ins and live pages. The background jobs run in one process whatever the pool says: the processes on one
   database share a lease (the `JobLeases` table), and only its holder runs them (see
   [backup-and-recovery.md](operations/backup-and-recovery.md#hosted-services-inside-the-app)).
+- **Started with no visitor.** The background jobs (intake, reminders, escalation, webhooks) run inside the app, which
+  IIS otherwise starts only at the first request: after a reboot or a recycle, nothing would run until someone opened
+  TIDE. So the installer installs IIS **Application Initialization** (`Install-WindowsFeature Web-AppInit`; on Windows
+  10/11 `Enable-WindowsOptionalFeature -Online -FeatureName IIS-ApplicationInit -All`), sets the pool's start mode to
+  `AlwaysRunning` and the application's `preloadEnabled` to true. `Upgrade-Tide.ps1` sets the same on an install made
+  before, and `Verify-Install.ps1` fails without any of the three.
 - **Site.** Creates the site with its host name and, given a certificate, an SNI binding on 443. Windows
   Authentication is on and Anonymous off, except `/health` for monitors (Windows off there) and `/api/v1` for API
   tokens (Windows left on, so a gMSA still signs in).
@@ -469,15 +478,17 @@ analysts can still copy a prompt to run in an AI tool your organisation has appr
 
 | Key | What it does |
 |---|---|
-| `Ai:Provider` | `AzureOpenAI`, or blank for none. |
-| `Ai:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
-| `Ai:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
-| `Ai:ApiKey` | Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Provider` | The preferred provider, `AzureOpenAI` or `Local`; blank for none. |
+| `Ai:Providers:Azure:Endpoint` | The Azure OpenAI resource, `https://<name>.openai.azure.com`. TIDE calls its v1 Responses API (`/openai/v1/responses`). |
+| `Ai:Providers:Azure:Deployment` | The model deployment's name. It must support structured outputs (for example `gpt-5-mini` or `gpt-4.1`). |
+| `Ai:ApiKey` | Azure's key. Save it in Administration › Secrets (encrypted), or set it as the `Ai__ApiKey` environment variable, never in `appsettings.json`. |
+| `Ai:Providers:Local:BaseUrl`, `Model`, `InternalHosts` | An OpenAI-compatible server of your own (Ollama, vLLM, llama.cpp, LM Studio): its API address before `/chat/completions`, the model's name, and the host names on your network it may be reached at over a private address or plain `http`. See [integrations.md](operations/integrations.md#a-local-model-server). |
 | `Ai:MaxTlp` | The highest TLP ever sent: `Green` by default. Our notes on what we run count as AMBER, so they go with a draft only at `Amber` or above. |
 | `Ai:WebGrounding` | `false` by default. When `true`, and TIDE can't fetch an article from a source marked Open, Azure's web search looks it up. Only the article's address and title are sent, and only for TLP:CLEAR articles. It uses Grounding with Bing, which is billed separately and handles data **outside** your Azure compliance and geographic boundary, so check it with whoever approves your data flows. |
 | `Ai:TimeoutSeconds` | How long a draft may take (default 120). |
 
-Requests go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them (`store: false`).
+Requests to Azure go through the intake proxy (`Intake:Proxy`) if one is set, and ask Azure not to store them
+(`store: false`). A local model is reached direct.
 **Administration › Sources** sets, per source, whether articles may be fetched (TIDE only, Open, or Never), and an
 optional CSS selector for the article body, with a Test.
 
@@ -518,6 +529,12 @@ fails unexpectedly, its message ends with a shorter reference, such as `(referen
 `Tide.Errors` entry with that reference names who it happened to and holds the full exception. An error inside a page
 (the "Something went wrong on this page" card) has no reference; it's logged as `Unhandled exception rendering
 component`, so look for it by time.
+
+**Security events** are written to the same Application log under their own source, `TIDE`, at Information, whatever
+the level above, each with a fixed event id (7301 to 7309: access denials, token failures, token and role changes,
+exports above GREEN, file downloads). The installer registers the source. Point the SOC's agent (Windows Event
+Forwarding, the Splunk forwarder, the Azure Monitor or XSIAM agent) at source `TIDE` in the Application log; the ids are
+in [troubleshooting.md](operations/troubleshooting.md#security-events).
 
 To keep more, set the level for the event log alone in `appsettings.Production.json`, so the console's stays as it is:
 
@@ -583,6 +600,35 @@ To restore for real: restore the `.bak` (and the log backups after it) over the 
 
 `Upgrade-Tide.ps1` takes its own `COPY_ONLY` database backup and a snapshot of the site before every upgrade
 ([UPGRADE.md](UPGRADE.md#upgrading-with-upgrade-tideps1)), so it doesn't disturb the scheduled ones.
+
+## What an upgrade promises
+
+What the scripts guarantee, so you can judge the risk before installing. Each links to what makes it true.
+
+- **A bundle is checked before anything in it is expanded or run.** Every release since v1.9.0 is signed with TIDE's
+  release key. The installed `Upgrade-Tide.ps1` checks a new bundle's signature against the keys it pins, and its
+  SHA-256, before it expands it; one that fails is refused and nothing changes (`Invoke-TideBundleCheck` in
+  [deploy/lib/TideUpgrade.ps1](../deploy/lib/TideUpgrade.ps1), [ADR 0022](decisions/0022-releases-are-signed-with-a-pinned-key.md)).
+  A bundle can't vouch for itself, so check a first install's with `Test-TideBundle.ps1` from a deploy folder you
+  already trust ([deploy/README.md](../deploy/README.md#checking-a-bundle)).
+- **A verified backup comes before every upgrade.** Before it stops anything, the upgrade takes a `COPY_ONLY` backup of
+  the database and reads it back with `RESTORE VERIFYONLY`, and copies the settings file and the site folder. A backup
+  that doesn't read back stops the upgrade with nothing deployed ([UPGRADE.md, step 3](UPGRADE.md#upgrading-with-upgrade-tideps1)).
+  The exceptions are yours to choose or fix: `-SkipDbBackup`, and an account without `CREATE DATABASE`, whose backup is
+  written `WITH CHECKSUM` but not read back, with a warning.
+- **A failed upgrade rolls itself back.** If a deploy step fails, or `/health` doesn't answer `Healthy` within 11
+  minutes, it puts the previous build back and starts it. It deliberately doesn't when the database now records a
+  migration the previous build doesn't know, or when it can't tell: the old build would start on a schema it doesn't
+  understand. It then leaves the app pool stopped and names the backup to restore (`Get-TideRollbackDecision` in
+  [deploy/lib/TideUpgrade.ps1](../deploy/lib/TideUpgrade.ps1), [backup-and-recovery.md](operations/backup-and-recovery.md#upgrade-tideps1)).
+- **The restore drill proves the backups.** `Test-TideRestore.ps1`, scheduled every fourth Sunday, restores the newest
+  set into a scratch database, runs `DBCC CHECKDB`, checks the installed build runs on it, and checks the files and the
+  key ring are in the set ([backup-and-recovery.md](operations/backup-and-recovery.md#test-tiderestoreps1)). With the
+  scheduled backups above, the **recovery point is 15 minutes**: a log backup every 15 minutes, each also copying the
+  files added since (`Backup-Tide.ps1 -Log`). The scripts promise **no fixed recovery time**: each drill records how
+  long its database restore took (`restoreSeconds` in `restore-check-<time>.json`), and that, plus copying the files
+  back and starting the pool ([Restoring](operations/backup-and-recovery.md#restoring)), is this install's. A failed
+  upgrade is rolled back as soon as its probe gives up, at most 11 minutes after the new build starts.
 
 ## Troubleshooting
 

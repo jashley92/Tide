@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// <summary>AI drafts of a report section's assessment and a brief's title slide line (ADR 0004): drafted from what's at
 /// or under the AI limit and the team edition's ceiling, checked (numbers included) whether a provider answered or the
 /// answer was pasted, recorded as drafts, and refused to whoever can't write the text.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ProseAssistTests : IDisposable
 {
     private static readonly Period Sep = new(PeriodKind.Month, 2026, 9);
@@ -61,6 +62,20 @@ public class ProseAssistTests : IDisposable
             .Should().Be((AiDraftKind.TitleLine, brief.ToString(), (Guid?)null, TlpLevel.Green, AiOptions.AzureOpenAI, ProsePrompt.TitleLine.Version));
     }
 
+    // Epic 18.2: a prose draft keeps how many of its numbers the material didn't give; it has no bullets to check.
+    [Fact]
+    public async Task AProseDraft_KeepsHowManyNumbersWereNotFoundInTheMaterial()
+    {
+        var brief = await ThreeArticleBrief();
+        _db.Ai.Json = """{"line": "Patch 3 gateways now; 7 more and 12 others wait."}""";
+
+        await _db.ProseAssist().DraftTitleLineAsync(brief);
+
+        await using var ctx = _db.Context();
+        var stored = await ctx.AiDrafts.SingleAsync();
+        (stored.UnknownNumbers, stored.Bullets, stored.UnsupportedBullets, stored.Dropped).Should().Be(((int?)2, (int?)null, (int?)null, (int?)null));
+    }
+
     [Fact]
     public async Task TheTeamEditionsCeiling_CutsToo_WhenItsBelowTheAiLimit()
     {
@@ -72,6 +87,43 @@ public class ProseAssistTests : IDisposable
         await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Amber }).DraftTitleLineAsync(brief);
 
         _db.Ai.Asked.Single().Input.Should().Contain("Ivanti").And.NotContain("Okta").And.NotContain("Our VPN gap");
+    }
+
+    [Fact]
+    public async Task ARedAiLimit_NeverSendsARedArticle_EvenUnderARedTeamCeiling()
+    {
+        var brief = await Brief(new DateOnly(2026, 9, 9), BriefStatus.Draft,
+            Article("Ivanti flaws chained", "Attackers chained 2 flaws.", TlpLevel.AmberStrict),
+            Article("Named-recipient brief", "Only for the named readers.", TlpLevel.Red));
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Red);
+        _db.Ai.Json = """{"line": "Ivanti."}""";
+
+        var draft = await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).DraftTitleLineAsync(brief);
+
+        _db.Ai.Asked.Single().Input.Should().Contain("Ivanti flaws chained").And.NotContain("Named-recipient").And.NotContain("named readers");
+        draft.InputTlp.Should().Be(TlpLevel.AmberStrict);
+        draft.BasedOn.Should().EndWith("(at or under TLP:AMBER+STRICT)");
+        (await _db.ProseAssist(new AiOptions { MaxTlp = TlpLevel.Red }).TitleLinePromptAsync(brief)).Should().NotContain("Named-recipient");
+    }
+
+    [Fact]
+    public async Task AMarkingWrittenInABottomLine_CountsAsItDoesInTheEditor()
+    {
+        // Through the suggestion pipeline (epic 16.4): a GREEN article whose bottom line quotes an AMBER marking.
+        var brief = await Brief(new DateOnly(2026, 9, 9), BriefStatus.Draft,
+            Article("Vendor advisory", "Per the vendor's TLP:AMBER note, 3 gateways are hit.", TlpLevel.Green));
+        _db.Ai.Json = """{"line": "Gateways hit."}""";
+
+        var refused = () => _db.ProseAssist().TitleLinePromptAsync(brief);
+        await refused.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("This text is marked TLP:AMBER ('…TLP:AMBER…', line 2 of “Vendor advisory”), above the GREEN ceiling*");
+        _db.Ai.Asked.Should().BeEmpty();
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Amber);
+        var draft = await _db.ProseAssist(AmberLimit).DraftTitleLineAsync(brief);
+        draft.InputTlp.Should().Be(TlpLevel.Amber, "the line takes the marking, as a used line takes the articles' highest TLP");
     }
 
     [Fact]
@@ -92,7 +144,7 @@ public class ProseAssistTests : IDisposable
         pasted.Text.Should().Be("12 days of edge exploits");
         pasted.UnknownNumbers.Should().Equal("12");
         await using var ctx = _db.Context();
-        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(AssistService.Pasted);
+        (await ctx.AiDrafts.SingleAsync()).Provider.Should().Be(SuggestionPipeline.Pasted);
         _db.Ai.Asked.Should().BeEmpty();
     }
 

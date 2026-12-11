@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// an article by the organization's day, the article list sorts titles ignoring case on SQLite too, and a merge keeps
 /// whole names.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesBugRound1Tests : IDisposable
 {
     private readonly TestDb _db = new();

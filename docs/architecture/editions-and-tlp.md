@@ -46,11 +46,13 @@ Decisions: ADR [0005](../decisions/0005-editions-from-one-model.md) (editions fr
 | A bullet (key point) | `ArticleBullet.Tlp` | The article's |
 | A screenshot (and its caption) | `ArticleScreenshot.Tlp` | AMBER, or the article's when higher, when added (see below) |
 | "Why it matters to us" | `Article.WhyItMattersTlp` | See below |
+| The confidence's "based on" line | `Article.ConfidenceBasisTlp` | The article's (it counts at the article's when that's higher) |
 | The brief's title slide line | `Brief.IntroTlp` | CLEAR for briefs written before it existed |
 | A feed source | `Source.DefaultTlp` | Set by an administrator; what promoted items start at |
 
-Not marked of their own: an article's indicators, CVEs and techniques (they count at the article's TLP), and an
-action (it counts at the article it was raised from). The team's opening note (`Brief.TeamNote`) has no marking
+Not marked of their own: an article's indicators, CVEs, techniques and confidence level (they count at the article's
+TLP, so the level goes wherever the article goes), and an action (it counts at the article it was raised from). The
+confidence's "based on" line can name a sensitive source, so it carries its own marking. The team's opening note (`Brief.TeamNote`) has no marking
 because it never leaves the team edition (below).
 
 ### Effective marking
@@ -59,8 +61,8 @@ A part counts at its own marking or its article's, whichever is higher:
 
 - `Article.Effective(partTlp)` returns `max(partTlp, Article.Tlp)`. Marking a whole article AMBER can't be undone by
   leaving a bullet at CLEAR.
-- `Article.HighestTlp` is the highest of the article, its non-empty "why it matters", and every bullet and screenshot,
-  each taken at its effective marking.
+- `Article.HighestTlp` is the highest of the article, its non-empty "why it matters" and "based on" line, and every
+  bullet and screenshot, each taken at its effective marking.
 - In the editor, raising the article's TLP pulls every part below it up to match (`ArticleForm.SetTlp`); lowering it
   leaves the parts where they are. A part stored below its article from before that rule loads at the article's TLP
   (`ArticleForm.From`).
@@ -104,8 +106,10 @@ edition, the published archive, the SharePoint copy). Both are cut from one mode
   ceiling: the article is left out whole, its title, bullets, screenshots, captions, indicators and actions with it.
   Otherwise it keeps the bullets and screenshots whose effective marking is at or below the ceiling, shows "why it
   matters" only if it's non-empty and its effective marking is within the ceiling (`ShowWhy`), and counts what it left
-  out (`WithheldParts`). The team edition also carries the article's indicators and the actions raised from it; the
-  company-wide edition never does.
+  out (`WithheldParts`). It carries the confidence's "based on" line only if it's non-empty and its effective marking
+  is within the ceiling (`ShowBasis`; renderings read it through `EditionArticle.Basis`, null when left out), and counts
+  it as a withheld part otherwise. The confidence level itself shows wherever the article does. The team edition also
+  carries the article's indicators and the actions raised from it; the company-wide edition never does.
 - **`BriefEditions.Build(brief, edition, ceiling, actions)`** runs `BuildArticle` over the brief's items in running
   order, counts the articles left out (`WithheldArticles`), and shows the title slide line only if it's non-empty and
   `Brief.IntroTlp` is within the ceiling (`ShowIntro`).
@@ -127,18 +131,20 @@ past an edition that leaves it out. The API's brief and the SharePoint copy neve
 |---|---|---|---|
 | Real send, test send, email preview, send plan | Team or Public | That edition's | `DistributionService.EditionAsync` (also cuts the overdue list: `ActionService.Outstanding` at the team ceiling) |
 | SharePoint copy and its image zip | Public | Company-wide | `DistributionService.SharePointAsync`, `SharePointImagesZipAsync` |
-| The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles |
+| The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles; a company-wide flash is listed beside the edition |
 | Present mode (slides) | Team (default) or Public, chosen | That edition's | `Present.razor` (`BriefEditions.Build`) |
 | The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`) |
 | The edition check (running order, Today) | Both | Each edition's | `EditionChecks.Rows` (`BuildArticle`) |
 | The editor's reader preview, review page | Both | Each edition's | `ArticlePreview.Build` on the unsaved form (`ArticleForm.ToPreview`) |
+| Flash send, its preview and plan (ADR 0032) | Team or Public, each ticked | That edition's | `DistributionService.FlashEditionAsync` (`BriefEditions.Flash`, a one-article brief handed to `Build`) |
 | Corrections after a send | The send's | Lower of the send's and the current | `CorrectionService` |
 | API `GET /briefs/{day}` | Team | Lower of the token's and the team's | `ApiService.BriefAsync` |
 | Outreach emails | Team (for indicators) | The template's | `OutreachFill.Cut` (`BuildArticle`) |
 
 Three ways out apply the same rule without calling `Build`, because they carry whole articles, not editions:
 `ExportService.GatherAsync` (articles above the chosen ceiling left out whole), `ApiService.WithheldArticlesAsync` and
-`WebhookService.DeliverDueAsync` (actions from an article above the ceiling left out).
+`WebhookService.DeliverDueAsync` (actions from an article above the team ceiling left out; above the webhook's own,
+posted without their title, or left out).
 
 ### One article, cut for each audience
 
@@ -172,7 +178,7 @@ GREEN and an outreach template at CLEAR:
 | Company-wide edition, SharePoint, `/published` | GREEN | Bullet 1, screenshot; 2 parts withheld; no indicators, no actions | Left out | Yes | No | GREEN |
 | API token `briefs:read` | GREEN (lower of GREEN and AMBER+STRICT) | Bullet 1, indicators, A-12 (the API brief carries no screenshots); 2 parts withheld | Left out | Yes | No | GREEN |
 | API token `actions:read` | GREEN | A-12 listed | A-13 withheld | n/a | n/a | n/a |
-| Webhook `action.raised` | AMBER+STRICT (team) | A-12 posted, marked GREEN | A-13 never posted | n/a | n/a | n/a |
+| Webhook `action.raised` | The webhook's own (GREEN by default), at most the team's | A-12 posted, marked GREEN | A-13 never posted | n/a | n/a | n/a |
 | Outreach email from A-12 | CLEAR (template) | Left out whole, its indicators with it, and said so | n/a | n/a | n/a | n/a |
 | Export `?tlp=green` | GREEN (chosen) | Its indicators, marked GREEN | Left out | n/a | n/a | n/a |
 | Export with no `tlp` | none: refused (400) | Nothing | Nothing | n/a | n/a | n/a |
@@ -184,10 +190,10 @@ GREEN and an outreach template at CLEAR:
 | Company-wide edition | `Distribution:PublicMaxTlp` | Administrator, in the app | GREEN | `DistributionSettings` |
 | Team edition, the meeting, a Visitor's slides | `Distribution:TeamMaxTlp` | Administrator, in the app | AMBER+STRICT | `DistributionSettings` |
 | An API token | `ApiToken.MaxTlp`, capped by the team ceiling | Administrator, per token | Chosen at issue | `ApiTokenService`, `ApiService` |
-| Webhooks | The team ceiling | (follows it) | AMBER+STRICT | `WebhookService` |
+| A webhook | `Webhook.MaxTlp`, capped by the team ceiling; never RED | Administrator, per webhook | GREEN (a webhook carried over on upgrade: the team ceiling then) | `WebhookService` |
 | An outreach email | `OutreachTemplate.Ceiling` | Whoever works actions, per template | Chosen | `OutreachFill.Cut` |
 | An indicator export | `?tlp=` (required) | The person exporting | CLEAR in the Export panel; none on the address (refused) | `ExportService.GatherAsync` |
-| AI drafting | `Ai:MaxTlp` | Server configuration | GREEN | `AssistService` ([security.md](security.md#ai-data-handling)) |
+| AI drafting | `Ai:MaxTlp`, lowered per provider by `Ai:Providers:*:MaxTlp` (AMBER+STRICT only to a provider on our network) | Server configuration | GREEN | `AssistService`, `SuggestionPipeline` ([security.md](security.md#ai-data-handling)) |
 
 ### The edition ceilings
 
@@ -212,6 +218,14 @@ ceiling allows it. A person calling the API (Windows sign-in, no token ceiling) 
 
 `WebhookService.DeliverDueAsync` posts `action.raised` and `action.overdue` only for actions with no article or whose
 article is at or below the team edition's ceiling, and marks each posted action with its article's TLP.
+
+Each webhook then has its own ceiling (`Webhook.MaxTlp`, [ADR 0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md)):
+GREEN for a new one, set no higher than the team ceiling, never RED, and held to the lower of its own and the team
+ceiling when the team's is lowered later. An action or a brief send above it (`Tlp.Above`) is posted redacted, with
+`redacted: true` and without its title, priority or subject, so the post says only which team, which number and where
+to look ("A-123 raised for Network, marked AMBER: open TIDE"). A webhook set to post nothing above its ceiling
+(`SkipAboveCeiling`) has those left out of its queries (`Tlp.Within`), as the team ceiling leaves them out of every
+webhook's. The Teams and Slack formats are built from the same redacted notice, so no format carries more than another.
 
 ### Outreach templates
 
@@ -268,6 +282,11 @@ The edition check itself is the edition's own cut (`BuildArticle`), so what it s
 sent: each article is In, Part ("2 parts above TLP:GREEN left out") or Left out ("The article is TLP:RED"). Today
 lists only the rows that aren't whole or carry a warning (`EditionChecks.Exceptions`); the counts are of every row.
 
+A P1 or P2 threat with no confidence is warned about too (`ArticleChecks.NoConfidence`, not blocking), with a
+one-click picker (`ArticleFix.PickConfidence`: a Low, Moderate and High button). The editor sets its form; the running
+order saves at once (`ArticleService.SetConfidenceAsync`), refusing a stale edit version and a sent brief, and only ever
+filling an empty value.
+
 ## The leak tests
 
 `BriefEditions.Build` is the one function that decides what an audience sees, so its tests are the leak tests
@@ -279,6 +298,7 @@ lists only the rows that aren't whole or carry a warning (`EditionChecks.Excepti
 | Restricted bullets and screenshots, captions included, are left out | `BriefEditionTests.Build_Public_LeavesOutRestrictedBulletsAndScreenshots_IncludingCaptions` |
 | A part counts at its article's TLP when higher | `BriefEditionTests.Build_APartCountsAtItsArticlesTlp_WhenThatsHigher`; `tests/Tide.UnitTests/Audit/BackendAuditTests.cs` `Editions_FilterAndMarkParts_AtTheEffectiveTlp_NeverTheStoredOne` |
 | "Why it matters" has its own TLP and is withheld above the ceiling | `BriefEditionTests.Build_WhyItMatters_HasItsOwnTlp_AndIsWithheldAboveTheCeiling`; `BackendAuditTests.ARestrictedWhyItMatters_IsLeftOutOfThePublicEdition` |
+| The confidence's "based on" line has its own TLP and never appears above the ceiling | `tests/Tide.UnitTests/ConfidenceTests.cs` `TheCut_LeavesOutABasisAboveTheCeiling_CountsIt_AndKeepsTheConfidence`, `TheEmailAndSharePointCopy_ShowTheConfidence_AndNeverABasisAboveTheCeiling`; `tests/Tide.IntegrationTests/ConfidenceTests.cs` `TheApiAndTheSharePointCopy_CarryTheConfidence_ButNeverABasisAboveTheirCeiling`; `CorrectionTests.cs` `CompanyWideCorrection_NeverRepeatsAConfidenceBasisRaisedToAmberSinceTheSend_OnEitherSide`; `PresentConfidenceTests.cs` `TheSlide_ShowsTheConfidence_InBothEditions_AndTheAmberBasis_OnlyOnTheTeams`; the golden file's `confident` rows |
 | Indicators and actions are on the team edition only | `BriefEditionTests.Build_IndicatorsAndActions_AreOnTheTeamEditionOnly`; `BackendAuditTests.TheTeamEmail_ListsIndicatorsDefanged_AndFollowUpActions_ThePublicOneNeither` |
 | The title slide line is cut and marks the edition | `BriefEditionTests.Build_TheOpeningNote_IsLeftOutAboveTheCeiling_AndMarksTheEditionsThatCarryIt` |
 | The editor's unsaved preview cuts as `Build` does | `BriefEditionTests.BuildArticle_OnTheEditorsUnsavedCopy_CutsAsBuildDoes` |
@@ -293,6 +313,7 @@ lists only the rows that aren't whole or carry a warning (`EditionChecks.Excepti
 | Corrections never repeat a line now above the ceiling | `CorrectionTests.CompanyWideCorrection_NeverRepeatsAPartRaisedToAmberSinceTheSend_OnEitherSide`, `AfterTheCeilingIsLowered_ACorrection_RepeatsNoLineThatWentAboveIt_EvenOnceDeletedOrLowered` |
 | The API cuts at the lower ceiling and withholds actions | `ApiTests.ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling`, `ActionsFromAnArticleAboveTheTokensCeiling_AreWithheld` |
 | Webhooks hold to the team ceiling | `ApiTests.Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp` |
+| Webhooks hold to their own ceiling, in every event and format | `WebhookCeilingTests.AnAmberItem_IsInAPost_OnlyWhereTheHooksCeilingAllowsIt`, `AHookAtGreen_PostsAnAmberAction_WithoutItsTitle_OrNotAtAll_AsItsSet`, `ABriefSentAboveTheHooksCeiling_NamesTheDayAndEdition_WithoutItsSubject` |
 | Outreach holds to the template's ceiling | `tests/Tide.UnitTests/OutreachFillTests.cs` `AnArticleAboveTheCeiling_IsLeftOutWhole_IndicatorsWithIt_AndSaidSo`, `APartAboveTheCeiling_IsLeftOutAlone_ByItsOwnTlp_AsTheEditionsCutIt` |
 | Exports leave out articles above the ceiling | `tests/Tide.IntegrationTests/ExportTests.cs` `Brief_InRunningOrder_LeavesOutArticlesAboveTheCeiling` |
 | Present mode's product card names only articles within the team ceiling | `StackTests.APresentModeCard_LeavesOutArticlesAboveTheTeamEditionsCeiling`; `CommentsAndStackDecisionServiceTests.AProductsPage_NamesEveryArticleAndAction_ToTheTeamEditionsReaders_AndNoneToAReader` |

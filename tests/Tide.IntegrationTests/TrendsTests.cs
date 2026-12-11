@@ -11,6 +11,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TrendsServiceTests : IDisposable
 {
     private static readonly Period Sep = new(PeriodKind.Month, 2026, 9);
@@ -84,6 +85,40 @@ public class TrendsServiceTests : IDisposable
         report.CountedOn.Should().NotContainKey(draft.Id).And.NotContainKey(october.Id);
         report.CountedOn[updated.Id].Should().Be(new DateOnly(2026, 9, 2));
     }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnArticleFirstSentAsAFlash_CountsOnce_InThePeriodOfTheFlash(string provider)
+    {
+        _db = _db.On(provider);
+        // Flashed Aug 31, then on the brief of Sep 1 (ADR 0032): counted in August, once. A flash the relay refused, or a
+        // test, doesn't count.
+        var flashed = Article("Flashed, then briefed");
+        var refused = Article("Flash refused");
+        await Add(flashed, refused, Briefed(new DateOnly(2026, 9, 1), flashed, refused),
+            Flashed(flashed, new DateOnly(2026, 8, 31), SendStatus.Sent), Flashed(refused, new DateOnly(2026, 8, 31), SendStatus.Failed));
+        await Written(flashed.Id, Noon(8, 30));
+        await Written(refused.Id, Noon(8, 30));
+
+        var report = await Trends().ReportAsync(Sep);
+
+        var all = report.Find("articles:all")!;
+        all.Ids[^2].Should().Equal(flashed.Id);
+        all.Ids[^1].Should().Equal(refused.Id);
+        report.CountedOn[flashed.Id].Should().Be(new DateOnly(2026, 8, 31));
+        var line = report.Find("articles:flashed")!;
+        (line.Ids[^2].Single(), line.Ids[^1].Count).Should().Be((flashed.Id, 0), "a flash counts with its own label; the refused one is no flash");
+        var listed = await _db.Articles().PageAsync(TrendsService.FilterFor("articles:flashed", true)! with { From = new DateOnly(2026, 8, 1), To = new DateOnly(2026, 8, 31) }, ArticleSort.Written, false, 10);
+        listed.Rows.Select(a => a.Id).Should().Equal(flashed.Id);
+        var august = await _db.Articles().PageAsync(new ArticleFilter { From = new DateOnly(2026, 8, 1), To = new DateOnly(2026, 8, 31) }, ArticleSort.Written, false, 10);
+        august.Rows.Select(a => a.Id).Should().Equal(flashed.Id);
+    }
+
+    private static BriefSend Flashed(Article a, DateOnly day, SendStatus status) => new()
+    {
+        BriefDate = day, FlashArticleId = a.Id, Edition = Edition.Public, Status = status, SentAtUtc = new DateTimeOffset(day, new TimeOnly(19, 0), TimeSpan.Zero),
+        Subject = "flash", FlashReason = "urgent",
+    };
 
     [Fact]
     public async Task Tags_RollUpToTheirCategory_CountingEachArticleOnce()
@@ -488,6 +523,7 @@ articles:all | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in
 articles:threat | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:p1-p2 | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:informational | 2026-07: Draft briefed Jul 2 | 2026-09: Written 23:59 Sep 30; Written after the brief it's on
+articles:flashed
 category:ransomware | 2026-04: Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:ransomware | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:old-lure | 2026-04: Written 00:10 Apr 1
@@ -548,6 +584,7 @@ articles:all | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in
 articles:threat | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:p1-p2 | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:informational | 2026-07: Draft briefed Jul 2 | 2026-09: Written 23:59 Sep 30; Written after the brief it's on
+articles:flashed
 category:ransomware | 2026-04: Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:ransomware | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:old-lure | 2026-04: Written 00:10 Apr 1
@@ -612,6 +649,7 @@ articles:all | 2025-06: Briefed Jun 30 2025 | 2025-07: Briefed Jul 1 2025 | 2025
 articles:threat | 2025-07: Briefed Jul 1 2025 | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:p1-p2 | 2025-07: Briefed Jul 1 2025 | 2026-04: Briefed Apr 1; Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1
 articles:informational | 2025-06: Briefed Jun 30 2025 | 2025-08: Briefed a year before | 2026-02: Written in February, never briefed | 2026-03: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-07: Draft briefed Jul 2 | 2026-09: Written 23:59 Sep 30; Written after the brief it's on
+articles:flashed
 category:ransomware | 2025-06: Briefed Jun 30 2025 | 2025-07: Briefed Jul 1 2025 | 2026-03: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-04: Written 00:10 Apr 1 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:ransomware | 2025-06: Briefed Jun 30 2025 | 2025-07: Briefed Jul 1 2025 | 2026-03: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-06: Written in January, briefed Jun 15 and Jun 1 | 2026-09: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:old-lure | 2026-04: Written 00:10 Apr 1
@@ -673,6 +711,7 @@ articles:all | 2025-Q3: Briefed Jul 1 2025; Briefed a year before | 2026-Q1: Bri
 articles:threat | 2025-Q3: Briefed Jul 1 2025 | 2026-Q2: Briefed Apr 1; Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1
 articles:p1-p2 | 2025-Q3: Briefed Jul 1 2025 | 2026-Q2: Briefed Apr 1; Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1
 articles:informational | 2025-Q3: Briefed a year before | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31; Written in February, never briefed | 2026-Q3: Draft briefed Jul 2; Written 23:59 Sep 30; Written after the brief it's on
+articles:flashed
 category:ransomware | 2025-Q3: Briefed Jul 1 2025 | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-Q2: Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:ransomware | 2025-Q3: Briefed Jul 1 2025 | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-Q2: Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:old-lure | 2026-Q2: Written 00:10 Apr 1
@@ -734,6 +773,7 @@ articles:all | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31; Writt
 articles:threat | 2026-Q2: Briefed Apr 1; Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1
 articles:p1-p2 | 2026-Q2: Briefed Apr 1; Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1
 articles:informational | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31; Written in February, never briefed | 2026-Q3: Draft briefed Jul 2; Written 23:59 Sep 30; Written after the brief it's on | 2026-Q4: First briefed Oct 1; Written 00:01 Oct 1
+articles:flashed
 category:ransomware | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-Q2: Written 00:10 Apr 1; Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:ransomware | 2026-Q1: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31 | 2026-Q2: Written in January, briefed Jun 15 and Jun 1 | 2026-Q3: Briefed Sep 30, again Oct 1; Written after the brief it's on
 tag:old-lure | 2026-Q2: Written 00:10 Apr 1
@@ -795,6 +835,7 @@ articles:all | 2026-W07: Written in February, never briefed | 2026-W14: Briefed 
 articles:threat | 2026-W14: Briefed Apr 1; Written 00:10 Apr 1
 articles:p1-p2 | 2026-W14: Briefed Apr 1; Written 00:10 Apr 1
 articles:informational | 2026-W07: Written in February, never briefed | 2026-W14: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31
+articles:flashed
 category:ransomware | 2026-W14: Briefed Mar 31, again Apr 1; Written 00:10 Apr 1; Written 23:30 Mar 31
 tag:ransomware | 2026-W14: Briefed Mar 31, again Apr 1; Written 23:30 Mar 31
 tag:old-lure | 2026-W14: Written 00:10 Apr 1
@@ -919,6 +960,38 @@ Briefed Apr 1 2026-04-01; Briefed Mar 31, again Apr 1 2026-03-31; Written 00:10 
 
         var csv = ReportService.ToCsv(r);
         csv.Should().StartWith("section,name,current,previous").And.Contain("Headlines,Threats,1,0").And.Contain("Opening metrics,");
+    }
+
+    [Fact]
+    public async Task TheReport_CountsTheArticlesByConfidence_InTheLabelsInForce_AndExportsThem()
+    {
+        Article Sure(string title, Confidence? level)
+        {
+            var a = Article(title);
+            a.Confidence = level;
+            return a;
+        }
+        var low = Sure("Rumored breach", Confidence.Low);
+        var high1 = Sure("Vendor-confirmed exploit", Confidence.High);
+        var high2 = Sure("Second confirmed exploit", Confidence.High);
+        var unset = Sure("No confidence yet", null);
+        var august = Sure("August's moderate one", Confidence.Moderate);
+        var draft = Sure("A draft never counts", Confidence.High);
+        draft.Status = ArticleStatus.Draft;
+        await Add(low, high1, high2, unset, august, draft, Briefed(new DateOnly(2026, 9, 8), low, high1, high2, unset),
+            Briefed(new DateOnly(2026, 8, 10), august));
+        await Written(draft.Id, Noon(9, 9));
+        var labels = ConfidenceLabels.From(new ConfidenceOptions { Labels = "Low=Unlikely; Moderate=Roughly even; High=Almost certain" });
+
+        var r = await new ReportService(Trends(), _db.Metrics(), _db.Clock, _db, _db.User, labels).BuildAsync(Sep);
+
+        r.Confidence.Select(f => (f.Name, f.Current, f.Previous)).Should().Equal(
+            ("Unlikely", 1, 0), ("Roughly even", 0, 1), ("Almost certain", 2, 0), ("Not set", 1, 0));
+        r.Confidence.Sum(f => f.Current).Should().Be(r.Headlines.Single(h => h.Name == "Articles briefed").Current,
+            "every article the report counts has a level or none");
+        ReportService.ToCsv(r).Should().Contain("Confidence,Almost certain,2,0,TLP:AMBER,").And.Contain("Confidence,Not set,1,0,TLP:AMBER,");
+        (await new ReportService(Trends(), _db.Metrics(), _db.Clock, _db, _db.User).BuildAsync(Sep)).Confidence[2].Name
+            .Should().Be("High", "ICD 203's words until an administrator renames them");
     }
 
     [Fact]

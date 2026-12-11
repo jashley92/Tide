@@ -32,6 +32,9 @@ public class TideApp : WebApplicationFactory<Program>
 
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "tide-tests-" + Guid.NewGuid().ToString("N"));
 
+    /// <summary>The security events the app wrote (roadmap 22.3), as its event log sink would get them.</summary>
+    public RecordedSecurityEvents SecurityEvents { get; } = new();
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         Directory.CreateDirectory(_dir);
@@ -69,6 +72,9 @@ public class TideApp : WebApplicationFactory<Program>
         // that reads it after a step that took longer on a loaded machine still finds it (ToastServiceTests holds
         // the few seconds themselves).
         builder.ConfigureTestServices(s => s.AddScoped(_ => new Tide.Web.Services.ToastService(new ManualClock())));
+        // Security events (roadmap 22.3) are kept here for a test to read, and never written to this machine's event log.
+        builder.UseSetting("SecurityEvents:EventLogSource", "");
+        builder.ConfigureTestServices(s => s.AddSingleton<Tide.Application.Security.ISecurityEventSink>(SecurityEvents));
         if (Time is { } time) builder.ConfigureTestServices(s => s.AddSingleton(time));
     }
 
@@ -143,6 +149,7 @@ public class WebAppTests(TideApp app) : IClassFixture<TideApp>
         "/admin/detections",
         "/admin/email-templates",
         "/admin/source-health",
+        "/admin/ai-quality",
         "/admin/system",
         "/admin/system/audit",
         "/admin/system/bundle",

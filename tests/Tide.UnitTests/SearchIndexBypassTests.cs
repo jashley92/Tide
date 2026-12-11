@@ -23,10 +23,8 @@ public partial class SearchIndexBypassTests
     {
         var src = Path.Combine(DeployScriptTests.RepoRoot(), "src");
         var (found, seen) = (new List<string>(), new HashSet<(string, string)>());
-        foreach (var path in Directory.EnumerateFiles(src, "*.cs", SearchOption.AllDirectories))
+        foreach (var path in DeployScriptTests.SourceFiles(".cs"))
         {
-            if (path.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}") || path.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}")
-                || path.Contains($"{Path.DirectorySeparatorChar}Migrations{Path.DirectorySeparatorChar}")) continue;
             var text = File.ReadAllText(path);
             var file = Path.GetRelativePath(src, path).Replace('\\', '/');
             foreach (Match m in BulkRx().Matches(text))

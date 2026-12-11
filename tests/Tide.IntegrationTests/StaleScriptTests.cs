@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// tab left open across a release). A focus call the older copy lacks must not throw out of the component: an
 /// exception after render reaches the page's error boundary, which replaces the whole page with its error.
 /// </summary>
+[Trait(Areas.Trait, Areas.Platform)]
 public class StaleScriptTests
 {
     // A script that's loaded but older: these functions aren't on it.
@@ -56,7 +57,9 @@ public class StaleScriptTests
     public async Task TheRunningOrder_KeepsThePage_WhenTheBrowsersScriptLacksAFocusCall(string action, string call)
     {
         var js = new OlderScript(call);
-        await using var services = new ServiceCollection().AddSingleton<IJSRuntime>(js).BuildServiceProvider();
+        // RunningOrder shows each article's confidence in the words set on Organization settings: the standard ones here.
+        await using var services = new ServiceCollection().AddSingleton<IJSRuntime>(js)
+            .AddSingleton(Tide.Application.Articles.ConfidenceLabels.Standard).BuildServiceProvider();
         using var renderer = new Capturing(services);
         var item = new BriefItem { Article = new Article { Title = "Edge VPN zero-day" } };
         var order = await renderer.Mount<RunningOrder>(new() { [nameof(RunningOrder.Items)] = new[] { item }, [nameof(RunningOrder.CanFix)] = true });

@@ -14,6 +14,7 @@ using Tide.Application.Metrics;
 using Tide.Application.Org;
 using Tide.Application.Rotation;
 using Tide.Application.Scorecard;
+using Tide.Application.Security;
 using Tide.Application.Settings;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
@@ -31,6 +32,7 @@ public sealed class FakeUser(params AppRole[] roles) : ICurrentUser
     public IReadOnlySet<AppRole> Roles { get; set; } = roles.ToHashSet();
     public IReadOnlySet<Permission> Permissions => Application.Security.RoleDefinitions.PermissionsFor(Roles);
     public bool Has(Permission permission) => Permissions.Contains(permission);
+    public IReadOnlyCollection<Guid> TokenTeams { get; set; } = [];
 }
 
 /// <summary>Records what would have been emailed, and answers with <see cref="Result"/>.</summary>
@@ -177,8 +179,15 @@ public sealed class FakeWebhookPoster : Tide.Application.Api.IWebhookPoster
 public sealed class FakeAssistant : Tide.Application.Assist.IThreatIntelAssistant
 {
     public bool Configured { get; set; } = true;
-    public string Provider => Tide.Application.Assist.AiOptions.AzureOpenAI;
-    public string Model => "fake-model";
+    public string Provider { get; set; } = Tide.Application.Assist.AiOptions.AzureOpenAI;
+    public string Model { get; set; } = "fake-model";
+    public bool SearchesWeb { get; set; } = true;
+    public string Name { get; set; } = "Fake model";
+
+    /// <summary>On our network unless a test says otherwise, so its ceiling is <c>Ai:MaxTlp</c> alone, as before epic 17.</summary>
+    public bool OnOurNetwork { get; set; } = true;
+
+    public Tide.Domain.Enums.TlpLevel? MaxTlp { get; set; }
 
     /// <summary>The next answer's JSON; null answers with <see cref="Error"/>.</summary>
     public string? Json { get; set; } = "{}";
@@ -278,6 +287,12 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public ChangeFeed Feed { get; } = new();
     public ChangeOrigin Origin { get; } = new();
 
+    /// <summary>The security events written (roadmap 22.3), as the app's log writes them; <see cref="SecurityEvents"/> writes here.</summary>
+    public RecordedSecurityEvents SecurityEventSink { get; } = new();
+
+    public SecurityEventLog SecurityEvents => _securityEvents ??= new(TimeProvider.System, Microsoft.Extensions.Logging.Abstractions.NullLoggerFactory.Instance, [SecurityEventSink]);
+    private SecurityEventLog? _securityEvents;
+
     /// <param name="retrying">False for a test that opens transactions itself to exercise the interceptors.</param>
     /// <param name="connectionPerContext">
     /// True for a test that runs services at the same moment: a SQLite connection isn't safe to use from two threads, so
@@ -305,7 +320,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
         // Retrying, as production's SQL Server is (EnableRetryOnFailure): a transaction the code opens itself must then run
         // inside the execution strategy, and one that doesn't fails here as it would there.
         _options = Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying)
-            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands)
+            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands)
             .Options;
         if (_connection is not null)
         {
@@ -583,7 +598,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public ScreenshotService Screenshots() => new(this, User, Store, Options.Create(new FileStoreOptions { MaxImageMB = 1 }), Settings(), Live);
 
-    public ArticleService Articles() => new(this, User, Screenshots(), Clock, Settings());
+    public ArticleService Articles(IntakeOptions? intake = null) =>
+        new(this, User, Screenshots(), Clock, Settings(), new StaticOptionsMonitor<IntakeOptions>(intake ?? new IntakeOptions()));
 
     public Tide.Application.Notices.NoticeService ForYou(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System);
 
@@ -648,12 +664,25 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeAssistant Ai { get; } = new();
 
-    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Stack(), Scorecard(),
-            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+    /// <summary>The one route to <see cref="Ai"/> (or <paramref name="provider"/>, a real one against a fake endpoint),
+    /// held to <paramref name="options"/> (or the defaults: GREEN, no grounding).</summary>
+    public Tide.Application.Assist.SuggestionPipeline Pipeline(Tide.Application.Assist.AiOptions? options = null,
+        Tide.Application.Assist.IThreatIntelAssistant? provider = null) =>
+        new(this, [provider ?? Ai], new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()));
 
-    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null) =>
-        new(this, User, Ai, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options ?? new Tide.Application.Assist.AiOptions()), Reports(), Settings());
+    public Tide.Application.Assist.AssistService Assist(Tide.Application.Assist.AiOptions? options = null,
+        Tide.Application.Assist.IThreatIntelAssistant? provider = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options, provider), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()), Settings());
+    }
+
+    public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null)
+    {
+        options ??= new Tide.Application.Assist.AiOptions();
+        return new(this, User, Pipeline(options), new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Reports(), Settings());
+    }
 
     public IntakeService Intake(IntakeOptions? options = null, TimeProvider? time = null, IOutboundHttp? http = null) =>
         new(this, User, http ?? Http, Articles(), new StaticOptionsMonitor<IntakeOptions>(options ?? new IntakeOptions { Enabled = true, MinPollMinutes = 5 }),
@@ -662,7 +691,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     /// <summary>The sources being polled, shared by every <see cref="Intake"/> as the app's singleton is.</summary>
     public SourcePollGuard Polls { get; } = new();
 
-    public Tide.Application.Api.ApiTokenService ApiTokens(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System);
+    public Tide.Application.Api.ApiTokenService ApiTokens(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System, SecurityEvents);
 
     public FakeWebhookPoster Posts { get; } = new();
 
@@ -701,6 +730,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public Tide.Application.Trends.BriefTimelinessService Timeliness(OrgClock? clock = null) =>
         new(this, User, clock ?? Clock, Rotation(clock), Settings(), new StaticOptionsMonitor<DistributionOptions>(DistributionOptions));
 
+    public Tide.Application.Assist.AiQualityService AiQuality() => new(this, User, Clock);
+
     public Tide.Application.Exports.ExportService Exports() => new(this, User);
 
     public Tide.Application.Search.RelatedService Related(OrgClock? clock = null) => new(this, User, clock ?? Clock);
@@ -724,7 +755,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public DistributionService Distribution(IEmailSender? sender = null, ICurrentUser? user = null) => new(this, user ?? User, Store, sender ?? Email, Settings(), Metrics(),
         new BriefRenderer(new MarkdownService()), Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), Published,
-        new StaticOptionsMonitor<DistributionOptions>(DistributionOptions), Live);
+        new StaticOptionsMonitor<DistributionOptions>(DistributionOptions), Live, new BriefService(this, user ?? User, Clock, Rotation(), Live));
 
     /// <summary>What the published list has parsed of each send, shared as the app's singleton is.</summary>
     public PublishedContentCache Published { get; } = new();

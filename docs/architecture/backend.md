@@ -69,6 +69,7 @@ unless marked singleton. "Checks" lists the permissions the service itself tests
 | `ArticleService` | `Articles/ArticleService.cs` | Articles: the write-ups briefs are built from, their links, tags and status | `ListAsync`, `PageAsync`, `GetAsync`, `CreateAsync`, `SaveAsync`, `SetStatusAsync`, `DeleteAsync`, `SaveTagsAsync`, `AddLinkAsync`, `RemoveLinkAsync`, `BriefDatesAsync` | ReadTeamEdition to read; WriteArticles to change |
 | `ScreenshotService` | `Files/ScreenshotService.cs` | Article screenshots and hunt evidence on disk: checked to be real raster images, served inline | `AddAsync`, `RemoveAsync`, `OpenAsync`, `OpenAttachmentAsync`, `StoreEvidenceAsync`, `DiscardEvidenceAsync`, `WriteAttachmentsAsync` | WriteArticles to add or remove; WorkActions or WriteArticles for evidence; `OpenAsync` decides per file (ReadTeamEdition, WorkActions, or ReadPublished for an image in a sent company-wide edition) |
 | `ReviewService` | `Reviews/ReviewService.cs` | Optional peer review of an article before it's sent, and the rule that requires it | `AskAsync`, `DecideAsync`, `CommentAsync`, `ResolveAsync`, `WithdrawAsync`, `ForArticleAsync`, `AskedOfMeAsync`, `ReviewersAsync`, `GapsAsync`, `RuleAsync`, `SaveRuleAsync` | ReadTeamEdition to see; WriteArticles to review; Administer for the rule |
+| `SuggestionPipeline` | `Assist/SuggestionPipeline.cs` | The one route to the AI provider (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): the TLP guard (RED never, `Ai:MaxTlp` and a feature's own cap, markings in the material), the provider call, *Copy a prompt*, a pasted answer, the feature's deterministic check and the `AiDraft` record | `AskAsync`, `Prompt`, `PastedAsync`, `FindArticleAsync` (all internal) | None itself: each feature checks the caller before it builds its `SuggestionSpec` |
 | `AssistService` | `Assist/AssistService.cs` | Opt-in AI drafting, held to `Ai:MaxTlp` (ADR [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)) | `DraftAsync`, `FetchAsync`, `FromPastedAsync`, `KeptTextAsync`, `OtherSourcesAsync`, `PromptAsync`, `RecordAsync`, `StatusAsync`, `TestFetchAsync` | WriteArticles to draft; Administer for its source settings |
 | `BriefService` | `Briefs/BriefService.cs` | The daily brief: which articles, their order, presenter, readiness and the meeting's progress | `GetOrStartAsync`, `GetAsync`, `ListAsync`, `AddArticleAsync`, `RemoveItemAsync`, `MoveItemAsync`, `ReorderAsync`, `SetDetailsAsync`, `SetTeamNoteAsync`, `MarkReadyAsync`, `MarkPresentedAsync`, `ReopenAsync`, `RunningOrderAsync`, `CandidatesAsync`, `EditionActionsAsync`, `SetDiscussedAsync` | ReadTeamEdition; WriteArticles to build; PresentBriefs to run the meeting |
 | `MeetingService` | `Briefs/MeetingService.cs` | The meeting's record: attendance and each person's notes | `GetAsync`, `JoinedAsync`, `LeftAsync`, `AddAttendeeAsync`, `RemoveAttendeeAsync`, `AddNoteAsync`, `EditNoteAsync`, `DeleteNoteAsync` | JoinMeetings, MeetingNotes, PresentBriefs, ReadTeamEdition |
@@ -201,12 +202,11 @@ The order `Program.cs` builds, top to bottom:
 
 ```mermaid
 flowchart TD
-    A["UsePathBase<br/>only when App:PathBase is set"] --> B[UseRouting]
-    B --> C["UseExceptionHandler /error,<br/>UseHsts, UseHttpsRedirection<br/>outside Development"]
+    A["UsePathBase<br/>only when App:PathBase is set"] --> C["UseExceptionHandler /error,<br/>UseHsts, UseHttpsRedirection<br/>outside Development"]
     C --> D["UseStatusCodePages<br/>logs 403s, sends page GETs<br/>to access-denied or not-found"]
     D --> E["SecurityHeadersMiddleware<br/>CSP, X-Frame-Options and others"]
     E --> F["CircuitOriginMiddleware<br/>refuses /_blazor from another origin"]
-    F --> G[UseStaticFiles]
+    F --> G["UseRouting, MapStaticAssets<br/>a static asset short-circuits here"]
     G --> H["UseAuthentication<br/>Negotiate, or the dev handler"]
     H --> I["Request log scope<br/>User and RequestId"]
     I --> J["UserMirrorMiddleware<br/>records the user in AppUser"]
@@ -224,6 +224,7 @@ flowchart TD
 | `UseStatusCodePages` | Logs every 403 outside `/_blazor` to the access log with who and where. For a GET of a page (a Razor component, or an unmatched address the browser asked HTML for), a 403 redirects to `/access-denied?from=` and a 404 to `/not-found`. Files, exports, the API and health keep their real status codes. |
 | `SecurityHeadersMiddleware` | On every response: `X-Content-Type-Options: nosniff`, `X-Frame-Options: DENY`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, a `Permissions-Policy` that turns off camera, microphone, geolocation, payment and USB, and the CSP `default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; object-src 'none'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'`. It removes `Server`. Endpoints that need another CSP (emails, downloads) replace it. |
 | `CircuitOriginMiddleware` | Refuses a `/_blazor` request whose `Origin` is neither the request's host nor `App:BaseUrl`'s, with 403, against cross-site WebSocket hijacking. No `Origin` passes. |
+| `UseRouting`, `MapStaticAssets().ShortCircuit()` | Routing picks the endpoint. A `wwwroot` file is answered right here, with the security headers but before sign-in: public, as it was under `UseStaticFiles`. The build fingerprints each file; `App.razor` links that address (`@Assets["…"]`), served with `Cache-Control: max-age=31536000, immutable` and an `ETag`, and the plain address still answers, revalidated (`no-cache`). |
 | `UseAuthentication` | The default scheme: Negotiate in production, `DevAuthenticationHandler` in Development (`AuthModeGuard`). The AD-group transformer (`RoleClaimsTransformer`) turns groups into permission claims. |
 | Request log scope | Every log line in the request carries `User` and `RequestId`. |
 | `UserMirrorMiddleware` | Records the signed-in user in the `AppUser` mirror (throttled), so ids resolve to names; makes the user ambient for logging. |
@@ -256,7 +257,7 @@ None of them can stop the app.
   in-process locks (`RotationService.Deciding`, `MetricImportService.Gate`, `ReminderService.Running`) rely on one
   process ([ADR 0001](../decisions/0001-blazor-server-on-prem.md)).
 - **Reporting.** Each run is reported to `JobMonitor` (Administration › System › Diagnostics, `/health/jobs`), which
-  logs a failure as a Warning under the job's event id (7101 to 7114) and queues the run for the job history.
+  logs a failure as a Warning under the job's event id (7101 to 7115) and queues the run for the job history.
 - **Upkeep.** `JobUpkeepHostedService` (`src/Tide.Web/Services/JobUpkeepHostedService.cs`), registered first so it
   stops last, renews the lease every 30 seconds whatever the jobs are doing, writes the queued runs to `JobRuns`, and
   prunes runs older than 30 days daily while it holds the lease. At shutdown it writes what's left and lets the lease
@@ -295,6 +296,7 @@ flowchart LR
 | `UrlHashFillHostedService` (`src/Tide.Web/Services/UrlHashFillHostedService.cs`) | Once the app is listening, after an upgrade: runs of 20 batches of 300 rows a second apart until done, then stops for good | Articles and links without an address hash; the `Data:UrlHashesToFill` setting | Each row's hash, one UPDATE per batch (no modified time, edit version or history moves); deletes the setting when none is left (`UrlHashFill`) | Always on; nothing to do on a database that's done | Logged; tried again a minute later, carrying on from the rows. Triage's past coverage reads every recent address until it's done. |
 | `IndicatorKeyFillHostedService` (`src/Tide.Web/Services/IndicatorKeyFillHostedService.cs`) | Once the app is listening, after an upgrade: runs of 25 batches of 200 rows a second apart until done, then stops for good | Article and action indicators with no `ValueKey` | Each row's `ValueKey` (and an article indicator's `HostRev`), one UPDATE per batch (no modified time or history moves) (`IndicatorKeyFill`) | Always on; nothing to do on a database that's done | Logged; tried again a minute later. Until it's done, a lookup also matches the rows not yet keyed by their value, as before. |
 | `SearchIndexHostedService` (`src/Tide.Web/Services/SearchIndexHostedService.cs`) | Every 10 seconds, holding the job lease; its work is recorded as one run every 5 minutes (each pass while a backlog is left) | `ArticleSearch` rows marked `Dirty` (a seek on a filtered index); once per process it first marks rows an older `Builder` built | Each article's `ArticleSearch.Text`, written only if its `Stamp` is unchanged, so a save meanwhile wins (`ArticleSearchIndex`) | Always on | Recorded and logged under 7110; tried again at the next poll. A search matches an article part by part until its row is current. |
+| `LocalModelProbe` (`src/Tide.Infrastructure/Assist/LocalModelAssistant.cs`, registered in `AddInfrastructure`) | 30 seconds after start, then every 5 minutes, in every process; not a `JobMonitor` job | Nothing while `Ai:Providers:Local` isn't set up; otherwise `GET {BaseUrl}/models` on the local model's server | Nothing in the database; the result in memory (`AiHostHealth`) for Diagnostics' *Local model host* line | `Ai:Provider` and `Ai:Providers:Local` | Counted as a failed check; unreachable after three in a row. Logged only if the check itself throws. |
 | `JobUpkeepHostedService` (`src/Tide.Web/Services/JobUpkeepHostedService.cs`) | Every 30 seconds; at shutdown | The `JobLeases` row; the runs `JobMonitor` queued | The lease (renewed, or let go at shutdown); `JobRuns`, and deletes runs older than 30 days once a day | Always on; prunes only while it holds the lease | Logged as a Warning; runs it couldn't write are kept (up to 2,000) and written at the next pass. |
 
 `MeetingAttendanceHostedService` (`src/Tide.Web/Services/MeetingAttendanceHostedService.cs`) isn't a job: it has no
@@ -317,8 +319,9 @@ Other timers that aren't hosted services:
   in the log and the next confirmation.
 
 Everything runs in the one web process (ADR [0001](../decisions/0001-blazor-server-on-prem.md)). The installer sets the
-app pool to `AlwaysRunning` with no idle time-out (`deploy/Install-Tide.ps1`), so the jobs keep running when no one is
-using the app.
+app pool to `AlwaysRunning` with no idle time-out and preloads the application (IIS Application Initialization,
+`preloadEnabled`; `deploy/lib/TidePreload.ps1`), so the jobs start after a reboot or a recycle and keep running when
+no one is using the app.
 
 ## Outbound HTTP
 
@@ -344,7 +347,10 @@ Two other clients exist, each for one purpose. Webhooks post through the `webhoo
 (`HttpWebhookPoster`: 15-second time-out, redirects off), which doesn't use `Intake:Proxy` but checks each connection
 with the same `AddressGuard.ConnectAsync` and `AddressPolicy`, private ranges following `Webhooks:AllowPrivateNetworks`
 (on by default) instead of the intake setting. The
-Azure OpenAI client (`src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`) has its own `HttpClient`.
+Azure OpenAI client (`src/Tide.Infrastructure/Assist/AzureOpenAiAssistant.cs`) has its own `HttpClient`, and so does the
+local model's (`LocalModelAssistant.cs`): direct, redirects off, each connection checked by `AddressGuard.ConnectAsync`
+with the configured host's exception (loopback when the base address names this machine, private ranges for a host in
+`Ai:Providers:Local:InternalHosts`).
 
 ## Email sending
 

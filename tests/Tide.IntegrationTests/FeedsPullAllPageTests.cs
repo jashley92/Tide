@@ -39,6 +39,7 @@ public class FeedsApp : TideApp
 
 /// <summary>Today's word on the feeds not pulled since the morning, with Pull all, by role and by state; and Pull all
 /// on Triage's Sources tab.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
 {
     private static readonly SignIn Analyst = new("dev:feeds-analyst", "Feeds Analyst", "Analyst");
@@ -278,6 +279,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
 }
 
 /// <summary>Pull all on the Sources tab with polling off: offered, and the tab says sources are only pulled by hand.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class PullAllPollingOffTests(PullApp app) : IClassFixture<PullApp>
 {
     [Fact]
@@ -295,6 +297,7 @@ public class PullAllPollingOffTests(PullApp app) : IClassFixture<PullApp>
 }
 
 /// <summary>Today's word on the feeds, counted: an app of its own, so no other test's feeds are among them.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class FeedsTodayCountTests(FeedsApp app) : IClassFixture<FeedsApp>
 {
     private static readonly SignIn Analyst = new("dev:feeds-analyst", "Feeds Analyst", "Analyst");
@@ -391,6 +394,7 @@ public partial class FeedsTodayCountTests(FeedsApp app) : IClassFixture<FeedsApp
 }
 
 /// <summary>Pull all when the browser's connection drops, and its toast when some sources fail: an app of their own.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class PullAllRunTests(FeedsApp app) : IClassFixture<FeedsApp>
 {
     private static readonly SignIn Analyst = new("dev:run-analyst", "Run Analyst", "Analyst");

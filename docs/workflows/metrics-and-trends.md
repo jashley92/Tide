@@ -190,11 +190,12 @@ articles or actions it counted, so every count opens to exactly what it counted,
 article once.
 
 **When an article counts** ([ADR 0013](../decisions/0013-trends-count-articles-by-first-brief.md)): in the period of its
-first brief; one never briefed counts in the period it was written, unless it's still a draft.
+first brief or its first flash, whichever came first (ADR [0032](../decisions/0032-a-flash-is-a-one-article-send.md)); one never
+briefed or flashed counts in the period it was written, unless it's still a draft.
 
 | Lines | Keys |
 |---|---|
-| Articles | `articles:all`, `articles:threat`, `articles:p1-p2`, `articles:informational` |
+| Articles | `articles:all`, `articles:threat`, `articles:p1-p2`, `articles:informational`, `articles:flashed` (sent as a flash) |
 | The board scorecard | `category:{key}` (a roll-up) over `tag:{key}` for each scorecard tag (retired ones only when used), and `tag:none` |
 | ATT&CK | `tactic:{TA id}`, `technique:{T id}` (sub-techniques rolled up to their parent unless `subs=true`), `technique:none` |
 | Actions raised | `actions:raised`, by kind (`raised-kind:`), by team (`raised-team:`) |
@@ -255,7 +256,8 @@ The strip isn't in the trend table's CSV, the report's CSV or the printed report
 ## Reports
 
 Reports (`/reports`, `ReportService.BuildAsync`) is the report a team lead owes for a week, a month or a quarter,
-assembled from what TIDE already counts: headline numbers against the period before, the outcomes, each opening
+assembled from what TIDE already counts: headline numbers against the period before (and the articles briefed by
+confidence), the outcomes, each opening
 metric over the period (last value, average, lowest, highest, days with no value, days past a threshold), the topics
 and techniques briefed most, and the actions raised by team. Every number comes from `TrendsService` or `MetricsService`,
 so it can't disagree with Trends or Metrics. Above the report, the [What moved](#what-moved) strip names the lines that
@@ -277,21 +279,33 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
 - **Marking.** The report's title shows the highest marking it holds: AMBER for the numbers, raised by any assessment
   marked above that (`ReportService.Marking`).
 - **Drafting one** ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). *Draft an assessment* under each box
-  (`ProseAssistService`) drafts it with the AI provider from the section's numbers as shown (with the period before
-  and the change) and, for Headlines and Topics and techniques, the titles and bottom lines of the articles counted, cut
-  at the lower of `Ai:MaxTlp` and the team edition's ceiling. The numbers are AMBER on the page, so when that cut is
-  below AMBER (`Ai:MaxTlp` is GREEN by default) nothing is sent or copied, and the control says so in place of its
-  buttons (`ProseAssistService.ReportBlockedAsync`); an administrator can raise `Ai:MaxTlp`. With no provider, *Copy a prompt* copies the instructions,
-  the answer's JSON schema and that material to run in an approved tool, and the JSON answer is pasted back. Either way
-  every number the answer states is checked against the material (`ReportDraftChecks.Numbers`), and any it didn't give
-  is named under the draft. *Use it* puts the draft in the box, unsaved, marked at least as high as the articles it read;
-  the lead edits and saves it as their own. Each draft is recorded in `AiDrafts` (`Kind` ReportAssessment). Only whoever
-  writes assessments can draft one.
+  (`ProseAssistService`) drafts it with the AI provider from the section's numbers as shown (with the period before and
+  the change) and, for Headlines and Topics and techniques, the titles and bottom lines of the articles counted, cut at
+  the lower of `Ai:MaxTlp` and the team edition's ceiling. The numbers are AMBER on the page, so when that cut is below
+  AMBER (`Ai:MaxTlp` is GREEN by default) nothing is sent or copied, and the control says so in place of its buttons
+  (`ProseAssistService.ReportBlockedAsync`); an administrator can raise `Ai:MaxTlp`. With no provider, *Copy a prompt*
+  copies the instructions, the answer's JSON schema and that material to run in an approved tool, and the JSON answer is
+  pasted back. Either way every number the answer states is checked against the material (`ReportDraftChecks.Numbers`),
+  and any it didn't give is named under the draft. A TLP marking written in a counted article's title or bottom line
+  counts as it does in the editor (refused above the cut, quoted; raising the draft's TLP within it). *Use it* puts the
+  draft in the box, unsaved, marked at least as high as the articles it read; the lead edits and saves it as their own.
+  Each draft is recorded in `AiDrafts` (`Kind` ReportAssessment). Only whoever writes assessments can draft one.
 
 `GET /reports/export.csv?p=` downloads it as one CSV: a row per number, and after each section's numbers its assessment
 (the text in `text`, who edited it last in `name`). Every row has a `tlp` column, and the file's name carries the highest
 marking it holds ([ADR 0012](../decisions/0012-exports-carry-tlp-and-stable-ids.md)): `tide-report-2026-10-amber.csv`,
 or `-red.csv` once a TLP:RED assessment is in it.
+
+### Confidence in the report
+
+Under the headline numbers, *Articles briefed by confidence* counts the period's articles (the ones *Articles briefed*
+counts, so the lines add up to it) by their confidence: one line per level and *Not set*, this period and the one
+before (`PeriodReport.Confidence`, epic 02). The levels are named in the labels in force (`ConfidenceLabels`, renamed on
+Organization settings; Low, Moderate and High by default). The CSV carries the same lines, in section `Confidence`.
+
+They cost no query: `TrendsService.ReportAsync` reads each counted article's confidence with the rest of its row and
+splits them by level in memory (`TrendReport.Confidence`), so the report stays within its query budget
+(`Reports(month)` in `QueryBudgetTests`). The lines aren't on the Trends page and open nothing there.
 
 ### Team commitments
 
@@ -368,6 +382,8 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | A CSV row for a metric renamed since | Matched by key, which a rename keeps. |
 | A group all zeros but one value missing | Keeps its slide: the gap is something the room should see. |
 | An article first briefed in one month and again in the next | Counts once, in the first. |
+| An article flashed on Aug 31 and on the brief of Sep 1 | Counts once, in August. |
+| An article on the brief of Aug 28, then flashed on Sep 2 | Counts once, in August, on "Sent as a flash" too: every article line counts an article in its first send's period. |
 | A trend line's article later deleted | It drops out of the counts; Trends reads live data. |
 
 ## Where it lives in code

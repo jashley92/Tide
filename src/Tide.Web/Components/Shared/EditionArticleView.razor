@@ -5,6 +5,7 @@
    yet. Whatever those slots say stays in the editor: the email and SharePoint copies have their own renderer. *@
 @using Tide.Application.Distribution
 @using Tide.Application.Indicators
+@inject ConfidenceLabels ConfidenceWords
 
 @{ var a = Article.Article; }
 <article class="tide-edition-article">
@@ -15,7 +16,7 @@
         }
         <ClassBadge Classification="a.Classification" Priority="a.Priority" />
         <TlpBadge Level="a.Tlp" />
-        @if (Article.Marking > a.Tlp)
+        @if (Tlp.Above(Article.Marking, a.Tlp))
         {
             <span class="tide-muted small" title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="Article.Marking" /></span>
         }
@@ -33,6 +34,22 @@
     {
         <p class="tide-bluf mb-1">@a.Bluf</p>
     }
+    @* How sure we are, beside the bottom line, and its "based on" line where the edition carries it (the editor's
+       preview says where it's left out). *@
+    @if (a.Confidence is not null || Article.Basis is not null || (LeftOut is not null && !string.IsNullOrWhiteSpace(a.ConfidenceBasis)))
+    {
+        <div class="tide-confidence small mb-1">
+            @if (a.Confidence is { } c) { <strong>@ConfidenceWords.Line(c)</strong> }
+            @if (Article.Basis is { } basis)
+            {
+                <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }
+            }
+            else if (LeftOut is not null && !string.IsNullOrWhiteSpace(a.ConfidenceBasis))
+            {
+                @LeftOut(a.Effective(a.ConfidenceBasisTlp))
+            }
+        </div>
+    }
     @if (Article.Bullets.Count > 0 || (LeftOut is not null && a.Bullets.Count > 0))
     {
         <ul>
@@ -40,7 +57,7 @@
             {
                 if (Article.Bullets.Contains(b))
                 {
-                    <li><Md Text="@b.Text" Inline="true" />@if (a.Effective(b.Tlp) > a.Tlp) { <text> </text><TlpBadge Level="a.Effective(b.Tlp)" /> }</li>
+                    <li><Md Text="@b.Text" Inline="true" />@if (Tlp.Above(b.Tlp, a.Tlp)) { <text> </text><TlpBadge Level="b.Tlp" /> }</li>
                 }
                 else
                 {
@@ -55,7 +72,7 @@
     }
     @if (Article.ShowWhy)
     {
-        <div class="small fw-semibold mt-2">Why it matters to us @if (a.Effective(a.WhyItMattersTlp) > a.Tlp) { <TlpBadge Level="a.Effective(a.WhyItMattersTlp)" /> }</div>
+        <div class="small fw-semibold mt-2">Why it matters to us @if (Tlp.Above(a.WhyItMattersTlp, a.Tlp)) { <TlpBadge Level="a.WhyItMattersTlp" /> }</div>
         <Md Text="@a.WhyItMatters" />
     }
     else if (LeftOut is not null && !string.IsNullOrWhiteSpace(a.WhyItMatters))

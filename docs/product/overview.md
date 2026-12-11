@@ -113,6 +113,7 @@ code-defined permissions (`RoleDefinitions.SystemRoles` in `src/Tide.Application
 | Administrator | `Admin` | Administers TIDE: sources, taxonomy, role mappings and settings. Holds every permission. | All of them, including any added later |
 | Viewer | `Viewer` | Reads everything the team does, every action included, and changes nothing. Joins meetings, raises a hand, adds notes and adds who was there. | `ReadPublished`, `ReadTeamEdition`, `ReadActions`, `MeetingNotes`, `JoinMeetings` |
 | Visitor | `Visitor` | A colleague from elsewhere: reads the published archive, and sees a live meeting only while they're in it. | `ReadPublished`, `JoinMeetings` |
+| Manager | `Manager` | Leads the analysts: reads what a Viewer reads, sees everyone's brief timeliness and commitments, and excuses a late day. | `ReadPublished`, `ReadTeamEdition`, `ReadActions`, `MeetingNotes`, `JoinMeetings`, `ManagePeople` |
 
 Two things are worth knowing before mapping groups:
 
@@ -158,7 +159,7 @@ These are choices, not gaps. Each has a decision record.
 | Files | Screenshots and action files on disk under `Files:RootPath`, outside the web root ([ADR 0003](../decisions/0003-files-on-disk.md)) |
 | Email | An SMTP relay through `System.Net.Mail` (`SmtpClientFactory`); images embedded as `cid:` parts |
 | Libraries | Markdig (Markdown, raw HTML off), AngleSharp (reading an article's page for drafting), SharpZipLib (the password-protected zip for risky files) |
-| AI (optional) | Azure OpenAI (`AzureOpenAiAssistant`), behind `IThreatIntelAssistant` |
+| AI (optional) | Azure OpenAI (`AzureOpenAiAssistant`) or an OpenAI-compatible server of our own (`LocalModelAssistant`), behind `IThreatIntelAssistant` |
 | Tests | xUnit, AwesomeAssertions, `Microsoft.AspNetCore.Mvc.Testing` for the whole app over HTTP |
 | Hosting | Windows Server and IIS, installed and upgraded by the PowerShell scripts in `deploy/` |
 

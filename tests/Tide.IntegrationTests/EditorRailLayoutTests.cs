@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// picker in the Tags card, We run is under the "Why it matters" text, Similar articles is folded under the threat
 /// story in the rail, and someone who can't edit reads the preview in the page, the tags as read-only cards.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class EditorRailLayoutTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(string title, string? earlierActors = null, Action<Domain.Entities.Article>? fill = null)
@@ -42,6 +43,7 @@ public partial class EditorRailLayoutTests(TideApp app) : IClassFixture<TideApp>
     {
         a.Classification = Classification.Threat;
         a.Priority = Priority.P2;
+        a.Confidence = Confidence.Moderate;   // not what these tests are about
         a.WhyItMatters = "Our remote-access gateways run the affected firmware.";
         a.WhyItMattersTlp = TlpLevel.Clear;
     });
@@ -174,6 +176,7 @@ public partial class EditorRailLayoutTests(TideApp app) : IClassFixture<TideApp>
         {
             a.Classification = Classification.Threat;
             a.Priority = Priority.P1;
+            a.Confidence = Confidence.Moderate;   // not what these tests are about
             a.Bluf = "Exploited in the wild.";
             a.Bullets.Add(new Domain.Entities.ArticleBullet { Text = "One" });
             a.Bullets.Add(new Domain.Entities.ArticleBullet { Text = "Two", SortOrder = 1 });
@@ -280,6 +283,7 @@ public partial class EditorRailLayoutTests(TideApp app) : IClassFixture<TideApp>
     {
         a.Classification = Classification.Threat;
         a.Priority = Priority.P2;
+        a.Confidence = Confidence.Moderate;   // not what these tests are about
         a.Bluf = "Exploited in the wild.";
         a.Bullets.Add(new Domain.Entities.ArticleBullet { Text = "One" });
         a.RecommendedActions = "- Patch";

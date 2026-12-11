@@ -1,20 +1,27 @@
+using System.Globalization;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
 using Tide.Application.Api;
 using Tide.Application.Articles;
+using Tide.Application.Org;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.Web.Api;
 
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-75's services: tokens, the read model and webhooks.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiServiceTests : IDisposable
 {
     private TestDb _db = new();
@@ -247,7 +254,9 @@ public class ApiServiceTests : IDisposable
     public async Task Webhooks_LeaveOutActionsAboveTheTeamCeiling_AndMarkEachWithItsArticlesTlp(string provider)
     {
         _db = _db.On(provider);
-        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised, WebhookService.ActionOverdue]);
+        // A hook set as wide as a hook may be: the team edition's ceiling.
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionRaised, WebhookService.ActionOverdue],
+            new WebhookSetup(TlpLevel.AmberStrict));
         var team = await _db.Teams().AddAsync("Network", null, null);
         var red = await _db.Articles().CreateAsync("Partner RED report", "Partner", null, TlpLevel.Red);
         var amber = await _db.Articles().CreateAsync("ISAC note", "ISAC", null, TlpLevel.Amber);
@@ -266,7 +275,8 @@ public class ApiServiceTests : IDisposable
             .Which.Data.GetProperty("marking").GetString().Should().Be("TLP:AMBER");
         posts.Single(p => p.Data.GetProperty("number").GetInt32() == plain).Data.GetProperty("marking").ValueKind.Should().Be(JsonValueKind.Null);
 
-        // With a RED team ceiling, an action raised from the RED article goes, marked RED.
+        // With a RED team ceiling, an action raised from the RED article goes, marked RED, but without its title: a hook
+        // never carries RED.
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
         await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Red);
         var redAction = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the RED indicators", TeamId = team, ArticleId = red });
@@ -275,12 +285,18 @@ public class ApiServiceTests : IDisposable
         var data = JsonElement.Parse(_db.Posts.Posted.Single().Body).GetProperty("data");
         data.GetProperty("number").GetInt32().Should().Be(redAction);
         data.GetProperty("marking").GetString().Should().Be("TLP:RED");
+        (data.GetProperty("redacted").GetBoolean(), data.TryGetProperty("title", out _)).Should().Be((true, false));
     }
 }
 
 /// <summary>EP-75 over HTTP: a bearer token signs in, held to its scopes; people sign in as before.</summary>
-public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
+[Trait(Areas.Trait, Areas.Api)]
+public partial class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
 {
+    // A route's parameter: {name} or {name:constraint}.
+    [GeneratedRegex(@"\{(\w+)(?::(\w+))?\}")]
+    private static partial Regex Placeholder();
+
     private async Task<string> Token(params string[] scopes)
     {
         await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
@@ -299,6 +315,48 @@ public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
         await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
         var team = (await scope.ServiceProvider.GetRequiredService<TeamService>().ListAsync())[0].Id;
         return await scope.ServiceProvider.GetRequiredService<ActionService>().CreateAsync(new ActionForm { Title = title, TeamId = team });
+    }
+
+    private IReadOnlyList<(string Method, string Path, string? Scope)> Routes() => ApiRoutes(app.Services);
+
+    // Every API route, as (method, a callable path, the scope it names or null): found from the app's endpoints, so a
+    // new one is covered as soon as it's mapped (roadmap 26.3, the kind of gap #528 was). Shared with VisitorAppTests.
+    internal static IReadOnlyList<(string Method, string Path, string? Scope)> ApiRoutes(IServiceProvider services)
+    {
+        var day = services.GetRequiredService<OrgClock>().CurrentBriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        string Fill(Match m) => m.Groups[2].Value switch { "int" => "1", "guid" => Guid.NewGuid().ToString(), _ => m.Groups[1].Value == "day" ? day : "x" };
+        return services.GetRequiredService<EndpointDataSource>().Endpoints.OfType<RouteEndpoint>()
+            .Where(e => e.RoutePattern.RawText?.StartsWith("/api/v1/", StringComparison.Ordinal) == true)
+            .SelectMany(e => (e.Metadata.GetMetadata<HttpMethodMetadata>()?.HttpMethods ?? ["GET"]).Select(m => (
+                Method: m,
+                Path: Placeholder().Replace(e.RoutePattern.RawText!, Fill),
+                Scope: e.Metadata.GetMetadata<ApiScopeAttribute>()?.Scope)))
+            .ToList();
+    }
+
+    [Fact]
+    public void EveryEndpoint_NamesTheScopeATokenNeeds()
+    {
+        var routes = Routes();
+        routes.Should().HaveCountGreaterThan(5, "the API's routes were found");
+        routes.Where(r => r.Scope is null && !r.Path.EndsWith("/openapi.json", StringComparison.Ordinal))
+            .Select(r => $"{r.Method} {r.Path}").Should().BeEmpty("a token is held to a scope on every endpoint but the description");
+    }
+
+    [Fact]
+    public async Task ATokenWithoutTheEndpointsScope_IsRefusedEverywhere()
+    {
+        // As a Visitor is refused on the pages: a token holding only some other scope gets nothing.
+        var stack = Client(await Token(ApiScopes.StackRead));
+        var metrics = Client(await Token(ApiScopes.MetricsRead));
+        var leaks = new List<string>();
+        foreach (var (method, path, scope) in Routes().Where(r => r.Scope is not null))
+        {
+            var client = scope == ApiScopes.StackRead ? metrics : stack;
+            var res = await client.SendAsync(new HttpRequestMessage(new HttpMethod(method), path) { Content = method == "GET" ? null : JsonContent.Create(new { }) });
+            if (res.StatusCode != HttpStatusCode.Forbidden) leaks.Add($"{method} {path}: {(int)res.StatusCode}");
+        }
+        leaks.Should().BeEmpty();
     }
 
     [Fact]
@@ -349,6 +407,7 @@ public class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
 
 /// <summary>The API access page when another administrator has already removed what it lists: it says so and carries
 /// on, keeping a token or secret still on show (neither can be shown again).</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
 {
     private static IReadOnlyList<Tide.Web.Services.ToastService.Toast> Toasts<T>(ComponentHarness.Rendered<T> r) =>
@@ -425,6 +484,7 @@ public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>EP-75's other endpoints and webhook upkeep, over HTTP and through the services.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<HttpClient> Client(params string[] scopes)
@@ -540,6 +600,7 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Webhook upkeep: switching off and on, removing, testing, and a secret that can't be read.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class WebhookUpkeepTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -587,6 +648,7 @@ public class WebhookUpkeepTests : IDisposable
 }
 
 /// <summary>Webhook delivery over time: a backlog drains, a brief still going isn't lost, and a run isn't audited.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class WebhookDeliveryTests : IDisposable
 {
     private TestDb _db = new();
