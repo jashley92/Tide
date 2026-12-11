@@ -25,13 +25,16 @@ public static class ApiScopes
     public const string DetectionsWrite = "detections:write";
     public const string AuditRead = "audit:read";
 
-    public sealed record Scope(string Name, string About, Permission[] Grants);
+    /// <param name="TeamGrants">What it grants a token held to teams (roadmap 22.6), when that's less than <paramref name="Grants"/>.</param>
+    public sealed record Scope(string Name, string About, Permission[] Grants, Permission[]? TeamGrants = null);
 
     public static readonly IReadOnlyList<Scope> All =
     [
         new(BriefsRead, "Read briefs as the team edition shows them, cut to the token's TLP", [Permission.ReadTeamEdition]),
         new(ActionsRead, "Read actions", [Permission.ReadTeamEdition]),
-        new(ActionsWrite, "Change an action's status and add a note (never delete or reassign)", [Permission.ReadTeamEdition, Permission.WorkActions, Permission.WriteArticles]),
+        new(ActionsWrite, "Change an action's status and add a note (never delete or reassign)", [Permission.ReadTeamEdition, Permission.WorkActions, Permission.WriteArticles],
+            // Held to teams, it works only theirs, as a member does: WorkActions alone (ActionService.CanWork).
+            [Permission.ReadTeamEdition, Permission.WorkActions]),
         new(MetricsRead, "Read the opening metrics", [Permission.ReadTeamEdition]),
         new(MetricsWrite, "Enter a day's metric value", [Permission.ReadTeamEdition, Permission.EnterMetrics]),
         new(StackRead, "Read Our stack", [Permission.ReadTeamEdition]),
@@ -47,8 +50,10 @@ public static class ApiScopes
         return All.Where(s => named.Contains(s.Name)).Select(s => s.Name).ToList();
     }
 
-    public static IReadOnlySet<Permission> Permissions(IEnumerable<string> scopes) =>
-        All.Where(s => scopes.Contains(s.Name)).SelectMany(s => s.Grants).ToHashSet();
+    /// <summary>The permissions these scopes grant; <paramref name="teamScoped"/> for a token held to teams, which works
+    /// their actions without <see cref="Permission.WriteArticles"/> (decided 2026-12-10, ADR 0016).</summary>
+    public static IReadOnlySet<Permission> Permissions(IEnumerable<string> scopes, bool teamScoped = false) =>
+        All.Where(s => scopes.Contains(s.Name)).SelectMany(s => teamScoped ? s.TeamGrants ?? s.Grants : s.Grants).ToHashSet();
 }
 
 /// <summary>A token as the API page lists it: never the token itself.</summary>

@@ -2990,10 +2990,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     /// <summary>Whether <paramref name="who"/> may work actions of <paramref name="teamId"/>: an analyst or administrator, or a
-    /// member of the team with WorkActions.</summary>
+    /// member of the team with WorkActions, or an API token held to the team with WorkActions (roadmap 22.6).</summary>
     internal static async Task<bool> CanWork(IAppDbContext db, ICurrentUser who, Guid teamId, CancellationToken ct) =>
         who.Has(Permission.WriteArticles)
-        || (who.Has(Permission.WorkActions) && await db.TeamMembers.AnyAsync(m => m.TeamId == teamId && m.UserId == who.UserId, ct));
+        || (who.Has(Permission.WorkActions)
+            && (who.TokenTeams.Contains(teamId) || await db.TeamMembers.AnyAsync(m => m.TeamId == teamId && m.UserId == who.UserId, ct)));
 
     internal static async Task RequireWork(IAppDbContext db, ICurrentUser who, ActionItem a, CancellationToken ct,
         string refusal = "Only analysts and members of the owning team can work this action.")

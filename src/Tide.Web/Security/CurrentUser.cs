@@ -101,4 +101,6 @@ public sealed class CurrentUser : ICurrentUser
 
     public bool Has(Permission permission) =>
         Principal.HasClaim(AppClaimTypes.Permission, permission.ToString());
+
+    public IReadOnlyCollection<Guid> TokenTeams => ApiTokenAuthenticationHandler.Teams(Principal);
 }

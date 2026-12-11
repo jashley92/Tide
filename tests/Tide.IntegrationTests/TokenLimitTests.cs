@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
@@ -102,5 +103,69 @@ public class TokenAddressHttpTests(TideApp app) : IClassFixture<TideApp>
 
         (await client.GetAsync("/api/v1/actions")).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the test host's caller isn't 192.0.2.7");
         app.SecurityEvents.Of(SecurityEventKind.AccessDenied).Should().Contain(e => e.Who == "Fenced queue" && e.What.Contains("isn't one it may call from"));
+    }
+}
+
+/// <summary>Roadmap 22.6, decided 2026-12-10: a token held to teams works their actions with <c>WorkActions</c> alone
+/// (no <c>WriteArticles</c>); a token held to no team still works any team's as an analyst would.</summary>
+public class TokenTeamHttpTests(TideApp app) : IClassFixture<TideApp>
+{
+    private async Task<(int Ours, int Theirs, Guid Team)> TwoActions()
+    {
+        await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        var teams = scope.ServiceProvider.GetRequiredService<TeamService>();
+        var mine = await teams.AddAsync("Scoped " + Guid.NewGuid().ToString("N")[..6], null, null);
+        var other = await teams.AddAsync("Other " + Guid.NewGuid().ToString("N")[..6], null, null);
+        var actions = scope.ServiceProvider.GetRequiredService<ActionService>();
+        return (await actions.CreateAsync(new ActionForm { Title = "Close the scoped ticket", TeamId = mine }),
+            await actions.CreateAsync(new ActionForm { Title = "Close another team's ticket", TeamId = other }), mine);
+    }
+
+    private async Task<HttpClient> Client(string name, params Guid[] teams)
+    {
+        string token;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            token = (await scope.ServiceProvider.GetRequiredService<ApiTokenService>().IssueAsync(name, [ApiScopes.ActionsWrite], TlpLevel.Green, 1,
+                teams: teams.Length == 0 ? null : teams)).Token;
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    [Fact]
+    public void A_team_scoped_actions_write_token_isnt_granted_WriteArticles()
+    {
+        ApiScopes.Permissions([ApiScopes.ActionsWrite], teamScoped: true).Should().BeEquivalentTo([Permission.ReadTeamEdition, Permission.WorkActions]);
+        ApiScopes.Permissions([ApiScopes.ActionsWrite]).Should().Contain(Permission.WriteArticles, "a token held to no team keeps today's rule");
+    }
+
+    [Fact]
+    public async Task A_team_scoped_token_works_its_own_teams_action_with_WorkActions_alone()
+    {
+        var (ours, _, mine) = await TwoActions();
+        var client = await Client("Scoped queue", mine);
+
+        var res = await client.PatchAsJsonAsync($"/api/v1/actions/{ours}", new { status = "InProgress", note = "Ticket picked up." });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_team_scoped_token_is_refused_another_teams_action_and_its_an_event()
+    {
+        var (_, theirs, mine) = await TwoActions();
+        var client = await Client("Scoped elsewhere", mine);
+
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{theirs}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        app.SecurityEvents.Of(SecurityEventKind.AccessDenied).Should().Contain(e => e.Who == "Scoped elsewhere" && e.What.Contains($"A-{theirs}"));
+    }
+
+    [Fact]
+    public async Task A_token_held_to_no_team_works_any_teams_action_as_before()
+    {
+        var (ours, theirs, _) = await TwoActions();
+        var client = await Client("Unscoped queue");
+
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{ours}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{theirs}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }

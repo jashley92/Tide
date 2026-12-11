@@ -356,6 +356,10 @@ ADR [0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md) records t
 - **Claims.** The caller's identity is `api:{token id}`, its name, one `tide:scope` claim per scope, the permission
   claims those scopes grant (`ApiScopes.Permissions`) and its ceiling (`tide:tlp`). It never has a role, and
   `RoleClaimsTransformer` and the session re-check leave it alone (`ApiTokenAuthenticationHandler.IsToken`).
+- **Teams.** A token held to teams carries a `tide:team` claim for each (`ICurrentUser.TokenTeams`), and its
+  `actions:write` grants `WorkActions` without `WriteArticles`. `ActionService.CanWork` lets it work those teams'
+  actions as a member would; another team's is refused (403 and a security event, `ApiService.UpdateActionAsync`
+  first). A token held to no team keeps `WriteArticles` and works any team's, as an analyst would (ADR 0016).
 - **Scope check.** Each endpoint's `.Scope(...)` filter refuses a token without that scope (403). A person signed in
   through Windows isn't held to scopes, only to their permissions.
 - **Ceiling.** `ApiTokenAuthenticationHandler.Ceiling` gives the token's TLP; the services cut at the lower of it and

@@ -99,7 +99,7 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
 | Addresses | Optional, *Only from*: IPs or CIDR ranges (`10.20.0.0/16 192.0.2.7`). A call from anywhere else is refused with 401 and is a security event (7301). Renewal keeps them. |
-| Teams | Optional, for `actions:write`: the teams whose actions it may change. `PATCH /actions/{number}` on another team's action is refused with 403 (and is a security event). None ticked: every team's. Renewal keeps them. |
+| Teams | Optional, for `actions:write`: the teams whose actions it may change. A token held to teams works their actions as a member of them would, with `WorkActions` and without `WriteArticles`. `PATCH /actions/{number}` on another team's action is refused with 403 (and is a security event). None ticked: every team's, as an analyst would (`WriteArticles` too). Renewal keeps them. |
 | Use counts | Each successful sign-in adds one to `Calls` and sets `LastUsedAtUtc`, without touching the audit columns. The page shows both. |
 
 A token never has a role. The AD-group claims transformer never runs for it. The handler gives the principal:
@@ -149,14 +149,15 @@ other on every call.
 
 Each scope opens its endpoints and grants the permissions their services check. `actions:write`, for example, works
 an action as an analyst would (it grants `WriteArticles` as well as `WorkActions`), but only through
-`PATCH /actions/{number}`, which changes nothing but the status, outcome and note. The catalog is
-`ApiScopes.All` in `src/Tide.Application/Api/ApiTokens.cs`.
+`PATCH /actions/{number}`, which changes nothing but the status, outcome and note. A token held to
+[teams](#tokens) is granted `WorkActions` without `WriteArticles` by `actions:write`, and works only those teams'
+actions, as their members do. The catalog is `ApiScopes.All` in `src/Tide.Application/Api/ApiTokens.cs`.
 
 | Scope | Endpoints | What the admin page says it allows | Permissions granted |
 |---|---|---|---|
 | `briefs:read` | `GET /briefs/{day}` | Read briefs as the team edition shows them, cut to the token's TLP | ReadTeamEdition |
 | `actions:read` | `GET /actions`, `GET /actions/{number}`, `GET /actions/{number}/files/{fileId}` | Read actions | ReadTeamEdition |
-| `actions:write` | `PATCH /actions/{number}` | Change an action's status and add a note (never delete or reassign) | ReadTeamEdition, WorkActions, WriteArticles |
+| `actions:write` | `PATCH /actions/{number}` | Change an action's status and add a note (never delete or reassign) | ReadTeamEdition, WorkActions, WriteArticles (held to teams: ReadTeamEdition, WorkActions) |
 | `metrics:read` | `GET /metrics` | Read the opening metrics | ReadTeamEdition |
 | `metrics:write` | `POST /metrics` | Enter a day's metric value | ReadTeamEdition, EnterMetrics |
 | `stack:read` | `GET /stack` | Read Our stack | ReadTeamEdition |
