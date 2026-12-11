@@ -59,7 +59,8 @@ public class ConfidenceLabelTests
     {
         OperationalSettings.Normalize(ConfidenceLabels.LabelsKey, " High = Likely ;Low=Unlikely;  Moderate=Even ")
             .Should().Be("Low=Unlikely; Moderate=Even; High=Likely");
-        ConfidenceLabels.LabelsText("Unlikely", "Even", "Likely").Should().Be("Low=Unlikely; Moderate=Even; High=Likely");
+        ConfidenceLabels.LabelsText(new Dictionary<Confidence, string> { [Confidence.High] = "Likely ", [Confidence.Low] = "Unlikely", [Confidence.Moderate] = "Even" })
+            .Should().Be("Low=Unlikely; Moderate=Even; High=Likely");
     }
 
     [Fact]

@@ -66,6 +66,20 @@ public sealed class ConfidenceLabels
     /// <summary>What a reader sees beside the bottom line: "Confidence: High".</summary>
     public string Line(Confidence level) => "Confidence: " + Label(level);
 
+    // The labels last read from the options, with the options they were read from: the monitor hands back the same
+    // instance until a setting changes, so they're parsed once per change, not once per page or article.
+    private static (ConfidenceOptions Options, ConfidenceLabels Labels)? _last;
+
+    /// <summary>The labels in force: <see cref="From"/> the monitor's current options, read again only when they change.</summary>
+    public static ConfidenceLabels Of(Microsoft.Extensions.Options.IOptionsMonitor<ConfidenceOptions> monitor)
+    {
+        var options = monitor.CurrentValue;
+        if (_last is { } last && ReferenceEquals(last.Options, options)) return last.Labels;
+        var labels = From(options);
+        _last = (options, labels);
+        return labels;
+    }
+
     /// <summary>
     /// The labels and descriptions <paramref name="o"/> holds, each that's set and passes its check; the rest are
     /// <see cref="Standard"/>'s (the server's configuration isn't checked, so a bad value there doesn't stop the app).
@@ -109,9 +123,8 @@ public sealed class ConfidenceLabels
     /// <summary>The labels as stored, in level order: "Low=Low; Moderate=Moderate; High=High".</summary>
     public string LabelsValue => Text(_labels);
 
-    /// <summary>Three labels as they're stored, low to high, for a page that edits them one box each.</summary>
-    public static string LabelsText(string? low, string? moderate, string? high) =>
-        $"{Confidence.Low}={low?.Trim()}; {Confidence.Moderate}={moderate?.Trim()}; {Confidence.High}={high?.Trim()}";
+    /// <summary>The labels as they're stored, low to high, for a page that edits them one box each.</summary>
+    public static string LabelsText(IReadOnlyDictionary<Confidence, string> labels) => Text(labels);
 
     /// <summary>
     /// <paramref name="text"/> as it's stored: each level once, Low, Moderate and High, each with a label of 1 to
@@ -132,7 +145,8 @@ public sealed class ConfidenceLabels
         };
     }
 
-    private static string Text(IReadOnlyDictionary<Confidence, string> labels) => string.Join("; ", Confidences.All.Select(c => $"{c}={labels[c]}"));
+    private static string Text(IReadOnlyDictionary<Confidence, string> labels) =>
+        string.Join("; ", Confidences.All.Select(c => $"{c}={labels.GetValueOrDefault(c)?.Trim()}"));
 
     private static Dictionary<Confidence, string> ParseLabels(string text)
     {

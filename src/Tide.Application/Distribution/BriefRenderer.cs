@@ -70,8 +70,8 @@ public sealed record RenderedBrief(string Subject, string EmailHtml, string Text
 /// </summary>
 public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<ConfidenceOptions>? confidence = null)
 {
-    // The confidence labels in force as each rendering starts (ConfidenceLabels): ICD 203's unless an administrator renamed them.
-    private ConfidenceLabels Labels => confidence is null ? ConfidenceLabels.Standard : ConfidenceLabels.From(confidence.CurrentValue);
+    // The confidence labels in force (ConfidenceLabels): ICD 203's unless an administrator renamed them.
+    private ConfidenceLabels Labels => confidence is null ? ConfidenceLabels.Standard : ConfidenceLabels.Of(confidence);
 
     /// <summary>The most indicators an article lists in an edition; the rest are in the export.</summary>
     public const int MaxIndicatorsShown = 15;
@@ -214,16 +214,15 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     /// <summary>The heading over a flash's reason (<see cref="BriefEdition.FlashReason"/>), in the email and the plain copy.</summary>
     public const string FlashReasonHeading = "Why it's a flash";
 
-    // The reason as written: encoded, its line breaks kept. Analyst text, never Markdown.
-    private static string ReasonHtml(string reason) => Esc(reason).Replace("\r\n", "\n", StringComparison.Ordinal).Replace("\n", "<br>", StringComparison.Ordinal);
+    // A block under a small uppercase heading: the team's opening note, a flash's reason.
+    private static string HeadedBlock(string heading, string bodyHtml) =>
+        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{heading}</div>" +
+        $"{bodyHtml}</td></tr>";
 
     private static string FlashReasonBlock(string reason) =>
-        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{FlashReasonHeading}</div>" +
-        $"<p style=\"margin:0;font-size:15px;line-height:1.5;color:{Palette.Text};\">{ReasonHtml(reason)}</p></td></tr>";
+        HeadedBlock(FlashReasonHeading, $"<p style=\"margin:0;font-size:15px;line-height:1.5;color:{Palette.Text};\">{Lines(reason)}</p>");
 
-    private string TeamNoteBlock(string note, LinkRoot links) =>
-        $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{TeamNoteHeading}</div>" +
-        $"{InlineStyles(markdown.ToHtml(note, links))}</td></tr>";
+    private string TeamNoteBlock(string note, LinkRoot links) => HeadedBlock(TeamNoteHeading, InlineStyles(markdown.ToHtml(note, links)));
 
     private static string MetricsBlock(MetricDay day)
     {
@@ -429,7 +428,7 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
         sb.Append(Invariant, $"<p><strong>{Esc(Tlp.Label(edition.Marking))}</strong> {Esc(Tlp.Meaning(edition.Marking))} {Esc(char.ToUpperInvariant(from[0]) + from[1..])}.</p>\n");
         // An h3, not an h2: an h2 starts an article's section when a correction reads the frozen copy back (SentSections).
         if (edition.TeamNote is { } note) sb.Append(Invariant, $"<h3>{TeamNoteHeading}</h3>\n").Append(Plain(markdown.ToHtml(note, ctx.Links)));
-        if (edition.FlashReason is { } reason) sb.Append(Invariant, $"<h3>{FlashReasonHeading}</h3>\n<p>{ReasonHtml(reason)}</p>\n");
+        if (edition.FlashReason is { } reason) sb.Append(Invariant, $"<h3>{FlashReasonHeading}</h3>\n<p>{Lines(reason)}</p>\n");
         if (edition.ShowIntro) sb.Append(Plain(markdown.ToHtml(brief.Intro, ctx.Links)));
         if (edition.Articles.Count == 0) sb.Append("<p>Nothing in this edition today.</p>\n");
         for (var i = 0; i < edition.Articles.Count; i++)

@@ -41,7 +41,7 @@ public static class DependencyInjection
         services.Configure<IntakeOptions>(config.GetSection("Intake"));
         services.Configure<ConfidenceOptions>(config.GetSection("Confidence"));
         // The confidence labels in force, read afresh by each page and service that shows one.
-        services.AddTransient(sp => ConfidenceLabels.From(sp.GetRequiredService<IOptionsMonitor<ConfidenceOptions>>().CurrentValue));
+        services.AddTransient(sp => ConfidenceLabels.Of(sp.GetRequiredService<IOptionsMonitor<ConfidenceOptions>>()));
         services.Configure<MetricImportOptions>(config.GetSection("Metrics:Import"));
         services.Configure<CveOptions>(config.GetSection("Cve"));
         services.Configure<UpdateOptions>(config.GetSection("Updates"));

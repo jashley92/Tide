@@ -295,7 +295,7 @@
 
     private void LoadConfidence()
     {
-        var words = ConfidenceLabels.From(ConfidenceOptionsMonitor.CurrentValue);
+        var words = ConfidenceLabels.Of(ConfidenceOptionsMonitor);
         foreach (var level in Confidences.All) (ConfidenceLabel[level], ConfidenceDescription[level]) = (words.Label(level), words.Description(level));
         _confidenceLoaded = ConfidenceValues();
     }
@@ -304,7 +304,7 @@
     {
         var values = new Dictionary<string, string?>
         {
-            [OperationalSettings.ConfidenceLabels] = ConfidenceLabels.LabelsText(ConfidenceLabel[Confidence.Low], ConfidenceLabel[Confidence.Moderate], ConfidenceLabel[Confidence.High]),
+            [OperationalSettings.ConfidenceLabels] = ConfidenceLabels.LabelsText(ConfidenceLabel),
         };
         foreach (var level in Confidences.All) values[ConfidenceLabels.DescriptionKey(level)] = ConfidenceDescription[level];
         return values;
