@@ -599,9 +599,11 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   (`AzureOpenAiAssistant`: one Responses request with a strict JSON schema, no tools, `store: false`), and an
   OpenAI-compatible server of our own (`LocalModelAssistant`: one Chat Completions request with a strict JSON schema
   and no tools, and no web search).
-- **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. `AssistService.Status` takes the highest of the
-  article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the ceiling nothing is sent and the
-  editor says why (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway.
+- **The TLP ceiling.** `Ai:MaxTlp` (GREEN by default) caps what goes. An article's draft is also held to the team
+  edition's ceiling (`Distribution:TeamMaxTlp`), as every AI use is: `AssistService.StatusOfAsync` takes the highest of
+  the article's TLP, its source's `DefaultTlp`, and every cited source's feed TLP; above the lower of the two nothing is
+  sent and the editor says which held it back (`AssistStatus.Blocked`), and `PrepareAsync` throws if asked anyway (the
+  pipeline's `Cap` repeats it).
 - **Markings in the text.** Pasted text has no feed, and a fetched page can be marked higher than its feed, so
   `PrepareAsync` also reads the TLP markings written in the title, every source's text and the feed summary
   (`TlpMarkings`: the marking forms only, such as `TLP:AMBER`, `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`,
@@ -615,8 +617,8 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   the draft, the copied prompt and a pasted answer; one within it raises the recorded `InputTlp`.
 - **RED is never sent.** `AiOptions.MaxTlp` is never above AMBER+STRICT, whatever `Ai:MaxTlp` says, so every AI use
   (article drafts, report assessments, the title slide line) refuses RED; Diagnostics flags a RED setting.
-- **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling allows AMBER, and the draft then
-  counts as AMBER.
+- **Our notes are AMBER.** Our stack's notes go with a draft only when the ceiling (the lower of `Ai:MaxTlp` and the
+  team edition's) allows AMBER, and the draft then counts as AMBER.
 - **One route.** Every AI use goes through `SuggestionPipeline`, which repeats the guard on each route (the provider,
   the copied prompt, a pasted answer) whatever the feature checked first: RED refused, nothing above `Ai:MaxTlp` or the
   feature's own cap, and the markings in the feature's material (for a report assessment or the title slide line, each

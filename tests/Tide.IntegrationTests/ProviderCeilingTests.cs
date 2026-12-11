@@ -34,7 +34,7 @@ public sealed class ProviderCeilingTests : IDisposable
 
     // Article drafting over both providers, Azure preferred.
     private AssistService Assist(TlpLevel max = TlpLevel.Amber) =>
-        new(_db, _db.User, Pipeline(max), _db.Http, Options(max), _db.Stack(), _db.Scorecard(), new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+        new(_db, _db.User, Pipeline(max), _db.Http, Options(max), _db.Stack(), _db.Scorecard(), new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()), _db.Settings());
 
     [Fact]
     public async Task LocalAtAmber_AzureAtGreen_AnAmberDraftGoesToLocal_AndSaysWhere()

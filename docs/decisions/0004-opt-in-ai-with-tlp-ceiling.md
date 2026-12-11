@@ -1,7 +1,8 @@
 # 0004. AI help is opt-in, capped by TLP, and always accepted by a person
 
 - **Status:** Accepted. Built in November 2026 (EP-70 Option A): drafting help in the article editor. Amended December
-  2026 (epic 16.4): one suggestion pipeline; and (epic 17): a local provider, below.
+  2026 (epic 16.4): one suggestion pipeline; (epic 17): a local provider; and (2026-12-10): article drafts held to
+  the team edition's ceiling, below.
 - **Recorded:** 2026-10-25
 
 ## Context
@@ -157,10 +158,25 @@ llama.cpp's server, LM Studio), so drafting can use a model that never leaves ou
   change of setting doesn't change what an old draft says. Our notes on what we run (AMBER) go with an article's draft
   only when the provider that would answer the article also takes AMBER: notes never move a draft to another provider.
 - **The team edition's ceiling.** It caps the material of report and title line drafts (the pipeline's `Cap`), for
-  every provider. An article's own draft isn't held to it: the analyst is writing that article, whatever its TLP, and
-  `Ai:MaxTlp` with each provider's own ceiling decides.
+  every provider. *(Amended 2026-12-10, below: an article's own draft is held to it too.)*
 - **Not decided here.** Whether a model of our own should ever be sent more than `Ai:MaxTlp` allows the cloud. There's
   no setting for it: a provider's ceiling never raises the global one.
+
+## Amended (2026-12-10): article drafts are held to the team edition's ceiling
+
+Decided by the owner on the epic 17 follow-up. The team edition's ceiling is the organization's statement of the
+highest TLP its own team reads in TIDE's output; an article drafted above it was the one AI use not held to it.
+
+- **One ceiling for every AI use.** An article's draft goes only at or under the lower of `Ai:MaxTlp`, the answering
+  provider's own ceiling and the team edition's ceiling (`Distribution:TeamMaxTlp`), as report and title line drafts
+  already did. `AssistService` reads the team edition's ceiling with the AI limit, and the draft's spec carries it as the
+  pipeline's `Cap`, so the provider, *Copy a prompt* and a pasted answer refuse alike.
+- **Said in place.** Above it, the Draft panel says so in the style it already used for the AI limit: "This article is
+  TLP:AMBER, above the team edition's ceiling (TLP:GREEN), so nothing is sent." The AI limit is named first when it's
+  the one that holds the article back.
+- **Our notes follow it.** Our stack's notes (AMBER) go only when that lower ceiling takes AMBER.
+- **The cost.** An install with a GREEN team edition can no longer draft AMBER articles; raising the team edition's
+  ceiling, an administrator's decision with its own warnings, is the way back.
 
 ## Consequences
 

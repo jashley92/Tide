@@ -674,7 +674,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     {
         options ??= new Tide.Application.Assist.AiOptions();
         return new(this, User, Pipeline(options, provider), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
-            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()), Settings());
     }
 
     public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null)

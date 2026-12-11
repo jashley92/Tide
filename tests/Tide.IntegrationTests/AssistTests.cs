@@ -345,6 +345,38 @@ public class AssistServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AnArticleAboveTheTeamEditionsCeiling_IsntSent_ThoughTheAiLimitWouldTakeIt()
+    {
+        // Ai:MaxTlp AMBER, the team edition GREEN: an AMBER article's draft is refused, by the provider and a copied prompt.
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        var (article, _) = await Promoted(TlpLevel.Amber);
+        var assist = _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber });
+
+        var status = await assist.StatusAsync(article, TlpLevel.Amber);
+        status.MaxTlp.Should().Be(TlpLevel.Green, "the lower of the AI limit and the team edition's ceiling");
+        status.Blocked.Should().Be("This article is TLP:AMBER, above the team edition's ceiling (TLP:GREEN), so nothing is sent.");
+        await FluentActions.Invoking(async () => await assist.DraftAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        await FluentActions.Invoking(async () => await assist.PromptAsync(article, await Form(article), "x", null)).Should().ThrowAsync<InvalidOperationException>().WithMessage(status.Blocked);
+        _db.Ai.Asked.Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task AnArticleWithinTheTeamEditionsCeiling_IsSent_AndOurNotesAreHeldToItToo()
+    {
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        var (article, _) = await Promoted(TlpLevel.Green);
+        var product = await _db.Stack().SaveAsync(new StackForm { Name = "Ivanti Connect Secure", Versions = "22.7R2.4", Notes = "Two gateways." });
+        await _db.Stack().TagArticleAsync(article, product);
+        var assist = _db.Assist(new AiOptions { MaxTlp = TlpLevel.Amber });
+
+        var status = await assist.StatusAsync(article, TlpLevel.Green);
+        status.CanDraft.Should().BeTrue();
+        status.SendsOurNotes(TlpLevel.Green).Should().BeFalse("our notes are AMBER, above the team edition's GREEN");
+        await assist.DraftAsync(article, await Form(article), "Attackers chained two flaws.", null);
+        _db.Ai.Asked.Should().ContainSingle().Which.Input.Should().NotContain("Two gateways");
+    }
+
+    [Fact]
     public async Task AMarkingInTheFeedSummary_OrTheTitle_CountsToo()
     {
         var (article, _) = await Promoted();
@@ -634,6 +666,38 @@ public class DraftAssistCardTests(TideApp app) : IClassFixture<TideApp>
         await pane.Renderer.Dispatcher.InvokeAsync(() => pane.Component.PickTlp(TlpLevel.Clear));
         pane.Component.TextTlp.Should().Be(TlpLevel.Green, "the article is GREEN, so the text can't go lower");
         pane.Component.Sources().Single().Tlp.Should().Be(TlpLevel.Green);
+    }
+}
+
+/// <summary>The app with the AI limit at AMBER, so the team edition's ceiling is what holds an article's draft back.</summary>
+public sealed class AmberAiLimitApp : TideApp
+{
+    protected override void ConfigureWebHost(Microsoft.AspNetCore.Hosting.IWebHostBuilder builder)
+    {
+        base.ConfigureWebHost(builder);
+        builder.UseSetting("Ai:MaxTlp", "Amber");
+    }
+}
+
+/// <summary>The Draft panel says why an article above the team edition's ceiling can't be drafted (epic 17 follow-up).</summary>
+public class DraftAssistTeamCeilingTests(AmberAiLimitApp app) : IClassFixture<AmberAiLimitApp>
+{
+    [Fact]
+    public async Task ThePanelSays_TheArticleIsAboveTheTeamEditionsCeiling()
+    {
+        Guid id;
+        ArticleForm form;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            await scope.ServiceProvider.GetRequiredService<Tide.Application.Settings.DistributionSettings>().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            id = await articles.CreateAsync("Team ceiling draft test", "Vendor", "https://vendor.example.com/team-ceiling", TlpLevel.Amber);
+            form = ArticleForm.From((await articles.GetAsync(id))!);
+        }
+
+        await using var pane = await ComponentHarness.RenderAsync<DraftAssist>(app, $"/articles/{id}", new() { ["ArticleId"] = id, ["Form"] = form });
+
+        (await pane.Html()).Should().Contain("Drafting is unavailable: This article is TLP:AMBER, above the team edition&#x27;s ceiling (TLP:GREEN), so nothing is sent.");
     }
 }
 

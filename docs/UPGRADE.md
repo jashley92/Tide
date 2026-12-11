@@ -259,6 +259,12 @@ Notes for the next release, kept here until it's tagged.
   install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI now sends Azure AMBER at most: AMBER+STRICT drafts are refused
   there with a note to copy a prompt, and **Diagnostics** says so. A local model takes AMBER+STRICT only with
   `Ai:Providers:Local:OnOurNetwork` on and its host loopback or in `InternalHosts`.
+- **Article drafts are held to the team edition's ceiling too.** An article is drafted only at or under the lower of
+  `Ai:MaxTlp`, the provider's own ceiling and the team edition's ceiling (`Distribution:TeamMaxTlp`, Administration ›
+  Access), as report assessments and the title slide line already were. **An install with a GREEN team edition can no
+  longer draft AMBER articles**, whatever `Ai:MaxTlp` says: the Draft panel says the article is above the team
+  edition's ceiling, and *Copy a prompt* is refused too. Our stack's notes (AMBER) go with a draft only when that
+  ceiling is AMBER or above. Nothing to do unless you want AMBER drafts back: raise the team edition's ceiling.
 
 ### v1.18.2
 
