@@ -449,7 +449,8 @@ a blank form:
   - each indicator is marked as in the text or not;
   - Markdown links are removed.
 - **Your decision.** Each suggestion goes into the form only when you accept it.
-- **The limit.** Nothing above the TLP limit (`Ai:MaxTlp`, GREEN by default) is ever sent, and nothing RED at all. A TLP
+- **The limit.** Nothing above the TLP limit (`Ai:MaxTlp`, GREEN by default) or the team edition's ceiling is ever
+  sent, and nothing RED at all; the panel says which one holds the article back. A TLP
   marking written in the text counts: pasted text marked TLP:AMBER isn't sent under a GREEN limit, and the message quotes
   the marking and its line.
 - **The text's TLP.** Once there's text in the box, a TLP picker says what it is. It starts at the article's TLP, or at

@@ -25,6 +25,9 @@ public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Rou
 
     public bool CanDraft => ProviderReady && Blocked is null;
 
+    /// <summary>Whether <see cref="MaxTlp"/> is the team edition's ceiling, below <c>Ai:MaxTlp</c>, so a refusal names it.</summary>
+    public bool TeamCeiling { get; init; }
+
     /// <summary>The provider that would answer material at <paramref name="tlp"/>; null when none may be sent it.</summary>
     public AiRoute? RouteFor(TlpLevel tlp) => SuggestionPipeline.RouteFor(Routes, tlp);
 
@@ -33,12 +36,12 @@ public sealed record AssistStatus(bool ProviderReady, IReadOnlyList<AiRoute> Rou
 
     /// <summary>
     /// Why our notes (<see cref="NotesTlp"/>) stay out of a draft whose material is at <paramref name="tlp"/>: they're above
-    /// <c>Ai:MaxTlp</c>, or above the ceiling of the provider that would answer that material. Notes never move a draft to
+    /// <c>Ai:MaxTlp</c> or the team edition's ceiling, or above the ceiling of the provider that would answer that material. Notes never move a draft to
     /// another provider: a GREEN article goes to the preferred provider without them, not to another one with them. Null
     /// when they go.
     /// </summary>
     public string? NotesStay(TlpLevel tlp) =>
-        Tlp.Above(NotesTlp, MaxTlp) ? $"above the {TlpMarkings.Bare(MaxTlp)} limit"
+        Tlp.Above(NotesTlp, MaxTlp) ? TeamCeiling ? $"above the team edition's ceiling ({TlpMarkings.Bare(MaxTlp)})" : $"above the {TlpMarkings.Bare(MaxTlp)} limit"
         : RouteFor(tlp) is { } route && Tlp.Above(NotesTlp, route.Ceiling) ? $"above what {route.Name} is sent ({TlpMarkings.Bare(route.Ceiling)})"
         : null;
 }
@@ -68,7 +71,8 @@ public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string B
 /// version and a hash of what was sent; the source text itself isn't kept.
 /// </summary>
 public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, SuggestionPipeline pipeline, IOutboundHttp http,
-    IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake)
+    IOptionsMonitor<AiOptions> options, StackService stack, Scorecard.ScorecardService scorecard, IOptionsMonitor<IntakeOptions> intake,
+    Settings.DistributionSettings editions)
 {
     private const TlpLevel NotesTlp = AssistStatus.NotesTlp;
 
@@ -76,7 +80,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     {
         RequireWrite();
         var source = await SourceOfAsync(articleId, ct);
-        return Status(articleTlp, source);
+        return await StatusOfAsync(articleTlp, source, ct);
     }
 
     /// <summary>
@@ -99,7 +103,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (extracted is { Usable: true }) return new(extracted.Text, "fetched by TIDE: " + extracted.How);
         var problem = extracted?.Problem ?? got.Error ?? "The page couldn't be read.";
 
-        if (source?.ArticleFetch == ArticleFetch.Open && await pipeline.FindArticleAsync(address, title, Status(articleTlp, source).InputTlp, ct) is { } found)
+        if (source?.ArticleFetch == ArticleFetch.Open && await pipeline.FindArticleAsync(address, title, ArticleTlp(articleTlp, source), ct) is { } found)
         {
             if (found.Text is { Length: >= ArticleText.MinChars } text)
                 return new(text.Length > ArticleText.MaxChars ? text[..ArticleText.MaxChars] : text, "found by the AI provider's web search");
@@ -222,15 +226,19 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         await db.SaveChangesAsync(ct);
     }
 
-    private AssistStatus Status(TlpLevel articleTlp, Source? source)
+    // Held to the lower of the AI limit and the team edition's ceiling, as report and title line drafts are (ADR 0004,
+    // amended 2026-12-10); each provider's own ceiling lowers it again in the pipeline.
+    private async Task<AssistStatus> StatusOfAsync(TlpLevel articleTlp, Source? source, CancellationToken ct)
     {
         var o = options.CurrentValue;
+        var team = (await editions.ReadAsync(ct)).Team;
         var input = ArticleTlp(articleTlp, source);
         var blocked = Tlp.Above(input, AiOptions.Highest) ? $"This article is {Tlp.Label(input)}, and {AiOptions.NeverSent(input)}"
             : Tlp.Above(input, o.MaxTlp) ? $"This article is {Tlp.Label(input)} and the AI limit is {Tlp.Label(o.MaxTlp)}, so nothing is sent."
+            : Tlp.Above(input, team) ? $"This article is {Tlp.Label(input)}, above the team edition's ceiling ({Tlp.Label(team)}), so nothing is sent."
             : null;
-        return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp, source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
-            blocked);
+        return new(pipeline.ProviderReady, pipeline.Routes, input, o.MaxTlp.Lower(team), source?.ArticleFetch ?? ArticleFetch.TideOnly, source?.Name,
+            blocked) { TeamCeiling = Tlp.Above(o.MaxTlp, team) };
     }
 
     // The article's TLP, raised to its own feed's default.
@@ -260,7 +268,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
         var feedTlps = urls.Count == 0 ? [] : await db.FeedItems.AsNoTracking().Where(i => urls.Contains(i.Url)).Select(i => i.Source!.DefaultTlp).ToListAsync(ct);
         var summary = await ArticleService.ExcerptItems(db, articleId, form.SourceUrl).Select(i => new { i.Excerpt, i.Source!.DefaultTlp }).FirstOrDefaultAsync(ct);
         if (summary is not null) feedTlps.Add(summary.DefaultTlp);
-        var status = Status(feedTlps.Append(form.Tlp).Max(), source);
+        var status = await StatusOfAsync(feedTlps.Append(form.Tlp).Max(), source, ct);
         if (status.Blocked is { } why) throw new InvalidOperationException(why);
         if (sources.Count > MaxSources) throw new ArgumentException($"Draft from at most {MaxSources} sources.");
         // A marking written in the material counts too: pasted text has no feed, and a fetched page can be marked higher
@@ -311,6 +319,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
             Checks(context), status.InputTlp, BasedOn(texts, excerpt, cves, products, status))
         {
             ArticleId = articleId,
+            Cap = status.MaxTlp,
             Material = material,
         };
         return (spec, input);

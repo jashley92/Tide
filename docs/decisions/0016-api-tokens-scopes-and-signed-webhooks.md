@@ -71,6 +71,10 @@ action's title. So, as an API token does:
   which is never polled.
 - Not done: a read of articles outside a brief. It can be added within v1.
 - Amended (roadmap 22, additive under "v1 is additive"): a token may be held to source addresses and to the teams
-  whose actions it changes (22.6); an `audit:read` scope reads the audit log without its values (22.4). An
-  `actions:write` token still grants `WriteArticles`, which the action service needs to work an action outside a team
-  a person belongs to; separating the two waits on a product decision (see the roadmap 22 pull request).
+  whose actions it changes (22.6); an `audit:read` scope reads the audit log without its values (22.4).
+- Decided 2026-12-10 (the owner, on the roadmap 22.6 follow-up): **a token held to teams works their actions with
+  `WorkActions` alone.** Its `actions:write` no longer grants `WriteArticles`, and `ActionService.CanWork` treats it
+  as a member of each of its teams. A token held to no team keeps today's rule: `actions:write` grants `WriteArticles`
+  and works any team's action, as an analyst would, so no integration already issued changes. Another team's action is
+  still refused (403, a security event) before the service is asked, so a team-scoped token that holds
+  `WriteArticles` from another scope (`triage:propose`, `detections:write`) is held to its teams just the same.

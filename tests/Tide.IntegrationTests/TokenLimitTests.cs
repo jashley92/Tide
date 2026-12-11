@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
@@ -85,6 +86,25 @@ public class TokenLimitTests : IDisposable
         await FluentActions.Invoking(() => _db.ApiTokens().IssueAsync("x", [ApiScopes.ActionsWrite], TlpLevel.Green, 1, teams: [Guid.NewGuid()]))
             .Should().ThrowAsync<ArgumentException>();
     }
+
+    [Fact]
+    public async Task A_token_held_to_a_team_is_shown_as_working_its_actions_but_not_taking_them()
+    {
+        // The action page and the list read CanWork's rule once; a token's teams count there too, as membership doesn't.
+        var network = await _db.Teams().AddAsync("Network", null, null);
+        var identity = await _db.Teams().AddAsync("Identity", null, null);
+        var ours = await _db.Actions().CreateAsync(new ActionForm { Title = "Block the range", TeamId = network });
+        var theirs = await _db.Actions().CreateAsync(new ActionForm { Title = "Reset the service account", TeamId = identity });
+        _db.User.Roles = new HashSet<AppRole> { AppRole.ActionOwner };
+        _db.User.TokenTeams = [network];
+
+        (await _db.Actions().GetAsync(ours))!.Should().Match<ActionDetail>(d => d.CanWork && !d.OnTeam);
+        (await _db.Actions().GetAsync(theirs))!.CanWork.Should().BeFalse();
+        var workers = await _db.Actions().WorkersAsync();
+        workers.CanWork(network).Should().BeTrue();
+        workers.CanWork(identity).Should().BeFalse();
+        workers.Teams.Should().BeEmpty("a token takes nothing on");
+    }
 }
 
 /// <summary>Roadmap 22.6 through the app: a call from an address the token isn't allowed is refused and is an event.</summary>
@@ -102,5 +122,82 @@ public class TokenAddressHttpTests(TideApp app) : IClassFixture<TideApp>
 
         (await client.GetAsync("/api/v1/actions")).StatusCode.Should().Be(HttpStatusCode.Unauthorized, "the test host's caller isn't 192.0.2.7");
         app.SecurityEvents.Of(SecurityEventKind.AccessDenied).Should().Contain(e => e.Who == "Fenced queue" && e.What.Contains("isn't one it may call from"));
+    }
+}
+
+/// <summary>Roadmap 22.6, decided 2026-12-10: a token held to teams works their actions with <c>WorkActions</c> alone
+/// (no <c>WriteArticles</c>); a token held to no team still works any team's as an analyst would.</summary>
+public class TokenTeamHttpTests(TideApp app) : IClassFixture<TideApp>
+{
+    private async Task<(int Ours, int Theirs, Guid Team)> TwoActions()
+    {
+        await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        var teams = scope.ServiceProvider.GetRequiredService<TeamService>();
+        var mine = await teams.AddAsync("Scoped " + Guid.NewGuid().ToString("N")[..6], null, null);
+        var other = await teams.AddAsync("Other " + Guid.NewGuid().ToString("N")[..6], null, null);
+        var actions = scope.ServiceProvider.GetRequiredService<ActionService>();
+        return (await actions.CreateAsync(new ActionForm { Title = "Close the scoped ticket", TeamId = mine }),
+            await actions.CreateAsync(new ActionForm { Title = "Close another team's ticket", TeamId = other }), mine);
+    }
+
+    private Task<HttpClient> Client(string name, params Guid[] teams) => Client(name, [ApiScopes.ActionsWrite], teams);
+
+    private async Task<HttpClient> Client(string name, string[] scopes, params Guid[] teams)
+    {
+        string token;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            token = (await scope.ServiceProvider.GetRequiredService<ApiTokenService>().IssueAsync(name, scopes, TlpLevel.Green, 1,
+                teams: teams.Length == 0 ? null : teams)).Token;
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        return client;
+    }
+
+    [Fact]
+    public void A_team_scoped_actions_write_token_isnt_granted_WriteArticles()
+    {
+        ApiScopes.Permissions([ApiScopes.ActionsWrite], teamScoped: true).Should().BeEquivalentTo([Permission.ReadTeamEdition, Permission.WorkActions]);
+        ApiScopes.Permissions([ApiScopes.ActionsWrite]).Should().Contain(Permission.WriteArticles, "a token held to no team keeps today's rule");
+    }
+
+    [Fact]
+    public async Task A_team_scoped_token_works_its_own_teams_action_with_WorkActions_alone()
+    {
+        var (ours, _, mine) = await TwoActions();
+        var client = await Client("Scoped queue", mine);
+
+        var res = await client.PatchAsJsonAsync($"/api/v1/actions/{ours}", new { status = "InProgress", note = "Ticket picked up." });
+        res.StatusCode.Should().Be(HttpStatusCode.OK, await res.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task A_team_scoped_token_is_refused_another_teams_action_and_its_an_event()
+    {
+        var (_, theirs, mine) = await TwoActions();
+        var client = await Client("Scoped elsewhere", mine);
+
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{theirs}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        app.SecurityEvents.Of(SecurityEventKind.AccessDenied).Should().Contain(e => e.Who == "Scoped elsewhere" && e.What.Contains($"A-{theirs}"));
+    }
+
+    [Fact]
+    public async Task A_team_scoped_token_whose_other_scope_grants_WriteArticles_is_still_refused_another_teams_action()
+    {
+        // triage:propose brings WriteArticles, which CanWork lets work any team: the token's own teams still hold it.
+        var (_, theirs, mine) = await TwoActions();
+        var client = await Client("Scoped proposer", [ApiScopes.ActionsWrite, ApiScopes.TriagePropose], mine);
+
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{theirs}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.Forbidden);
+        app.SecurityEvents.Of(SecurityEventKind.AccessDenied).Should().Contain(e => e.Who == "Scoped proposer" && e.What.Contains($"A-{theirs}"));
+    }
+
+    [Fact]
+    public async Task A_token_held_to_no_team_works_any_teams_action_as_before()
+    {
+        var (ours, theirs, _) = await TwoActions();
+        var client = await Client("Unscoped queue");
+
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{ours}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.OK);
+        (await client.PatchAsJsonAsync($"/api/v1/actions/{theirs}", new { status = "InProgress" })).StatusCode.Should().Be(HttpStatusCode.OK);
     }
 }

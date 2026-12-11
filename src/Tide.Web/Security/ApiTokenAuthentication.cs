@@ -50,7 +50,7 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
         identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, "api:" + caller.TokenId.ToString("N")));
         identity.AddClaim(new Claim(ClaimTypes.Name, caller.Name));
         foreach (var scope in caller.Scopes) identity.AddClaim(new Claim(ScopeClaim, scope));
-        foreach (var permission in ApiScopes.Permissions(caller.Scopes)) identity.AddClaim(new Claim(AppClaimTypes.Permission, permission.ToString()));
+        foreach (var permission in ApiScopes.Permissions(caller.Scopes, teamScoped: caller.Teams.Count > 0)) identity.AddClaim(new Claim(AppClaimTypes.Permission, permission.ToString()));
         identity.AddClaim(new Claim(TlpClaim, ((int)caller.MaxTlp).ToString(CultureInfo.InvariantCulture)));
         return AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName));
     }

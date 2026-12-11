@@ -431,6 +431,9 @@ about 15 seconds of the minute's end (or as TIDE stops).
     or its feed's if higher) is above `Ai:MaxTlp`. By design (ADR
     [0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). Draft by hand, or raise `Ai:MaxTlp` only with your
     data owner's approval.
+  - "This article is TLP:AMBER, above the team edition's ceiling (TLP:GREEN), so nothing is sent." An article's draft
+    is held to the team edition's ceiling (`Distribution:TeamMaxTlp`) as well as `Ai:MaxTlp`, as every AI use is.
+    Draft by hand, or have an administrator raise the team edition's ceiling under Administration › Access.
   - "This article is TLP:RED, and TLP:RED is never sent to a model." No setting changes this; draft by hand.
   - "This text is marked TLP:AMBER ('…TLP:AMBER…', line 3), above the GREEN ceiling, so nothing is sent." The pasted
     or fetched text (or the title, or the feed summary) carries a TLP marking above `Ai:MaxTlp`: the quote and line show

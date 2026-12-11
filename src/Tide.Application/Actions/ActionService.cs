@@ -382,12 +382,15 @@ public sealed record ActionListPage(IReadOnlyList<ActionRow> Rows, int Total, in
 
 /// <summary>Which teams' actions the reader works: all of them (an analyst), or the teams they're on with WorkActions
 /// (ActionService.CanWork's rule, read once for a whole list or board). <see cref="Teams"/> are the teams they're on,
-/// whose actions alone they take.</summary>
+/// whose actions alone they take; an API token's <see cref="TokenTeams"/> are worked too, but not taken.</summary>
 public sealed record ActionWorkers(bool All, IReadOnlySet<Guid> Teams)
 {
     public static readonly ActionWorkers None = new(false, new HashSet<Guid>());
 
-    public bool CanWork(Guid teamId) => All || Teams.Contains(teamId);
+    /// <summary>The teams an API token with WorkActions is held to (<see cref="ICurrentUser.TokenTeams"/>).</summary>
+    public IReadOnlyCollection<Guid> TokenTeams { get; init; } = [];
+
+    public bool CanWork(Guid teamId) => All || Teams.Contains(teamId) || TokenTeams.Contains(teamId);
 
     /// <summary>Whether the reader may take this row on (<see cref="ActionRow.TakeableBy"/>).</summary>
     public bool CanTake(ActionRow row) => row.TakeableBy(CanWork(row.TeamId), Teams.Contains(row.TeamId));
@@ -648,12 +651,16 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     // Which teams' actions the reader works (CanWork's rule, for every row at once): all for an analyst, none without
-    // WorkActions, otherwise the teams they're on; and the teams they're on, whose actions alone they take.
+    // WorkActions, otherwise the teams they're on and those a token is held to; and the teams they're on, whose actions
+    // alone they take.
     private async Task<ActionWorkers> WorkersAsync(IAppDbContext db, CancellationToken ct)
     {
         var all = user.Has(Permission.WriteArticles);
         if (!all && !user.Has(Permission.WorkActions)) return ActionWorkers.None;
-        return new ActionWorkers(all, (await db.TeamMembers.AsNoTracking().Where(m => m.UserId == user.UserId).Select(m => m.TeamId).ToListAsync(ct)).ToHashSet());
+        return new ActionWorkers(all, (await db.TeamMembers.AsNoTracking().Where(m => m.UserId == user.UserId).Select(m => m.TeamId).ToListAsync(ct)).ToHashSet())
+        {
+            TokenTeams = user.TokenTeams,
+        };
     }
 
     // An article's title (and what's read from it, the recommended line copied from it among them) is shown only to
@@ -1369,9 +1376,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         a.Indicators = a.Indicators.OrderBy(i => i.AddedAtUtc).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase).ToList();
         var parent = a.ParentId is { } pid ? await Rows(db, db.Actions.AsNoTracking().Where(x => x.Id == pid)).FirstOrDefaultAsync(ct) : null;
         var children = (await Rows(db, db.Actions.AsNoTracking().Where(x => x.ParentId == a.Id)).ToListAsync(ct)).OrderBy(c => c.Number).ToList();
-        // On its team: a member takes it on, and one with WorkActions works it (CanWork's rule, read once).
+        // On its team: a member takes it on, and one with WorkActions works it, as does a token held to its team
+        // (CanWork's rule, read once).
         var onTeam = await db.TeamMembers.AnyAsync(m => m.TeamId == a.TeamId && m.UserId == user.UserId, ct);
-        var canWork = user.Has(Permission.WriteArticles) || (user.Has(Permission.WorkActions) && onTeam);
+        var canWork = user.Has(Permission.WriteArticles)
+            || (user.Has(Permission.WorkActions) && (onTeam || user.TokenTeams.Contains(a.TeamId)));
         var handedFrom = a.HandedFromTeamId is { } from ? await TeamName(db, from, ct) : null;
         var lineage = children.Count > 0 ? ParentLineage(a, handedFrom, children)
             : parent is not null ? await PartLineageAsync(db, a, parent, ct) : null;
@@ -2990,10 +2999,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     /// <summary>Whether <paramref name="who"/> may work actions of <paramref name="teamId"/>: an analyst or administrator, or a
-    /// member of the team with WorkActions.</summary>
+    /// member of the team with WorkActions, or an API token held to the team with WorkActions (roadmap 22.6).</summary>
     internal static async Task<bool> CanWork(IAppDbContext db, ICurrentUser who, Guid teamId, CancellationToken ct) =>
         who.Has(Permission.WriteArticles)
-        || (who.Has(Permission.WorkActions) && await db.TeamMembers.AnyAsync(m => m.TeamId == teamId && m.UserId == who.UserId, ct));
+        || (who.Has(Permission.WorkActions)
+            && (who.TokenTeams.Contains(teamId) || await db.TeamMembers.AnyAsync(m => m.TeamId == teamId && m.UserId == who.UserId, ct)));
 
     internal static async Task RequireWork(IAppDbContext db, ICurrentUser who, ActionItem a, CancellationToken ct,
         string refusal = "Only analysts and members of the owning team can work this action.")

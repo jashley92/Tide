@@ -32,6 +32,7 @@ public sealed class FakeUser(params AppRole[] roles) : ICurrentUser
     public IReadOnlySet<AppRole> Roles { get; set; } = roles.ToHashSet();
     public IReadOnlySet<Permission> Permissions => Application.Security.RoleDefinitions.PermissionsFor(Roles);
     public bool Has(Permission permission) => Permissions.Contains(permission);
+    public IReadOnlyCollection<Guid> TokenTeams { get; set; } = [];
 }
 
 /// <summary>Records what would have been emailed, and answers with <see cref="Result"/>.</summary>
@@ -674,7 +675,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     {
         options ??= new Tide.Application.Assist.AiOptions();
         return new(this, User, Pipeline(options, provider), Http, new StaticOptionsMonitor<Tide.Application.Assist.AiOptions>(options), Stack(), Scorecard(),
-            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()));
+            new StaticOptionsMonitor<IntakeOptions>(new IntakeOptions()), Settings());
     }
 
     public Tide.Application.Assist.ProseAssistService ProseAssist(Tide.Application.Assist.AiOptions? options = null)
