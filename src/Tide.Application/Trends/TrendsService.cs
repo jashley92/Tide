@@ -52,6 +52,14 @@ public sealed record TrendReport(
     /// <summary>The median days to close P1 and P2 actions, this period and the last.</summary>
     public IReadOnlyList<TrendOutcome> Outcomes { get; init; } = [];
 
+    /// <summary>
+    /// The counted articles by confidence (epic 02), one line per level in <see cref="Confidences.All"/>'s order and one
+    /// for none ("confidence:low", …, "confidence:none"), so together they count each article once. Counted from the
+    /// articles the report already reads, so they cost no query. Not among <see cref="AllRows"/>: the monthly report
+    /// shows them, not the Trends page.
+    /// </summary>
+    public IReadOnlyList<(Confidence? Level, TrendRow Row)> Confidence { get; init; } = [];
+
     public Period Current => Periods[^1];
 
     public IEnumerable<TrendRow> AllRows => Articles.Concat(Tags).Concat(Attack).Concat(TacticTechniques).Concat(Actions);
@@ -292,8 +300,15 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
                 .Select(g => new TrendRow($"{TacticKey(tactic)}:{g.Key}", TechniqueName(g.Key, tactic), AttackMatrix.TacticName(tactic), Split(g.Select(x => x.ArticleId))))))
             .ToList();
 
+        // By confidence: each counted article on its level's line, or on "none".
+        var byConfidence = articles.Where(a => countedOn.ContainsKey(a.Id)).ToLookup(a => a.Confidence, a => a.Id);
+        var confidence = Confidences.All.Select(c => (Confidence?)c).Append(null)
+            .Select(c => (c, new TrendRow("confidence:" + (c?.ToString().ToLowerInvariant() ?? "none"), c?.ToString() ?? "None", "Confidence", Split(byConfidence[c]))))
+            .ToList();
+
         var (actionRows, outcomes) = await ActionRowsAsync(db, periods, startUtc, endUtc, ct);
-        return new TrendReport(periods, rollUpSubtechniques, articleRows, tagRows, attackRows, tacticTechniqueRows, actionRows, countedOn) { Outcomes = outcomes };
+        return new TrendReport(periods, rollUpSubtechniques, articleRows, tagRows, attackRows, tacticTechniqueRows, actionRows, countedOn)
+            { Outcomes = outcomes, Confidence = confidence };
     }
 
     private static string TacticKey(MitreTactic t) => "tactic:" + AttackMatrix.TacticId(t);
@@ -305,6 +320,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
         public DateTimeOffset CreatedAtUtc { get; init; }
         public Classification Classification { get; init; }
         public Priority? Priority { get; init; }
+        public Confidence? Confidence { get; init; }
         public DateOnly? FirstBriefed { get; init; }
     }
 
@@ -326,12 +342,12 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
             .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.Day) })
             .Where(f => f.Day >= first);
         var briefed = db.Articles.AsNoTracking().Join(firstBriefs, a => a.Id, f => f.ArticleId, (a, f) => new CountedArticle
-            { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = f.Day });
+            { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, Confidence = a.Confidence, FirstBriefed = f.Day });
         var written = db.Articles.AsNoTracking()
             .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft
                         && !db.BriefItems.Any(i => i.ArticleId == a.Id) && !ArticleDates.SentFlashes(db).Any(s => s.FlashArticleId == a.Id))
             .Select(a => new CountedArticle
-                { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = null });
+                { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, Confidence = a.Confidence, FirstBriefed = null });
         return briefed.Concat(written);
     }
 

@@ -963,6 +963,38 @@ Briefed Apr 1 2026-04-01; Briefed Mar 31, again Apr 1 2026-03-31; Written 00:10 
     }
 
     [Fact]
+    public async Task TheReport_CountsTheArticlesByConfidence_InTheLabelsInForce_AndExportsThem()
+    {
+        Article Sure(string title, Confidence? level)
+        {
+            var a = Article(title);
+            a.Confidence = level;
+            return a;
+        }
+        var low = Sure("Rumored breach", Confidence.Low);
+        var high1 = Sure("Vendor-confirmed exploit", Confidence.High);
+        var high2 = Sure("Second confirmed exploit", Confidence.High);
+        var unset = Sure("No confidence yet", null);
+        var august = Sure("August's moderate one", Confidence.Moderate);
+        var draft = Sure("A draft never counts", Confidence.High);
+        draft.Status = ArticleStatus.Draft;
+        await Add(low, high1, high2, unset, august, draft, Briefed(new DateOnly(2026, 9, 8), low, high1, high2, unset),
+            Briefed(new DateOnly(2026, 8, 10), august));
+        await Written(draft.Id, Noon(9, 9));
+        var labels = ConfidenceLabels.From(new ConfidenceOptions { Labels = "Low=Unlikely; Moderate=Roughly even; High=Almost certain" });
+
+        var r = await new ReportService(Trends(), _db.Metrics(), _db.Clock, _db, _db.User, labels).BuildAsync(Sep);
+
+        r.Confidence.Select(f => (f.Name, f.Current, f.Previous)).Should().Equal(
+            ("Unlikely", 1, 0), ("Roughly even", 0, 1), ("Almost certain", 2, 0), ("Not set", 1, 0));
+        r.Confidence.Sum(f => f.Current).Should().Be(r.Headlines.Single(h => h.Name == "Articles briefed").Current,
+            "every article the report counts has a level or none");
+        ReportService.ToCsv(r).Should().Contain("Confidence,Almost certain,2,0,TLP:AMBER,").And.Contain("Confidence,Not set,1,0,TLP:AMBER,");
+        (await new ReportService(Trends(), _db.Metrics(), _db.Clock, _db, _db.User).BuildAsync(Sep)).Confidence[2].Name
+            .Should().Be("High", "ICD 203's words until an administrator renames them");
+    }
+
+    [Fact]
     public void TheReportCsv_NeutralisesNamesAFormulaCouldStartWith_ButNotNumbers()
     {
         var topics = new[] { new ReportTop("\t=1+1", 2, 1, "t:a"), new ReportTop("=cmd", 3, -1, "t:b") };

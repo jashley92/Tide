@@ -256,7 +256,8 @@ The strip isn't in the trend table's CSV, the report's CSV or the printed report
 ## Reports
 
 Reports (`/reports`, `ReportService.BuildAsync`) is the report a team lead owes for a week, a month or a quarter,
-assembled from what TIDE already counts: headline numbers against the period before, the outcomes, each opening
+assembled from what TIDE already counts: headline numbers against the period before (and the articles briefed by
+confidence), the outcomes, each opening
 metric over the period (last value, average, lowest, highest, days with no value, days past a threshold), the topics
 and techniques briefed most, and the actions raised by team. Every number comes from `TrendsService` or `MetricsService`,
 so it can't disagree with Trends or Metrics. Above the report, the [What moved](#what-moved) strip names the lines that
@@ -294,6 +295,17 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
 (the text in `text`, who edited it last in `name`). Every row has a `tlp` column, and the file's name carries the highest
 marking it holds ([ADR 0012](../decisions/0012-exports-carry-tlp-and-stable-ids.md)): `tide-report-2026-10-amber.csv`,
 or `-red.csv` once a TLP:RED assessment is in it.
+
+### Confidence in the report
+
+Under the headline numbers, *Articles briefed by confidence* counts the period's articles (the ones *Articles briefed*
+counts, so the lines add up to it) by their confidence: one line per level and *Not set*, this period and the one
+before (`PeriodReport.Confidence`, epic 02). The levels are named in the labels in force (`ConfidenceLabels`, renamed on
+Organization settings; Low, Moderate and High by default). The CSV carries the same lines, in section `Confidence`.
+
+They cost no query: `TrendsService.ReportAsync` reads each counted article's confidence with the rest of its row and
+splits them by level in memory (`TrendReport.Confidence`), so the report stays within its query budget
+(`Reports(month)` in `QueryBudgetTests`). The lines aren't on the Trends page and open nothing there.
 
 ### Team commitments
 
