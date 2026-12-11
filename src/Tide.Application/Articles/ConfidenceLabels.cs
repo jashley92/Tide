@@ -29,6 +29,9 @@ public sealed class ConfidenceLabels
 {
     public const string LabelsKey = "Confidence:Labels";
 
+    /// <summary>What an article with no confidence shows (the monthly report's line for them): never a level's label.</summary>
+    public const string NotSet = "Not set";
+
     /// <summary>The longest label kept.</summary>
     public const int MaxLabel = 30;
 
@@ -68,15 +71,16 @@ public sealed class ConfidenceLabels
 
     // The labels last read from the options, with the options they were read from: the monitor hands back the same
     // instance until a setting changes, so they're parsed once per change, not once per page or article.
-    private static (ConfidenceOptions Options, ConfidenceLabels Labels)? _last;
+    private sealed record Read(ConfidenceOptions Options, ConfidenceLabels Labels);
+    private static Read? _last;
 
     /// <summary>The labels in force: <see cref="From"/> the monitor's current options, read again only when they change.</summary>
     public static ConfidenceLabels Of(Microsoft.Extensions.Options.IOptionsMonitor<ConfidenceOptions> monitor)
     {
         var options = monitor.CurrentValue;
-        if (_last is { } last && ReferenceEquals(last.Options, options)) return last.Labels;
+        if (Volatile.Read(ref _last) is { } last && ReferenceEquals(last.Options, options)) return last.Labels;
         var labels = From(options);
-        _last = (options, labels);
+        Volatile.Write(ref _last, new Read(options, labels));
         return labels;
     }
 
@@ -158,6 +162,8 @@ public sealed class ConfidenceLabels
                 throw new ArgumentException($"'{pair}' isn't a level and its label, like High=Almost certain. The levels are Low, Moderate and High; a label can't hold ; or =.");
             var label = MarkdownService.OneLine(parts[1]);
             if (label.Length == 0) throw new ArgumentException($"Give {level} a label; it can't be blank.");
+            if (string.Equals(label, NotSet, StringComparison.OrdinalIgnoreCase))
+                throw new ArgumentException($"'{label}' is what an article with no confidence shows, so it can't be {level}'s label.");
             if (label.Length > MaxLabel) throw new ArgumentException($"{level}'s label is at most {MaxLabel} characters.");
             if (!map.TryAdd(level, label)) throw new ArgumentException($"{level} is given twice.");
         }

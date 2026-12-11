@@ -51,7 +51,7 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
     ConfidenceLabels? labels = null)
 {
     /// <summary>The name of the confidence line for articles with none.</summary>
-    public const string NoConfidence = "Not set";
+    public const string NoConfidence = ConfidenceLabels.NotSet;
 
     /// <summary>How many topics and techniques a report lists.</summary>
     public const int TopCount = 5;

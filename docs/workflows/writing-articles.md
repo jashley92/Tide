@@ -302,7 +302,8 @@ Low, Moderate and High for the defaults.
   is cleared, so it's never hidden while it would still go out. Under the row, what the chosen level means, in the
   organization's words (each option's tooltip says it too). Both save with the article
   (`ArticleService.SaveAsync`, `WriteArticles`), under the usual stale-save rule: a colleague's save meanwhile is
-  refused, not written over. The history lists them as *Confidence*, *Confidence based on* and *Based on marking*.
+  refused, not written over. The history lists them as *Confidence*, *Confidence based on* and *Based on marking*,
+  the level by its name (Low, Moderate, High) whatever its label.
 - **Optional.** An article saves without one. A P1 or P2 threat with none is warned about (below), never blocked.
 - **The "based on" line's marking** counts like any other part's (`Article.Effective`): it starts at the article's,
   raising the article's TLP pulls it up, a marking change waits for an explicit Save, and an edition whose ceiling is

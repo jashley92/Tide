@@ -461,7 +461,10 @@ flowchart LR
   text given to the assistant does (`TlpMarkings`): at the article's TLP, or the highest marking written in it
   ("TLP:AMBER", "[TLP-RED]"), whichever is higher. An edition carries it only when that is within the edition's
   marking, which is within its ceiling: so it's never above the ceiling, and it never raises the marking the sender
-  confirmed. Otherwise it's left out of that edition, and the dialog says so beside it. An unmarked reason on an article
+  confirmed. Otherwise it's left out of that edition, and the dialog says so beside it. Changing the reason clears every
+  edition's tick, so a rewritten reason is confirmed again. Where an edition carries the reason but leaves out parts of
+  the article the team edition carries, the dialog warns: "Your reason goes to this edition; parts of the article don't.
+  Check it doesn't repeat them." An unmarked reason on an article
   an edition carries is in that edition. The new-tab email preview has no reason (it's typed in the dialog); the
   dialog's own preview shows it. The flash log on a Reader's published page still leaves the raw reason out: the copy
   shows it only where the edition carried it.

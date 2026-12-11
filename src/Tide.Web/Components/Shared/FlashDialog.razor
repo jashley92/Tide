@@ -33,7 +33,7 @@
     <div class="mb-3">
         <label class="form-label small fw-semibold" for="flash-reason">Why can't it wait for the next brief?</label>
         <textarea id="flash-reason" class="form-control form-control-sm" rows="2" maxlength="@BriefSend.MaxFlashReason" disabled="@_busy"
-                  aria-describedby="flash-reason-help" @bind="_reason" @bind:event="oninput"></textarea>
+                  aria-describedby="flash-reason-help" value="@_reason" @oninput="e => ReasonTyped(e.Value?.ToString())"></textarea>
         <div class="small tide-muted" id="flash-reason-help">Readers see it under "@BriefRenderer.FlashReasonHeading" in each edition whose marking covers it,
             and it's kept in the flash log. It counts at the article's TLP, or a marking you write in it if that's higher.</div>
     </div>
@@ -75,6 +75,11 @@
                 @if (_cuts.GetValueOrDefault(edition) is { } planned)
                 {
                     var cut = Tide.Application.Briefs.BriefEditions.WithFlashReason(planned, _reason);
+                    @if (cut.FlashReason is not null && Withholds(cut))
+                    {
+                        <div class="small mb-1 text-warning-emphasis" id="@(id)-reason-parts"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
+                            Your reason goes to this edition; parts of the article don't. Check it doesn't repeat them.</div>
+                    }
                     @if (cut.FlashReasonLeftOut)
                     {
                         <div class="small mb-1 text-warning-emphasis"><span class="bi bi-eye-slash" aria-hidden="true"></span> Your reason is left out of this
@@ -156,10 +161,24 @@
         }
     }
 
-    private void Tick(Edition edition, bool on)
+    // The reason as typed. A changed reason changes what goes, so every edition's tick is cleared: it's confirmed again.
+    internal void ReasonTyped(string? text)
+    {
+        if (string.Equals(text, _reason, StringComparison.Ordinal)) return;
+        _reason = text;
+        _checked.Clear();
+        StateHasChanged();
+    }
+
+    // Whether this edition leaves out parts of the article the team edition carries: a reason shown here mustn't repeat them.
+    private bool Withholds(Tide.Application.Briefs.BriefEdition cut) =>
+        cut.Articles.Count > 0 && cut.Articles[0].WithheldParts > (_cuts.GetValueOrDefault(Edition.Team)?.Articles.FirstOrDefault()?.WithheldParts ?? 0);
+
+    internal void Tick(Edition edition, bool on)
     {
         if (on && _plans.GetValueOrDefault(edition) is { InEdition: true }) _checked.Add(edition);
         else _checked.Remove(edition);
+        StateHasChanged();
     }
 
     internal async Task Send(FlashPlan plan)

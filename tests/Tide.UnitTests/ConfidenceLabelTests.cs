@@ -49,6 +49,7 @@ public class ConfidenceLabelTests
     [InlineData("Low=Unlikely; Moderate=Even; High=Likely; Low=Again", "twice")]
     [InlineData("Low=Unlikely; Moderate=Even; Severe=Likely", "Severe")]
     [InlineData("Low=Unlikely; Moderate=Even; High=An unusually long label for the word high", "30")]
+    [InlineData("Low=not SET; Moderate=Even; High=Likely", "no confidence")]
     public void TheLabels_AreEachGiven_Short_AndDistinct_IgnoringCase(string labels, string why)
     {
         OperationalSettings.Problem(ConfidenceLabels.LabelsKey, labels).Should().Contain(why);

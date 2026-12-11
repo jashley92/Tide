@@ -303,7 +303,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
         // By confidence: each counted article on its level's line, or on "none".
         var byConfidence = articles.Where(a => countedOn.ContainsKey(a.Id)).ToLookup(a => a.Confidence, a => a.Id);
         var confidence = Confidences.All.Select(c => (Confidence?)c).Append(null)
-            .Select(c => (c, new TrendRow("confidence:" + (c?.ToString().ToLowerInvariant() ?? "none"), c?.ToString() ?? "Not set", "Confidence", Split(byConfidence[c]))))
+            .Select(c => (c, new TrendRow("confidence:" + (c?.ToString().ToLowerInvariant() ?? "none"), c?.ToString() ?? ConfidenceLabels.NotSet, "Confidence", Split(byConfidence[c]))))
             .ToList();
 
         var (actionRows, outcomes) = await ActionRowsAsync(db, periods, startUtc, endUtc, ct);

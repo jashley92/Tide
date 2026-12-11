@@ -74,10 +74,10 @@ public sealed record BriefEdition(
 
     /// <summary>A flash's reason (why it couldn't wait for the next brief) when this edition carries it, otherwise null:
     /// set by <see cref="BriefEditions.WithFlashReason"/>, and every rendering reads it through this.</summary>
-    public string? FlashReason { get; init; }
+    public string? FlashReason { get; internal init; }
 
     /// <summary>Whether the flash was given a reason this edition leaves out (<see cref="BriefEditions.WithFlashReason"/>).</summary>
-    public bool FlashReasonLeftOut { get; init; }
+    public bool FlashReasonLeftOut { get; internal init; }
 
     /// <summary>Whether this edition carries the team's opening note (<see cref="Brief.TeamNote"/>): the team edition,
     /// when the note isn't blank. The company-wide edition never does, whatever its ceiling. Everything that shows the

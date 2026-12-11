@@ -257,7 +257,13 @@ Organization settings › Confidence levels renames Low, Moderate and High and s
 - **Where the words show.** The editor's *Confidence* list (and the description of the level chosen, under the row),
   the reader preview and the article's edition view, the slide, both editions' emails and web copies, the readiness
   check's picker (editor and running order), the suggested-confidence table on Sources, and the monthly report and
-  its CSV. A rename takes effect at once; a send already frozen keeps the words it went with.
+  its CSV. A rename applies to every rendering from then on (emails and web copies at once) and to each page as it
+  next loads: a page already open, such as Reports or the editor, keeps the words it opened with until it's reloaded.
+  A send already frozen keeps the words it went with.
+- **Known gaps.** An article's history shows the level's name (Low, Moderate, High), not its label. A correction diffs
+  the edition as it is now against the frozen copy as sent, so after a rename the confidence line of an article sent
+  before it is listed as changed even when the level wasn't: check the level itself before sending such a correction.
+- **"Not set"** can't be a label: it's what the monthly report calls an article with no confidence.
 - **What doesn't change.** The level is stored by number and exported by level: STIX keeps `confidence` 15, 50 and 85,
   and the API's `confidence` stays `Low`, `Moderate` or `High`, so a consumer's mapping doesn't break.
 - **The configuration bundle** carries the four settings like any other operational setting, and an import checks

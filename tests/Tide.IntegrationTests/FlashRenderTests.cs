@@ -53,6 +53,51 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ChangingTheReason_ClearsTheTicks_SoItsConfirmedAgain()
+    {
+        var id = await ReadyAmber("Reason re-confirmed flash");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "x" });
+        await r.Click(d => d.Open());
+        await r.HtmlOnce("flash-team-checked");
+
+        await r.Click(d => { d.ReasonTyped("Exploited this morning."); d.Tick(Edition.Team, true); return Task.CompletedTask; });
+        (await r.Html()).Should().NotContain("id=\"flash-team-send\" disabled", "the reason is written and the edition ticked");
+
+        await r.Click(d => { d.ReasonTyped("Exploited this morning, and at a partner."); return Task.CompletedTask; });
+        (await r.Html()).Should().Contain("id=\"flash-team-send\" disabled", "a rewritten reason is confirmed again");
+    }
+
+    [Fact]
+    public async Task AReasonInAnEditionThatLeavesPartsOut_WarnsNotToRepeatThem()
+    {
+        Guid id;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var sp = scope.ServiceProvider;
+            var articles = sp.GetRequiredService<ArticleService>();
+            id = await articles.CreateAsync("Partly withheld flash", "Vendor", null, TlpLevel.Clear);
+            var form = ArticleForm.From((await articles.GetAsync(id))!);
+            form.Bluf = "Patch now.";
+            form.Bullets = [new() { Text = "an open bullet" }, new() { Text = "an ISAC-only bullet", Tlp = TlpLevel.Amber }];
+            await articles.SaveAsync(form);
+            await articles.SetStatusAsync(id, ArticleStatus.Ready);
+            var settings = sp.GetRequiredService<DistributionSettings>();
+            await settings.SaveRecipientsAsync(Edition.Team, "cti@example.org");
+            await settings.SaveRecipientsAsync(Edition.Public, "everyone@example.org");
+        }
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "x" });
+        await r.Click(d => d.Open());
+        await r.HtmlOnce("flash-public-checked");
+        (await r.Html()).Should().NotContain("flash-public-reason-parts", "no reason yet");
+
+        await r.Click(d => { d.ReasonTyped("Exploited this morning."); return Task.CompletedTask; });
+
+        var html = await r.Html();
+        html.Should().Contain("id=\"flash-public-reason-parts\"").And.Contain("parts of the article don")
+            .And.NotContain("flash-team-reason-parts", "the team edition carries the whole article");
+    }
+
+    [Fact]
     public async Task TheAccessPage_SetsEachEditionsUrgentList()
     {
         await using var page = await RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
