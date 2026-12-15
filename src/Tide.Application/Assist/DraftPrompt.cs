@@ -32,7 +32,7 @@ public sealed record DraftInput(
 public static class DraftPrompt
 {
     /// <summary>Recorded with every draft; raise it whenever the instructions or the schema change.</summary>
-    public const int Version = 2;
+    public const int Version = 3;
 
     /// <summary>The most text sent from all the sources together; each is cut to its share.</summary>
     public const int MaxTotalChars = 60000;
@@ -61,8 +61,16 @@ public static class DraftPrompt
         - whyItMatters: what this means for us, using only OUR CONTEXT (products we run, versions, notes). If OUR CONTEXT
           is absent or doesn't bear on this, return an empty string.
         - recommendedActions: up to five short lines starting with "- " (patch, hunt, block, check). Empty if none follow.
-        - techniques: MITRE ATT&CK technique IDs (T1190, T1059.001) that the material clearly supports, each with a short
-          reason. None if unclear.
+        - techniques: map the attacker behaviour the SOURCES or CVE RECORDS describe to MITRE ATT&CK Enterprise
+          techniques (this is classification, not adding a fact). Go through the tactics in order (initial access, execution, persistence,
+          privilege escalation, defense evasion, credential access, discovery, lateral movement, collection, command and
+          control, exfiltration, impact) and add the most specific technique for each one the material shows: a
+          sub-technique (T1059.001) when the material is that specific, else the parent (T1059). Common mappings: an
+          exploited internet-facing flaw is T1190, phishing is T1566, stolen or default credentials used to log in are
+          T1078, ransomware encryption is T1486. "id" is the bare ID only (T1190), never a tactic ID (TA0001) or a name.
+          "reason" starts with the tactic, then the behaviour from the material ("Initial access: exploited the VPN
+          flaw."). Leave the list empty only when the material describes no attacker behaviour at all (a patch release
+          with no exploitation details, a policy story).
         - tags: only names from SCORECARD TAGS that clearly apply. None if unsure.
         - indicators: only indicators of compromise that appear in the SOURCES, copied exactly (defanged is fine).
           Never invent or complete one.

@@ -377,6 +377,16 @@ public class DraftChecksTests
     }
 
     [Fact]
+    public void Techniques_AnIdWithItsNameAttached_IsReadByItsId_ATacticIsDropped()
+    {
+        var s = DraftChecks.Check("""{ "techniques": [ { "id": "T1059.001 (PowerShell)", "reason": "r" }, { "id": "t1566 - Phishing", "reason": "r" }, "T1486 Data Encrypted for Impact", { "id": "TA0001", "reason": "r" } ] }""",
+            Context());
+
+        s.Techniques.Select(t => t.Id).Should().Equal(["T1059.001", "T1566", "T1486"]);
+        s.DroppedTechniques.Should().Be(1);
+    }
+
+    [Fact]
     public void Tags_MustBeConfigured_ByNameInAnyCase()
     {
         var s = DraftChecks.Check("""{ "tags": ["edge devices", "Supply chain", "Ransomware", "RANSOMWARE"] }""", Context());

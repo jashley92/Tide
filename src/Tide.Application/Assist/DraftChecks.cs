@@ -159,7 +159,8 @@ public static partial class DraftChecks
         if (!root.TryGetProperty("techniques", out var list) || list.ValueKind != JsonValueKind.Array) return (kept, 0);
         foreach (var t in list.EnumerateArray())
         {
-            var id = (t.ValueKind == JsonValueKind.Object ? Str(t, "id") : t.ValueKind == JsonValueKind.String ? t.GetString() : null)?.Trim();
+            // The first word: a model may add the name ("T1059.001 (PowerShell)", "T1566 - Phishing").
+            var id = (t.ValueKind == JsonValueKind.Object ? Str(t, "id") : t.ValueKind == JsonValueKind.String ? t.GetString() : null)?.Trim().Split(' ', 2)[0];
             var found = AttackCatalog.Find(id) ?? AttackCatalog.Retired(id)?.ReplacedBy;
             if (found is null) { dropped++; continue; }
             if (context.HaveTechniques.Contains(found.Id) || kept.Exists(k => k.Id == found.Id)) continue;
