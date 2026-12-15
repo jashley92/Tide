@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using Tide.Application.Content;
 using Tide.Application.Metrics;
+using Tide.Application.Mitre;
 using Tide.Domain.Entities;
 
 namespace Tide.Application.Detections;
@@ -32,22 +33,8 @@ public static partial class DetectionParsers
 
     public const string CsvColumnsHelp = "name and techniques (id, platform and enabled are optional)";
 
-    // [0-9], not \d: \d also matches other scripts' digits (T１０５９), which would never equal an ATT&CK id.
-    [GeneratedRegex(@"^T[0-9]{4}(\.[0-9]{3})?$", RegexOptions.CultureInvariant)]
-    private static partial Regex TechniqueId();
-
-    [GeneratedRegex(@"^attack\.(t[0-9]{4}(?:\.[0-9]{3})?)$", RegexOptions.CultureInvariant | RegexOptions.IgnoreCase)]
-    private static partial Regex SigmaTag();
-
     [GeneratedRegex(@"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", RegexOptions.CultureInvariant)]
     private static partial Regex Guid();
-
-    /// <summary>A technique id in its canonical form ("t1059.001" → "T1059.001"), or null when it isn't one.</summary>
-    public static string? Technique(string? text)
-    {
-        var t = (text ?? "").Trim().ToUpperInvariant();
-        return TechniqueId().IsMatch(t) ? t : null;
-    }
 
     /// <summary>The files to read: the upload itself, or each entry of a zip with one of <paramref name="extensions"/>.</summary>
     public static IReadOnlyList<(string Name, string Text)> Files(string fileName, byte[] bytes, IReadOnlyCollection<string> extensions, List<string> problems)
@@ -185,7 +172,9 @@ public static partial class DetectionParsers
                 }
             }
             if (string.IsNullOrWhiteSpace(title)) continue;
-            var techniques = tags.Select(t => SigmaTag().Match(t.Trim())).Where(m => m.Success).Select(m => m.Groups[1].Value).ToList();
+            // Only technique tags ("attack.t1059.001"); tactic and group tags ("attack.execution", "attack.g0016") aren't.
+            var techniques = tags.Select(t => t.Trim()).Where(t => t.StartsWith("attack.", StringComparison.OrdinalIgnoreCase))
+                .Select(t => AttackCatalog.ParseId(t["attack.".Length..])).OfType<string>().ToList();
             var platform = string.Join(" / ", new[] { product, service }.Where(x => !string.IsNullOrWhiteSpace(x)));
             var enabled = status is null || !(status.Equals("deprecated", StringComparison.OrdinalIgnoreCase) || status.Equals("unsupported", StringComparison.OrdinalIgnoreCase));
             rules.Add(Rule(string.IsNullOrWhiteSpace(id) ? title : id, title, techniques, platform.Length == 0 ? "Sigma" : platform, enabled, problems));
@@ -273,7 +262,7 @@ public static partial class DetectionParsers
         var good = new List<string>();
         foreach (var t in techniques)
         {
-            if (Technique(t) is { } ok) { if (!good.Contains(ok)) good.Add(ok); }
+            if (AttackCatalog.ParseId(t) is { } ok) { if (!good.Contains(ok)) good.Add(ok); }
             else if (!string.IsNullOrWhiteSpace(t)) problems.Add($"{Words.Clip(name, 60)}: “{Words.Clip(t.Trim(), 20)}” isn't a technique id.");
         }
         return new ParsedRule(Words.Clip(id.Trim(), DetectionRule.MaxExternalId), Words.Clip(name.Trim(), DetectionRule.MaxName), good,
