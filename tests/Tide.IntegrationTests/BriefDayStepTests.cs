@@ -1,10 +1,8 @@
-using System.Data.Common;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
@@ -28,36 +26,6 @@ public sealed class HeldMeetingReadApp : TideApp
         builder.ConfigureTestServices(s => s.ConfigureDbContext<AppDbContext>(o => o.AddInterceptors(Held)));
     }
 
-    /// <summary>Holds the next read whose SQL names <see cref="Arm"/>'s table until <see cref="Release"/>.</summary>
-    public sealed class HeldReads : DbCommandInterceptor
-    {
-        private string? _table;
-        private TaskCompletionSource _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private TaskCompletionSource _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public Task Reached => _reached.Task;
-
-        public void Arm(string table)
-        {
-            _reached = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            _table = table;
-        }
-
-        public void Release() => _release.TrySetResult();
-
-        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(DbCommand command, CommandEventData eventData,
-            InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
-        {
-            if (_table is { } table && command.CommandText.Contains(table, StringComparison.Ordinal)
-                && Interlocked.CompareExchange(ref _table, null, table) == table)
-            {
-                _reached.TrySetResult();
-                await _release.Task;
-            }
-            return result;
-        }
-    }
 }
 
 /// <summary>Stepping a brief page to another day while it's still loading: the day it was loading is dropped.</summary>
