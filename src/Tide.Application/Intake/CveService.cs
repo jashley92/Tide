@@ -52,6 +52,14 @@ public sealed class CveOptions
 /// <summary>What one enrichment run updated, and the first thing that went wrong.</summary>
 public sealed record CveRun(DateTimeOffset AtUtc, int Kev, int Epss, int Nvd, string? Error, int Ssvc = 0);
 
+/// <summary>One CVE looked up by hand: its record as stored now (null when a refresh was running), and what a source
+/// couldn't answer.</summary>
+public sealed record CveLookup(CveRecord? Record, string? Error);
+
+/// <summary>What's stored about CVEs: records, those on KEV, with a CVSS, with an EPSS score and read from CVE.org; and of
+/// the CVEs TIDE follows (on articles and recent feed items), how many are due a weekly NVD or CVE.org check.</summary>
+public sealed record CveCoverage(int Stored, int OnKev, int WithCvss, int WithEpss, int SsvcChecked, int Followed, int NvdDue, int SsvcDue);
+
 /// <summary>A priority suggested from an item's CVE data, and the reason shown beside it ("on KEV, CVSS 10").</summary>
 public sealed record PrioritySuggestion(Priority Priority, string Reason);
 
@@ -264,12 +272,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         int kev = 0, epss = 0, nvd = 0, ssvc = 0;
         await using var db = await dbs.CreateAsync(ct);
 
-        // The CVEs anyone looks at: on articles, and on feed items from the last two weeks.
-        var since = now.AddDays(-14);
-        var wanted = (await db.ArticleCves.AsNoTracking().Select(c => c.CveId).Distinct().ToListAsync(ct))
-            .Concat((await db.FeedItems.AsNoTracking().Where(i => i.Cves != null && i.FetchedAtUtc >= since).Select(i => i.Cves!).ToListAsync(ct))
-                .SelectMany(c => c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
-            .Select(c => c.ToUpperInvariant()).Distinct().ToList();
+        var wanted = await FollowedAsync(db, now, ct);
         var records = await db.CveRecords.ToDictionaryAsync(c => c.CveId, ct);
         CveRecord Record(string id)
         {
@@ -320,9 +323,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 var scores = CveParsers.ParseEpss(ms).DistinctBy(s => s.CveId).ToDictionary(s => s.CveId);
                 foreach (var id in batch)
                 {
-                    var r = Record(id);
-                    if (scores.TryGetValue(id, out var s)) { r.EpssScore = s.Score; r.EpssPercentile = s.Percentile; }
-                    r.EpssCheckedAtUtc = now;
+                    ApplyEpss(Record(id), scores.GetValueOrDefault(id), now);
                     epss++;
                 }
             }
@@ -332,14 +333,13 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         // The CVEs a one-CVE-a-request source is due to be asked about: never asked, or not within a week; missing first,
         // then the stalest, at most max (and the cap on a refresh by hand).
         List<string> WeeklyDue(Func<CveRecord, DateTimeOffset?> checkedAt, int max) =>
-            [.. wanted.Where(id => checkedAt(Record(id)) is not { } at || now - at >= TimeSpan.FromDays(7))
+            [.. wanted.Where(id => WeeklyCheckDue(checkedAt(Record(id)), now))
                 .OrderBy(id => checkedAt(Record(id)) ?? DateTimeOffset.MinValue).Take(Math.Min(lookupCap ?? int.MaxValue, max))];
 
         // 3. NVD, one CVE per request, paced to its rate limit.
         var nvdDue = WeeklyDue(r => r.NvdCheckedAtUtc, Math.Clamp(o.MaxNvdPerRun, 0, 500));
-        var headers = string.IsNullOrWhiteSpace(o.NvdApiKey) ? null : new Dictionary<string, string> { ["apiKey"] = o.NvdApiKey.Trim() };
-        var pause = TimeSpan.FromMilliseconds(o.NvdDelayMs ?? (headers is null ? 6500 : 700));
-        var nvdRequest = new OutboundRequest(Headers: headers, Timeout: o.NvdTimeout);
+        var nvdRequest = NvdRequest(o);
+        var pause = TimeSpan.FromMilliseconds(o.NvdDelayMs ?? (nvdRequest.Headers is null ? 6500 : 700));
         // An answer about one CVE that can't be read is set aside, and marked checked (tried again in a week like any
         // other) once the next CVE reads fine, so it can't sit first in the queue and hold up the rest. Two in a row, or
         // an answer that isn't JSON at all (a proxy's or a rate limit's page), stop the run with nothing marked.
@@ -357,16 +357,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             try
             {
                 using var ms = new MemoryStream(bytes, writable: false);
-                var r = Record(id);
-                if (CveParsers.ParseNvd(ms) is { } found)
-                {
-                    r.Description = Trim(found.Description, 2000) ?? r.Description;
-                    r.CvssScore = found.Score;
-                    r.CvssSeverity = Trim(found.Severity, 16);
-                    r.CvssVector = Trim(found.Vector, 200);
-                    r.NvdPublishedAtUtc = found.Published;
-                }
-                r.NvdCheckedAtUtc = now;
+                ApplyNvd(Record(id), CveParsers.ParseNvd(ms), now);
                 nvd++;
                 if (unreadable is not null) Record(unreadable).NvdCheckedAtUtc = now;
                 unreadable = null;
@@ -390,7 +381,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             var r = Record(id);
             if (fetch is not { Status: FetchStatus.Ok, Content: { } bytes })
             {
-                if (fetch.StatusCode == 404)
+                if (NoCveOrgRecord(fetch))
                 {
                     r.SsvcCheckedAtUtc = now;
                     continue;
@@ -401,8 +392,7 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
             try
             {
                 using var ms = new MemoryStream(bytes, writable: false);
-                r.SsvcExploitation = CveParsers.ParseSsvcExploitation(ms);
-                r.SsvcCheckedAtUtc = now;
+                ApplySsvc(r, ms, now);
                 ssvc++;
             }
             catch (FormatException ex) { error ??= $"CVE.org ({id}): " + ex.Message; break; }
@@ -438,6 +428,127 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
                 : NvdRetryWaits[tries - 1];
             await Task.Delay(wait, time, ct);
         }
+    }
+
+    // The CVEs anyone looks at, and so the ones refreshed: on articles, and on feed items from the last two weeks.
+    private static async Task<List<string>> FollowedAsync(IAppDbContext db, DateTimeOffset now, CancellationToken ct)
+    {
+        var since = now.AddDays(-14);
+        return (await db.ArticleCves.AsNoTracking().Select(c => c.CveId).Distinct().ToListAsync(ct))
+            .Concat((await db.FeedItems.AsNoTracking().Where(i => i.Cves != null && i.FetchedAtUtc >= since).Select(i => i.Cves!).ToListAsync(ct))
+                .SelectMany(c => c.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+            .Select(c => c.ToUpperInvariant()).Distinct().ToList();
+    }
+
+    // NVD and CVE.org are asked about each CVE weekly: never asked, or not within a week, is due.
+    private static bool WeeklyCheckDue(DateTimeOffset? checkedAt, DateTimeOffset now) => checkedAt is not { } at || now - at >= TimeSpan.FromDays(7);
+
+    private static OutboundRequest NvdRequest(CveOptions o) => new(
+        Headers: string.IsNullOrWhiteSpace(o.NvdApiKey) ? null : new Dictionary<string, string> { ["apiKey"] = o.NvdApiKey.Trim() },
+        Timeout: o.NvdTimeout);
+
+    private static void ApplyEpss(CveRecord r, CveParsers.EpssScore? score, DateTimeOffset now)
+    {
+        if (score is not null) { r.EpssScore = score.Score; r.EpssPercentile = score.Percentile; }
+        r.EpssCheckedAtUtc = now;
+    }
+
+    private static void ApplyNvd(CveRecord r, CveParsers.NvdCve? found, DateTimeOffset now)
+    {
+        if (found is not null)
+        {
+            r.Description = Trim(found.Description, 2000) ?? r.Description;
+            r.CvssScore = found.Score;
+            r.CvssSeverity = Trim(found.Severity, 16);
+            r.CvssVector = Trim(found.Vector, 200);
+            r.NvdPublishedAtUtc = found.Published;
+        }
+        r.NvdCheckedAtUtc = now;
+    }
+
+    // A CVE.org record's SSVC exploitation; throws FormatException for one that can't be read.
+    private static void ApplySsvc(CveRecord r, Stream record, DateTimeOffset now)
+    {
+        r.SsvcExploitation = CveParsers.ParseSsvcExploitation(record);
+        r.SsvcCheckedAtUtc = now;
+    }
+
+    // CVE.org has no record of a reserved, rejected or mistyped CVE: it's checked, with nothing to read.
+    private static bool NoCveOrgRecord(HttpFetch fetch) => fetch.StatusCode == 404;
+
+    /// <summary>One CVE looked up now, followed or not, schedule on or not: EPSS, NVD and CVE.org asked at once and stored
+    /// as a refresh stores them (KEV as last read). Refused while a refresh or another lookup runs: both would add the record.</summary>
+    public async Task<CveLookup> LookupAsync(string cveId, CancellationToken ct = default)
+    {
+        if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only an analyst can look a CVE up.");
+        var id = Indicators.IocExtractor.NormalizeCve(cveId) ?? throw new ArgumentException($"'{cveId}' isn't a CVE id (CVE-YYYY-NNNN).");
+        if (lease is not null) await lease.RequireHeldAsync(ct);
+        var now = time.GetUtcNow();
+        if (!log.TryStart(now)) return new CveLookup(null, "A CVE refresh or another lookup is running; look it up again in a moment.");
+        try
+        {
+            var o = options.CurrentValue;
+            var epss = http.GetAsync($"{o.EpssUrl}?cve={id}", null, ct);
+            var nvd = FetchNvdAsync($"{o.NvdUrl}?cveId={id}", NvdRequest(o), ct);
+            var cveOrg = http.GetAsync($"{o.CveOrgUrl.TrimEnd('/')}/{id}", null, ct);
+            await Task.WhenAll(epss, nvd, cveOrg);
+
+            await using var db = await dbs.CreateAsync(ct);
+            var r = await db.CveRecords.FirstOrDefaultAsync(c => c.CveId == id, ct);
+            if (r is null)
+            {
+                // A KEV read stamps every record alike; when there was one, it didn't list this CVE.
+                var kevRead = await db.CveRecords.AsNoTracking().Where(c => c.KevCheckedAtUtc != null).Select(c => c.KevCheckedAtUtc).FirstOrDefaultAsync(ct);
+                db.CveRecords.Add(r = new CveRecord { CveId = id, KevCheckedAtUtc = kevRead });
+            }
+            // What the source couldn't answer, or null once its answer is applied.
+            static string? Read(string source, HttpFetch fetch, Action<Stream> apply)
+            {
+                try
+                {
+                    if (fetch is not { Status: FetchStatus.Ok, Content: { } bytes }) return $"{source}: {fetch.Error ?? "not fetched"}";
+                    using var ms = new MemoryStream(bytes, writable: false);
+                    apply(ms);
+                    return null;
+                }
+                catch (FormatException ex) { return $"{source}: {ex.Message}"; }
+            }
+            var noCveOrgRecord = NoCveOrgRecord(cveOrg.Result);
+            if (noCveOrgRecord) r.SsvcCheckedAtUtc = now;
+            var errors = new[]
+            {
+                Read("EPSS", epss.Result, s => ApplyEpss(r, CveParsers.ParseEpss(s).FirstOrDefault(e => e.CveId == id), now)),
+                Read("NVD", nvd.Result.Fetch, s => ApplyNvd(r, CveParsers.ParseNvd(s), now)),
+                noCveOrgRecord ? null : Read("CVE.org", cveOrg.Result, s => ApplySsvc(r, s, now)),
+            }.OfType<string>().ToList();
+
+            await db.SaveChangesAsync(ct);
+            return new CveLookup(r, errors.Count == 0 ? null : Trim(string.Join(" ", errors), 300));
+        }
+        finally { log.Finished(); }
+    }
+
+    /// <summary>What's stored, and how much of what TIDE follows is due a weekly NVD or CVE.org check, for Sources.</summary>
+    public async Task<CveCoverage> CoverageAsync(CancellationToken ct = default)
+    {
+        if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can see the CVE data's coverage.");
+        await using var db = await dbs.CreateAsync(ct);
+        var now = time.GetUtcNow();
+        var records = db.CveRecords.AsNoTracking();
+        var stored = await records.GroupBy(_ => 1).Select(g => new
+        {
+            All = g.Count(), Kev = g.Count(c => c.IsKev), Cvss = g.Count(c => c.CvssScore != null),
+            Epss = g.Count(c => c.EpssScore != null), Ssvc = g.Count(c => c.SsvcCheckedAtUtc != null),
+        }).SingleOrDefaultAsync(ct);
+        var followed = await FollowedAsync(db, now, ct);
+        // A thousand ids a query: a list is sent as one parameter each, and SQL Server takes at most 2,100.
+        var checks = new Dictionary<string, (DateTimeOffset? Nvd, DateTimeOffset? Ssvc)>();
+        foreach (var chunk in followed.Chunk(1000))
+            foreach (var c in await records.Where(c => chunk.Contains(c.CveId)).Select(c => new { c.CveId, c.NvdCheckedAtUtc, c.SsvcCheckedAtUtc }).ToListAsync(ct))
+                checks[c.CveId] = (c.NvdCheckedAtUtc, c.SsvcCheckedAtUtc);
+        return new CveCoverage(stored?.All ?? 0, stored?.Kev ?? 0, stored?.Cvss ?? 0, stored?.Epss ?? 0, stored?.Ssvc ?? 0, followed.Count,
+            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id).Nvd, now)),
+            followed.Count(id => WeeklyCheckDue(checks.GetValueOrDefault(id).Ssvc, now)));
     }
 
     private static bool LooksLikeJson(byte[] body) =>

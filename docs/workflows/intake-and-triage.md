@@ -247,6 +247,16 @@ so the schedule survives a restart. An administrator can refresh now (`CveServic
 
 Which CVEs it looks at: every CVE on an article, and every CVE on a feed item from the last 14 days.
 
+**Look up now.** Searching for a CVE TIDE has no NVD data for (on no article, or only on KEV) shows its card with
+**Look up now** for an analyst (CveService.LookupAsync, WriteArticles). It asks EPSS, NVD and CVE.org about that one
+CVE at once, whatever the schedule, and stores the answers as a run does. KEV isn't fetched: every KEV CVE has a record
+from the catalog as last read, so a new record takes that read's KevCheckedAtUtc and isn't on KEV. What a source
+couldn't answer is said, and the rest is kept. While a refresh or another lookup runs, it is refused, as both would add the record.
+
+**What's stored.** Under the last run, **Sources** says what the records hold (CveService.CoverageAsync): how many,
+how many are on KEV, have a CVSS, have an EPSS score and were read from CVE.org, and of the CVEs above how many are due
+their weekly NVD and CVE.org checks. A run's counts say only what it fetched.
+
 | Step | Source | How |
 |---|---|---|
 | 1. KEV | `Cve:KevUrl` | The whole catalog, every run. A CVE on it is `IsKev`; one no longer on it is cleared. Once it is read, every record (those the run makes too) gets `KevCheckedAtUtc`; while it can't be fetched, a new record has none, and the outreach templates don't call it not on KEV. |

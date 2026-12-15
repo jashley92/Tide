@@ -8,6 +8,10 @@
   <ItemGroup>
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="AwesomeAssertions" />
+    <!-- Razor component tests (Components/): renders a component with its injected services, clicks and types into it. -->
+    <PackageReference Include="bunit" />
+    <!-- bunit brings Components.Forms 10.0.13, whose Microsoft.Extensions.Validation has GHSA-rqwp-67g9-2w53 (NU1903); 10.0.16 is patched. -->
+    <PackageReference Include="Microsoft.Extensions.Validation" />
     <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
