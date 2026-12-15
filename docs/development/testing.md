@@ -216,10 +216,11 @@ public sealed class MyPickerTests : ComponentTest
 - **Fake a service** by registering your own in the test's constructor, `Services.AddSingleton(...)`: the last
   registration wins. Do it before the first `Render` or `Services.GetRequiredService`, since bUnit locks the services
   once one is resolved. Change the user with `User.Roles`.
-- **Wait for the typing pause** by starting the keystroke and keeping its handler:
-  `var typing = cut.InvokeAsync(() => cut.Find("input").InputAsync(new ChangeEventArgs { Value = "..." }))` finishes
-  once the pause and the search have. Act before it finishes (a key, a click) to test what happens mid-pause, then
-  `await typing`. Otherwise `cut.WaitForAssertion(...)` (15 seconds here, not bUnit's default one).
+- **Wait for the typing pause** with `await Type(cut, "#box", "...")`: it finishes once the component's pause and the
+  search after it have. To test what happens mid-pause (Enter, a click, the markup before the search),
+  `await await TypeAndThen(cut, "#box", "...", () => ...)`: the step starts in the same call on the renderer's thread as
+  the keystroke, so the real pause can't run out between them on a slow machine. Otherwise
+  `cut.WaitForAssertion(...)` (15 seconds here, not bUnit's default one).
 - **Make one query slow** to test a guard against an older answer landing last: `Db.Held.Arm("text in the SQL")`
   (`HeldReads`), start the first search without awaiting it, await `Db.Held.Reached`, type and await the newer search,
   then `Db.Held.Release()` and check the newer results stayed (`StoryPickerTests`). It awaits rather than blocking its

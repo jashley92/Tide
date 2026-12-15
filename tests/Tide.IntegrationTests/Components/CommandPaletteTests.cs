@@ -38,9 +38,11 @@ public sealed class CommandPaletteTests : ComponentTest
         var story = await Db.Stories().CreateAsync("Ransomware cartel", null);
         var cut = await Opened();
 
-        var typing = Type(cut, Box, "ransom");
-        cut.WaitForAssertion(() => Labels(cut).Should().Equal("Search everything for “ransom”"));
-        await typing;
+        await await TypeAndThen(cut, Box, "ransom", () =>
+        {
+            Labels(cut).Should().Equal(["Search everything for “ransom”"], "the search waits for typing to pause");
+            return Task.CompletedTask;
+        });
 
         Labels(cut).Should().Equal("Ransomware cartel", "Search everything for “ransom”");
         cut.Find(Box).GetAttribute("aria-activedescendant").Should().Be(cut.FindAll("[role=option]")[0].Id);

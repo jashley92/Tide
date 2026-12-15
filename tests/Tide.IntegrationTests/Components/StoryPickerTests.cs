@@ -39,9 +39,7 @@ public sealed class StoryPickerTests : ComponentTest
         cut.WaitForAssertion(() => Listed(cut).Should().Equal("Alpha campaign", "Ransomware cartel"));
 
         // Enter before the typing pause: the first story listed was for nothing typed, so it isn't linked.
-        var typing = Type(cut, Box, "ransom");
-        await Enter(cut);
-        await typing;
+        await await TypeAndThen(cut, Box, "ransom", () => Enter(cut));
 
         _changed.Should().BeEmpty("Alpha campaign was listed for the words before, and the fresh search doesn't list it");
         Listed(cut).Should().Equal("Ransomware cartel");
@@ -62,11 +60,12 @@ public sealed class StoryPickerTests : ComponentTest
         cut.WaitForAssertion(() => Listed(cut).Should().Equal(["Alpha campaign"], "a closed story waits to be searched for"));
 
         // Until the search runs, the list is the open stories', none called that, so it offers to start one.
-        var typing = Type(cut, Box, "Ransomware cartel");
-        var start = cut.WaitForElement(".tide-story-result-new");
-        start.TextContent.Should().Contain("Start a story called “Ransomware cartel”");
-        await start.ClickAsync(new MouseEventArgs());
-        await typing;
+        await await TypeAndThen(cut, Box, "Ransomware cartel", () =>
+        {
+            var start = cut.Find(".tide-story-result-new");
+            start.TextContent.Should().Contain("Start a story called “Ransomware cartel”");
+            return start.ClickAsync(new MouseEventArgs());
+        });
 
         (await Db.Stories().ListAsync()).Should().HaveCount(2, "the search ran first and found the closed story by that name");
         _changed.Should().BeEmpty();

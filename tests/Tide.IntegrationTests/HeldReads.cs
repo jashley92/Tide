@@ -7,7 +7,7 @@ namespace Tide.IntegrationTests;
 /// Holds the next async read whose SQL names <see cref="Arm"/>'s table until <see cref="Release"/>, so a newer load can
 /// overtake it: a page's guard against an older, slower answer landing last. It awaits rather than blocking its thread,
 /// so a renderer stays free meanwhile. On the whole app's contexts (<see cref="HeldMeetingReadApp"/>) and on every
-/// <see cref="TestDb"/>'s (<see cref="TestDb.Held"/>). Once per <see cref="Arm"/>.
+/// <see cref="TestDb"/>'s (<see cref="TestDb.Held"/>). Once per <see cref="Arm"/>; it gives up after 30 seconds.
 /// </summary>
 public sealed class HeldReads : DbCommandInterceptor
 {
@@ -33,7 +33,8 @@ public sealed class HeldReads : DbCommandInterceptor
             && Interlocked.CompareExchange(ref _table, null, table) == table)
         {
             _reached.TrySetResult();
-            await _release.Task;
+            // A test that fails before it releases the read doesn't leave it waiting for ever.
+            await _release.Task.WaitAsync(TimeSpan.FromSeconds(30), CancellationToken.None);
         }
         return result;
     }

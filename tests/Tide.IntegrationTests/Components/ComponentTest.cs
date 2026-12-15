@@ -39,10 +39,12 @@ public abstract class ComponentTest : BunitContext
     /// <summary>The page's toasts, to check what a component told the user.</summary>
     protected ToastService Toasts { get; } = new(new ManualClock());
 
+    // Debounced searches finish on their own: a loaded machine can take far longer than bUnit's default second. (A static of
+    // bUnit's, so it holds for the whole run.)
+    static ComponentTest() => DefaultWaitTimeout = TimeSpan.FromSeconds(15);
+
     protected ComponentTest()
     {
-        // Debounced searches finish on their own: a loaded machine can take far longer than bUnit's default second.
-        DefaultWaitTimeout = TimeSpan.FromSeconds(15);
         JSInterop.Mode = JSRuntimeMode.Loose;
 
         Services.AddLogging();
@@ -65,10 +67,24 @@ public abstract class ComponentTest : BunitContext
     }
 
     /// <summary>Types <paramref name="text"/> into the box <paramref name="selector"/> finds and hands back the keystroke's
-    /// handler, which finishes once the component's typing pause (and the search after it) has: act before awaiting it
-    /// to test what happens mid-pause.</summary>
+    /// handler, which finishes once the component's typing pause (and the search after it) has. To act mid-pause, use
+    /// <see cref="TypeAndThen"/>.</summary>
     protected static Task Type<T>(IRenderedComponent<T> cut, string selector, string text) where T : IComponent =>
         cut.InvokeAsync(() => cut.Find(selector).InputAsync(new ChangeEventArgs { Value = text }));
+
+    /// <summary>Types <paramref name="text"/> and then, before the typing pause can run out, does <paramref name="meanwhile"/>
+    /// (a key, a click, a look at the markup); hands back the keystroke's handler. Both start in one call on the renderer's
+    /// thread, so the pause, which ends there too, can't end between them however slow the machine.</summary>
+    protected static async Task<Task> TypeAndThen<T>(IRenderedComponent<T> cut, string selector, string text, Func<Task> meanwhile) where T : IComponent
+    {
+        var typing = Task.CompletedTask;
+        await cut.InvokeAsync(async () =>
+        {
+            typing = cut.Find(selector).InputAsync(new ChangeEventArgs { Value = text });
+            await meanwhile();
+        });
+        return typing;
+    }
 
     protected override void Dispose(bool disposing)
     {

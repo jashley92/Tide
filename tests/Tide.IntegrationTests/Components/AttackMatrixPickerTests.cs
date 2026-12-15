@@ -30,9 +30,11 @@ public sealed class AttackMatrixPickerTests : ComponentTest
     {
         var cut = RenderPicker();
 
-        var typing = Type(cut, Filter, "phishing");
-        cut.FindAll(".tide-atkm-filterline").Should().BeEmpty("the filter waits for typing to pause");
-        await cut.Find(Filter).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        var typing = await TypeAndThen(cut, Filter, "phishing", () =>
+        {
+            cut.FindAll(".tide-atkm-filterline").Should().BeEmpty("the filter waits for typing to pause");
+            return cut.Find(Filter).KeyDownAsync(new KeyboardEventArgs { Key = "Enter" });
+        });
 
         cut.Find(".tide-atkm-filterline").TextContent.Should().NotBeEmpty();
         cut.FindAll(".tide-atkm-col:not(.tide-atkm-col-hidden) .tide-atkm-tid").Select(e => e.TextContent)
@@ -45,9 +47,7 @@ public sealed class AttackMatrixPickerTests : ComponentTest
     {
         var cut = RenderPicker();
 
-        var typing = Type(cut, Filter, "phishing");
-        await cut.Find(".tide-atkm-panel").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" });
-        await typing;
+        await await TypeAndThen(cut, Filter, "phishing", () => cut.Find(".tide-atkm-panel").KeyDownAsync(new KeyboardEventArgs { Key = "Escape" }));
 
         _cancelled.Should().Be(1);
         _applied.Should().BeNull();
