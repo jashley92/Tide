@@ -36,3 +36,4 @@ contributor; supersede one rather than editing it once it's accepted.
 | [0029](0029-the-layout-check-runs-in-slices-and-waits-for-stillness.md) | The layout check runs in slices side by side, and waits for the page to be still |
 | [0031](0031-an-article-has-an-author-and-a-writer.md) | An article has an author and a writer (Proposed) |
 | [0032](0032-a-flash-is-a-one-article-send.md) | A flash is a one-article send (Proposed) |
+| [0033](0033-a-preview-is-the-renderers-copy.md) | A preview of a brief or a flash is the renderer's copy |

@@ -79,7 +79,11 @@ The subject is `BriefRenderer.Subject(cut, teamName)`.
 - **Preview** (`DistributionService.PreviewEmailAsync`): the email exactly as it would go now, served at
   `/briefs/{day}/email/{edition}` with its images from the inline endpoint. Like the frozen-email endpoints, it has its
   own CSP: `default-src 'none'`, no script, `sandbox`, framable by the app only (`frame-ancestors 'self'`).
-- **What readers get**: the Send dialog shows the edition as `EditionToSendAsync` cuts it, read with the plan.
+- **What readers get**: the Send dialog shows the edition as `EditionToSendAsync` cuts it, read with the plan, and as
+  the send would render it: `BriefRenderer`'s web copy (`ReadersCopy`), the copy the send freezes and the published page
+  shows, with its images read from TIDE. The brief page's *Preview both editions* shows the same copy of each edition
+  (`DistributionService.CopyAsync`), and so does the flash dialog. See ADR
+  [0033](../decisions/0033-a-preview-is-the-renderers-copy.md).
 - **Test send** (`SendTestAsync`): to the sender's own address only (`OwnAddress`: the directory's mail attribute this
   session, or the one saved from an earlier visit), subject prefixed `[TEST]`. Logged as a `BriefSend` with
   `IsTest = true` and no frozen copy. It isn't archived, doesn't mark the brief and can't be corrected.
@@ -457,7 +461,9 @@ flowchart LR
   (HTML and text) and its web copy, wherever the edition may carry it (below). Each edition shows its plan
   (`FlashPlan`): marking, subject ("<team> flash, Wed Dec 9: <title> [TLP:…]"), every recipient, parts left out, the checked version, a
   preview as readers get it and the email in a new tab (`/articles/{id}/flash/{edition}/email`), then a tick and
-  "Flash to N". An edition the article is above shows "Nothing in this edition" and has no tick.
+  "Flash to N". The preview is the flash's web copy (`FlashEditionToSendAsync`, then `BriefRenderer.WebCopy` with the
+  reason as typed), so it's what the flash freezes. An edition the article is above shows "Nothing in this edition"
+  and has no tick.
 - **The reason in the flash** (`BriefEditions.WithFlashReason`). It's free analyst text: trimmed, cut at 500
   characters, HTML-encoded, its line breaks kept, never read as Markdown. It has no marking of its own, so it counts as
   text given to the assistant does (`TlpMarkings`): at the article's TLP, or the highest marking written in it

@@ -122,7 +122,7 @@ edition, the published archive, the SharePoint copy). Both are cut from one mode
 
 `Brief.TeamNote` (Markdown, no marking) belongs to the team edition alone. `BriefEdition.ShowTeamNote` is true only for
 `Edition.Team` with a non-blank note, whatever the company-wide ceiling, and `BriefEdition.TeamNote` returns null
-otherwise. Every rendering (the slide, the team email, the preview) asks the edition for it, so nothing reads the note
+otherwise. Every rendering (the slide, the team email and its web copy, which the previews show) asks the edition for it, so nothing reads the note
 past an edition that leaves it out. The API's brief and the SharePoint copy never carry it.
 
 ### Every consumer
@@ -133,7 +133,7 @@ past an edition that leaves it out. The API's brief and the SharePoint copy neve
 | SharePoint copy and its image zip | Public | Company-wide | `DistributionService.SharePointAsync`, `SharePointImagesZipAsync` |
 | The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles; a company-wide flash is listed beside the edition |
 | Present mode (slides) | Team (default) or Public, chosen | That edition's | `Present.razor` (`BriefEditions.Build`) |
-| The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`) |
+| The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`, `BriefEditions.Build`), rendered by `DistributionService.CopyAsync` and `BriefRenderer.WebCopy` |
 | The edition check (running order, Today) | Both | Each edition's | `EditionChecks.Rows` (`BuildArticle`) |
 | The editor's reader preview, review page | Both | Each edition's | `ArticlePreview.Build` on the unsaved form (`ArticleForm.ToPreview`) |
 | Flash send, its preview and plan (ADR 0032) | Team or Public, each ticked | That edition's | `DistributionService.FlashEditionAsync` (`BriefEditions.Flash`, a one-article brief handed to `Build`) |
@@ -145,6 +145,17 @@ Three ways out apply the same rule without calling `Build`, because they carry w
 `ExportService.GatherAsync` (articles above the chosen ceiling left out whole), `ApiService.WithheldArticlesAsync` and
 `WebhookService.DeliverDueAsync` (actions from an article above the team ceiling left out; above the webhook's own,
 posted without their title, or left out).
+
+### Previews are the renderer's copy
+
+What an edition says is decided twice at most: once by the cut, once by `BriefRenderer`. Every preview of a brief or a
+flash (the send dialog's, the flash dialog's, the brief page's *Preview both editions*) is the renderer's web copy of
+the cut (`BriefRenderer.WebCopy`, drawn by `ReadersCopy`), the copy a send freezes and the published page shows, so no
+page draws an edition its own way. The email, its plain text and the web copy carry the same facts (the team edition's
+numbers and overdue actions included); what readers never get (a day's metric note, the empty state of an edition with
+nothing in it) stays on the page, outside the copy. See ADR [0033](../decisions/0033-a-preview-is-the-renderers-copy.md).
+The editor's reader preview and the review page draw one article with `EditionArticleView`, from the same cut, so they
+can show the writer what's left out and missing.
 
 ### One article, cut for each audience
 
@@ -305,6 +316,8 @@ filling an empty value.
 | A golden file of every edition | `BriefEditionTests.Build_MatchesTheGoldenEditions` (`tests/Tide.UnitTests/Golden/editions.txt`) |
 | The company-wide email carries nothing above the ceiling, in HTML, text or images | `tests/Tide.UnitTests/BriefRendererTests.cs` `Email_Public_CarriesNothingAboveTheCeiling`; `BackendAuditTests.Renderer_PublicEdition_CarriesNoScreenshotOfAnArticleAboveTheCeiling_InImagesHtmlOrText` |
 | Metrics never in the company-wide email | `BriefRendererTests.Email_Public_NeverShowsMetrics_TeamShowsThemFirst` |
+| The email, its text and the web copy carry the same facts, for every kind of edition | `tests/Tide.UnitTests/RenderedCopiesAgreeTests.cs` `TheEmail_ItsText_AndTheWebCopy_CarryTheSameThings` |
+| Each preview is the web copy a send freezes | `tests/Tide.IntegrationTests/PreviewIsWhatIsSentTests.cs` |
 | The team note never leaves the team edition | `tests/Tide.UnitTests/TeamNoteRenderTests.cs` `ThePublicEdition_NeverCarriesTheNote`; `tests/Tide.IntegrationTests/TeamNoteTests.cs` `ThePublicApiAndTheSharePointCopy_NeverCarryTheNote` |
 | A real send emails only what the ceiling allows | `tests/Tide.IntegrationTests/DistributionTests.cs` `Send_Public_EmailsOnlyWhatTheCeilingAllows_AsCidImages` |
 | The overdue list stops at the team ceiling | `DistributionTests.TheTeamEdition_ListsOverdueActionsOnlyUpToItsCeiling_AndIsMarkedAtTheHighestItLists` |
