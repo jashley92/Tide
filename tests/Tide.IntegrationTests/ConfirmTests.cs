@@ -138,9 +138,12 @@ public partial class ConfirmTests(TideApp app) : IClassFixture<TideApp>
     public async Task AnEmptyEdition_IsTheEmptyState()
     {
         var brief = new Brief { BriefDate = new DateOnly(2026, 10, 29), AnalystName = "Robin" };
-        await using var r = await Render<EditionView>("/", new() { ["Edition"] = BriefEditions.Build(brief, Edition.Public, TlpLevel.Green) });
+        var edition = BriefEditions.Build(brief, Edition.Public, TlpLevel.Green);
+        var context = new Tide.Application.Distribution.BriefRenderContext("CTI", null, null, _ => "");
+        await using var r = await Render<ReadersCopy>("/", new() { ["Copy"] = new Tide.Application.Distribution.EditionCopy(edition, context, []) });
         var html = await r.Html();
-        html.Should().Contain("tide-empty-state").And.Contain("Nothing in this edition").And.NotContain("class=\"tide-empty\"");
+        html.Should().Contain("tide-empty-state").And.Contain("Nothing in this edition").And.NotContain("class=\"tide-empty\"")
+            .And.NotContain("tide-readers-copy", "an empty edition is never sent, so there's no copy to show");
     }
 
     [Theory]
