@@ -58,6 +58,13 @@ public sealed record BriefRenderContext(
     public LinkRoot Links { get; } = LinkRoot.Email(AppUrl);
 }
 
+/// <summary>
+/// An edition ready to show on a page as readers get it: the cut, the context a send renders it with (its images pointed
+/// at the page rather than at the email's parts), and the screenshots a send would carry. <see cref="BriefRenderer.WebCopy"/>
+/// draws it, so every preview is the renderer's own output, never a second drawing of the edition.
+/// </summary>
+public sealed record EditionCopy(BriefEdition Edition, BriefRenderContext Context, IReadOnlyList<RenderImage> Images);
+
 /// <summary>A brief edition rendered for sending: the subject, the email (HTML and text), and the plain web copy.</summary>
 public sealed record RenderedBrief(string Subject, string EmailHtml, string Text, string WebHtml, IReadOnlyList<RenderImage> Images);
 
@@ -127,6 +134,10 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
         var html = Email(edition, ctx, images);
         return new RenderedBrief(Subject(edition, ctx.TeamName), html, ToText(html), Semantic(edition, ctx, images, null), images);
     }
+
+    /// <summary>The web copy of <paramref name="copy"/>: what a send freezes as <see cref="RenderedBrief.WebHtml"/>, and
+    /// the published page shows, but for where its images are read from.</summary>
+    public string WebCopy(EditionCopy copy) => Semantic(copy.Edition, copy.Context, copy.Images);
 
     // --- email ---------------------------------------------------------------------------------------------------
 

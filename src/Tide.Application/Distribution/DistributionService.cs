@@ -87,12 +87,31 @@ public sealed partial class DistributionService(
 
     /// <summary>
     /// The edition as <see cref="PlanAsync"/> cuts it now, for the send dialog's "as readers get it" preview: read with the
-    /// plan, so the preview beside a confirmation is the edition that would go.
+    /// plan, so the preview beside a confirmation is the edition that would go, rendered as it would go.
     /// </summary>
-    public Task<BriefEdition> EditionToSendAsync(DateOnly date, Edition edition, CancellationToken ct = default)
+    public async Task<EditionCopy> EditionToSendAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        return EditionAsync(date, edition, ct);
+        return await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+    }
+
+    /// <summary>
+    /// <paramref name="cut"/> ready to render as readers get it (<see cref="BriefRenderer.WebCopy"/>), for a page that cut
+    /// it itself: the brief page's preview of both editions.
+    /// </summary>
+    public async Task<EditionCopy> CopyAsync(BriefEdition cut, Func<Guid, string> imageUrl, CancellationToken ct = default)
+    {
+        RequireRead();
+        return await CopyOfAsync(cut, imageUrl, ct);
+    }
+
+    // The edition with what a send renders it with: the same context and screenshots, but its images pointed at
+    // imageUrl for a browser instead of at the email's cid: parts.
+    private async Task<EditionCopy> CopyOfAsync(BriefEdition cut, Func<Guid, string> imageUrl, CancellationToken ct)
+    {
+        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
+        var sizes = SizesOf(files);
+        return new EditionCopy(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
     }
 
     private async Task<SendPlan> PlanForAsync(BriefEdition cut, IReadOnlyList<string> recipients, CancellationToken ct)
@@ -127,10 +146,8 @@ public sealed partial class DistributionService(
     public async Task<string> PreviewEmailAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireRead();
-        var cut = await EditionAsync(date, edition, ct);
-        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
-        var sizes = SizesOf(files);
-        return renderer.Email(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
+        var copy = await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+        return renderer.Email(copy.Edition, copy.Context, copy.Images);
     }
 
     /// <summary>
