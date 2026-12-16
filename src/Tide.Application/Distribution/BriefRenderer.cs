@@ -271,11 +271,16 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     }
 
     // A value past a threshold says so in words too, not by its colour alone (a plain-text or colour-blind reader).
-    private static string LevelWords(MetricLevel level) => level switch
+    private static string LevelWords(MetricLevel level) => LevelWord(level) is { } word
+        ? $" <span style=\"font-size:12px;font-weight:600;color:{(level == MetricLevel.Critical ? Palette.Threat : Palette.Warn)};\">&#9888; {word}</span>"
+        : "";
+
+    // "critical" or "warning" for a value past a threshold, else null: the email's and the plain copy's words.
+    private static string? LevelWord(MetricLevel level) => level switch
     {
-        MetricLevel.Critical => $" <span style=\"font-size:12px;font-weight:600;color:{Palette.Threat};\">&#9888; critical</span>",
-        MetricLevel.Warn => $" <span style=\"font-size:12px;font-weight:600;color:{Palette.Warn};\">&#9888; warning</span>",
-        _ => "",
+        MetricLevel.Critical => "critical",
+        MetricLevel.Warn => "warning",
+        _ => null,
     };
 
     private static string OpenActionsBlock(Actions.OpenActionsReview open, string? appUrl)
@@ -519,7 +524,7 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
             sb.Append(Invariant, $"<p><strong>{Esc(g.Group.Name)}</strong></p>\n<ul>\n");
             foreach (var t in g.Tiles)
             {
-                var level = t.Level switch { MetricLevel.Critical => " (&#9888; critical)", MetricLevel.Warn => " (&#9888; warning)", _ => "" };
+                var level = LevelWord(t.Level) is { } word ? $" (&#9888; {word})" : "";
                 var change = t.Previous is { } p
                     ? $"{MetricMath.Arrow(p.Delta)} {MetricMath.FormatDelta(t.Metric.Format, p.Delta)} vs {MetricMath.ReferenceLabel(p.Date, day.Date, day.Days)}"
                     : t.Value is null ? "no value" : "no earlier value";
