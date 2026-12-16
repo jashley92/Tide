@@ -715,8 +715,10 @@ One box at the top of every page.
     result, *Open A-n*, and *Take it* for someone who may work that team's actions; or "Nobody has swept for it yet";
   - **Export** as STIX 2.1 or CSV: the articles it's on, with what it travels with, up to the TLP you choose.
 - **A CVE.** Paste a CVE for the same first line without a hunt result (a hunt searches for indicators, not a CVE),
-  its CVSS, EPSS and KEV status, the sweeps of the articles' indicators, **Seen with**, the articles about it (each
-  once) and what was done, with the same rail.
+  its facts (affected product, CVSS, EPSS and its percentile, KEV dates, CISA's exploitation rating, when NVD published
+  it), **We run** when Our stack has the affected product, the newest new items in Triage that name it (for someone who
+  triages), the sweeps of the articles' indicators, **Seen with**, the articles about it (each once) and what was done,
+  with the same rail.
 
 **Go to** (`Ctrl+K`) jumps to a page, starts an article or action, or opens one by title or number ("A-12"). It also
 does things: the page you're on offers its commands first, each only for someone allowed to use the button it stands
