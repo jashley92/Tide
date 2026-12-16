@@ -95,11 +95,11 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     /// <summary>The most of a flash's headline its subject carries.</summary>
     public const int MaxFlashTitle = 150;
 
-    // "daily brief", or "flash" (ADR 0032).
-    private static string What(BriefEdition edition) => edition.IsFlash ? "flash" : "daily brief";
+    /// <summary>"daily brief", or "flash" (ADR 0032): the email's heading, and the page's that previews it.</summary>
+    public static string What(BriefEdition edition) => edition.IsFlash ? "flash" : "daily brief";
 
-    // Who it's from: the brief's presenter, or the analyst who sent a flash.
-    private static string From(BriefEdition edition) =>
+    /// <summary>Who it's from: the brief's presenter, or the analyst who sent a flash.</summary>
+    public static string From(BriefEdition edition) =>
         (edition.IsFlash ? "sent by " : "presented by ") + BriefService.PresentedBy(edition.Brief);
 
     /// <summary>The line beside an article a brief carries after it went out as a flash (ADR 0032).</summary>

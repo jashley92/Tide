@@ -74,6 +74,20 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AFlashPreview_SaysItsAFlash_AndWhoSentIt_AsItsEmailDoes()
+    {
+        var renderer = app.Services.GetRequiredService<BriefRenderer>();
+        var context = new BriefRenderContext("CTI", null, "https://tide.example.org", img => "cid:" + img.ContentId);
+        var flash = BriefEditions.Flash(NewArticle(), new DateOnly(2026, 12, 16), "Robin Analyst", Edition.Team, TlpLevel.AmberStrict);
+
+        renderer.Render(flash, context).EmailHtml.Should().Contain(" flash").And.Contain("sent by Robin Analyst");
+        await using var r = await ComponentHarness.RenderAsync<EditionView>(app, "/", new() { ["Edition"] = flash });
+        (await r.Html()).Should().Contain(" flash</div>").And.Contain("sent by Robin Analyst")
+            .And.NotContain("daily brief", "the flash dialog's preview is what readers get, and they get a flash")
+            .And.NotContain("presented by");
+    }
+
+    [Fact]
     public async Task TheTeamEdition_IsShownFirst_WithEverythingUpToItsCeiling()
     {
         var body = await Preview(await Save(NewArticle()));
