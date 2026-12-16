@@ -59,8 +59,10 @@ above the ceiling (an article, a bullet, a screenshot, a caption) is left out, n
 - **email HTML**: tables and inline styles (colours from `EmailComposer.Palette`, which mirrors the light theme's
   tokens), screenshots as `cid:` linked resources at their real width, so Outlook shows it as intended without
   fetching anything; plus a plain-text part;
-- **semantic web HTML**: plain headings and paragraphs, each article's heading carrying a `data-article` attribute.
-  It's what the archive, the SharePoint copy and corrections read.
+- **semantic web HTML**: plain headings, paragraphs and lists, each article's heading carrying a `data-article`
+  attribute. It says what the email says (the team edition's numbers and overdue actions as lists, under the same
+  headings), and `RenderedCopiesAgreeTests` holds the three copies to that. It's what the archive, the SharePoint copy,
+  corrections and the send previews read.
 
 The subject is `BriefRenderer.Subject(cut, teamName)`.
 

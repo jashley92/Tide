@@ -219,6 +219,12 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
         $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};margin-bottom:6px;\">{heading}</div>" +
         $"{bodyHtml}</td></tr>";
 
+    /// <summary>The heading over the team edition's numbers, in the email and the plain copy.</summary>
+    public const string NumbersHeading = "The day's numbers";
+
+    /// <summary>The heading over the team edition's overdue actions, in the email and the plain copy.</summary>
+    public const string OpenHeading = "Still open from earlier briefs";
+
     private static string FlashReasonBlock(string reason) =>
         HeadedBlock(FlashReasonHeading, $"<p style=\"margin:0;font-size:15px;line-height:1.5;color:{Palette.Text};\">{Lines(reason)}</p>");
 
@@ -227,7 +233,7 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     private static string MetricsBlock(MetricDay day)
     {
         var sb = new StringBuilder();
-        sb.Append(Invariant, $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};\">The day's numbers</div>");
+        sb.Append(Invariant, $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};\">{NumbersHeading}</div>");
         sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">");
         foreach (var g in day.Groups)
         {
@@ -265,7 +271,7 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     {
         var baseUrl = appUrl?.TrimEnd('/');
         var sb = new StringBuilder();
-        sb.Append(Invariant, $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};\">Still open from earlier briefs</div>");
+        sb.Append(Invariant, $"<tr><td style=\"padding:16px 24px 6px;\"><div style=\"font-size:12px;font-weight:700;letter-spacing:.06em;text-transform:uppercase;color:{Palette.Muted};\">{OpenHeading}</div>");
         sb.Append("<table role=\"presentation\" width=\"100%\" cellpadding=\"0\" cellspacing=\"0\" border=\"0\">");
         foreach (var o in open.Rows)
         {
@@ -429,6 +435,9 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
         // An h3, not an h2: an h2 starts an article's section when a correction reads the frozen copy back (SentSections).
         if (edition.TeamNote is { } note) sb.Append(Invariant, $"<h3>{TeamNoteHeading}</h3>\n").Append(Plain(markdown.ToHtml(note, ctx.Links)));
         if (edition.FlashReason is { } reason) sb.Append(Invariant, $"<h3>{FlashReasonHeading}</h3>\n<p>{Lines(reason)}</p>\n");
+        // The numbers and the overdue actions, as the team email opens with them: the team edition only.
+        if (edition.Edition == Edition.Team && ctx.Metrics is { Any: true } metrics) sb.Append(PlainMetrics(metrics));
+        if (edition.Edition == Edition.Team && ctx.Open is { Any: true } open) sb.Append(PlainOpenActions(open, ctx.AppUrl));
         if (edition.ShowIntro) sb.Append(Plain(markdown.ToHtml(brief.Intro, ctx.Links)));
         if (edition.Articles.Count == 0) sb.Append("<p>Nothing in this edition today.</p>\n");
         for (var i = 0; i < edition.Articles.Count; i++)
@@ -486,6 +495,48 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
         }
         if (edition.WithheldArticles > 0) sb.Append(Invariant, $"<p><em>{Withheld(edition.WithheldArticles)}</em></p>\n");
         sb.Append(Invariant, $"<p><strong>{Esc(Tlp.Label(edition.Marking))}</strong></p>\n");
+        return sb.ToString();
+    }
+
+    // The semantic copy's twin of MetricsBlock: a list per group, each value with its change and sparkline in words.
+    private static string PlainMetrics(MetricDay day)
+    {
+        var sb = new StringBuilder();
+        sb.Append(Invariant, $"<h3>{NumbersHeading}</h3>\n");
+        foreach (var g in day.Groups)
+        {
+            sb.Append(Invariant, $"<p><strong>{Esc(g.Group.Name)}</strong></p>\n<ul>\n");
+            foreach (var t in g.Tiles)
+            {
+                var level = t.Level switch { MetricLevel.Critical => " (&#9888; critical)", MetricLevel.Warn => " (&#9888; warning)", _ => "" };
+                var change = t.Previous is { } p
+                    ? $"{MetricMath.Arrow(p.Delta)} {MetricMath.FormatDelta(t.Metric.Format, p.Delta)} vs {MetricMath.ReferenceLabel(p.Date, day.Date, day.Days)}"
+                    : t.Value is null ? "no value" : "no earlier value";
+                var spark = MetricMath.SparkText(t.Spark) is { Length: > 0 } line ? " · " + line : "";
+                sb.Append(Invariant, $"<li>{Esc(t.Metric.Name)}: <strong>{Esc(t.Display)}</strong>{level} · {Esc(change)}{Esc(spark)}</li>\n");
+            }
+            sb.Append("</ul>\n");
+        }
+        return sb.ToString();
+    }
+
+    // The semantic copy's twin of OpenActionsBlock.
+    private static string PlainOpenActions(Actions.OpenActionsReview open, string? appUrl)
+    {
+        var baseUrl = appUrl?.TrimEnd('/');
+        var sb = new StringBuilder();
+        sb.Append(Invariant, $"<h3>{OpenHeading}</h3>\n<ul>\n");
+        foreach (var o in open.Rows)
+        {
+            var a = o.Row;
+            var label = $"A-{a.Number}";
+            var number = baseUrl is null ? Esc(label) : $"<a href=\"{Esc($"{baseUrl}/actions/{a.Number}")}\">{Esc(label)}</a>";
+            var escalated = a.Escalated ? " <strong>Escalated</strong>" : "";
+            sb.Append(Invariant, $"<li>{a.Priority} {number} {Esc(a.Title)}{escalated} · {Esc(a.TeamName)} · {Esc(o.HolderAs("unassigned").Short)} · <strong>{Esc(o.Late)}</strong></li>\n");
+        }
+        sb.Append("</ul>\n");
+        if (open.Overdue > open.Rows.Count)
+            sb.Append(Invariant, $"<p>{open.Overdue} overdue in all; the rest are under Actions &gt; Overdue.</p>\n");
         return sb.ToString();
     }
 
