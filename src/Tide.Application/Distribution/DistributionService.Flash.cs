@@ -65,21 +65,20 @@ public sealed partial class DistributionService
         return await FlashPlanForAsync(cut, articleId, ct);
     }
 
-    /// <summary>The flash as <see cref="FlashPlanAsync"/> cuts it now, for the dialog's "as readers get it" preview.</summary>
-    public Task<BriefEdition> FlashEditionToSendAsync(Guid articleId, Edition edition, CancellationToken ct = default)
+    /// <summary>The flash as <see cref="FlashPlanAsync"/> cuts it now, ready to render for the dialog's "as readers get
+    /// it" preview, which adds the reason as it's typed (<see cref="BriefEditions.WithFlashReason"/>).</summary>
+    public async Task<EditionCopy> FlashEditionToSendAsync(Guid articleId, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        return FlashEditionAsync(articleId, edition, ct);
+        return await CopyOfAsync(await FlashEditionAsync(articleId, edition, ct), imageUrl, ct);
     }
 
     /// <summary>The flash email as it would be sent now, its images pointed at <paramref name="imageUrl"/> for a browser.</summary>
     public async Task<string> PreviewFlashEmailAsync(Guid articleId, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        var cut = await FlashEditionAsync(articleId, edition, ct);
-        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
-        var sizes = SizesOf(files);
-        return renderer.Email(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
+        var copy = await CopyOfAsync(await FlashEditionAsync(articleId, edition, ct), imageUrl, ct);
+        return renderer.Email(copy.Edition, copy.Context, copy.Images);
     }
 
     private async Task<FlashPlan> FlashPlanForAsync(BriefEdition cut, Guid articleId, CancellationToken ct)

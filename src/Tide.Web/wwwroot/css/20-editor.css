@@ -207,19 +207,8 @@ html:has(.tide-section-pills) { scroll-padding-top: calc(var(--tide-height-top) 
 .tide-icon-btn:hover:not(:disabled) { background: var(--tide-surface-2); }
 .tide-icon-btn:disabled { opacity: .35; }
 
-/* ---- Edition preview (team / public) ---- */
+/* ---- An article as an edition carries it (EditionArticleView: the editor's reader preview, the review page) ---- */
 .tide-edition { background: var(--tide-surface); border: 1px solid var(--tide-border); border-radius: var(--tide-radius-xl); padding: 1.25rem 1.5rem; }
-.tide-edition-banner { display: flex; justify-content: space-between; align-items: center; gap: 1rem; padding-bottom: .75rem; border-bottom: 2px solid var(--tide-text); margin-bottom: 1rem; }
-.tide-ed-numbers { padding-bottom: var(--tide-space-3); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
-.tide-edition .tide-ed-numbers-head { font-size: var(--tide-text-xs); font-weight: var(--tide-weight-bold); letter-spacing: .06em; text-transform: uppercase; color: var(--tide-text-muted); margin: 0 0 var(--tide-space-1); }
-.tide-ed-numbers-table { width: 100%; border-collapse: collapse; font-size: var(--tide-text-sm); }
-.tide-ed-numbers-table caption { caption-side: top; padding: var(--tide-space-2) 0 var(--tide-space-1); font-weight: var(--tide-weight-bold); color: var(--tide-text); border-bottom: 1px solid var(--tide-border); }
-.tide-ed-numbers-table th, .tide-ed-numbers-table td { padding: var(--tide-space-1) 0; vertical-align: middle; }
-.tide-ed-numbers-table th { font-weight: var(--tide-weight-regular); }
-.tide-ed-numbers-table .tide-ed-numbers-value { text-align: right; padding-right: var(--tide-space-2); font-weight: var(--tide-weight-bold); font-variant-numeric: tabular-nums; white-space: nowrap; }
-.tide-ed-numbers-change { white-space: nowrap; font-size: var(--tide-text-xs); }
-.tide-ed-numbers-table .tide-ed-numbers-spark { text-align: right; width: 1%; padding-left: var(--tide-space-2); }
-@media (max-width: 480.98px) { .tide-ed-numbers-table .tide-ed-numbers-spark { display: none; } }
 .tide-edition article { padding: .8rem 0 1rem; border-bottom: 1px solid var(--tide-border); }
 .tide-edition article:last-child { border-bottom: 0; }
 .tide-edition h3 { font-size: 1.08rem; font-weight: var(--tide-weight-semibold); margin: .3rem 0; }

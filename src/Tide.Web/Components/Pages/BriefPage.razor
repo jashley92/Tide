@@ -9,7 +9,6 @@
 @inject ICurrentUser CurrentUser
 @inject Tide.Application.Rotation.RotationService Rotation
 @inject Tide.Application.Distribution.DistributionService Sends
-@inject Tide.Application.Metrics.MetricsService MetricsSvc
 @inject ConfidenceLabels ConfidenceWords
 @inject IntakeService Intake
 @inject ArticleService ArticleSvc
@@ -329,7 +328,8 @@ else
 
     // Null until the numbers have been read (and when no metrics are defined), so the edition check leaves them out.
     private int? _missingNumbers;
-    private Tide.Application.Metrics.MetricDay? _metrics;   // the day's numbers, for the team edition in the preview
+    // Both editions as readers get them, for the preview: read when it's shown (LoadCopies).
+    private IReadOnlyDictionary<Edition, Tide.Application.Distribution.EditionCopy> _copies = new Dictionary<Edition, Tide.Application.Distribution.EditionCopy>();
 
     private IReadOnlyDictionary<Guid, IReadOnlyList<ArticleCheck>> _readiness = new Dictionary<Guid, IReadOnlyList<ArticleCheck>>();
     private IReadOnlyDictionary<Guid, DateTimeOffset> _flashed = new Dictionary<Guid, DateTimeOffset>();
@@ -453,7 +453,7 @@ else
             if (!_canWrite) _recent = await RecentAsync();
             _upcoming = await Rotation.UpcomingAsync();
         }
-        if (!adopted) (_brief, _noteOpen, _meetingOpen) = (null, false, false);   // another day: "Loading" until it's read (a reload after an action keeps the page, and focus, in place)
+        if (!adopted) (_brief, _noteOpen, _meetingOpen, _copies) = (null, false, false, new Dictionary<Edition, Tide.Application.Distribution.EditionCopy>());   // another day: "Loading" until it's read (a reload after an action keeps the page, and focus, in place)
         await Load();
     }
 
@@ -465,7 +465,7 @@ else
         if (tab == 0 && IsToday) { Nav.NavigateTo(""); return; }
         _tab = tab;
         await RememberTab();
-        if (_tab == 1) await LoadNumbers();   // typed on the running order a moment ago, perhaps
+        if (_tab == 1) await LoadCopies();   // numbers typed on the running order a moment ago, perhaps
     }
 
     // The edition a narrow screen's preview shows, kept in the address as the tab is (?tab=company names the public one).
@@ -479,15 +479,18 @@ else
     private async Task RememberTab() => await JS.StopAsync("tideRows.remember",
         Nav.GetUriWithQueryParameter("tab", _tab == 1 ? _shown == Edition.Public ? "company" : "preview" : null));
 
-    // The day's numbers as the team email will carry them, for the preview of both editions.
-    private async Task LoadNumbers()
+    // Both editions of the brief as it is here, rendered as a send renders them (the day's numbers, the overdue actions
+    // and the flash lines with them), for the preview of both editions. Kept only if the page still has the brief they
+    // were read for: a step to another day (or a reload) while they were loading leaves them out, and gone (Load's) says
+    // when a newer read began before it had the brief.
+    private async Task LoadCopies(Func<bool>? gone = null)
     {
-        _metrics = await MetricsSvc.GetDayAsync(_date);
-        _open = await ActionSvc.OutstandingAsync(_date, _teamMax);
+        if (_brief is not { } brief) return;
+        var team = await Sends.CopyAsync(brief, Edition.Team, Ui.ImageUrl);
+        var company = await Sends.CopyAsync(brief, Edition.Public, Ui.ImageUrl);
+        if (gone?.Invoke() == true || !ReferenceEquals(_brief, brief)) return;
+        _copies = new Dictionary<Edition, Tide.Application.Distribution.EditionCopy> { [Edition.Team] = team, [Edition.Public] = company };
     }
-
-    // The overdue actions the team email lists after the numbers, for its preview.
-    private OpenActionsReview? _open;
 
     /// <summary>What this page shows: the day's brief (or its start), and each article on it.</summary>
     public static HashSet<string> Follow(Brief? brief, DateOnly date)
@@ -708,7 +711,7 @@ else
         // On the running order the numbers form re-reads them, and says so, itself.
         if (numbers.Count > 0 && _tab == 1)
         {
-            await LoadNumbers();
+            await LoadCopies();
             Toasts.Tell($"{LiveChanges.Who(numbers)} updated the numbers.");
         }
         if (actions.Count > 0 && ShowsActions)
@@ -763,7 +766,7 @@ else
         (_brief, _follow, _rotaDay, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._mine, p._queue);
         (_readiness, _analystId, _intro, _introTlp, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._teamNote);
         (_candidates, _shortlist, _actions, _meeting, _carried, _newInFeed, _newOnKev) = (p._candidates, p._shortlist, p._actions, p._meeting, p._carried, p._newInFeed, p._newOnKev);
-        (_sends, _nothingToSend, _asSent, _metrics, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._metrics, p._missingNumbers, p._sendBoth);
+        (_sends, _nothingToSend, _asSent, _copies, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._copies, p._missingNumbers, p._sendBoth);
         _loading = false;
     }
 
@@ -831,7 +834,7 @@ else
                 && await DistributePanel.BothCanGoAsync(Sends, Distribution, Reviews, Clock, brief, sends, _teamMax, _publicMax);
             if (gone()) return;
             _sendBoth = sendBoth;
-            if (_tab == 1) await LoadNumbers();
+            if (_tab == 1) await LoadCopies(gone);
             if (gone()) return;
             _asSent = brief.Status == BriefStatus.Sent
                 ? sends.Where(x => !x.IsTest && x.Status == SendStatus.Sent)
@@ -1218,9 +1221,9 @@ else
                     }
                 </div>
                 <div class="tide-both">
-                    @Proof(BriefEditions.Build(_brief, Edition.Team, _teamMax, _actions) with { Open = _open }, "proof-team-h",
+                    @Proof(Edition.Team, "proof-team-h",
                         $"What the security teams see: everything up to {Tlp.Label(_teamMax)}.")
-                    @Proof(BriefEditions.Build(_brief, Edition.Public, _publicMax), "proof-company-h",
+                    @Proof(Edition.Public, "proof-company-h",
                         $"What the company sees (the SharePoint copy): nothing above {Tlp.Label(_publicMax)}. Restricted bullets, screenshots and articles are left out, not just hidden.")
                 </div>
             }
@@ -1228,13 +1231,22 @@ else
 
     private static readonly (Edition Edition, string Name)[] Shows = [(Edition.Team, "Team"), (Edition.Public, "Company-wide")];
 
-    // One edition in the preview, headed by its name, its marking and who it's for.
-    private RenderFragment Proof(BriefEdition cut, string headingId, string audience) => __builder =>
+    // One edition in the preview, headed by its name, its marking and who it's for, then the copy readers get.
+    private RenderFragment Proof(Edition edition, string headingId, string audience) => __builder =>
     {
-        <section class="tide-both-ed @(_shown == cut.Edition ? "is-shown" : "")" aria-labelledby="@headingId">
-            <h2 class="tide-both-head" id="@headingId">@Tide.Application.Distribution.BriefRenderer.EditionName(cut.Edition) <TlpBadge Level="cut.Marking" /></h2>
+        var copy = _copies.GetValueOrDefault(edition);
+        var name = Tide.Application.Distribution.BriefRenderer.EditionName(edition);
+        <section class="tide-both-ed @(_shown == edition ? "is-shown" : "")" aria-labelledby="@headingId">
+            <h2 class="tide-both-head" id="@headingId">@name @if (copy is not null) { <TlpBadge Level="copy.Edition.Marking" /> }</h2>
             <p class="tide-both-for">@audience</p>
-            <EditionView Edition="cut" Metrics="_metrics" Open="_open" />
+            @if (copy is null)
+            {
+                <LoadingBlock Rows="3" Label="Loading the edition…" />
+            }
+            else
+            {
+                <ReadersCopy Copy="copy" Label="@($"The {name.ToLowerInvariant()} as readers get it")" />
+            }
         </section>
     };
 

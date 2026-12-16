@@ -87,12 +87,34 @@ public sealed partial class DistributionService(
 
     /// <summary>
     /// The edition as <see cref="PlanAsync"/> cuts it now, for the send dialog's "as readers get it" preview: read with the
-    /// plan, so the preview beside a confirmation is the edition that would go.
+    /// plan, so the preview beside a confirmation is the edition that would go, rendered as it would go.
     /// </summary>
-    public Task<BriefEdition> EditionToSendAsync(DateOnly date, Edition edition, CancellationToken ct = default)
+    public async Task<EditionCopy> EditionToSendAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        return EditionAsync(date, edition, ct);
+        return await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+    }
+
+    /// <summary>
+    /// <paramref name="edition"/> of <paramref name="brief"/>, cut at the administered ceiling as a send cuts it, ready to
+    /// render as readers get it (<see cref="BriefRenderer.WebCopy"/>): the brief page's preview of both editions, of the
+    /// brief the page has.
+    /// </summary>
+    public async Task<EditionCopy> CopyAsync(Brief brief, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
+    {
+        RequireRead();
+        BriefEdition cut;
+        await using (var db = await dbs.CreateAsync(ct)) cut = await CutAsync(db, brief, edition, ct);
+        return await CopyOfAsync(cut, imageUrl, ct);
+    }
+
+    // The edition with what a send renders it with: the same context and screenshots, but its images pointed at
+    // imageUrl for a browser instead of at the email's cid: parts.
+    private async Task<EditionCopy> CopyOfAsync(BriefEdition cut, Func<Guid, string> imageUrl, CancellationToken ct)
+    {
+        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
+        var sizes = SizesOf(files);
+        return new EditionCopy(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
     }
 
     private async Task<SendPlan> PlanForAsync(BriefEdition cut, IReadOnlyList<string> recipients, CancellationToken ct)
@@ -127,10 +149,8 @@ public sealed partial class DistributionService(
     public async Task<string> PreviewEmailAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireRead();
-        var cut = await EditionAsync(date, edition, ct);
-        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
-        var sizes = SizesOf(files);
-        return renderer.Email(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
+        var copy = await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+        return renderer.Email(copy.Edition, copy.Context, copy.Images);
     }
 
     /// <summary>
@@ -532,6 +552,13 @@ public sealed partial class DistributionService(
         await using var db = await dbs.CreateAsync(ct);
         var brief = await BriefService.Load(db.Briefs.AsNoTracking()).FirstOrDefaultAsync(b => b.BriefDate == date, ct)
                     ?? throw new KeyNotFoundException("There's no brief for that day.");
+        return await CutAsync(db, brief, edition, ct);
+    }
+
+    // The edition a send of brief carries: cut at the administered ceiling for it, the team's with its actions and the
+    // overdue ones.
+    private async Task<BriefEdition> CutAsync(IAppDbContext db, Brief brief, Edition edition, CancellationToken ct)
+    {
         var (publicMax, teamMax) = await settings.GetAsync(ct);
         if (edition == Edition.Public) return BriefEditions.Build(brief, edition, publicMax);
         var cut = BriefEditions.Build(brief, edition, teamMax, await BriefEditions.ActionsAsync(db, brief, ct));

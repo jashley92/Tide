@@ -1,0 +1,37 @@
+@* An edition as readers get it: BriefRenderer's web copy of it (BriefRenderer.WebCopy), the copy a send freezes and the
+   published page shows, with its images read from TIDE. It's the one preview of a brief or a flash (the send dialog's,
+   the flash dialog's and the brief page's), so what it shows is what goes: there's no second drawing to drift. An
+   edition with nothing in it is never sent, so it gets the page's empty state instead, outside any copy. *@
+@using Tide.Application.Distribution
+@inject BriefRenderer Renderer
+
+@if (Copy.Edition.Articles.Count == 0)
+{
+    <EmptyState Icon="bi-newspaper" Title="@($"Nothing in this edition{(Copy.Edition.WithheldArticles > 0 ? $": every article is above {Tlp.Label(Copy.Edition.Ceiling)}" : "")}")" />
+}
+else
+{
+    <div class="tide-published tide-readers-copy" role="region" aria-label="@Label">@((MarkupString)Html)</div>
+}
+
+@code {
+    /// <summary>The edition, with what a send renders it with (DistributionService.EditionToSendAsync and its kin).</summary>
+    [Parameter, EditorRequired] public EditionCopy Copy { get; set; } = default!;
+
+    /// <summary>What the region is called, for a screen reader.</summary>
+    [Parameter] public string Label { get; set; } = "The edition as readers get it";
+
+    // Rendered once per copy: a dialog draws again on every tick, and the copy only changes when it is read again or
+    // (a flash) its reason is.
+    private EditionCopy? _rendered;
+    private string _html = "";
+
+    private string Html
+    {
+        get
+        {
+            if (!Equals(_rendered, Copy)) (_rendered, _html) = (Copy, Renderer.WebCopy(Copy));
+            return _html;
+        }
+    }
+}

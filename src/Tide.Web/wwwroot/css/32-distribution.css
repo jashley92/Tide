@@ -7,7 +7,7 @@
 .tide-send-preview > summary { color: var(--tide-accent-text); font-size: var(--tide-text-sm); font-weight: var(--tide-weight-semibold); cursor: pointer; }
 .tide-send-preview > summary:focus-visible { outline: 2px solid var(--tide-focus-ring); outline-offset: 2px; border-radius: var(--tide-radius-sm); }
 .tide-send-preview[open] > summary { margin-bottom: var(--tide-space-2); }
-.tide-send-preview .tide-edition { padding: var(--tide-space-3) var(--tide-space-4); }
+.tide-send-preview .tide-readers-copy { padding: var(--tide-space-3) var(--tide-space-4); }
 /* Send both: the two plans side by side, each with its own tick; one above the other on a narrow screen. */
 .tide-send-both-plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)); gap: var(--tide-space-3); }
 .tide-send-both-plan { min-width: 0; border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); padding: var(--tide-space-2) var(--tide-space-3); }

@@ -184,13 +184,7 @@
 .tide-mchart-edge-label-critical { color: var(--tide-slide-text); font-weight: var(--tide-weight-bold); }
 .tide-mchart-bullet-none { font-style: italic; }
 @media (max-width: 1000.98px) { .tide-mchart-share, .tide-mchart-stacked { grid-template-columns: 1fr; } .tide-mchart-cols-3, .tide-mchart-cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
-.tide-ed-open { margin: .6rem 0 1rem; }
-.tide-ed-open-h { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: var(--tide-text-muted); margin: 0 0 .3rem; }
-.tide-ed-open li { padding: .2rem 0; font-size: .875rem; }
-.tide-ed-open .tide-slide-late { margin-left: .3rem; }
-/* The team's opening note: in the team edition's preview, and as its own slide in large type for a projector. Nested
-   bullets keep their markers and indent. */
-.tide-ed-teamnote { padding-bottom: var(--tide-space-3); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+/* The team's opening note as its own slide, in large type for a projector. Nested bullets keep their markers and indent. */
 .tide-slide-note .tide-md { font-size: 1.6em; line-height: 1.45; max-width: 46em; }
 .tide-slide-note .tide-md ul, .tide-slide-note .tide-md ol { padding-left: 1.3em; margin: 0 0 .5em; }
 .tide-slide-note .tide-md li { margin-bottom: .35em; }

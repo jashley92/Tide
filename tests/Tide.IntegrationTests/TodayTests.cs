@@ -513,7 +513,7 @@ public class SendFromTodayTests(TideApp app) : IClassFixture<TideApp>
         team.Should().BeLessThan(company);
         foreach (var edition in new[] { dialog[team..company], dialog[company..] })
             edition.Should().Contain("Marked <span").And.Contain("Subject: <strong>").And.Contain("Checked version <span class=\"tide-recipients\"")
-                .And.Contain("tide-send-preview").And.Contain("tide-edition-banner").And.Contain("bi bi-send-check");
+                .And.Contain("tide-send-preview").And.Contain("tide-readers-copy").And.Contain("bi bi-send-check");
         dialog[team..company].Should().Contain("Preview the security team edition as readers get it");
     }
 
