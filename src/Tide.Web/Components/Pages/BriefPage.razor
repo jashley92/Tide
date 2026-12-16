@@ -453,7 +453,7 @@ else
             if (!_canWrite) _recent = await RecentAsync();
             _upcoming = await Rotation.UpcomingAsync();
         }
-        if (!adopted) (_brief, _noteOpen, _meetingOpen) = (null, false, false);   // another day: "Loading" until it's read (a reload after an action keeps the page, and focus, in place)
+        if (!adopted) (_brief, _noteOpen, _meetingOpen, _copies) = (null, false, false, new Dictionary<Edition, Tide.Application.Distribution.EditionCopy>());   // another day: "Loading" until it's read (a reload after an action keeps the page, and focus, in place)
         await Load();
     }
 
@@ -480,16 +480,16 @@ else
         Nav.GetUriWithQueryParameter("tab", _tab == 1 ? _shown == Edition.Public ? "company" : "preview" : null));
 
     // Both editions of the brief as it is here, rendered as a send renders them (the day's numbers, the overdue actions
-    // and the flash lines with them), for the preview of both editions.
-    private async Task LoadCopies()
+    // and the flash lines with them), for the preview of both editions. Kept only if the page still has the brief they
+    // were read for: a step to another day (or a reload) while they were loading leaves them out, and gone (Load's) says
+    // when a newer read began before it had the brief.
+    private async Task LoadCopies(Func<bool>? gone = null)
     {
         if (_brief is not { } brief) return;
-        var open = await ActionSvc.OutstandingAsync(_date, _teamMax);
-        _copies = new Dictionary<Edition, Tide.Application.Distribution.EditionCopy>
-        {
-            [Edition.Team] = await Sends.CopyAsync(BriefEditions.Build(brief, Edition.Team, _teamMax, _actions) with { Open = open }, Ui.ImageUrl),
-            [Edition.Public] = await Sends.CopyAsync(BriefEditions.Build(brief, Edition.Public, _publicMax), Ui.ImageUrl),
-        };
+        var team = await Sends.CopyAsync(brief, Edition.Team, Ui.ImageUrl);
+        var company = await Sends.CopyAsync(brief, Edition.Public, Ui.ImageUrl);
+        if (gone?.Invoke() == true || !ReferenceEquals(_brief, brief)) return;
+        _copies = new Dictionary<Edition, Tide.Application.Distribution.EditionCopy> { [Edition.Team] = team, [Edition.Public] = company };
     }
 
     /// <summary>What this page shows: the day's brief (or its start), and each article on it.</summary>
@@ -834,7 +834,7 @@ else
                 && await DistributePanel.BothCanGoAsync(Sends, Distribution, Reviews, Clock, brief, sends, _teamMax, _publicMax);
             if (gone()) return;
             _sendBoth = sendBoth;
-            if (_tab == 1) await LoadCopies();
+            if (_tab == 1) await LoadCopies(gone);
             if (gone()) return;
             _asSent = brief.Status == BriefStatus.Sent
                 ? sends.Where(x => !x.IsTest && x.Status == SendStatus.Sent)

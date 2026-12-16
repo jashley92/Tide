@@ -17,7 +17,8 @@ edition's numbers and overdue actions that the team email opens with.
 - **Every send preview is `BriefRenderer.WebCopy`**, drawn by `ReadersCopy` in a `.tide-published` region, as the
   published page and the correction preview draw theirs. `DistributionService` hands the page an `EditionCopy`: the cut,
   the render context a send uses (numbers, overdue actions, flash lines) with images pointed at TIDE, and the screenshots
-  a send would carry (`EditionToSendAsync`, `FlashEditionToSendAsync`, and `CopyAsync` for a cut the brief page made).
+  a send would carry (`EditionToSendAsync`, `FlashEditionToSendAsync`, and `CopyAsync` for the brief the brief page
+  has, cut by the service at the configured ceilings as a send cuts it).
   The flash dialog adds the reason as typed with `BriefEditions.WithFlashReason`, as the send does.
 - **The three copies say the same things.** The web copy now lists the team edition's numbers and overdue actions
   under the email's headings. `RenderedCopiesAgreeTests` renders every kind of edition and holds the email, its text

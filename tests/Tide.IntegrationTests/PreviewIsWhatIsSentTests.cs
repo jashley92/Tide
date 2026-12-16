@@ -57,6 +57,26 @@ public class PreviewIsWhatIsSentTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task TheBriefPagesCopy_IsCutAtTheConfiguredCeilings_AsTheSendCutsIt()
+    {
+        var day = await SendBoth.DayAsync(app);
+        await using var r = await RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = day });
+        var svc = SendFromTodayTests.SignedIn(r);
+        var renderer = app.Services.GetRequiredService<BriefRenderer>();
+        Tide.Domain.Entities.Brief brief;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            brief = (await scope.ServiceProvider.GetRequiredService<BriefService>().GetAsync(day))!;
+
+        foreach (var edition in new[] { Edition.Team, Edition.Public })
+        {
+            var copy = await svc.CopyAsync(brief, edition, Ui.ImageUrl);
+            var sent = await svc.EditionToSendAsync(day, edition, Ui.ImageUrl);
+            copy.Edition.Marking.Should().Be(sent.Edition.Marking, $"the {edition} edition is cut at the ceiling a send uses");
+            renderer.WebCopy(copy).Should().Be(renderer.WebCopy(sent), $"the page's {edition} copy is the one a send would carry");
+        }
+    }
+
+    [Fact]
     public async Task TheFlashDialog_ShowsEachEditionsWebCopy_WithTheReasonAsTyped_AndTheFlashFreezesThatCopy()
     {
         const string reason = "Exploited at a partner this morning.";

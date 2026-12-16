@@ -133,7 +133,7 @@ past an edition that leaves it out. The API's brief and the SharePoint copy neve
 | SharePoint copy and its image zip | Public | Company-wide | `DistributionService.SharePointAsync`, `SharePointImagesZipAsync` |
 | The published archive (`/published`) | Public | Fixed at send | Reads the frozen `BriefSend.WebHtml` only (`PublishedContent`), never the articles; a company-wide flash is listed beside the edition |
 | Present mode (slides) | Team (default) or Public, chosen | That edition's | `Present.razor` (`BriefEditions.Build`) |
-| The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`, `BriefEditions.Build`), rendered by `DistributionService.CopyAsync` and `BriefRenderer.WebCopy` |
+| The brief page's reader proofs | Both | Each edition's | `BriefPage.razor` (`Proof`), cut at the configured ceilings and rendered by `DistributionService.CopyAsync` and `BriefRenderer.WebCopy` |
 | The edition check (running order, Today) | Both | Each edition's | `EditionChecks.Rows` (`BuildArticle`) |
 | The editor's reader preview, review page | Both | Each edition's | `ArticlePreview.Build` on the unsaved form (`ArticleForm.ToPreview`) |
 | Flash send, its preview and plan (ADR 0032) | Team or Public, each ticked | That edition's | `DistributionService.FlashEditionAsync` (`BriefEditions.Flash`, a one-article brief handed to `Build`) |

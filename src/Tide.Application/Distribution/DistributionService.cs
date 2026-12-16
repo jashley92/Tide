@@ -96,12 +96,15 @@ public sealed partial class DistributionService(
     }
 
     /// <summary>
-    /// <paramref name="cut"/> ready to render as readers get it (<see cref="BriefRenderer.WebCopy"/>), for a page that cut
-    /// it itself: the brief page's preview of both editions.
+    /// <paramref name="edition"/> of <paramref name="brief"/>, cut at the administered ceiling as a send cuts it, ready to
+    /// render as readers get it (<see cref="BriefRenderer.WebCopy"/>): the brief page's preview of both editions, of the
+    /// brief the page has.
     /// </summary>
-    public async Task<EditionCopy> CopyAsync(BriefEdition cut, Func<Guid, string> imageUrl, CancellationToken ct = default)
+    public async Task<EditionCopy> CopyAsync(Brief brief, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireRead();
+        BriefEdition cut;
+        await using (var db = await dbs.CreateAsync(ct)) cut = await CutAsync(db, brief, edition, ct);
         return await CopyOfAsync(cut, imageUrl, ct);
     }
 
@@ -549,6 +552,13 @@ public sealed partial class DistributionService(
         await using var db = await dbs.CreateAsync(ct);
         var brief = await BriefService.Load(db.Briefs.AsNoTracking()).FirstOrDefaultAsync(b => b.BriefDate == date, ct)
                     ?? throw new KeyNotFoundException("There's no brief for that day.");
+        return await CutAsync(db, brief, edition, ct);
+    }
+
+    // The edition a send of brief carries: cut at the administered ceiling for it, the team's with its actions and the
+    // overdue ones.
+    private async Task<BriefEdition> CutAsync(IAppDbContext db, Brief brief, Edition edition, CancellationToken ct)
+    {
         var (publicMax, teamMax) = await settings.GetAsync(ct);
         if (edition == Edition.Public) return BriefEditions.Build(brief, edition, publicMax);
         var cut = BriefEditions.Build(brief, edition, teamMax, await BriefEditions.ActionsAsync(db, brief, ct));
