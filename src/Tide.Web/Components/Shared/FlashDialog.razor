@@ -72,9 +72,11 @@
                 {
                     <div class="small mt-1"><a href="admin/access">Set the list</a></div>
                 }
-                @if (_cuts.GetValueOrDefault(edition) is { } planned)
+                @if (_copies.GetValueOrDefault(edition) is { } planned)
                 {
-                    var cut = Tide.Application.Briefs.BriefEditions.WithFlashReason(planned, _reason);
+                    @* The reason as typed, as each edition carries it, in the copy the send would render. *@
+                    var copy = planned with { Edition = Tide.Application.Briefs.BriefEditions.WithFlashReason(planned.Edition, _reason) };
+                    var cut = copy.Edition;
                     @if (cut.FlashReason is not null && Withholds(cut))
                     {
                         <div class="small mb-1 text-warning-emphasis" id="@(id)-reason-parts"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
@@ -87,7 +89,7 @@
                     }
                     <details class="tide-send-preview">
                         <summary>Preview the flash as readers get it</summary>
-                        <EditionView Edition="cut" />
+                        <ReadersCopy Copy="copy" Label="@($"The flash in the {BriefRenderer.EditionName(edition).ToLowerInvariant()}, as readers get it")" />
                     </details>
                 }
                 <div class="form-check mt-2 mb-0">
@@ -121,7 +123,7 @@
     private ConfirmDialog _dialog = default!;
     private FlashReadiness? _readiness;
     private readonly Dictionary<Edition, FlashPlan> _plans = [];
-    private readonly Dictionary<Edition, Tide.Application.Briefs.BriefEdition> _cuts = [];
+    private readonly Dictionary<Edition, EditionCopy> _copies = [];
     private readonly HashSet<Edition> _checked = [];
     private readonly Dictionary<Edition, string> _notes = [];
     private string? _reason;
@@ -157,7 +159,7 @@
         foreach (var edition in Editions)
         {
             _plans[edition] = await Distribution.FlashPlanAsync(ArticleId, edition);
-            _cuts[edition] = await Distribution.FlashEditionToSendAsync(ArticleId, edition);
+            _copies[edition] = await Distribution.FlashEditionToSendAsync(ArticleId, edition, Ui.ImageUrl);
         }
     }
 
@@ -172,7 +174,7 @@
 
     // Whether this edition leaves out parts of the article the team edition carries: a reason shown here mustn't repeat them.
     private bool Withholds(Tide.Application.Briefs.BriefEdition cut) =>
-        cut.Articles.Count > 0 && cut.Articles[0].WithheldParts > (_cuts.GetValueOrDefault(Edition.Team)?.Articles.FirstOrDefault()?.WithheldParts ?? 0);
+        cut.Articles.Count > 0 && cut.Articles[0].WithheldParts > (_copies.GetValueOrDefault(Edition.Team)?.Edition.Articles.FirstOrDefault()?.WithheldParts ?? 0);
 
     internal void Tick(Edition edition, bool on)
     {

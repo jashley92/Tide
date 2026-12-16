@@ -150,7 +150,7 @@ public class FlashTests : IDisposable
         var act = () => svc.SendFlashAsync(plan, Reason);
 
         plan.InEdition.Should().BeFalse();
-        (await svc.FlashEditionToSendAsync(id, Edition.Public)).Articles.Should().BeEmpty();
+        (await svc.FlashEditionToSendAsync(id, Edition.Public, f => f.ToString())).Edition.Articles.Should().BeEmpty();
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*above the company-wide edition's ceiling*");
         _db.Email.Sent.Should().BeEmpty();
         (await svc.FlashPlanAsync(id, Edition.Team)).InEdition.Should().BeTrue();
@@ -204,7 +204,7 @@ public class FlashTests : IDisposable
 
         await ((Func<Task>)(() => svc.FlashReadinessAsync(id))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.FlashPlanAsync(id, Edition.Team))).Should().ThrowAsync<ForbiddenException>();
-        await ((Func<Task>)(() => svc.FlashEditionToSendAsync(id, Edition.Team))).Should().ThrowAsync<ForbiddenException>();
+        await ((Func<Task>)(() => svc.FlashEditionToSendAsync(id, Edition.Team, f => f.ToString()))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.PreviewFlashEmailAsync(id, Edition.Team, f => f.ToString()))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.SendFlashAsync(plan, Reason))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => _db.Settings().GetFlashRecipientsAsync(Edition.Team))).Should().ThrowAsync<ForbiddenException>();
