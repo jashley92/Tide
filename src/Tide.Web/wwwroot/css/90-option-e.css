@@ -455,3 +455,9 @@ a.tide-stack-rail-link:hover, a.tide-stack-rail-link:focus-visible { text-decora
     .tide-actions-views .tide-tabbar-count { flex: none; white-space: nowrap; }
 }
 /* ---- end Actions 3.4 ---- */
+/* The CVE lookup: its record's facts under the description, "We run" from Our stack, and the new items in Triage
+   naming it, one to a line. */
+.tide-cve-facts { margin-top: var(--tide-space-3); }
+.tide-lookup-we-run { font-weight: var(--tide-weight-medium); }
+.tide-lookup-triage li { overflow-wrap: anywhere; }
+.tide-lookup-triage li + li { margin-top: var(--tide-space-1); }

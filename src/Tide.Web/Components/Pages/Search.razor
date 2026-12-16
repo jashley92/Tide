@@ -132,7 +132,20 @@ else if (_results is { Terms.Count: > 0 } r)
             <h2 class="d-flex gap-2 align-items-center flex-wrap"><CveChip CveId="@cve.CveId" Record="cve.Record" /></h2>
             @SummaryLine(cve.Summary, cve.Summary.Unseen, cve.Actions.More, cve.CveId)
             @if (cve.Record?.Description is { } desc) { <p>@desc</p> }
-            @if (cve.Record?.NvdCheckedAtUtc is null)
+            @if (cve.WeRun.Count > 0)
+            {
+                @* Do we run it: Our stack's products in use that the record's vendor and product name. *@
+                <p id="cve-we-run" class="tide-lookup-we-run"><span class="bi bi-hdd-stack" aria-hidden="true"></span> We run @for (var i = 0; i < cve.WeRun.Count; i++)
+                    {
+                        var product = cve.WeRun[i];
+                        @(i == 0 ? "" : ", ")<a href="@($"stack/{product.Id}")">@product.Name</a>
+                    }<span class="tide-muted">, by its affected product in Our stack.</span></p>
+            }
+            @if (cve.Record is { NvdCheckedAtUtc: not null } record)
+            {
+                <CveFacts Record="record" />
+            }
+            else
             {
                 @* Refreshed on its own only while it's on an article or a recent feed item; an analyst can look it up any time. *@
                 <p class="small tide-muted d-flex gap-2 align-items-center flex-wrap" id="cve-lookup">
@@ -142,6 +155,24 @@ else if (_results is { Terms.Count: > 0 } r)
                         <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_lookingUp" @onclick="() => LookUp(cve.CveId)">@(_lookingUp ? "Looking up…" : "Look up now")</button>
                     }
                 </p>
+            }
+            @if (cve.InTriage.Count > 0)
+            {
+                @* The newest new items naming it, for someone who triages: often all TIDE has of a CVE nobody wrote up yet. *@
+                <div id="lookup-triage" class="tide-lookup-part">
+                    <h3 class="tide-card-title">New in Triage@(cve.Summary.NewInTriageOlder ? ", in Older" : "")</h3>
+                    <ul class="list-unstyled mb-0 tide-lookup-triage">
+                        @foreach (var item in cve.InTriage)
+                        {
+                            <li @key="item.Id"><a href="@(TriageUrl(cve.CveId, cve.Summary.NewInTriageOlder) + "&at=" + item.Id)">@item.Title</a>
+                                <span class="small tide-muted">&middot; @item.Source &middot; @Ui.When(Clock, item.At)</span></li>
+                        }
+                    </ul>
+                    @if (cve.Summary.NewInTriage > cve.InTriage.Count)
+                    {
+                        <p class="small tide-muted mt-2 mb-0">Showing the newest @cve.InTriage.Count. <a href="@TriageUrl(cve.CveId, cve.Summary.NewInTriageOlder)">All of them in Triage</a></p>
+                    }
+                </div>
             }
             @if (cve.Articles.Items.Count > 0)
             {
