@@ -1724,7 +1724,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Adds the item's link to an existing article as another report of it (a follow-up, another outlet), instead of a
     /// new article, with the item's CVEs the article doesn't have yet (so later coverage, and "same CVE", know it); the
-    /// item is then done, pointing at that article. Adding the same link twice does nothing more. An article already
+    /// item is then done, pointing at that article. An article at a lower TLP than the item's source is raised to it.
+    /// Adding the same link twice does nothing more. An article already
     /// presented, or on a brief that was presented or sent, is refused unless <paramref name="evenIfPresented"/>: what was
     /// shown stays as it was, and a follow-up to it usually wants its own article.
     /// </summary>
@@ -1772,11 +1773,19 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var known = (await db.ArticleLinks.AsNoTracking().Where(l => l.ArticleId == articleId).Select(l => l.Url).ToListAsync(ct))
             .Append(article.SourceUrl).Select(UrlCanonicalizer.Canonicalize).ToHashSet(StringComparer.Ordinal);
         var cves = article.Cves.Select(c => c.CveId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // The CVEs are part of the editor's form: an editor open on the article now has a stale copy, and is told so,
-        // rather than saving over them.
-        var cvesAdded = false;
-        foreach (var item in fresh) cvesAdded |= AddReport(db, item, articleId, known, cves);
-        if (cvesAdded) article.EditVersion = Guid.NewGuid();
+        // The CVEs and the TLP are part of the editor's form: an editor open on the article now has a stale copy, and is
+        // told so, rather than saving over them.
+        var changed = false;
+        foreach (var item in fresh) changed |= AddReport(db, item, articleId, known, cves);
+        // The article now carries the reports' links, so it goes out at their sources' marking at least, as promoting
+        // them would have made it.
+        var strictest = fresh.Max(i => i.Source!.DefaultTlp);
+        if (article.Tlp.Below(strictest))
+        {
+            article.Tlp = strictest;
+            changed = true;
+        }
+        if (changed) article.EditVersion = Guid.NewGuid();
         // The reports are claimed in one statement that takes only those still unclaimed: a colleague's attach or promote
         // that claimed one since it was read above (or claims it in the same moment: the database lets one statement
         // through at a time) leaves it out, and then nothing is kept, so a report is never on two articles, nor twice on
