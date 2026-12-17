@@ -998,7 +998,11 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (dismissed.Count == 0) return [];
         var kev = await KevAsync(db, dismissed, ct);
         var watched = await Adversaries.AdversaryService.WatchedAsync(db, ct);
-        var coverage = await CoverageAsync(db, dismissed, time.GetUtcNow(), ct);
+        // Every KEV CVE some article covers, read whole: the coverage shown on an item stops at five matches, so an item
+        // naming many CVEs could otherwise be said to have its KEV one covered by no article.
+        var kevCves = kev.ToList();
+        var covered = kevCves.Count == 0 ? [] : (await db.ArticleCves.AsNoTracking().Where(c => kevCves.Contains(c.CveId))
+            .Select(c => c.CveId).Distinct().ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var watchedIds = watched.Select(w => w.Id).ToList();
         var recently = since.AddDays(-MissedDays);
         var tagged = (await db.ArticleAdversaries.AsNoTracking().Where(l => watchedIds.Contains(l.AdversaryId))
@@ -1009,7 +1013,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var missed = new List<MissedItem>();
         foreach (var item in dismissed)
         {
-            var covered = coverage.GetValueOrDefault(item.Id)?.Select(c => c.Why).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
             var kevCve = item.CveList.FirstOrDefault(c => kev.Contains(c) && !covered.Contains(c));
             if (kevCve is not null) missed.Add(new(item, item.Source!.Name, $"{kevCve} is KEV-listed and no article covers it"));
             else if (watching(item.Title, item.Excerpt) is { } w && !tagged.Contains(w.Id))
