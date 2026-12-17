@@ -175,7 +175,7 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 |---|---|---|
 | Roster | Add an analyst (from the user directory), take one out (`IsActive` false: past and assigned weeks stay), move up or down | `AddMemberAsync`, `SetMemberActiveAsync`, `MoveMemberAsync` |
 | Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
-| Weekly rota | Set or clear a week's analyst; *fill* the next 1 to 52 empty weeks in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too | `SetWeekAsync`, `GenerateAsync` |
+| Weekly rota | Set or clear a week's analyst; *fill* the next 1 to 52 empty weeks in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too. A week picked while another change is still saving isn't saved and says so ("The last change is still saving…"); a change not saved, for that or because it was refused, puts the week's select back to whoever the rota holds | `SetWeekAsync`, `GenerateAsync` |
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days
 whose meeting hasn't been held. A day whose brief was presented or sent, or held and put back to ready (the same test
