@@ -154,7 +154,11 @@ public sealed class CorrectionService(
         var content = new CorrectionContent(clock.TeamName, app.Value.BaseUrl, send.Edition, send.BriefDate, marking, request.IsTlpSlip, note, diffs)
             { IsFlash = send.IsFlash };
         var rendered = CorrectionRenderer.Render(content);
-        var subject = CorrectionRenderer.Subject(send.Subject, send.Marking, marking);
+        // A flash's subject carries its article's headline, so it follows the body's rules: a slip names it only when the
+        // writer says it's safe, and nothing of a send above a lowered ceiling is quoted.
+        var headlined = request.IsTlpSlip ? request.NameHeadline && !lowered : !lowered;
+        var original = send.IsFlash && !headlined ? CorrectionRenderer.WithoutHeadline(send.Subject, send.BriefDate) : send.Subject;
+        var subject = CorrectionRenderer.Subject(original, send.Marking, marking);
         var recipients = EmailCopyRules.Split(send.Recipients);
         // A flash went to the edition's list and its urgent list, so who's "no longer on the list" is counted against both.
         var list = send.IsFlash ? (await settings.GetFlashRecipientsAsync(send.Edition, ct)).All : await settings.GetRecipientsAsync(send.Edition, ct);
