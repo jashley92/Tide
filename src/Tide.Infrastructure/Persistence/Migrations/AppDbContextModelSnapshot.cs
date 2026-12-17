@@ -428,6 +428,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(8000)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("DueAfreshAtUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("TEXT");
 

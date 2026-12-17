@@ -433,6 +433,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(8000)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<DateTimeOffset?>("DueAfreshAtUtc")
+                        .HasColumnType("datetimeoffset");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("date");
 

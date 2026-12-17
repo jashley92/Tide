@@ -1326,12 +1326,67 @@ public class WebhookDeliveryTests : IDisposable
         await using (var ctx = _db.Context())
         {
             await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
-            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.DueAfreshAtUtc, yesterday));
             await ctx.Actions.Where(a => a.Number == untouched).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo));
         }
 
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(1);
         JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32().Should().Be(reopened);
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnOverdueActionEditedYesterday_WithoutBeingReopenedOrRedated_IsntPostedAgain(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://teams.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team, DueDate = today.AddDays(-20) });
+        Guid id;
+        await using (var ctx = _db.Context()) id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        // Long overdue and already announced; yesterday someone moved it to In progress, which isn't it becoming overdue again.
+        await _db.Actions().SetStatusAsync(id, ActionStatus.InProgress, ActionOutcome.None, null);
+        var yesterday = _db.Clock.StartOfDay(today.AddDays(-1)).AddHours(9);
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
+            await ctx.Actions.Where(a => a.Number == number).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+        }
+
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+        _db.Posts.Posted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnAction_BecomesDueAfresh_WhenItsDueDateMovesOrItReopens_NotWhenItsOtherwiseChanged(string provider)
+    {
+        _db = _db.On(provider);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team, DueDate = _db.Clock.Today.AddDays(3) });
+        Guid id;
+        await using (var ctx = _db.Context()) id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        async Task<DateTimeOffset?> Afresh()
+        {
+            await using var ctx = _db.Context();
+            return await ctx.Actions.Where(a => a.Id == id).Select(a => a.DueAfreshAtUtc).SingleAsync();
+        }
+
+        await _db.Actions().SetStatusAsync(id, ActionStatus.InProgress, ActionOutcome.None, null);
+        (await Afresh()).Should().BeNull();
+
+        await _db.Actions().SetDueAsync(id, _db.Clock.Today.AddDays(5));
+        var moved = await Afresh();
+        moved.Should().NotBeNull();
+
+        await _db.Actions().SetStatusAsync(id, ActionStatus.Cancelled, ActionOutcome.None, null);
+        (await Afresh()).Should().Be(moved);
+        await _db.Actions().SetStatusAsync(id, ActionStatus.Open, ActionOutcome.None, null);
+        (await Afresh()).Should().BeOnOrAfter(moved!.Value);
+        await using (var ctx = _db.Context())
+            (await ctx.Actions.Where(a => a.Id == id).Select(a => a.DueAfreshAtUtc == a.ModifiedAtUtc).SingleAsync()).Should().BeTrue();
     }
 }
