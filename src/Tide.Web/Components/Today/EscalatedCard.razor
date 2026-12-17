@@ -1,5 +1,6 @@
 @* The escalation ladder's flagged actions that are mine to chase: mine, my teams', or parts of mine. Drawn only when
-   there are any. It lists the soonest due and counts them all; All escalated opens the Actions list's Escalated filter. *@
+   there are any. It lists the soonest due and counts them all; All escalated opens the Actions list's Escalated filter, held
+   to those same ones (on=me). *@
 
 @if (Rows is { Count: > 0 } rows)
 {
@@ -26,8 +27,9 @@
     /// <summary>How many are theirs in all (TeamQueue.EscalatedTotal), listed or not.</summary>
     [Parameter] public int Total { get; set; }
 
-    // Every open escalated action, overdue or not (the Overdue view leaves out those not yet due).
-    private const string AllEscalated = "actions?view=open&due=escalated";
+    // Every open escalated action the card counts, overdue or not (the Overdue view leaves out those not yet due): theirs,
+    // their teams' and parts of theirs (on=me, ActionFilter.ToChase), not every team's.
+    private const string AllEscalated = "actions?view=open&due=escalated&on=me";
 
     /// <summary>Rows a colleague's change brought or changed, highlighted a moment.</summary>
     [Parameter] public LiveMarks<Guid>? Marks { get; set; }

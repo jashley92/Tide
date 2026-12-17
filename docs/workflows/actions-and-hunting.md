@@ -1057,7 +1057,8 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   `ActionFilter.Priorities`), due (`due`, with `soon` for due today or the next working day, the SLA's Due soon, and `none` for no due date, and `escalated` for every open action the ladder flagged, due yet or not), status (`status`: the open ones, and on Recently closed the closed
   ones) and, when an administrator shows card rules as filters, the rule (`rule`, each with its count). Recently closed
   adds how far back (`closed=7` or `closed=30`, *Closed in the last 7 days*; `ActionFilter.ClosedDays`, never past its
-  90) and only your teams' (`on=myteams`, `ActionFilter.OnMyTeams`). Each is a chip while set, unless a
+  90) and only your teams' (`on=myteams`, `ActionFilter.OnMyTeams`). `on=me` (`ActionFilter.ToChase`, from Today's
+  Escalated card) keeps yours, your teams' and parts of yours, on any view. Each is a chip while set, unless a
   pill says it. Held by stays when the view changes, except to Mine. Parent (`parent=12`, "Part of A-12": the parts
   of one action, from its page's link) is a chip only. They combine, and every filter, the view and the page are in the address.
   A filter change goes back to the first page; **Clear** removes every filter and the words, and keeps the view and
@@ -1130,8 +1131,8 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
 - **Today's Escalated card** (`TeamQueue.Escalated`, read with the queue on its context): the
   escalated actions that are the person's to chase (assigned to them, on a team of theirs, or a part of an action
   assigned to them), soonest due first, up to 8, headed with how many there are in all (`TeamQueue.EscalatedTotal`) and,
-  past 8, "N more". *All escalated* opens the Actions list's Escalated filter (`due=escalated`): every escalated action,
-  overdue or not. Read while the ladder is on, or while anything is still escalated.
+  past 8, "N more". "N more" and *All escalated* open the Actions list's Escalated filter held to those same ones
+  (`due=escalated&on=me`, `ActionFilter.ToChase`): every escalated action of theirs, overdue or not, not other teams'. Read while the ladder is on, or while anything is still escalated.
   Shown only when there are any: first on an action owner's Today, above the actions card on an analyst's.
 - **Workload** (`/workload`, `WorkloadAsync`): each team's open, overdue, due soon and blocked counts, closed and met
   last week, and who holds what with per-person and P1 counts (not for an external team, which has no holders), and
