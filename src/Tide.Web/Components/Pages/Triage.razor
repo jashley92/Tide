@@ -1878,7 +1878,9 @@ else
         if (Many is { } many) return _pf.AsKevRoundup || many.All(_picked.Contains);
         if (_promotingGroup is { } was)
         {
-            if (Current is not { Row: null, Group: { } now } || !was.Ids.All(now.Ids.Contains)) return false;
+            if (Current is not { Row: null, Group: { } now } line || !was.Ids.All(now.Ids.Contains)) return false;
+            // A report that joined from a stricter source raises the form's TLP to it, as the form would have opened.
+            if (now.Ids.Count > was.Ids.Count && _pf.Tlp is { } formTlp && GroupTlp(line).Above(formTlp)) _pf.Tlp = GroupTlp(line);
             _promotingGroup = now;
             _promoting = now.Newest;
             return true;
