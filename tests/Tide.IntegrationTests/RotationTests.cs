@@ -471,6 +471,38 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task APastDaysCover_IsRecordedForWhoeverRanItsMeeting_NotTheBriefsNamedPresenter()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Robin);
+        var later = Later();
+        var (tuesday, wednesday) = (_week1.AddDays(1), _week1.AddDays(2));
+        As(Robin);
+        _db.User.DisplayName = "Robin";
+        var briefs = new BriefService(_db, _db.User, later, _db.Rotation(later));
+        await briefs.GetOrStartAsync(tuesday);   // started naming the rota's analyst, as a carry-over does
+        await briefs.GetOrStartAsync(wednesday);
+        await using (var ctx = _db.Context())
+        {
+            // Sam ran both days' live meetings; Wednesday's brief had been set by hand to name Test Analyst.
+            foreach (var b in await ctx.Briefs.Where(b => b.BriefDate == tuesday || b.BriefDate == wednesday).ToListAsync())
+                (b.Status, b.PresentedByName) = (BriefStatus.Presented, "Sam");
+            var wed = await ctx.Briefs.SingleAsync(b => b.BriefDate == wednesday);
+            (wed.AnalystId, wed.AnalystName) = (Me, "Test Analyst");
+            await ctx.SaveChangesAsync();
+        }
+
+        As(Sam);
+        _db.User.DisplayName = "Sam";
+        var brief = (await briefs.GetAsync(tuesday))!;
+        (await _db.Rotation(later).PresenterOfAsync(brief)).Should().Be((Sam, "Sam"), "the brief page offers the cover for whoever presented");
+        var change = await _db.Rotation(later).RecordPastCoverAsync(tuesday);
+        (change!.RequesterName, change.PartnerName).Should().Be(("Robin", "Sam"), "Sam presented the day, though the brief names Robin");
+        (await _db.Rotation(later).RecordPastCoverAsync(wednesday))!.PartnerId.Should().Be(Sam, "the one who presented, not the brief's named presenter");
+        (await _db.Rotation(later).CalendarAsync(tuesday, wednesday)).Select(d => d.AnalystName).Should().Equal("Sam", "Sam");
+    }
+
+    [Fact]
     public async Task RecordingAPastCover_IsForThePeopleInvolved_OrAnAdministrator()
     {
         await Roster();

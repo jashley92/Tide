@@ -503,8 +503,24 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     }
 
     /// <summary>
+    /// Who presented <paramref name="brief"/>, for the rotation: whoever held its live meeting's presenter's seat
+    /// (<see cref="Brief.PresentedByName"/>) when that names one person on the roster (the meeting keeps only names),
+    /// else the presenter it was given. A brief started early by carry-over names the rota's analyst, whoever ran it.
+    /// </summary>
+    public async Task<(string Id, string Name)> PresenterOfAsync(Brief brief, CancellationToken ct = default)
+    {
+        if (brief.PresentedByName is { } name && name != brief.AnalystName)
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            var named = await db.RotationMembers.AsNoTracking().Where(m => m.DisplayName == name).ToListAsync(ct);
+            if (named.Count == 1) return (named[0].UserId, named[0].DisplayName);
+        }
+        return (brief.AnalystId, brief.AnalystName);
+    }
+
+    /// <summary>
     /// Records, after the fact, that a past day's brief was presented by someone other than the analyst the rotation
-    /// named: an approved cover from the rota's analyst to the brief's presenter. The brief is the evidence, so there's
+    /// named: an approved cover from the rota's analyst to whoever presented it (<see cref="PresenterOfAsync"/>). The brief is the evidence, so there's
     /// nothing left to approve (ADR 0010 covers days to come); the brief's presenter, the rota's analyst or an
     /// administrator records it, and the other analyst and the manager are told as for any change.
     /// </summary>
@@ -521,13 +537,14 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
                         ?? throw new KeyNotFoundException("There's no brief for that day.");
             var day = (await DaysAsync(date, date, ct)).FirstOrDefault(d => d.Date == date);
             if (day?.AnalystId is null) throw new InvalidOperationException("The rotation names nobody for that day.");
-            if (day.AnalystId == brief.AnalystId) return null;
-            if (user.UserId != brief.AnalystId && user.UserId != day.AnalystId && !user.Has(Permission.Administer))
-                throw new ForbiddenException($"Only {brief.AnalystName}, {day.AnalystName} or an administrator can record this.");
+            var (presenterId, presenterName) = await PresenterOfAsync(brief, ct);
+            if (day.AnalystId == presenterId) return null;
+            if (user.UserId != presenterId && user.UserId != day.AnalystId && !user.Has(Permission.Administer))
+                throw new ForbiddenException($"Only {presenterName}, {day.AnalystName} or an administrator can record this.");
             var now = DateTimeOffset.UtcNow;
             change = new RotationChange
             {
-                Kind = RotationChangeKind.Cover, RequesterId = day.AnalystId, RequesterName = day.AnalystName!, PartnerId = brief.AnalystId, PartnerName = brief.AnalystName,
+                Kind = RotationChangeKind.Cover, RequesterId = day.AnalystId, RequesterName = day.AnalystName!, PartnerId = presenterId, PartnerName = presenterName,
                 GiveFrom = date, GiveTo = date, Note = "Recorded after the fact from the day's brief.", Status = RotationChangeStatus.Approved,
                 CreatedById = user.UserId, CreatedByName = user.DisplayName, CreatedAtUtc = now, DecidedAtUtc = now, DecidedByName = user.DisplayName,
             };
