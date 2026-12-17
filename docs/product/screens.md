@@ -1141,7 +1141,8 @@ lines are the same for everyone.
 Each business day's brief against its deadlines: both editions sent by the *sent by* time (11:30 unless an
 administrator changes it on Organization settings) and, where posting to SharePoint is required, the copy confirmed
 posted by the *posted by* time (12:00), in the organization's time zone. Holidays don't count, test copies don't count,
-and an edition with nothing in it isn't waited for. The day belongs to its brief's presenter (the rotation's analyst,
+and an edition with nothing in it when the brief went isn't waited for (a ceiling or marking changed since doesn't
+change that). The day belongs to its brief's presenter (the rotation's analyst,
 or whoever it was handed or covered to); with no brief, to the rotation's analyst. Every brief already sent is in it,
 judged from the send log.
 
