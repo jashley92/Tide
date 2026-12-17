@@ -560,7 +560,8 @@ and offer "Start the meeting" again.
 ## A past day's brief
 
 A brief can be written after the fact for a past working day. It's started by and presented by the analyst starting
-it, not the rota's choice; when the rota named someone else, `RotationService.RecordPastCoverAsync` records an
+it, not the rota's choice; when the rota named someone else, or someone else ran its live meeting,
+`RotationService.RecordPastCoverAsync` records an
 already-approved cover (see [rotation.md](rotation.md)). Ending its meeting defaults `MeetingHeldAtUtc` to that day's
 meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time on that day.
 

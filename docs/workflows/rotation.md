@@ -142,10 +142,13 @@ when:
 
 ## Recording a past day's cover
 
-A past day's brief is presented by whoever starts it. When the rota named someone else, the brief page offers to record
-it (`RotationService.RecordPastCoverAsync`, called from `BriefPage.RecordCover`). It writes an already-approved cover
-from the rota's analyst to the brief's presenter for that one day, with the note "Recorded after the fact from the
-day's brief", and an override. The brief is the evidence, so there's nothing to approve. The brief's presenter, the
+A past day's brief is presented by whoever starts it, or by whoever held its live meeting's presenter's seat
+(`RotationService.PresenterOfAsync`: the meeting keeps only names, so it counts when it names one person on the roster;
+otherwise it's the brief's presenter). A brief started early by carry-over names the rota's analyst, so this is how a
+colleague who ran its meeting is told apart. When the rota named someone else, the brief page offers to record it
+(`RotationService.RecordPastCoverAsync`, called from `BriefPage.RecordCover`). It writes an already-approved cover
+from the rota's analyst to that presenter for that one day, with the note "Recorded after the fact from the
+day's brief", and an override. The brief is the evidence, so there's nothing to approve. The presenter, the
 rota's analyst or an administrator may record it; the other analyst and the managers get the "Past cover recorded"
 email. Nothing is written when the two already match.
 

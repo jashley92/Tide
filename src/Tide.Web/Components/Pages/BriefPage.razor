@@ -149,13 +149,13 @@ else
             <div>
                 <strong>You're working on a past day's brief (@Ui.Day(_date)).</strong>
                 The numbers are that day's@(_brief?.Status is BriefStatus.Presented ? "." : ", and ending the meeting records it at that day's meeting time unless you choose another.")
-                @if (_rotaDay is { AnalystId: { } rotaId } && _brief is not null && rotaId != _brief.AnalystId)
+                @if (_rotaDay is { AnalystId: { } rotaId } && _brief is not null && _presenter is { } presenter && rotaId != presenter.Id)
                 {
                     <div class="mt-1">
                         @BriefService.OffTheRota(_rotaDay.AnalystName, _brief)
-                        @if (_canWrite && (CurrentUser.UserId == rotaId || CurrentUser.UserId == _brief.AnalystId || CurrentUser.Has(Permission.Administer)))
+                        @if (_canWrite && (CurrentUser.UserId == rotaId || CurrentUser.UserId == presenter.Id || CurrentUser.Has(Permission.Administer)))
                         {
-                            <button class="btn btn-sm btn-outline-secondary ms-1" disabled="@_busy" @onclick="RecordCover">Record @_brief.AnalystName as cover</button>
+                            <button class="btn btn-sm btn-outline-secondary ms-1" disabled="@_busy" @onclick="RecordCover">Record @presenter.Name as cover</button>
                         }
                     </div>
                 }
@@ -304,6 +304,7 @@ else
     private AddArticlesDialog _add = default!;
     private bool _validDay = true, _loading = true, _busy, _canWrite, _past;
     private Tide.Application.Rotation.RotationDay? _rotaDay;
+    private (string Id, string Name)? _presenter;   // who presented a past day's brief, for the rotation (RotationService.PresenterOfAsync)
     private Tide.Application.Rotation.Upcoming? _upcoming;
     private ILookup<Guid, EditionAction>? _actions;
     private Brief? _brief;
@@ -819,7 +820,7 @@ else
     internal void Adopt(BriefPage p)
     {
         (_publicMax, _teamMax, _people, _recent, _upcoming) = (p._publicMax, p._teamMax, p._people, p._recent, p._upcoming);
-        (_brief, _follow, _rotaDay, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._mine, p._queue);
+        (_brief, _follow, _rotaDay, _presenter, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._presenter, p._mine, p._queue);
         (_readiness, _analystId, _intro, _introTlp, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._teamNote);
         (_candidates, _shortlist, _actions, _meeting, _carried, _newInFeed, _newOnKev) = (p._candidates, p._shortlist, p._actions, p._meeting, p._carried, p._newInFeed, p._newOnKev);
         (_sends, _nothingToSend, _asSent, _copies, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._copies, p._missingNumbers, p._sendBoth);
@@ -851,8 +852,9 @@ else
         _brief = brief;
         _follow = Followed();
         var rotaDay = (await Rotation.CalendarAsync(date, date)).FirstOrDefault();
+        var presenter = brief is not null ? await Rotation.PresenterOfAsync(brief) : ((string, string)?)null;
         if (gone()) return;
-        _rotaDay = rotaDay;
+        (_rotaDay, _presenter) = (rotaDay, presenter);
         if (ShowsActions) await LoadActions();
         if (gone()) return;
         if (brief is not null)
