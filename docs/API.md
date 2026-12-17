@@ -470,6 +470,12 @@ history line, and an edit a colleague has open still saves.
 
 (`ActionService.KindOutcomes`. An action already closed with an outcome outside its kind's list may keep it.)
 
+**No hits from a token.** A token closing a sweep or hunt `Done` with `NoHits` reports a search its caller ran outside
+TIDE (the SOAR example below), so it needs no hunt query on record. The history line says the result was reported by
+the token, by name. A query that is on record still counts: if any query wasn't run or found hits, the request is
+refused (400). A person signed in with Windows closes no hits as in the app, from the action's Hunt queries card,
+after a query there has been run and found nothing.
+
 Closing an open action sets its closed date to today. Moving a closed action to an open status reopens it and clears
 the outcome. The change is a line in the action's history and an audit entry under the caller's name; colleagues'
 open pages update at once.
@@ -477,7 +483,8 @@ open pages update at once.
 **Response 200:** the action after the change, with its files, as in `GET /actions/{number}`.
 
 **Status codes:** 200; 400 for a missing or unknown status, an outcome the kind doesn't take, `Done` without an
-outcome, or a note over 2,000 characters; 403 without the scope (or, for a person, without the right to work the
+outcome, a note over 2,000 characters, or `NoHits` on a sweep or hunt with a query on record that wasn't run or
+found hits (for a person, also with no query on record); 403 without the scope (or, for a person, without the right to work the
 action); 404; 409 when someone changed it at the same moment.
 
 ### GET /stack
@@ -1051,7 +1058,9 @@ sub-path, add it (`https://intranet.example.org/tide/api/v1/...`).
 
 ### A SOAR closes an action
 
-The playbook finished a sweep for A-21 and found nothing. Token scopes: `actions:read actions:write`.
+The playbook finished a sweep for A-21 and found nothing. Token scopes: `actions:read actions:write`. It ran the
+sweep in its own SIEM, so A-21 needs no hunt query in TIDE. Its history says the no hits was reported by the token. A
+query kept on A-21 that wasn't run, or that found hits, gets a 400.
 
 ```bash
 # See where it stands
