@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
 using Tide.Application.Articles;
 using Tide.Application.Intake;
+using Tide.Application.Search;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Pages;
@@ -86,6 +87,23 @@ public class RelatedRenderTests(TideApp app) : IClassFixture<TideApp>
             .And.Contain("Not briefed yet")
             .And.Contain("Similar articles (1)");
         html.Should().NotContain(RelatedPanel.MentionOff[..40]);
+    }
+
+    [Fact]
+    public async Task MoreThanAreShown_SaysHowManyInAll_AndTheSearchItsLinkOpens_NotThatTheSearchHasThemAll()
+    {
+        var shown = Enumerable.Range(1, 5).Select(i => new RelatedArticle(Guid.NewGuid(), $"related-more note {i}", ArticleStatus.Ready, "Robin",
+            DateTimeOffset.UtcNow.AddDays(-i), [], null, null, ["CVE-2026-0101"], [])).ToList();
+        await using var r = await ComponentHarness.RenderAsync<RelatedPanel>(app, "/", new()
+        {
+            ["Work"] = new RelatedWork(shown, 9, "CVE-2026-0101"),
+        });
+
+        var html = await r.Html();
+
+        html.Should().Contain("9 related in all; the newest 5 are shown.")
+            .And.Contain("href=\"search?q=CVE-2026-0101\">Search for CVE-2026-0101</a>")
+            .And.NotContain("Open in Search", "the search finds those sharing that CVE, not all nine (a link or the story may relate the rest)");
     }
 
     [Fact]
