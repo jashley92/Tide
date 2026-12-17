@@ -400,7 +400,8 @@ public class DemoWorkingDayTests(DemoWorkingDayApp app) : IClassFixture<DemoWork
     {
         var clock = new DemoWorkingDayClock(TimeZoneInfo.FindSystemTimeZoneById("America/New_York"));
         clock.Days.Should().BeInRange(0, 2);
-        (clock.GetUtcNow() - TimeProvider.System.GetUtcNow()).Should().BeCloseTo(TimeSpan.FromDays(clock.Days), TimeSpan.FromMinutes(1));
+        clock.Hours.Should().BeOneOf(0, -DemoWorkingDayClock.EveningBack);
+        (clock.GetUtcNow() - TimeProvider.System.GetUtcNow()).Should().BeCloseTo(TimeSpan.FromDays(clock.Days) + TimeSpan.FromHours(clock.Hours), TimeSpan.FromMinutes(1));
     }
 }
 

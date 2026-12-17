@@ -34,8 +34,17 @@ internal static class Lookups
         var live = IocObservable.Refang(term);
         var type = IocObservable.DetectType(live);
         if (type is IndicatorType.Other or IndicatorType.CommandLine) return null;
-        return new LookedUp(type, IocObservable.Normalize(type, live), IocObservable.FamilyTypes(type).ToList());
+        return new LookedUp(type, IocObservable.Normalize(type, live), [.. IocObservable.FamilyTypes(type), .. AlsoTypedAs(type)]);
     }
+
+    // A term is never detected as a Host or a Process, though an analyst types indicators so: dc01.corp.local reads as a
+    // domain and mimikatz.exe as a file name, so those are looked for under either type.
+    private static IndicatorType[] AlsoTypedAs(IndicatorType detected) => detected switch
+    {
+        IndicatorType.Domain => [IndicatorType.Host],
+        IndicatorType.FileName => [IndicatorType.Process],
+        _ => [],
+    };
 
     /// <summary>
     /// The article indicators that are <paramref name="looked"/> itself (not another on its host): found by their indexed

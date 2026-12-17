@@ -359,26 +359,44 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     /// <summary>Who's told about every approved swap and cover (they don't approve them). An address outside the
     /// organization that the list didn't have is refused (<see cref="OutsideAddressesException"/>, naming it) unless
-    /// <paramref name="confirmOutside"/>.</summary>
-    public async Task SaveManagerEmailsAsync(string? addresses, bool confirmOutside = false, CancellationToken ct = default)
+    /// <paramref name="confirmOutside"/>. A page passes the list it showed when it loaded as <paramref name="loaded"/>:
+    /// then a list left as it was isn't saved, and one changed here that someone else has changed since is refused
+    /// (<see cref="Articles.StaleEditException"/>) rather than putting back an address they took off.</summary>
+    public async Task SaveManagerEmailsAsync(string? addresses, bool confirmOutside = false, string? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        var list = (addresses ?? "").Split([';', ',', '\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var list = SplitManagers(addresses);
         var bad = list.Where(a => !MailAddress.TryCreate(a, out var p) || !p.Address.Equals(a, StringComparison.OrdinalIgnoreCase)).ToList();
         if (bad.Count > 0) throw new ArgumentException("Not an email address: " + string.Join(", ", bad.Take(3)));
         var value = string.Join("; ", list.Distinct(StringComparer.OrdinalIgnoreCase));
         // The setting's column holds 4,000 characters; SQL Server refuses more, SQLite would keep it.
         if (value.Length > 4000) throw new ArgumentException("That's too many addresses; use a distribution list instead.");
-        await using var db = await dbs.CreateAsync(ct);
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ManagerEmailsKey, ct);
-        boundary.CurrentOrUnknown().CheckAdded(list, Settings.OperationalSettings.SplitAddresses(row?.Value), confirmOutside,
-            "Every approved swap and cover, with who presents when, is emailed there.");
-        if (row is null) db.Settings.Add(row = new AppSetting { Key = ManagerEmailsKey });
-        row.Value = value;
-        row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        row.UpdatedBy = user.UserId;
-        await db.SaveChangesAsync(ct);
+        var was = loaded is null ? null : StoredManagers(loaded);
+        if (was == value) return;
+        // The check and the save in one serializable transaction, as the other settings pages' lists are saved.
+        await Settings.StaleSave.SerializedAsync(dbs, StaleManagers(), async db =>
+        {
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ManagerEmailsKey, ct);
+            if (was is not null && Settings.StaleMerge.Conflicts(was, value, StoredManagers(row?.Value))) throw StaleManagers();
+            boundary.CurrentOrUnknown().CheckAdded(list, Settings.OperationalSettings.SplitAddresses(row?.Value), confirmOutside,
+                "Every approved swap and cover, with who presents when, is emailed there.");
+            if (row is null) db.Settings.Add(row = new AppSetting { Key = ManagerEmailsKey });
+            row.Value = value;
+            row.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            row.UpdatedBy = user.UserId;
+        }, ct);
     }
+
+    private static List<string> SplitManagers(string? addresses) =>
+        (addresses ?? "").Split([';', ',', '\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    // The managers' list as it's stored and shown (ManagerEmailsAsync), to compare what a page showed, what it sends and
+    // what's saved now.
+    private static string StoredManagers(string? addresses) =>
+        string.Join("; ", SplitManagers(addresses).Where(a => MailAddress.TryCreate(a, out _)).Distinct(StringComparer.OrdinalIgnoreCase));
+
+    private static Articles.StaleEditException StaleManagers() => new("Someone else changed the managers to notify since you " +
+        "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     // --- swaps and cover -----------------------------------------------------------------------------------------
 

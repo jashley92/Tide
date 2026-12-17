@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject ToastService Toasts
 @inject OrgClock Clock
+@inject TimeProvider Time
 @inject ICurrentUser CurrentUser
 @inject Tide.Application.Rotation.RotationService Rotation
 @inject Tide.Application.Distribution.DistributionService Sends
@@ -424,6 +425,7 @@ else
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         _me = CurrentUser.UserId;
         _past = BriefSvc.IsPast(_date);
+        if (AsToday) WatchForTheNextDay();
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the
         // page. It's read again below, quietly, only if something was saved in between: otherwise it's what a read gives.
         var adopted = false;
@@ -440,6 +442,42 @@ else
             if (_send is null) await Task.Yield();
             if (_send is not null) _ = AskSend();
         }
+    }
+
+    // Today left open overnight: at the organization's midnight, once the brief day has moved on, the page moves to the new
+    // day's brief, so Start the brief, Add and Present act on it rather than on a day gone. While one of the page's own
+    // actions runs, or something typed isn't saved, it waits a minute at a time, with the past-day note up meanwhile.
+    private ITimer? _nextDay;
+
+    private static readonly TimeSpan DayTurnRetry = TimeSpan.FromMinutes(1);
+
+    private void WatchForTheNextDay(TimeSpan? after = null)
+    {
+        var due = after ?? Clock.StartOfDay(Clock.Today.AddDays(1)) - Clock.Now;
+        _nextDay?.Dispose();
+        _nextDay = Time.CreateTimer(_ => _ = InvokeAsync(DayMayHaveTurned), null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task DayMayHaveTurned()
+    {
+        if (Clock.CurrentBriefDate == _date)
+        {
+            WatchForTheNextDay();   // a weekend's or a holiday's midnight: still the same brief day
+            return;
+        }
+        if (_busy || Unsaved)
+        {
+            _past = BriefSvc.IsPast(_date);
+            WatchForTheNextDay(DayTurnRetry);
+            StateHasChanged();
+            return;
+        }
+        _date = Clock.CurrentBriefDate;
+        _past = BriefSvc.IsPast(_date);
+        WatchForTheNextDay();
+        try { await Read(adopted: false); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        StateHasChanged();
     }
 
     // Everything the page draws from. Adopted, the prerendered page stays drawn while it's read.
@@ -752,6 +790,7 @@ else
         _meetingLive?.Dispose();
         Meetings.Changed -= MeetingStartedOrEnded;
         _verbs?.Dispose();
+        _nextDay?.Dispose();
     }
 
     /// <summary>The key the prerender kept what it read under (<see cref="PrerenderHandoff"/>), for the interactive draw.</summary>
@@ -1359,7 +1398,7 @@ else
     // edition check are the producers'). The meeting, the rotation and recent articles are in the rail.
     private RenderFragment OwnerToday() => __builder =>
     {
-        <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+        <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
         @Queue()
         @TeamNoteCard()
         <section class="tide-card" aria-labelledby="todays-brief-h">
@@ -1400,7 +1439,7 @@ else
             {
                 <TeamsQueueSection Queue="q" Busy="_busy" Marks="_actionMarks" OnTake="Take" />
             }
-            <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+            <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
             <ReviewsForYou />
         }
         @if (_brief is not null) { @Meeting() }

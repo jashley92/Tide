@@ -1,9 +1,13 @@
 @using Microsoft.Extensions.Options
 @using Tide.Application.Actions
+@using Tide.Application.Files
+@using Tide.Application.History
 @using Tide.Application.Intake
 @using Tide.Application.Operations
 @inject SystemStats Stats
 @inject IOptionsMonitor<IntakeOptions> Intake
+@inject IOptionsMonitor<AuditOptions> Audit
+@inject IOptionsMonitor<FileStoreOptions> Files
 @inject OrgClock Clock
 @inject ToastService Toasts
 
@@ -82,13 +86,22 @@
     private const int Take = 12;
     private DataReport? _report;
 
-    private IReadOnlyList<(string What, string Kept)> Retention =>
+    private IReadOnlyList<(string What, string Kept)> Retention => Kept(Intake.CurrentValue, Audit.CurrentValue, Files.CurrentValue);
+
+    /// <summary>What's kept, as the pruning and purges use the settings (each held to its limits), not as they're typed.</summary>
+    internal static IReadOnlyList<(string What, string Kept)> Kept(IntakeOptions intake, AuditOptions audit, FileStoreOptions files) =>
     [
-        ("Feed items", $"New, dismissed and duplicate items {Intake.CurrentValue.RetentionDays} days (Intake:RetentionDays); shortlisted and promoted ones always"),
-        ("Kept article text", $"{Intake.CurrentValue.ReadingDays} days (Intake:ReadingDays)"),
+        ("Feed items", $"New, dismissed and duplicate items {InForce(intake.RetentionDays, IntakeService.RetentionDaysInForce(intake), "Intake:RetentionDays")}; shortlisted and promoted ones always"),
+        ("Kept article text", InForce(intake.ReadingDays, ReadingService.DaysInForce(intake), "Intake:ReadingDays")),
         ("Job history", $"{(int)JobRunLog.Keep.TotalDays} days"),
         ("Reminder marks", $"Past periods, and closed actions' after {ReminderService.MarkRetentionDays} days"),
-        ("Audit log, briefs sent, actions, removed files", "Always: the record"),
+        ("Audit log", AuditArchive.Days(audit) is { } auditDays
+            ? $"{InForce(audit.RetentionDays!.Value, auditDays, "Audit:RetentionDays")} in the database; older whole months are archived to files"
+            : "Always: the record"),
+        ("Removed files", RemovedFilePurge.Days(files.PurgeRemovedAfterDays) is { } purgeDays
+            ? $"The record and hash always; the bytes {InForce(files.PurgeRemovedAfterDays!.Value, purgeDays, "Files:PurgeRemovedAfterDays")} after removal"
+            : "Always"),
+        ("Briefs sent, actions", "Always: the record"),
         ("Daily snapshots, backups recorded", "Always (a row a day)"),
     ];
 
@@ -100,6 +113,10 @@
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
+
+    // "7 days (Intake:RetentionDays)", or with the value as typed when the job holds it to a limit.
+    private static string InForce(int typed, int inForce, string setting) =>
+        typed == inForce ? $"{inForce} days ({setting})" : $"{inForce} days ({setting} is {typed}, held to {inForce})";
 
     private static string Bytes(long? bytes) => bytes is { } b ? DiagnosticsAdmin.FormatBytes(b) : "—";
 

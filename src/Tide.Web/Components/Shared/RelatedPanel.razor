@@ -65,13 +65,14 @@
             <p class="tide-muted small mb-0">@MentionOff</p>
         }
     }
-    @if (Work is { More: true, SearchQuery: { } q })
+    @* The search is for one shared CVE (or the story's name), which needn't find every related article, so the link
+       says what it searches for rather than promising them all. *@
+    @if (Work is { More: true })
     {
-        <a class="small d-inline-block mt-2" href="search?q=@Uri.EscapeDataString(q)">Open in Search (@Work.Total in all)</a>
-    }
-    else if (Work is { More: true })
-    {
-        <p class="tide-muted small mb-0 mt-2">@Work.Total related in all; the newest @Work.Articles.Count are shown.</p>
+        <p class="tide-muted small mb-0 mt-2">
+            @Work.Total related in all; the newest @Work.Articles.Count are shown.
+            @if (Work.SearchQuery is { } q) { <a href="search?q=@Uri.EscapeDataString(q)">Search for @q</a> }
+        </p>
     }
 </div>
 

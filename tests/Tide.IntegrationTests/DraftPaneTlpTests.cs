@@ -90,4 +90,16 @@ public class DraftPaneTlpTests(TideApp app) : IClassFixture<TideApp>
         form.Tlp.Should().Be(TlpLevel.Green);
         form.Bullets.Should().ContainSingle().Which.Tlp.Should().Be(TlpLevel.Green);
     }
+
+    [Fact]
+    public async Task AddingASuggestedBullet_WhenTheArticleHasTheMostBullets_LeavesTheSuggestionToDecide()
+    {
+        var full = Enumerable.Range(1, Tide.Domain.Entities.Article.MaxBullets).Select(n => new BulletForm { Text = $"Bullet {n}", Tlp = TlpLevel.Green }).ToArray();
+        var (pane, form) = await Pane(TlpLevel.Green, full);
+        await using var _ = pane;
+        await pane.Click(c => c.Accept("bullet:0", () => c.AddBullet("A bullet from the vendor's report.")));
+        form.Bullets.Should().HaveCount(Tide.Domain.Entities.Article.MaxBullets);
+        ((HashSet<string>)typeof(DraftAssist).GetField("_done", Private)!.GetValue(pane.Component)!).Should().NotContain("bullet:0", "it didn't go in, so it is still to add once a bullet is removed");
+        ((string)typeof(DraftAssist).GetMethod("Summary", Private)!.Invoke(pane.Component, [])!).Should().StartWith("0 accepted");
+    }
 }

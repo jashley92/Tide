@@ -110,7 +110,7 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
         // first value when numbers were entered or imported for days before that.
         var history = await metrics.HistoryAsync(period.Start, period.End, ct);
         var end = period.End < clock.Today ? period.End : clock.Now < clock.MeetingStart(clock.Today) ? clock.Today.AddDays(-1) : clock.Today;
-        var reportMetrics = history.Metrics.Where(m => !m.IsRetired).Select(m =>
+        var reportMetrics = history.Metrics.Where(m => !m.IsRetired && m.Group?.IsRetired != true).Select(m =>
         {
             var values = history.Values.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
             var numbers = values.Select(v => v.Value).ToList();

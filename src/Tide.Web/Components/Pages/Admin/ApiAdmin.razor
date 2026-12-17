@@ -214,9 +214,11 @@
         </div>
         <div class="col-md-4">
             <label class="tide-field-label" for="hook-above">Above that</label>
-            <select id="hook-above" class="form-select form-select-sm" @bind="_hookSkip">
-                <option value="False">Post it without its title or subject</option>
-                <option value="True">Post nothing</option>
+            @* Not @bind to the bool: Blazor renders a bool attribute as present or absent, not as the option's value, so
+               the select showed no option. *@
+            <select id="hook-above" class="form-select form-select-sm" value="@(_hookSkip ? SkipNothing : SkipUntitled)" @onchange="e => _hookSkip = SkipNothing.Equals(e.Value)">
+                <option value="@SkipUntitled">Post it without its title or subject</option>
+                <option value="@SkipNothing">Post nothing</option>
             </select>
         </div>
         <div class="col-md-5">
@@ -268,6 +270,7 @@
     private WebhookRow? _changing;
     private TlpLevel _hookTlp = TlpLevel.Green, _hookTlpMax = TlpLevel.AmberStrict;
     private bool _hookSkip;
+    private const string SkipUntitled = "untitled", SkipNothing = "nothing";
     private WebhookFormat _hookFormat;
     private readonly HashSet<Guid> _hookTeams = [];
     private bool _busy;
@@ -392,12 +395,14 @@
         _busy = true;
         try
         {
-            await Webhooks.UpdateAsync(h.Id, HookSetup());
+            // Against the row the form opened on: a colleague's change since to what's left alone here stands.
+            await Webhooks.UpdateAsync(h.Id, HookSetup(), new WebhookSetup(h.Ceiling, h.SkipAboveCeiling, h.Format, h.Teams));
             Toasts.Show($"Saved the webhook for {h.Url}.");
             ResetHookForm();
             await Load();
         }
         catch (KeyNotFoundException) { Removed(h); ResetHookForm(); await Load(); }
+        catch (Tide.Application.Articles.StaleEditException ex) { Toasts.Error(ex.Message); ResetHookForm(); await Load(); }
         catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
     }

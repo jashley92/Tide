@@ -55,7 +55,10 @@ left behind is Attention. Triage is never "done": the feed is never finished.
 
 Today (`/`, `Components/Pages/Home.razor`) is where the presenting analyst starts. It's the brief page drawn for the
 current brief date (`BriefPage` with `AsToday`, the date from `OrgClock.CurrentBriefDate` in the organization's time
-zone). Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
+zone). Left open overnight, it moves on to the new brief date at the organization's midnight (`BriefPage.DayMayHaveTurned`),
+so Start the brief, Add and Present act on that day's brief; while one of the page's own actions runs, or the opening
+note or the meeting's details are typed and not saved, it waits a minute at a time and shows the past-day note
+meanwhile. Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
 
 - the step strip, with one main button for whichever step is next (`BriefSteps.Next`: Mark ready, Present, Send, Post
   to SharePoint, or read it as sent). The step it's on also shows in the top bar of every page, as a link back to
@@ -538,6 +541,7 @@ It's refused (`BriefService.Plan`) when:
 | Its meeting runs in present mode (`IMeetingsInProgress.IsLive`) | "This brief's meeting is running in present mode. End the meeting first." The button is held with the reason, and redrawn as the meeting starts and ends. |
 | A real send is with the relay or its outcome is unknown (`BriefService.SendPendingAsync`) | "An edition of this brief is being sent, or whether it went isn't known yet…" That send would finish the brief when it lands. |
 | A brief it carried articles to has been presented or sent | Names that day. |
+| A brief it carried articles to has an edition being sent, or of unknown outcome (`BriefService.SendingOfAsync`) | Names that day. Taking the carried articles off it now would leave them missing from the brief that emailed them. |
 
 What it does:
 
@@ -586,6 +590,7 @@ meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time 
 | Ending from present mode just after Back to ready on the brief page | Present mode re-reads the brief and asks again. |
 | Reopening while a send is with the relay | Refused; the send would finish the brief. |
 | Reopening after the next brief was presented | Refused, naming the day. |
+| Reopening while the brief it carried to has a send with the relay | Refused, naming the day; the carried articles stay on the brief being sent. |
 | An article carried and also put on the next brief by hand | `CarryAsync` adds it once; reopening takes off only the carried item. |
 | An article presented again on a later brief | Reopening leaves it Presented. |
 | A meeting time before the brief's day, or in the future | Refused. |

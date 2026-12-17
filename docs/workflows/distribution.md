@@ -252,8 +252,8 @@ stateDiagram-v2
 - finishes the brief's Draft and Ready articles as Presented. After a meeting, that's an article added since it ended;
   without one, it's every article, so they aren't offered on every later brief. An article the meeting carried to a
   later unsent brief keeps its status, as that brief's to present;
-- sets `SharePointRequired` from `Distribution:RequireSharePoint` the first time (or when a brief finished as not sent
-  is emailed after all).
+- sets `SharePointRequired` from `Distribution:RequireSharePoint`, and `TeamHadNothing`/`PublicHadNothing` from the
+  ceilings and the articles' markings, the first time (or when a brief finished as not sent is emailed after all).
 
 Once Sent, a day's numbers lock for everyone but administrators (`MetricsService.IsLockedAsync`), and the running order,
 presenter, title slide line and opening note are fixed.

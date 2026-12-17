@@ -6,6 +6,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Operations;
 using Tide.Domain.Common;
 using Tide.Domain.Entities;
+using Tide.Domain.Enums;
 
 namespace Tide.Infrastructure.Persistence;
 
@@ -35,12 +36,23 @@ public sealed class AuditInterceptor(ICurrentUser user, TimeProvider time) : Sav
     // it isn't recorded, and a save that changes only that doesn't count as the action being modified.
     private static readonly HashSet<string> SkippedProperties =
         [nameof(AuditableEntity.ModifiedAtUtc), nameof(AuditableEntity.ModifiedBy), nameof(Article.EditVersion), nameof(Article.SourceUrlHash),
-         nameof(ArticleLink.UrlHash), nameof(ArticleIndicator.ValueKey), nameof(ArticleIndicator.HostRev), nameof(ActionItem.LaneRank)];
+         nameof(ArticleLink.UrlHash), nameof(ArticleIndicator.ValueKey), nameof(ArticleIndicator.HostRev), nameof(ActionItem.LaneRank),
+         nameof(ActionItem.DueAfreshAtUtc)];
 
     private static bool OnlyPlaced(EntityEntry entry)
     {
         var modified = entry.Properties.Where(p => p.IsModified).ToList();
         return modified.Count > 0 && modified.All(p => p.Metadata.Name == nameof(ActionItem.LaneRank));
+    }
+
+    // An action becomes due afresh when its due date is set or moved, or it's reopened: from then on, past that date, it's
+    // newly overdue. Any other change (assigned, moved between open statuses, escalated) leaves it overdue as it was.
+    private static bool DueAfresh(EntityEntry entry, ActionItem a)
+    {
+        var due = entry.Property(nameof(ActionItem.DueDate));
+        var status = entry.Property(nameof(ActionItem.Status));
+        return !Equals(due.OriginalValue, due.CurrentValue)
+            || (ActionItem.IsClosedStatus((ActionStatus)status.OriginalValue!) && a.IsOpen);
     }
 
     public override InterceptionResult<int> SavingChanges(DbContextEventData eventData, InterceptionResult<int> result)
@@ -74,6 +86,7 @@ public sealed class AuditInterceptor(ICurrentUser user, TimeProvider time) : Sav
             {
                 entry.Entity.ModifiedAtUtc = now;
                 entry.Entity.ModifiedBy = who;
+                if (entry.Entity is ActionItem a && DueAfresh(entry, a)) a.DueAfreshAtUtc = now;
             }
         }
 

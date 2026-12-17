@@ -161,9 +161,10 @@ public sealed record StackDetail(StackProduct Product, string? TeamName, IReadOn
 
 /// <summary>
 /// A product as present mode shows it over an article's slide (team edition only: its notes are internal): its facts, and
-/// the other articles about it, newest first, up to <see cref="StackService.CardArticles"/>.
+/// the other articles about it, newest first, up to <see cref="StackService.CardArticles"/>. <see cref="NotesHeld"/>: the
+/// notes (TLP:AMBER) were left out, being above the team edition's ceiling.
 /// </summary>
-public sealed record StackCard(StackProduct Product, string? TeamName, IReadOnlyList<StackArticle> Others);
+public sealed record StackCard(StackProduct Product, string? TeamName, IReadOnlyList<StackArticle> Others, bool NotesHeld = false);
 
 /// <summary>A product in use that some articles are about (<see cref="StackService.RunByArticlesAsync"/>), and how many of them.</summary>
 public sealed record StackRun(StackProduct Product, int Articles);
@@ -497,7 +498,7 @@ public sealed partial class StackService(IAppDbContextFactory dbs, ICurrentUser 
     /// A product's card for present mode: its facts and the other articles about it (tagged or naming it), newest first,
     /// leaving out <paramref name="exceptArticleId"/> (the one on the slide) and any above <paramref name="ceiling"/> (the
     /// team edition's): the card is on the meeting's screen, where the slides leave such an article out, so its title is
-    /// too. Null when it's gone.
+    /// too. Our notes (<see cref="Assist.AssistStatus.NotesTlp"/>) are left out too when they're above it. Null when it's gone.
     /// </summary>
     public async Task<StackCard?> CardAsync(Guid id, TlpLevel ceiling, Guid? exceptArticleId = null, CancellationToken ct = default)
     {
@@ -508,7 +509,9 @@ public sealed partial class StackService(IAppDbContextFactory dbs, ICurrentUser 
         if (p is null) return null;
         var others = (await HistoryAsync(db, p, await ArticlesAsync(db, ct), ct)).Where(h => h.Article.Id != exceptArticleId && Tlp.Within(h.Tlp, ceiling))
             .Select(h => h.Article).Take(CardArticles).ToList();
-        return new StackCard(p, p.Team?.Name, others);
+        var held = p.Notes is not null && Tlp.Above(Assist.AssistStatus.NotesTlp, ceiling);
+        if (held) p.Notes = null;
+        return new StackCard(p, p.Team?.Name, others, held);
     }
 
     // A product's articles, tagged with it or naming it, newest first, each with its TLP (for the ceiling the reader holds).

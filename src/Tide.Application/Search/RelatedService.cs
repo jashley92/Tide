@@ -18,14 +18,15 @@ public sealed record RelatedAction(int Number, string Title, ActionStatus Status
 }
 
 /// <summary>
-/// Another article about the same thing: why (the CVEs it shares, "Same link", "Same story"), the briefs it was on
-/// (oldest first), its story, and the actions raised from it that are still open.
+/// Another article about the same thing: why (the CVEs it shares, "Same link", "Same story"), the briefs that presented
+/// or sent it (oldest first; one it's only planned for hasn't briefed it), its story, and the actions raised from it that
+/// are still open.
 /// </summary>
 public sealed record RelatedArticle(
     Guid Id, string Title, ArticleStatus Status, string AuthorName, DateTimeOffset CreatedAtUtc, IReadOnlyList<DateOnly> BriefDates,
     Guid? StoryId, string? StoryName, IReadOnlyList<string> Why, IReadOnlyList<RelatedAction> OpenActions)
 {
-    /// <summary>The last brief it was on, if any.</summary>
+    /// <summary>The last brief that presented or sent it, if any.</summary>
     public DateOnly? LastBriefed => BriefDates.Count == 0 ? null : BriefDates[^1];
 }
 
@@ -124,7 +125,9 @@ public sealed class RelatedService(IAppDbContextFactory dbs, ICurrentUser user, 
             })
             .ToListAsync(ct);
         var shown = rows.Select(r => r.Id).ToList();
-        var dates = await Lookups.BriefDatesAsync(db, shown, ct);
+        // "Briefed" as Search's lookup says it: only a brief that was presented or sent.
+        var dates = (await Lookups.BriefsAsync(db, shown, ct)).ToDictionary(p => p.Key,
+            p => (IReadOnlyList<DateOnly>)p.Value.Where(b => b.Presented).Select(b => b.Day).ToList());
         var today = clock.Today;
         var open = (await Lookups.ActionRows(db, db.Actions.AsNoTracking()
                 .Where(a => a.ArticleId != null && shown.Contains(a.ArticleId.Value))

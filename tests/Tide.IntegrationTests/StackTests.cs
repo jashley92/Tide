@@ -147,6 +147,19 @@ public class StackServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task APresentModeCard_LeavesOutOurNotes_WhenTheTeamEditionsCeilingIsBelowAmber()
+    {
+        // Our notes are internal (TLP:AMBER). With the team edition held to GREEN, the meeting's screen can't show them.
+        var stack = _db.Stack();
+        var vpn = await stack.SaveAsync(new StackForm { Name = "Contoso VPN Gateway", Notes = "Exposed on 203.0.113.7." });
+
+        var green = (await stack.CardAsync(vpn, TlpLevel.Green))!;
+        (green.Product.Notes, green.NotesHeld).Should().Be((null, true));
+        var amber = (await stack.CardAsync(vpn, TlpLevel.Amber))!;
+        (amber.Product.Notes, amber.NotesHeld).Should().Be(("Exposed on 203.0.113.7.", false));
+    }
+
+    [Fact]
     public async Task AnArticle_IsTaggedWithAnyNumberOfProducts_AndOffersTheOnesItNames()
     {
         var stack = _db.Stack();

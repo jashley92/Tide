@@ -1106,13 +1106,15 @@ else
             return;
         }
         _busy = true;
-        var edits = _edits;
+        var (form, edits) = (_form, _edits);
         _autosaveNote = "Saving…";
         StateHasChanged();
         var saved = false;
         try
         {
-            var result = await ArticleSvc.AutosaveAsync(_form);
+            var result = await ArticleSvc.AutosaveAsync(form);
+            // Another article opened meanwhile (Discard and leave, the stepper): what came back is about the one left.
+            if (form != _form) return;
             if (result.EditVersion is { } version)
             {
                 saved = true;
@@ -1122,13 +1124,14 @@ else
                 ? "On a sent brief, so not saved automatically: Save to correct it."
                 : "A marking changed, or something now reaches everyone: Save to keep it.";
         }
-        catch (StaleEditException)
+        catch (StaleEditException) when (form == _form)
         {
             // Refused before any notice arrived: who saved it last says whether it was this person, elsewhere.
             if (_changedBy is null) _changedByMe = (await ArticleSvc.GetAsync(Id))?.ModifiedBy == CurrentUser.UserId;
             _changedBy ??= "Someone else";
         }
-        catch (Exception ex) { _autosaveNote = $"Not saved automatically: {UserFacingError.For(ex)}"; }
+        // Not said about an article left meanwhile: nothing on screen is about it now.
+        catch (Exception ex) { if (form == _form) _autosaveNote = $"Not saved automatically: {UserFacingError.For(ex)}"; }
         finally
         {
             _busy = false;
@@ -1486,14 +1489,17 @@ else
         }
         _busy = true;
         _autosavePause.Now();
-        var edits = _edits;
+        var (form, edits) = (_form!, _edits);
         try
         {
-            var version = await ArticleSvc.SaveAsync(_form!);
+            var version = await ArticleSvc.SaveAsync(form);
             // The save went through, so whatever was heard meanwhile didn't make it stale: the banner saying it would
-            // be refused goes.
-            _changedBy = null;
-            await Saved(version, edits, null);
+            // be refused goes. Unless another article opened meanwhile: the version is the one left's, and stays with it.
+            if (form == _form)
+            {
+                _changedBy = null;
+                await Saved(version, edits, null);
+            }
             Toasts.Show("Saved.");
             return true;
         }
