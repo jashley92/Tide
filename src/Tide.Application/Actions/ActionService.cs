@@ -2022,14 +2022,18 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Changes a closed action's outcome and note without moving it, from the status it was at when the change began
     /// (<paramref name="at"/>). Refused, as a move is, when it has moved since: someone reopened it meanwhile, and saving
-    /// the outcome would close it again over their change.
+    /// the outcome would close it again over their change. Given the action's edit version when the change began
+    /// (<paramref name="editVersion"/>), it's refused too when anything else changed since, such as a colleague's outcome
+    /// and note, rather than overwriting theirs unseen.
     /// </summary>
-    public async Task ChangeOutcomeAsync(Guid id, ActionStatus at, ActionOutcome outcome, string? note, CancellationToken ct = default)
+    public async Task ChangeOutcomeAsync(Guid id, ActionStatus at, ActionOutcome outcome, string? note, Guid? editVersion = null, CancellationToken ct = default)
     {
         if (!ActionItem.IsClosedStatus(at) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
         RequireAt(a, at);
+        if (editVersion is { } began && began != a.EditVersion)
+            throw new StaleEditException("Someone else changed this action since you opened it. Reload to see their changes.");
         await RequireNoHitsOnRecordAsync(db, a, at, outcome, ct);
         ApplyStatus(db, a, at, outcome, note);
         await SaveEditAsync(db, ct);

@@ -224,7 +224,8 @@ stateDiagram-v2
 copy is refused (`StaleEditException`, "Someone else changed this action since you opened it"). A board move names
 the column the card was in, and is refused if the action has moved since ("Someone else moved A-12 to Done in the
 meantime"). `ChangeOutcomeAsync` changes a closed action's outcome without moving it, and is refused the same way if
-someone reopened it meanwhile.
+someone reopened it meanwhile, and as a stale form is if anything else changed since the prompt opened (a colleague's
+outcome and note): the status control passes the edit version it opened with.
 
 ## Deleting an action
 
