@@ -655,22 +655,30 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // The CVEs of the items the KEV catalog sends are KEV-listed from the poll that brings them in: the chip, the KEV
     // filter, the round-up and the P1 suggestion read the CVE records, which waited for the next CVE refresh (up to a
     // day, or never with Cve:Enabled off). Only the listing is written; the refresh fills the rest, and checks the whole
-    // catalog. A new CVE's record the refresh stores first is left as it is here; one stored here first, the refresh
-    // updates as it saves, keeping this listing.
+    // catalog. A new CVE's record the refresh stores between this read and this save fails the save: it's read again and
+    // marked, as the refresh's catalog may be older than this one. One stored here first, the refresh updates as it
+    // saves, keeping this listing.
     private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
     {
         var entries = FeedParser.NewestKev(listed).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
         if (entries.Count == 0) return;
-        await using var db = await dbs.CreateAsync(ct);
         var ids = entries.Keys.ToList();
-        var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
-        foreach (var e in entries.Values)
+        for (var tries = 1; ; tries++)
         {
-            if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
-            CveService.MarkKev(r, e);
+            await using var db = await dbs.CreateAsync(ct);
+            var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
+            foreach (var e in entries.Values)
+            {
+                if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
+                CveService.MarkKev(r, e);
+            }
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && tries == 1) { /* added by the CVE refresh meanwhile */ }
         }
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) { /* added by the CVE refresh meanwhile */ }
     }
 
     // Saves the new items. Another source polled at the same moment can store one of the same links between StoreAsync's

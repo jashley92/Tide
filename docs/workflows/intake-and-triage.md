@@ -268,7 +268,8 @@ An NVD answer for one CVE that can't be read is set aside and marked checked onc
 block the queue. Two unreadable answers in a row, or one that isn't JSON at all (a proxy's error page), stop the run.
 Pages only read `CveRecord`. A KEV source's poll writes a newly listed CVE's listing too; if it stores a record the run
 added meanwhile (a CVE new to both), the run updates that record as it saves, keeping the poll's listing, rather than
-losing what it read.
+losing what it read. If the run stores that record first, between the poll's read and its save, the poll reads the
+records again and marks them, as the run's catalog may be older, rather than dropping the whole poll's listing.
 
 What triage does with it:
 
