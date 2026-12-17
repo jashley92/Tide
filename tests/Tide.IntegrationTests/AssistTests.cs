@@ -141,6 +141,31 @@ public class AssistServiceTests : IDisposable
         stored.Suggestions.Should().Contain("Attackers chain two Ivanti flaws.");
     }
 
+    // Two Adds in quick succession: the second is counted between the first's read and its write (Blazor runs the next
+    // click while the last one awaits), and both stay counted.
+    [Fact]
+    public async Task TwoDecisionsInQuickSuccession_AreBothCounted()
+    {
+        var (article, _) = await Promoted();
+        _db.Ai.Json = """{ "bottomLine": "Attackers chain two Ivanti flaws.", "bullets": [], "whyItMatters": "", "recommendedActions": "" }""";
+        var draft = await _db.Assist().DraftAsync(article, await Form(article), "Pasted text.", null);
+        var secondCounted = false;
+        _db.BeforeSave = ctx =>
+        {
+            if (!ctx.ChangeTracker.Entries<AiDraft>().Any(e => e.State == EntityState.Modified)) return;
+            _db.BeforeSave = null;
+            using var other = _db.PlainContext();
+            other.AiDrafts.Where(d => d.Id == draft.DraftId).ExecuteUpdate(u => u.SetProperty(d => d.Accepted, d => d.Accepted + 2));
+            secondCounted = true;
+        };
+
+        await _db.Assist().RecordAsync(draft.DraftId, accepted: true);
+        if (!secondCounted) await _db.Assist().RecordAsync(draft.DraftId, accepted: true, 2);
+
+        await using var ctx = _db.Context();
+        (await ctx.AiDrafts.SingleAsync()).Accepted.Should().Be(3);
+    }
+
     // Epic 18.2: how the checks went is kept on the draft, so quality can be measured without the source text.
     [Fact]
     public async Task ADraft_KeepsHowManyBulletsFailedTheQuoteCheck_AndHowManyItemsWereDropped()
