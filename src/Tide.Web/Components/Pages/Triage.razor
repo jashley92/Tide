@@ -2201,7 +2201,7 @@ else
                 Toasts.Show($"{(decided == FeedItemStatus.Shortlisted ? "Shortlisted" : "Dismissed")}: {Short(item.Title)}", async () =>
                 {
                     // From the toast: this page re-renders itself, as the click wasn't on it.
-                    await UndoDecision(item, decided, d.At);
+                    await UndoDecision(item, decided, d.At, d.Before);
                     StateHasChanged();
                 });
             }
@@ -2230,13 +2230,13 @@ else
     // Undo of a single shortlist or dismissal, from its toast: back in New, unless a colleague has decided it since. The
     // row is selected again where it's shown, and an open reading pane follows it; nothing is fetched (Follow shows
     // only text already kept).
-    internal async Task UndoDecision(FeedItem item, FeedItemStatus decided, DateTimeOffset at)
+    internal async Task UndoDecision(FeedItem item, FeedItemStatus decided, DateTimeOffset at, DateTimeOffset? before)
     {
         if (!await UndoTurn($"It wasn't put back in New: another change was still being saved. Find it in the {decided} tab: {Short(item.Title)}")) return;
         _busy = true;
         try
         {
-            Toasts.Show(await Intake.UndoDecisionAsync(item.Id, decided, at)
+            Toasts.Show(await Intake.UndoDecisionAsync(item.Id, decided, at, before)
                 ? $"Put back in New: {Short(item.Title)}" : "Nothing to undo: a colleague already changed it.");
             Announce();
             await Load();
