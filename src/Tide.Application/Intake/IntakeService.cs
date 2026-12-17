@@ -750,6 +750,24 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>A page of items in one triage state, newest first, with their source, a similar item and past coverage.</summary>
     public async Task<IReadOnlyList<InboxRow>> InboxAsync(InboxFilter filter, CancellationToken ct = default) => (await InboxPageAsync(filter, ct)).Rows;
 
+    /// <summary>
+    /// The items Triage's search box finds for <paramref name="search"/>: the text anywhere in the title or the CVEs; or,
+    /// when it's a CVE id, the items whose CVEs name that id whole, so "CVE-2024-1234" doesn't find "CVE-2024-12345".
+    /// The search page's "new in triage" counts use it too, so the count and the list it links to agree.
+    /// </summary>
+    internal static Expression<Func<FeedItem, bool>> SearchMatch(string search)
+    {
+        // LIKE, not Contains: the same case-insensitive match on SQLite and SQL Server (ADR 0011), wildcards literal.
+        // An item's CVEs are a comma-separated list, so an id between commas is the whole id.
+        if (Indicators.IocExtractor.NormalizeCve(search) is { } cveId)
+        {
+            var whole = Search.SearchText.Contains("," + cveId + ",");
+            return i => EF.Functions.Like("," + i.Cves + ",", whole, Search.SearchText.Escape);
+        }
+        var p = Search.SearchText.Contains(search.Trim());
+        return i => EF.Functions.Like(i.Title, p, Search.SearchText.Escape) || EF.Functions.Like(i.Cves!, p, Search.SearchText.Escape);
+    }
+
     /// <summary>The most a page number is taken as: beyond any real inbox, and small enough that the rows skipped can't overflow.</summary>
     private const int MaxPage = 100_000;
 
@@ -765,12 +783,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         // A retired source's new items leave the inbox (what was shortlisted or decided stays).
         if (filter.Status == FeedItemStatus.New) q = q.Where(i => !i.Source!.IsRetired);
         if (filter.SourceId is { } sid) q = q.Where(i => i.SourceId == sid);
-        if (!string.IsNullOrWhiteSpace(filter.Search))
-        {
-            // LIKE, not Contains: the same case-insensitive match on SQLite and SQL Server (ADR 0011), wildcards literal.
-            var p = Search.SearchText.Contains(filter.Search.Trim());
-            q = q.Where(i => EF.Functions.Like(i.Title, p, Search.SearchText.Escape) || EF.Functions.Like(i.Cves!, p, Search.SearchText.Escape));
-        }
+        if (!string.IsNullOrWhiteSpace(filter.Search)) q = q.Where(SearchMatch(filter.Search));
         // The filters and the page run in the database where they can: a tab that's never pruned (Promoted) grows for years.
         if (filter.Since is { } since) q = q.Where(i => (i.PublishedAtUtc ?? i.FetchedAtUtc) >= since);
         if (filter.Cves != InboxCves.All) q = q.Where(i => i.Cves != null && i.Cves != "");

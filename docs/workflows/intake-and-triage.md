@@ -291,7 +291,8 @@ What triage does with it:
 ![The triage inbox with the reading pane open](../screenshots/doc-triage-reading.png)
 
 1. The tabs (New, Shortlisted, Promoted, Dismissed, Duplicates), each with its count.
-2. The filter bar (`FilterBar`): words in titles and CVEs, the pills *Since last brief* (`since=true`), *Names a CVE*
+2. The filter bar (`FilterBar`): words in titles and CVEs (a CVE id alone finds the items naming that id whole, so
+   `CVE-2024-1234` doesn't find `CVE-2024-12345`; `IntakeService.SearchMatch`), the pills *Since last brief* (`since=true`), *Names a CVE*
    (`cve=any`), *KEV* (`cve=kev`) and *We run it* (`named=true`), the source under *+ Filter* (`source=`, a chip
    while chosen), the *Newest* / *Likely used* order, and the count. *Names a CVE* and *KEV* are one filter, so they
    take turns. Over it, the person's own **saved views** (`SavedViewPills`, `SavedViewPage.Triage`), as on Actions:

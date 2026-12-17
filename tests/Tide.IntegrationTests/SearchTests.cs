@@ -387,6 +387,34 @@ public class SearchServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Lookup_Cve_TriageCount_MatchesTheTriageSearchItLinksTo_NotItemsAboutALongerId()
+    {
+        const string cve = "CVE-2024-1234";
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Advisories", Url = "https://advisories.example.net/rss" };
+            FeedItem Item(string title, string cves) => new()
+            {
+                Source = feed, Title = title, Url = $"https://{cves.ToLowerInvariant()}.example.net/{title.Length}", UrlHash = $"h-{title}", Cves = cves,
+                Status = FeedItemStatus.New, PublishedAtUtc = now, FetchedAtUtc = now,
+            };
+            db.FeedItems.AddRange(
+                Item($"Patch for {cve}", cve),
+                Item("Patch for CVE-2024-12345", "CVE-2024-12345"),
+                Item("Exploit for CVE-2024-12345 seen", "CVE-2024-12345"));
+            await db.SaveChangesAsync();
+        }
+
+        var summary = (await Search().SearchAsync(cve, Once)).Cve!.Summary;
+        var linked = await _db.Intake().InboxPageAsync(new InboxFilter(Search: cve, Older: summary.NewInTriageOlder));
+
+        summary.NewInTriage.Should().Be(1);
+        linked.Total.Should().Be(summary.NewInTriage, "Triage's search for a CVE id lists the items the count is of");
+        linked.Rows.Select(r => r.Item.Title).Should().Equal($"Patch for {cve}");
+    }
+
+    [Fact]
     public async Task Lookup_Cve_ListsTheNewestTriageItems_ForSomeoneWhoTriages_AndTheProductsWeRun()
     {
         const string cve = "CVE-2026-4242";
