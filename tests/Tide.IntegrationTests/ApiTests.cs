@@ -129,6 +129,36 @@ public class ApiServiceTests : IDisposable
         (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Open", "NoHits", null), null))!.Outcome.Should().BeNull();
     }
 
+    // The worked example: a SOAR swept outside TIDE and closes the sweep Done with no hits. Its token's report is taken with
+    // no query on record, and the history says whose report it was. A query on record must still have run clean, and a
+    // person still closes no hits from the Hunt queries card.
+    [Fact]
+    public async Task AToken_ClosesASweepDoneWithNoHits_ItRanOutsideTide_AsReportedByIt_ButNotOverAQueryOnRecord()
+    {
+        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
+        var sweep = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep DNS for the C2 domains", TeamId = team, Kind = ActionKind.IocSweep });
+        var unrun = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the loader's hashes", TeamId = team, Kind = ActionKind.IocSweep });
+        var hits = await _db.Actions().CreateAsync(new ActionForm { Title = "Hunt for the beacon", TeamId = team, Kind = ActionKind.ThreatHunt });
+        await using (var ctx = _db.Context())
+        {
+            var ids = await ctx.Actions.Where(a => a.Number == unrun || a.Number == hits).ToDictionaryAsync(a => a.Number, a => a.Id);
+            ctx.HuntQueries.AddRange(Hunt(ids[unrun], HuntResult.NotRun), Hunt(ids[hits], HuntResult.Hits));
+            await ctx.SaveChangesAsync();
+        }
+        var done = new ApiActionUpdate("Done", "NoHits", "Swept 30 days of DNS logs in Sentinel: no hits. XSOAR incident 4411.");
+
+        await _db.Api().Invoking(s => s.UpdateActionAsync(sweep, done, null)).Should().ThrowAsync<InvalidOperationException>("a person closes no hits from the query card");
+        _db.User.DisplayName = "XSOAR playbooks";
+        var closed = (await _db.Api().UpdateActionAsync(sweep, done, TlpLevel.Green))!;
+
+        (closed.Status, closed.Outcome).Should().Be(("Done", "NoHits"));
+        await using (var ctx = _db.Context())
+            (await ctx.ActionEvents.Where(e => ctx.Actions.Any(a => a.Id == e.ActionId && a.Number == sweep)).Select(e => e.Text).ToListAsync())
+                .Should().Contain(t => t.Contains("reported by the API token \"XSOAR playbooks\"") && t.Contains("XSOAR incident 4411"));
+        await _db.Api().Invoking(s => s.UpdateActionAsync(unrun, done, TlpLevel.Green)).Should().ThrowAsync<InvalidOperationException>("its query on record hasn't been run");
+        await _db.Api().Invoking(s => s.UpdateActionAsync(hits, done, TlpLevel.Green)).Should().ThrowAsync<InvalidOperationException>("its query on record found hits");
+    }
+
     private static HuntQuery Hunt(Guid action, HuntResult result) =>
         new() { ActionId = action, Dialect = "xql", Text = "dataset = x", GeneratedText = "dataset = x", CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = "x", Result = result };
 

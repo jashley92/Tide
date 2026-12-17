@@ -1934,10 +1934,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Moves an action to a status. Closing it Done needs an outcome; a hunt or sweep closed Done needs one that says
     /// what was found. Reopening clears the closure. The status it already has, with no note (and, closed, the outcome it
-    /// has), changes nothing.
+    /// has), changes nothing. <paramref name="reportedBy"/> names an API token reporting a search it ran outside TIDE: its
+    /// no hits is taken with no query on record, and the history line says whose report it was.
     /// </summary>
     public async Task SetStatusAsync(Guid id, ActionStatus status, ActionOutcome outcome, string? note, string? overLimitReason = null,
-        CancellationToken ct = default)
+        string? reportedBy = null, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(status) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
@@ -1946,11 +1947,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // history line and the same edit version, so an edit opened before still saves (as a move to its own column).
         if (a.Status == status && (!ActionItem.IsClosedStatus(status) || a.Outcome == outcome)
             && ArticleService.CleanOrNull(note, 2000, multiline: true) is null) return;
-        await RequireNoHitsOnRecordAsync(db, a, status, outcome, ct);
+        var reported = await RequireNoHitsOnRecordAsync(db, a, status, outcome, ct, reportedBy);
         var over = await OverLimit(db, a, status, overLimitReason, ct);
         var was = a.Status;
         var line = ApplyStatus(db, a, status, outcome, note);
-        line.Text = ClipEvent(line.Text + over + await KeepLineOrLetGoAsync(db, a, was, ct));
+        line.Text = ClipEvent(line.Text + reported + over + await KeepLineOrLetGoAsync(db, a, was, ct));
         await SaveEditAsync(db, ct);
     }
 
@@ -2164,17 +2165,21 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// queries card's "No hits, close" (<see cref="CloseWithNoHitsAsync"/>) holds it: at least one query, every one run,
     /// none with hits. Asked whichever way no hits is newly said (Change status, the board, a team's update, a changed
     /// outcome); not of an external team's action, whose queries run where that team works, outside TIDE; nor of a move to
-    /// an open <paramref name="status"/>, which drops the outcome it was given.
+    /// an open <paramref name="status"/>, which drops the outcome it was given. An API token (<paramref name="reportedBy"/>)
+    /// reports a search its caller ran outside TIDE, so with no query on record its no hits is taken, and what's returned
+    /// goes on the history line to say whose report it was; a query on record still has to have been run and found nothing.
     /// </summary>
-    private static async Task RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionStatus status, ActionOutcome outcome, CancellationToken ct)
+    private static async Task<string> RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionStatus status, ActionOutcome outcome,
+        CancellationToken ct, string? reportedBy = null)
     {
-        if (!ActionItem.IsClosedStatus(status) || outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return;
-        if (await db.Teams.Where(t => t.Id == a.TeamId).Select(t => t.IsExternal).FirstOrDefaultAsync(ct)) return;
+        if (!ActionItem.IsClosedStatus(status) || outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return "";
+        if (await db.Teams.Where(t => t.Id == a.TeamId).Select(t => t.IsExternal).FirstOrDefaultAsync(ct)) return "";
         var results = await db.HuntQueries.Where(h => h.ActionId == a.Id).Select(h => h.Result).ToListAsync(ct);
         if (results.Contains(HuntResult.Hits)) throw new InvalidOperationException("A query on this action found hits, so it can't close as no hits.");
         if (results.Contains(HuntResult.NotRun)) throw new InvalidOperationException("A query on this action hasn't been run: record its result, or remove it, first.");
-        if (results.Count == 0)
-            throw new InvalidOperationException("No query on this action has been kept and run, so it can't close as no hits yet. Copy or keep one on its Hunt queries card, then use No hits, close there.");
+        if (results.Count > 0) return "";
+        if (reportedBy is not null) return $" No hits as reported by the API token \"{reportedBy}\", with no query on record here.";
+        throw new InvalidOperationException("No query on this action has been kept and run, so it can't close as no hits yet. Copy or keep one on its Hunt queries card, then use No hits, close there.");
     }
 
     /// <summary>

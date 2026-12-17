@@ -144,8 +144,9 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
             throw new ArgumentException("Give an outcome: " + string.Join(", ", ActionService.OutcomesFor(d.Action.Kind, status)) + ".");
         var note = string.IsNullOrWhiteSpace(update.Note) ? null : update.Note.Trim();
         if (note is { Length: > 2000 }) throw new ArgumentException("A note is at most 2,000 characters.");
-        // The note is the reason too, when the move takes a team that warns over its limit.
-        await actions.SetStatusAsync(d.Action.Id, status, outcome, note, note, ct);
+        // The note is the reason too, when the move takes a team that warns over its limit. A token (a person has no
+        // ceiling) reports a sweep its caller ran outside TIDE, so its no hits needs no query on record here.
+        await actions.SetStatusAsync(d.Action.Id, status, outcome, note, note, callerCeiling is null ? null : user.DisplayName, ct);
         return await ActionAsync(number, callerCeiling, apiBase, ct);
     }
 
