@@ -381,8 +381,9 @@ quoted, headline included: each article is given as it is now.
   article's headline, so it's left out (`CorrectionRenderer.WithoutHeadline`) whenever the body leaves the headline out:
   a slip without `NameHeadline`, and any correction or slip after the ceiling was lowered.
 - Its outcomes and settling are a send's (`CorrectionService.SettleAsync`).
-- A send a TLP slip withdrew can't be corrected, only slipped again: a correction's "as sent" side would repeat what
-  slipped.
+- A send a TLP slip covers can't be corrected, only slipped again: a correction's "as sent" side would repeat what
+  slipped to the people the slip asked to delete it. That holds for a security-team edition or team flash too, though
+  a team slip withdraws nothing from Readers (`DistributionService.Slipped`).
 
 ## TLP slips
 

@@ -111,9 +111,10 @@ public sealed class CorrectionService(
         if (!request.IsTlpSlip && note is null) throw new InvalidOperationException("Say what changed: a correction needs a note.");
         if (note is { Length: > MaxNote }) throw new InvalidOperationException($"The note is too long (at most {MaxNote} characters).");
         if (!request.IsTlpSlip && request.Sections.Count == 0) throw new InvalidOperationException("Pick the article or articles the correction is about.");
-        // A send a TLP slip withdrew is the team's only: a correction's "as sent" side would put its words back in front
-        // of everyone it went to, and on the published briefs. Another slip of it carries no words, so it may still go.
-        if (!request.IsTlpSlip && await DistributionService.Withdrawn(db).AnyAsync(s => s.Id == send.Id, ct))
+        // A send a TLP slip covers, of either edition, can't be corrected: a correction's "as sent" side would put its words
+        // back in front of everyone it went to (and, company-wide, on the published briefs), the very people the slip asked
+        // to delete them. Another slip of it carries no words, so it may still go.
+        if (!request.IsTlpSlip && await db.BriefSends.Where(DistributionService.Slipped(db)).AnyAsync(s => s.Id == send.Id, ct))
             throw new InvalidOperationException("A TLP slip withdrew that send, so a correction would repeat what slipped. Put what's right in the next edition instead.");
         Tlp.Checked(request.NoteTlp);
 
