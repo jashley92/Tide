@@ -308,6 +308,43 @@ public class PresentRailTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AClosedAction_ShowsItsStatus_OnTheSlide_AndTheRailOffersNoDueDateOrAssignee()
+    {
+        var day = await Day(216);
+        int open, closed;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var sp = scope.ServiceProvider;
+            var team = await sp.GetRequiredService<TeamService>().AddAsync("Rail closed team", null, null);
+            var first = (await sp.GetRequiredService<BriefService>().GetAsync(day))!.Items.OrderBy(i => i.SortOrder).First().ArticleId;
+            var actions = sp.GetRequiredService<ActionService>();
+            open = (await actions.QuickAddAsync(first, "Rail still open", ActionKind.IocSweep, team, null, day)).Number;
+            closed = (await actions.QuickAddAsync(first, "Rail already done", ActionKind.Other, team, null, day)).Number;
+            var id = (await actions.GetAsync(closed))!.Action.Id;
+            await actions.SetStatusAsync(id, ActionStatus.Done, ActionOutcome.Other, "Not exposed.");
+        }
+        await using var pat = await Open(app, day);
+        await FirstArticle(pat);
+        var html = await pat.Html();
+
+        // The room reads what's become of it, not a due date it no longer has to meet.
+        var slide = WithoutRail(html);
+        var line = slide[slide.IndexOf("Rail already done", StringComparison.Ordinal)..];
+        line = line[..line.IndexOf("</li>", StringComparison.Ordinal)];
+        line.Should().Contain("Done").And.NotContain("due ");
+        var openLine = slide[slide.IndexOf("Rail still open", StringComparison.Ordinal)..];
+        openLine[..openLine.IndexOf("</li>", StringComparison.Ordinal)].Should().Contain("Open").And.Contain("due ");
+
+        // Nothing to schedule or hand on: the rail says it's closed instead.
+        var rail = RailOf(html);
+        rail.Should().NotContain($"aria-label=\"Due date for A-{closed}\"").And.NotContain($"aria-label=\"Assign A-{closed}\"")
+            .And.Contain($"aria-label=\"Due date for A-{open}\"");
+        var row = rail[rail.IndexOf("Rail already done", StringComparison.Ordinal)..];
+        var end = row.IndexOf("tide-present-rail-action", StringComparison.Ordinal);
+        (end > 0 ? row[..end] : row).Should().Contain("Done");
+    }
+
+    [Fact]
     public async Task TheWrapUp_HasOneEnd_InTheRail()
     {
         var day = await Day(216);

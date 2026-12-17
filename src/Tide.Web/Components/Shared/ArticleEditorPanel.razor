@@ -309,7 +309,7 @@ else
                 @if (_canWrite)
                 {
                     <div class="d-flex gap-2 mt-2 flex-wrap">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_form.Bullets.Count >= Article.MaxBullets)" @onclick="AddBullet"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a bullet</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_form.Bullets.Count >= Article.MaxBullets)" @onclick="AddBulletAndGo"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a bullet</button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _showPasteBullets = !_showPasteBullets"><span class="bi bi-list-ul" aria-hidden="true"></span> Paste several</button>
                     </div>
                     @if (_showPasteBullets)
@@ -1337,6 +1337,13 @@ else
     private Task SetBulletTlp(BulletForm b, TlpLevel t) { b.Tlp = t; return Touch(); }
 
     private Task SetShotTlp(ScreenshotForm s, TlpLevel t) { s.Tlp = t; return Touch(); }
+
+    // The button's: into the new bullet, so typing goes there and a space doesn't press the button again.
+    internal async Task AddBulletAndGo()
+    {
+        await AddBullet();
+        await Jump(ArticlePart.Bullets, $"f-bullet-{_form!.Bullets.Count - 1}");
+    }
 
     private Task AddBullet()
     {

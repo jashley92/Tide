@@ -117,6 +117,18 @@ public partial class EditorKeysTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AddABullet_TakesFocusToTheNewBullet_SoTypingGoesIntoIt()
+    {
+        // Focus left on the button made a typed space press it again: a bullet for every word.
+        var id = await NewArticle("Add a bullet", Readyable);
+        await using var r = await Editor(id);
+
+        await r.Click(p => p.AddBulletAndGo());
+
+        (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.JumpingTo)).Should().Be((ArticlePart.Bullets, "f-bullet-1"), "the second bullet, the one just added");
+    }
+
+    [Fact]
     public async Task N_WithNoGaps_SaysSo_AndStaysPut()
     {
         var tag = await AnyTag();
