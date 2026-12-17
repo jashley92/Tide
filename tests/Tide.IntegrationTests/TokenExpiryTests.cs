@@ -102,10 +102,24 @@ public class TokenExpiryTests : IDisposable
     public void Diagnostics_warns_of_a_token_in_use_expiring_soon_and_notes_unused_ones()
     {
         var now = DateTimeOffset.UtcNow;
-        var soon = SystemDiagnostics.TokenCheck([("XSOAR", now.AddDays(5), now.AddDays(-1)), ("Old", now.AddDays(5), now.AddDays(-40))], now)!;
+        var issued = now.AddDays(-60);
+        var soon = SystemDiagnostics.TokenCheck([("XSOAR", issued, now.AddDays(5), now.AddDays(-1)), ("Old", issued, now.AddDays(5), now.AddDays(-40))], now)!;
         soon.Level.Should().Be(CheckLevel.Attention);
         soon.Detail.Should().Contain("XSOAR (in 5 day(s))").And.NotContain("Old");
-        SystemDiagnostics.TokenCheck([("Old", now.AddDays(50), null)], now)!.Level.Should().Be(CheckLevel.Info);
-        SystemDiagnostics.TokenCheck([("Fine", now.AddDays(50), now)], now).Should().BeNull();
+        SystemDiagnostics.TokenCheck([("Old", issued, now.AddDays(50), null)], now)!.Level.Should().Be(CheckLevel.Info);
+        SystemDiagnostics.TokenCheck([("Fine", issued, now.AddDays(50), now)], now).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task A_token_issued_or_renewed_minutes_ago_and_not_yet_called_is_not_listed_or_noted_as_unused()
+    {
+        var now = DateTimeOffset.UtcNow;
+        SystemDiagnostics.TokenCheck([("XSOAR", now.AddMinutes(-5), now.AddDays(90), null)], now).Should().BeNull("a token minutes old hasn't gone 30 days unused");
+        SystemDiagnostics.TokenCheck([("Old", now.AddDays(-31), now.AddDays(59), null)], now)!.Level.Should().Be(CheckLevel.Info);
+
+        var old = await Token("XSOAR playbooks", 90, usedDaysAgo: 1);
+        await _db.ApiTokens().RenewAsync(old);
+        (await _db.ApiTokens().ListAsync()).Should().HaveCount(2).And.OnlyContain(r => !r.Unused(DateTimeOffset.UtcNow));
+        (await _db.ApiTokens().ListAsync()).Should().OnlyContain(r => r.Unused(DateTimeOffset.UtcNow.AddDays(32)), "neither is called in the 30 days after");
     }
 }
