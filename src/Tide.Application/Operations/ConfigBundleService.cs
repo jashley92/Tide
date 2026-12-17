@@ -378,10 +378,13 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             // An address the bundle hides a key in can't be used: an existing source keeps its own, a new one comes in off.
             var url = b.UrlHidden && row is not null ? row.Url : b.Url.Trim();
             var enabled = b.Enabled && !(b.UrlHidden && row is null);
+            // Filters as the Sources page stores them: normalised, and only for feeds.
+            string? Rule(string? text) => kind == SourceKind.Feed ? CategoryFilter.Store(text) : null;
+            var (only, skip, onlyWords, skipWords) = (Rule(b.OnlyCategories), Rule(b.SkipCategories), Rule(b.OnlyTitleWords), Rule(b.SkipTitleWords));
             if (row is not null && row.Kind == kind && row.Url == url && row.DefaultTlp == tlp && row.Reliability == reliability
                 && row.LicenseNote == b.LicenseNote && row.PollMinutes == b.PollMinutes && row.Enabled == enabled && row.IsRetired == b.IsRetired
-                && row.OnlyCategories == b.OnlyCategories && row.SkipCategories == b.SkipCategories
-                && row.OnlyTitleWords == b.OnlyTitleWords && row.SkipTitleWords == b.SkipTitleWords
+                && row.OnlyCategories == only && row.SkipCategories == skip
+                && row.OnlyTitleWords == onlyWords && row.SkipTitleWords == skipWords
                 && row.ArticleFetch == fetch && row.ArticleBodySelector == b.ArticleBodySelector && row.ArticleRemoveSelector == b.ArticleRemoveSelector
                 && row.UserAgent == agent && row.CustomUserAgent == customAgent)
             {
@@ -400,7 +403,11 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 risk is null ? detail : detail is null ? risk : $"{risk} It {detail}.", Warning: risk is not null));
             if (!apply) continue;
             if (row is null) db.Sources.Add(row = new Source { Name = name });
-            if (row.Url != url) { row.ETag = null; row.LastModified = null; }
+            // As saving on the Sources page does: a new address or filter forgets the feed's validators, so the next poll
+            // reads it whole; a corrected address or a source turned back on drops the backoff the old one earned.
+            if (row.Url != url || row.OnlyCategories != only || row.SkipCategories != skip || row.OnlyTitleWords != onlyWords
+                || row.SkipTitleWords != skipWords) { row.ETag = null; row.LastModified = null; }
+            if (row.Url != url || (enabled && !row.Enabled)) row.ConsecutiveFailures = 0;
             row.Kind = kind;
             row.Url = url;
             row.DefaultTlp = tlp;
@@ -409,10 +416,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             row.PollMinutes = b.PollMinutes;
             row.Enabled = enabled;
             row.IsRetired = b.IsRetired;
-            row.OnlyCategories = b.OnlyCategories;
-            row.SkipCategories = b.SkipCategories;
-            row.OnlyTitleWords = b.OnlyTitleWords;
-            row.SkipTitleWords = b.SkipTitleWords;
+            (row.OnlyCategories, row.SkipCategories, row.OnlyTitleWords, row.SkipTitleWords) = (only, skip, onlyWords, skipWords);
             row.ArticleFetch = fetch;
             row.ArticleBodySelector = b.ArticleBodySelector;
             row.ArticleRemoveSelector = b.ArticleRemoveSelector;
