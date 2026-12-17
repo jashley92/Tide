@@ -23,7 +23,8 @@ public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => TestDb.SendDayFor(app.Services.GetRequiredService<OrgClock>());
 
-    // Today's sample brief sent company-wide, once for the app.
+    // Today's sample brief sent company-wide, once for the app. A test reads the send's own day after (its BriefDate), not
+    // today again: a run that crosses midnight in the org's time zone would look for it on the next day.
     private async Task<BriefSend> Sent()
     {
         await using var scope = SignedIn(app, SignIn.Analyst);
@@ -39,7 +40,7 @@ public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
     public async Task TheSendLog_OffersACorrection_AndOpensTheFormInTheEditionsPlace()
     {
         var send = await Sent();
-        await using var r = await RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = Today });
+        await using var r = await RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = send.BriefDate });
 
         var html = await r.Html();
         html.Should().Contain(">Send a correction</button>");
@@ -75,7 +76,7 @@ public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
         await r.Renderer.Dispatcher.InvokeAsync(() => { sent = r.Pressed(f => f.SendNow(plan)) as Task<bool>; });
         (await sent!).Should().BeTrue();
 
-        await using var log = await RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = Today });
+        await using var log = await RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = send.BriefDate });
         var logHtml = await log.Html();
         var row = logHtml.IndexOf("tide-log-correction", StringComparison.Ordinal);
         row.Should().BeGreaterThan(logHtml.IndexOf($"sends/{send.Id}/email", StringComparison.Ordinal), "a correction is listed under its send");
@@ -112,7 +113,7 @@ public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
     public async Task ASentBrief_OffersACorrectionOfEachSend_WhichOpensTheDialogOnIt()
     {
         var send = await Sent();
-        await using var r = await RenderAsync<BriefPage>(app, "/", new() { ["Day"] = $"{Today:yyyy-MM-dd}", ["AsToday"] = true });
+        await using var r = await RenderAsync<BriefPage>(app, "/", new() { ["Day"] = $"{send.BriefDate:yyyy-MM-dd}", ["AsToday"] = true });
         (await r.HtmlOnce("This brief has been sent")).Should().Contain("Send a correction of the company-wide edition");
 
         await r.Press(p => p.AskCorrection(send.Id));
