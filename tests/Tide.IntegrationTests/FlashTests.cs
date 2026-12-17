@@ -403,6 +403,29 @@ public class FlashTests : IDisposable
         (await svc.GetPublishedAsync(day))!.WebHtml.Should().Contain(line);
     }
 
+    [Fact]
+    public async Task ACorrectionOfTheBriefThatCarriedAFlash_DoesntCountTheFirstSentAsAFlashLineAsRemoved()
+    {
+        var id = await ReadyArticle();
+        var sent = await Flash(id, Edition.Public);
+        var next = sent.CarriedTo!.Value;
+        await using (var ctx = _db.Context())
+            await ctx.Briefs.Where(b => b.BriefDate == next).ExecuteUpdateAsync(s => s.SetProperty(b => b.BriefDate, _db.SendDay));
+        var day = _db.SendDay;
+        await _db.Briefs().MarkPresentedAsync((await _db.Briefs().GetAsync(day))!.Id);
+        var svc = _db.Distribution();
+        var daily = await svc.SendAsync(await svc.PlanAsync(day, Edition.Public));
+        var line = BriefRenderer.FlashedLine(_db.Clock.ToLocal(sent.Send.SentAtUtc).DateTime);
+        (await svc.GetPublishedAsync(day))!.WebHtml.Should().Contain(line);
+
+        var plan = await _db.Corrections().PlanAsync(new CorrectionRequest(daily.Id, false, [new CorrectedSection(1, id)], "A CVE number elsewhere was wrong."));
+
+        var diff = plan.Articles.Should().ContainSingle().Subject;
+        diff.Lines.Should().NotContain(l => l.Text.Contains("First sent as a flash"));
+        diff.State.Should().Be(CorrectedState.Unchanged, "nothing in the article changed");
+        plan.WebHtml.Should().NotContain("First sent as a flash");
+    }
+
     // --- 01.4 Published briefs, Trends ----------------------------------------------------------------------------
 
     [Fact]

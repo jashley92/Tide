@@ -492,7 +492,8 @@ flowchart LR
   be, unless it's on one already. A brief whose meeting has ended but that hasn't been emailed yet is skipped, as the
   meeting's own carry skips one, so a flash after today's meeting goes on the next working day's brief. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
   says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
-  15:04." under the article's bottom line, so readers see it once and not as new.
+  15:04." under the article's bottom line, so readers see it once and not as new. A correction of that edition leaves
+  the line out of the article as sent: it's a note on the edition, not the article's text.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
   went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.
