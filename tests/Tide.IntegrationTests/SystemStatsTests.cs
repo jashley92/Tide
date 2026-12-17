@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Files;
+using Tide.Application.History;
+using Tide.Application.Intake;
 using Tide.Application.Operations;
 using Tide.Domain.Entities;
 using Tide.Infrastructure.Persistence;
@@ -100,6 +102,27 @@ public class SystemStatsTests : IDisposable
 
         var report = await Stats(db).ReportAsync([]);
         (report.LastFull!.FinishedAtUtc, report.LastLog!.FinishedAtUtc).Should().Be((clock.Now.AddHours(-30), clock.Now.AddMinutes(-10)));
+    }
+
+    // The panel said the audit log and removed files were kept "Always" though Audit:RetentionDays or
+    // Files:PurgeRemovedAfterDays removed them, and showed feed-item and kept-text days the pruning holds to its limits.
+    [Fact]
+    public void The_panel_states_the_retention_in_force_not_the_settings_as_typed()
+    {
+        static Dictionary<string, string> Kept(IntakeOptions intake, AuditOptions audit, FileStoreOptions files) =>
+            Tide.Web.Components.Pages.Admin.DataRetentionPanel.Kept(intake, audit, files).ToDictionary(k => k.What, k => k.Kept);
+
+        var held = Kept(new IntakeOptions { RetentionDays = 3, ReadingDays = 90 }, new AuditOptions { RetentionDays = 30 }, new FileStoreOptions { PurgeRemovedAfterDays = 5 });
+        held["Feed items"].Should().Contain("7 days").And.Contain("Intake:RetentionDays is 3");
+        held["Kept article text"].Should().StartWith("30 days").And.Contain("Intake:ReadingDays is 90");
+        held["Audit log"].Should().Contain($"{AuditArchive.MinimumDays} days").And.Contain("Audit:RetentionDays").And.NotContain("Always");
+        held["Removed files"].Should().Contain($"{RemovedFilePurge.MinimumDays} days").And.Contain("Files:PurgeRemovedAfterDays");
+
+        var asTyped = Kept(new IntakeOptions { RetentionDays = 120, ReadingDays = 14 }, new AuditOptions(), new FileStoreOptions());
+        asTyped["Feed items"].Should().Contain("120 days (Intake:RetentionDays)");
+        asTyped["Kept article text"].Should().Be("14 days (Intake:ReadingDays)");
+        asTyped["Audit log"].Should().StartWith("Always");
+        asTyped["Removed files"].Should().StartWith("Always");
     }
 
     [Fact]

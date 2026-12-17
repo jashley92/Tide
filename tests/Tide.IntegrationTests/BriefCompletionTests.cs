@@ -25,10 +25,10 @@ public class BriefCompletionTests : IDisposable
 
     private ReviewService Reviews() => new(_db, _db.User, _db.Rotation(), _db.Clock, TimeProvider.System);
 
-    private async Task<(Guid Brief, Guid Article)> Brief(bool ended = true)
+    private async Task<(Guid Brief, Guid Article)> Brief(bool ended = true, TlpLevel tlp = TlpLevel.Clear)
     {
         var articles = _db.Articles();
-        var id = await articles.CreateAsync("Distributed story", "Vendor", null, TlpLevel.Clear);
+        var id = await articles.CreateAsync("Distributed story", "Vendor", null, tlp);
         var brief = await _db.Briefs().GetOrStartAsync(Day);
         await _db.Briefs().AddArticleAsync(brief.Id, id);
         if (ended) await _db.Briefs().MarkPresentedAsync(brief.Id);
@@ -196,6 +196,23 @@ public class BriefCompletionTests : IDisposable
         BriefSteps.Send(brief, sends, [Edition.Public], sharePointRequired: true)
             .Should().Match<BriefStep>(s => s.Detail == "Sent · nothing in the other edition · SharePoint to post" && s.State == StepState.Todo);
         BriefSteps.StatusLabel(brief.Status, false, false, false).Should().Be("Sent");
+    }
+
+    // Brief timeliness judges a past day on what was due as it went, not on today's ceilings and markings.
+    [Fact]
+    public async Task ABriefThatGoes_KeepsWhichEditionHadNothingInIt_AsItWent()
+    {
+        _db.Email.Enabled = true;
+        await Brief(tlp: TlpLevel.Amber);
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        await _db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        (await Read()).PublicHadNothing.Should().BeNull("it hasn't gone");
+
+        var svc = _db.Distribution();
+        await svc.SendAsync(await svc.PlanAsync(Day, Edition.Team));
+
+        var brief = await Read();
+        (brief.TeamHadNothing, brief.PublicHadNothing).Should().Be((false, true), "AMBER is over the company-wide edition's GREEN ceiling");
     }
 
     [Fact]

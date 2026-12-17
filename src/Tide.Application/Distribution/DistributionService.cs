@@ -449,10 +449,17 @@ public sealed partial class DistributionService(
     // it would have (nothing is carried over, and no meeting is recorded), or they'd be offered on every later brief.
     // After a meeting, so is an article added since it ended: it went out with the brief, but no meeting marked it. One
     // the meeting carried to a later brief not yet sent is that brief's to present, and keeps its status.
-    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does.
+    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does. Which
+    // editions had nothing in them is kept as it went, for brief timeliness.
     private async Task FinishAsync(IAppDbContext db, Brief brief, CancellationToken ct)
     {
-        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null) brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null)
+        {
+            brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+            var (publicMax, teamMax) = await settings.ReadAsync(ct);
+            var nothingIn = BriefSteps.NothingToSend(brief, teamMax, publicMax);
+            (brief.TeamHadNothing, brief.PublicHadNothing) = (nothingIn.Contains(Edition.Team), nothingIn.Contains(Edition.Public));
+        }
         var open = brief.Items.Select(i => i.Article).OfType<Article>().Where(a => a.Status is ArticleStatus.Draft or ArticleStatus.Ready).ToList();
         if (open.Count > 0 && (brief.MeetingHeldAtUtc is not null || brief.PresentedAtUtc is not null))
         {
@@ -811,8 +818,10 @@ public sealed partial class DistributionService(
     // A flash (ADR 0032) is withdrawn as a send is: by a slip of it, or of an earlier flash of its article that day, and
     // by a slip of the day's edition (which doesn't say which article slipped). A slip of a flash names one article, so it
     // withdraws only that article's flashes, not the day's edition or another article's flash.
-    private static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
-        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == Edition.Public && c.BriefDate == s.BriefDate
+    // A team send or flash is covered by a team slip the same way: nothing is published to withdraw, but no correction of
+    // it may follow (CorrectionService), since its "as sent" side would repeat what slipped.
+    internal static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
+        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == s.Edition && c.BriefDate == s.BriefDate
             && c.SentAtUtc > s.SentAtUtc
             && (c.CorrectsSend!.FlashArticleId == null || c.CorrectsSend.FlashArticleId == s.FlashArticleId));
 

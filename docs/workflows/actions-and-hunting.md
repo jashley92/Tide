@@ -224,7 +224,8 @@ stateDiagram-v2
 copy is refused (`StaleEditException`, "Someone else changed this action since you opened it"). A board move names
 the column the card was in, and is refused if the action has moved since ("Someone else moved A-12 to Done in the
 meantime"). `ChangeOutcomeAsync` changes a closed action's outcome without moving it, and is refused the same way if
-someone reopened it meanwhile.
+someone reopened it meanwhile, and as a stale form is if anything else changed since the prompt opened (a colleague's
+outcome and note): the status control passes the edit version it opened with.
 
 ## Deleting an action
 
@@ -476,6 +477,10 @@ query was copied from the card (or is hand-written). It's refused when:
 - another query on the action found hits, or hasn't been run;
 - the query left values out (`HuntQueryBuilder.LeftOut`) and the analyst hasn't ticked that they checked them another
   way.
+- a colleague changed the action's queries at the same moment: adding one (generated, hand-written or saved), recording
+  a result or removing one moves the action's edit version, so a close that read the queries before that change landed
+  is refused as stale rather than closing with a query nobody ran. The same holds for no hits said any other way
+  (Change status, the board, a team's update, the API), and an add that lands after the close is refused too.
 
 ```mermaid
 sequenceDiagram
@@ -627,7 +632,9 @@ holds a record of says No for KEV (the catalog is read whole each run) and "No k
 exploited, or "Not seen in the wild yet; a proof of concept is public" when CISA's SSVC says PoC: a public PoC isn't
 exploitation, but isn't all clear either. Those Nos need KEV to have been read for the CVE (`CveRecord.KevCheckedAtUtc`,
 set on every record each run the catalog is read): a record made while cisa.gov's feed couldn't be fetched leaves
-`cve.kev` and `cve.exploited` empty, so their text for when it's empty applies, until a run reads the catalog. EPSS
+`cve.kev` and `cve.exploited` empty, so their text for when it's empty applies, until a run reads the catalog.
+`cve.exploited`'s No also needs the CVE's CVE.org record to have been read (`CveRecord.SsvcCheckedAtUtc`): a refresh by
+hand asks CVE.org about only a few, and a run stops asking when it fails, so until then it's empty too. EPSS
 never reads as certain, here or anywhere TIDE shows it (`Words.Epss`): above 99.9% it's ">99.9%", and below 0.05%
 "<0.1%". `cve.exploited` counts CISA's KEV list, CISA's SSVC exploitation "active", and the article's *Actively
 exploited* scorecard tag (key `actively-exploited`). The CVEs carry the article's marking. A value is put in after the
@@ -1047,10 +1054,11 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   status, rule) and When (due), and gives a long list (held by, in a big team) a find box. It holds team (`team`); held by (`assignee`: you, nobody, or anyone holding an open action, with how many,
   from `HoldersAsync`; a Workload link sets it too); internal or external teams (`teams=internal|external`,
   `ActionFilter.Teams`); raised by (`raised=me`); kind (`kind`), priority (`priority`, any of P1 to P4: `priority=p1,p3`;
-  `ActionFilter.Priorities`), due (`due`, with `soon` for due today or the next working day, the SLA's Due soon, and `none` for no due date), status (`status`: the open ones, and on Recently closed the closed
+  `ActionFilter.Priorities`), due (`due`, with `soon` for due today or the next working day, the SLA's Due soon, and `none` for no due date, and `escalated` for every open action the ladder flagged, due yet or not), status (`status`: the open ones, and on Recently closed the closed
   ones) and, when an administrator shows card rules as filters, the rule (`rule`, each with its count). Recently closed
   adds how far back (`closed=7` or `closed=30`, *Closed in the last 7 days*; `ActionFilter.ClosedDays`, never past its
-  90) and only your teams' (`on=myteams`, `ActionFilter.OnMyTeams`). Each is a chip while set, unless a
+  90) and only your teams' (`on=myteams`, `ActionFilter.OnMyTeams`). `on=me` (`ActionFilter.ToChase`, from Today's
+  Escalated card) keeps yours, your teams' and parts of yours, on any view. Each is a chip while set, unless a
   pill says it. Held by stays when the view changes, except to Mine. Parent (`parent=12`, "Part of A-12": the parts
   of one action, from its page's link) is a chip only. They combine, and every filter, the view and the page are in the address.
   A filter change goes back to the first page; **Clear** removes every filter and the words, and keeps the view and
@@ -1122,7 +1130,9 @@ out of each kind and who (`CountsAsync`, `PeopleAsync`, `Administer` only).
   first, up to 8, with *Take it*. Without `WriteArticles` it leads Today in place of the producers' step strip.
 - **Today's Escalated card** (`TeamQueue.Escalated`, read with the queue on its context): the
   escalated actions that are the person's to chase (assigned to them, on a team of theirs, or a part of an action
-  assigned to them), soonest due first, up to 8. Read while the ladder is on, or while anything is still escalated.
+  assigned to them), soonest due first, up to 8, headed with how many there are in all (`TeamQueue.EscalatedTotal`) and,
+  past 8, "N more". "N more" and *All escalated* open the Actions list's Escalated filter held to those same ones
+  (`due=escalated&on=me`, `ActionFilter.ToChase`): every escalated action of theirs, overdue or not, not other teams'. Read while the ladder is on, or while anything is still escalated.
   Shown only when there are any: first on an action owner's Today, above the actions card on an analyst's.
 - **Workload** (`/workload`, `WorkloadAsync`): each team's open, overdue, due soon and blocked counts, closed and met
   last week, and who holds what with per-person and P1 counts (not for an external team, which has no holders), and

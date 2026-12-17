@@ -87,7 +87,7 @@
                         <tr @key="week.Key">
                             <td class="text-nowrap">@week.Key.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture)</td>
                             <td>
-                                <select class="tide-maxw-md form-select form-select-sm" aria-label="Presenting the week of @week.Key" value="@(week.Value ?? "")" @onchange="e => SetWeek(week.Key, e.Value?.ToString())">
+                                <select class="tide-maxw-md form-select form-select-sm" aria-label="Presenting the week of @week.Key" @bind:get="@(week.Value ?? "")" @bind:set="v => SetWeek(week.Key, v)">
                                     <option value="">Nobody</option>
                                     @foreach (var m in _members) { <option value="@m.UserId">@m.DisplayName</option> }
                                 </select>
@@ -108,9 +108,12 @@
     private IReadOnlyList<AppUser> _people = [];
     private List<KeyValuePair<DateOnly, string?>> _rota = [];
     private string? _add, _managers;
+    // The managers' list as the page loaded it (or last saved it): a change saved here that someone else has changed
+    // since is refused rather than putting back what they took off.
+    private string? _managersLoaded;
     internal string? _weekNote;
     internal bool _correctPast;
-    private bool _busy;
+    internal bool _busy;
     private DateOnly _from;
     private int _weeks = 12;
 
@@ -118,7 +121,7 @@
     {
         _from = RotationService.WeekStart(Rotation.Today);
         _people = await Users.ListAsync();
-        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
+        _managers = _managersLoaded = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
         await Load();
     }
 
@@ -157,12 +160,19 @@
     });
 
     // Says which presented days the change kept, and why, or which it corrected. A correction is one deliberate step:
-    // the box clears after it.
-    internal Task SetWeek(DateOnly week, string? userId) => Run(async () =>
+    // the box clears after it. The select is bound, so a change that isn't saved (refused, or picked while another is
+    // still saving) puts it back to the week's stored presenter.
+    internal Task SetWeek(DateOnly week, string? userId)
     {
-        _weekNote = WeekNote(await Rotation.SetWeekAsync(week, userId, _correctPast));
-        _correctPast = false;
-    });
+        if (!_busy)
+            return Run(async () =>
+            {
+                _weekNote = WeekNote(await Rotation.SetWeekAsync(week, userId, _correctPast));
+                _correctPast = false;
+            });
+        Toasts.Error("The last change is still saving. Choose again once it's saved.");
+        return Task.CompletedTask;
+    }
 
     /// <summary>What setting a week says: the presented days it kept, and for whom, or those it corrected; null for neither.</summary>
     internal static string? WeekNote(WeekSet set)
@@ -185,12 +195,13 @@
         var ask = (string?)null;
         await Run(async () =>
         {
-            try { await Rotation.SaveManagerEmailsAsync(_managers, confirmOutside); }
+            try { await Rotation.SaveManagerEmailsAsync(_managers, confirmOutside, _managersLoaded); }
             catch (Tide.Application.Distribution.OutsideAddressesException ex)
             {
                 ask = ex.Message;
                 return;
             }
+            _managersLoaded = _managers;
             Toasts.Show("Saved.");
         });
         if (await _confirm.AskOutside(ask)) await SaveManagers(true);

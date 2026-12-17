@@ -6,6 +6,7 @@
 @inject NavigationManager Nav
 @inject ToastService Toasts
 @inject OrgClock Clock
+@inject TimeProvider Time
 @inject ICurrentUser CurrentUser
 @inject Tide.Application.Rotation.RotationService Rotation
 @inject Tide.Application.Distribution.DistributionService Sends
@@ -148,13 +149,13 @@ else
             <div>
                 <strong>You're working on a past day's brief (@Ui.Day(_date)).</strong>
                 The numbers are that day's@(_brief?.Status is BriefStatus.Presented ? "." : ", and ending the meeting records it at that day's meeting time unless you choose another.")
-                @if (_rotaDay is { AnalystId: { } rotaId } && _brief is not null && rotaId != _brief.AnalystId)
+                @if (_rotaDay is { AnalystId: { } rotaId } && _brief is not null && _presenter is { } presenter && rotaId != presenter.Id)
                 {
                     <div class="mt-1">
                         @BriefService.OffTheRota(_rotaDay.AnalystName, _brief)
-                        @if (_canWrite && (CurrentUser.UserId == rotaId || CurrentUser.UserId == _brief.AnalystId || CurrentUser.Has(Permission.Administer)))
+                        @if (_canWrite && (CurrentUser.UserId == rotaId || CurrentUser.UserId == presenter.Id || CurrentUser.Has(Permission.Administer)))
                         {
-                            <button class="btn btn-sm btn-outline-secondary ms-1" disabled="@_busy" @onclick="RecordCover">Record @_brief.AnalystName as cover</button>
+                            <button class="btn btn-sm btn-outline-secondary ms-1" disabled="@_busy" @onclick="RecordCover">Record @presenter.Name as cover</button>
                         }
                     </div>
                 }
@@ -303,6 +304,7 @@ else
     private AddArticlesDialog _add = default!;
     private bool _validDay = true, _loading = true, _busy, _canWrite, _past;
     private Tide.Application.Rotation.RotationDay? _rotaDay;
+    private (string Id, string Name)? _presenter;   // who presented a past day's brief, for the rotation (RotationService.PresenterOfAsync)
     private Tide.Application.Rotation.Upcoming? _upcoming;
     private ILookup<Guid, EditionAction>? _actions;
     private Brief? _brief;
@@ -424,6 +426,7 @@ else
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         _me = CurrentUser.UserId;
         _past = BriefSvc.IsPast(_date);
+        if (AsToday) WatchForTheNextDay();
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the
         // page. It's read again below, quietly, only if something was saved in between: otherwise it's what a read gives.
         var adopted = false;
@@ -440,6 +443,42 @@ else
             if (_send is null) await Task.Yield();
             if (_send is not null) _ = AskSend();
         }
+    }
+
+    // Today left open overnight: at the organization's midnight, once the brief day has moved on, the page moves to the new
+    // day's brief, so Start the brief, Add and Present act on it rather than on a day gone. While one of the page's own
+    // actions runs, or something typed isn't saved, it waits a minute at a time, with the past-day note up meanwhile.
+    private ITimer? _nextDay;
+
+    private static readonly TimeSpan DayTurnRetry = TimeSpan.FromMinutes(1);
+
+    private void WatchForTheNextDay(TimeSpan? after = null)
+    {
+        var due = after ?? Clock.StartOfDay(Clock.Today.AddDays(1)) - Clock.Now;
+        _nextDay?.Dispose();
+        _nextDay = Time.CreateTimer(_ => _ = InvokeAsync(DayMayHaveTurned), null, due > TimeSpan.Zero ? due : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+    }
+
+    private async Task DayMayHaveTurned()
+    {
+        if (Clock.CurrentBriefDate == _date)
+        {
+            WatchForTheNextDay();   // a weekend's or a holiday's midnight: still the same brief day
+            return;
+        }
+        if (_busy || Unsaved)
+        {
+            _past = BriefSvc.IsPast(_date);
+            WatchForTheNextDay(DayTurnRetry);
+            StateHasChanged();
+            return;
+        }
+        _date = Clock.CurrentBriefDate;
+        _past = BriefSvc.IsPast(_date);
+        WatchForTheNextDay();
+        try { await Read(adopted: false); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        StateHasChanged();
     }
 
     // Everything the page draws from. Adopted, the prerendered page stays drawn while it's read.
@@ -594,7 +633,13 @@ else
 
     private async Task OnAroundChanged(IReadOnlyList<Change> changes)
     {
-        if (_busy) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_busy)
+        {
+            // The page's own action reloads the brief when it's done, but not what's around it (a rotation decision, with
+            // its toast): that's heard then (HearWhatWaited).
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         try
         {
             if (AsToday && changes.Any(c => c.Topic == ChangeFeed.Rotation))
@@ -625,6 +670,17 @@ else
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         StateHasChanged();
+    }
+
+    // What was heard around the brief while one of the page's own actions ran, for when it's done.
+    private List<Change> _heardWhileBusy = [];
+
+    private async Task HearWhatWaited()
+    {
+        if (_busy || _heardWhileBusy.Count == 0) return;
+        var heard = _heardWhileBusy;
+        _heardWhileBusy = [];
+        await OnAroundChanged(heard);
     }
 
     private bool NoteDirty => _brief is not null && (_teamNote ?? "").Trim() != (_brief.TeamNote ?? "").Trim();
@@ -752,6 +808,7 @@ else
         _meetingLive?.Dispose();
         Meetings.Changed -= MeetingStartedOrEnded;
         _verbs?.Dispose();
+        _nextDay?.Dispose();
     }
 
     /// <summary>The key the prerender kept what it read under (<see cref="PrerenderHandoff"/>), for the interactive draw.</summary>
@@ -763,7 +820,7 @@ else
     internal void Adopt(BriefPage p)
     {
         (_publicMax, _teamMax, _people, _recent, _upcoming) = (p._publicMax, p._teamMax, p._people, p._recent, p._upcoming);
-        (_brief, _follow, _rotaDay, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._mine, p._queue);
+        (_brief, _follow, _rotaDay, _presenter, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._presenter, p._mine, p._queue);
         (_readiness, _analystId, _intro, _introTlp, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._teamNote);
         (_candidates, _shortlist, _actions, _meeting, _carried, _newInFeed, _newOnKev) = (p._candidates, p._shortlist, p._actions, p._meeting, p._carried, p._newInFeed, p._newOnKev);
         (_sends, _nothingToSend, _asSent, _copies, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._copies, p._missingNumbers, p._sendBoth);
@@ -771,6 +828,14 @@ else
     }
 
     private Task Load() => Load(keepDetails: false, keepNote: false);
+
+    // What's typed and not saved, which a read after this page's own action keeps.
+    [Flags]
+    private enum Typed { None = 0, Note = 1, Details = 2 }
+
+    private Typed TypedNow() => (NoteDirty ? Typed.Note : Typed.None) | (DetailsDirty ? Typed.Details : Typed.None);
+
+    private Task LoadKeeping(Typed keep) => Load(keepDetails: keep.HasFlag(Typed.Details), keepNote: keep.HasFlag(Typed.Note));
 
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
     // opening note, as typed (a colleague's save heard while they're unsaved). A read the page has moved on from (a step
@@ -787,8 +852,9 @@ else
         _brief = brief;
         _follow = Followed();
         var rotaDay = (await Rotation.CalendarAsync(date, date)).FirstOrDefault();
+        var presenter = brief is not null ? await Rotation.PresenterOfAsync(brief) : ((string, string)?)null;
         if (gone()) return;
-        _rotaDay = rotaDay;
+        (_rotaDay, _presenter) = (rotaDay, presenter);
         if (ShowsActions) await LoadActions();
         if (gone()) return;
         if (brief is not null)
@@ -1063,20 +1129,22 @@ else
     {
         var label = Ui.ActionLabel(r.Number);
         _busy = true;
+        var typed = TypedNow();
         try
         {
             await ActionSvc.TakeAsync(r.Id, onlyIfNobodys: true);
-            await Load();
+            await LoadKeeping(typed);
             Toasts.Show($"You took {label} on.");
         }
         catch (StaleEditException ex)
         {
-            await Load();
+            await LoadKeeping(typed);
             var now = (await ActionSvc.RowAsync(r.Id))?.AssigneeName;
             Toasts.Error(now is null ? ex.Message : $"{now} took {label} on a moment ago.");
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+        await HearWhatWaited();
         StateHasChanged();   // drawn now, with the list read again, whoever called (a card's button, or a test)
     }
 
@@ -1103,7 +1171,7 @@ else
     private Task SaveDetails()
     {
         var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false);
+        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false, Typed.Details);
     }
 
     // Cancel in the meeting's form: back to the presenter and line as saved, and the form closes.
@@ -1128,7 +1196,7 @@ else
     }
 
     private Task SaveTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _teamNote),
-        string.IsNullOrWhiteSpace(_teamNote) ? "Opening note cleared." : "Opening note saved.", () => (_noteOpen, _noteFocus) = (false, NoteFocus.Edit));
+        string.IsNullOrWhiteSpace(_teamNote) ? "Opening note cleared." : "Opening note saved.", () => (_noteOpen, _noteFocus) = (false, NoteFocus.Edit), Typed.Note);
 
     // Cancel in the note's editor: back to the note as saved, and the editor closes.
     private void CancelTeamNote()
@@ -1155,18 +1223,22 @@ else
     internal Task KeepTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _brief.TeamNote), "Opening note kept as it is.",
         () => _noteFocus = NoteFocus.Edit);   // the button goes with the flag: focus to Edit beside it
 
-    private async Task Run(Func<Task> action, string? done, Action? then = null)
+    // The brief is read again after the action. What's typed and not saved in the note or the meeting's form stays as
+    // typed, unless the action saved it (saves).
+    private async Task Run(Func<Task> action, string? done, Action? then = null, Typed saves = Typed.None)
     {
         _busy = true;
         try
         {
+            var typed = TypedNow();
             await action();
-            await Load();
+            await LoadKeeping(typed & ~saves);
             if (done is not null) Toasts.Show(done);
             then?.Invoke();
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+        await HearWhatWaited();
     }
 
     // The running order (with the steps, the opening note and the numbers; the rail has the rest) or the preview of both
@@ -1347,7 +1419,7 @@ else
     // edition check are the producers'). The meeting, the rotation and recent articles are in the rail.
     private RenderFragment OwnerToday() => __builder =>
     {
-        <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+        <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
         @Queue()
         @TeamNoteCard()
         <section class="tide-card" aria-labelledby="todays-brief-h">
@@ -1388,7 +1460,7 @@ else
             {
                 <TeamsQueueSection Queue="q" Busy="_busy" Marks="_actionMarks" OnTake="Take" />
             }
-            <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+            <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
             <ReviewsForYou />
         }
         @if (_brief is not null) { @Meeting() }

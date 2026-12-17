@@ -223,10 +223,9 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
             numberOnly ? HitList<StoryHit>.None : await StoriesAsync(db, terms, Skip(pages.Stories, pages.Size), Size(pages.Size), ct));
         // Nothing here: the words may be on an item not yet promoted. Counted only then, and only for someone who triages.
         if (!results.Empty || numberOnly || !user.Has(Permission.WriteArticles)) return results;
-        // The new items Triage's search box finds for the same words: the whole text in the title or the CVEs
-        // (IntakeService.InboxPageAsync), so its link to Triage shows the same items.
-        var p = SearchText.Contains(q);
-        var (inTriage, older, _) = await InTriageAsync(db, i => EF.Functions.Like(i.Title, p, SearchText.Escape) || EF.Functions.Like(i.Cves!, p, SearchText.Escape), ct);
+        // The new items Triage's search box finds for the same words (IntakeService.SearchMatch), so its link to Triage
+        // shows the same items.
+        var (inTriage, older, _) = await InTriageAsync(db, IntakeService.SearchMatch(q), ct);
         return results with { InTriage = inTriage, InTriageOlder = older };
     }
 
@@ -306,8 +305,9 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         var dates = await Lookups.BriefDatesAsync(db, picked, ct);
         var actors = await Adversaries.AdversaryService.ActorNamesAsync(db, rows.Select(a => (a.Id, a.Actors)).ToList(), ct);
         var byId = rows.ToDictionary(a => a.Id);
-        // An indicator goes in as pages show it (defanged), so a snippet never carries a live link.
-        var hits = picked.Select(id => byId[id]).Select(a => new ArticleHit(a.Id, a.Title, a.SourceName, a.Tlp, a.Classification,
+        // An indicator goes in as pages show it (defanged), so a snippet never carries a live link. An article deleted
+        // since its match was found is left out.
+        var hits = picked.Where(byId.ContainsKey).Select(id => byId[id]).Select(a => new ArticleHit(a.Id, a.Title, a.SourceName, a.Tlp, a.Classification,
             a.Priority, a.Status, a.AuthorName, a.CreatedAtUtc, dates.GetValueOrDefault(a.Id) ?? [],
             SearchText.Snippet(
                 new[] { a.Bluf, a.WhyItMatters, a.RecommendedActions }
@@ -438,10 +438,9 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         List<TriageMention> inTriage = [];
         if (triages)
         {
-            // Triage's new items whose CVEs name it. Their CVEs are a comma-separated list: the id is matched whole,
-            // between commas, so a longer id that starts with this one isn't counted.
-            var p = SearchText.Contains("," + cveId + ",");
-            Expression<Func<FeedItem, bool>> names = i => EF.Functions.Like("," + i.Cves + ",", p, SearchText.Escape);
+            // Triage's new items whose CVEs name it whole, as Triage's search box finds them for the id
+            // (IntakeService.SearchMatch): a longer id that starts with this one isn't counted, nor listed by the link.
+            var names = IntakeService.SearchMatch(cveId);
             var (count, older, aged) = await InTriageAsync(db, names, ct);
             summary = summary with { NewInTriage = count, NewInTriageOlder = older };
             // The items of the tab the count is of: those still in New, or when every one aged, those in Older.

@@ -6,8 +6,8 @@ namespace Tide.Web.Services;
 
 /// <summary>
 /// Runs the weekly check of stored files (<see cref="FileSweep"/>) while this process holds the job lease. It looks every
-/// <see cref="Poll"/> and runs when the last run (put back from the job history at start-up) is a week old, but not in the
-/// first <see cref="FirstAfter"/> after start-up; so the week carries across restarts and lease handovers. It only
+/// <see cref="Poll"/> and runs when the last run (put back from the job history at start-up) is a week old, or failed, but
+/// not in the first <see cref="FirstAfter"/> after start-up; so the week carries across restarts and lease handovers. It only
 /// reports: the run's detail on Diagnostics, and a Warning (the job's event id, 7112) when anything is missing, has no
 /// row or doesn't match its hash. Nothing is ever deleted or changed.
 /// </summary>
@@ -25,14 +25,25 @@ public sealed class FileSweepHostedService(IServiceScopeFactory scopes, IFileSto
         var started = time.GetUtcNow();
         while (!stoppingToken.IsCancellationRequested)
         {
-            var now = time.GetUtcNow();
-            var last = jobs.Get(JobMonitor.FileSweep).LastStartedUtc;
-            if (now - started >= FirstAfter && (last is null || now - last >= JobMonitor.FileSweep.Interval))
-                await jobs.PassAsync(JobMonitor.FileSweep, lease, JobMonitor.FileSweep.Interval, isOn: null, () => RunAsync(stoppingToken), log,
-                    "Checking the stored files failed; it's tried again shortly.", stoppingToken);
+            await PassAsync(started, stoppingToken);
             try { await Task.Delay(Poll, time, stoppingToken); }
             catch (OperationCanceledException) { return; }
         }
+    }
+
+    /// <summary>One look, in a process that started at <paramref name="started"/>: a check when one is due. A check that
+    /// failed is tried again at the next look, as the prune is, and Diagnostics shows it due then; one that went well waits
+    /// the week.</summary>
+    internal async Task PassAsync(DateTimeOffset started, CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var last = jobs.Get(JobMonitor.FileSweep);
+        if (now - started < FirstAfter
+            || (last.LastStartedUtc is { } at && last.LastSucceeded != false && now - at < JobMonitor.FileSweep.Interval)) return;
+        await jobs.PassAsync(JobMonitor.FileSweep, lease, JobMonitor.FileSweep.Interval, isOn: null, () => RunAsync(ct), log,
+            "Checking the stored files failed; it's tried again shortly.", ct);
+        if (jobs.Get(JobMonitor.FileSweep) is { LastSucceeded: false, LastStartedUtc: { } ran } && ran >= now)
+            jobs.Scheduled(JobMonitor.FileSweep, true, time.GetUtcNow() + Poll);
     }
 
     internal async Task<string?> RunAsync(CancellationToken ct)

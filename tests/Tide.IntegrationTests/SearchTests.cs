@@ -154,6 +154,23 @@ public class SearchServiceTests : IDisposable
         return made.Select(a => a.Id).ToList();
     }
 
+    [Fact]
+    public async Task Text_LeavesOutAnArticleDeleted_BetweenFindingTheMatchesAndReadingThem()
+    {
+        var kept = await Article("Wombat sighting, kept");
+        var deleted = await Article("Wombat sighting, deleted");
+        // The read of the picked articles in full: the matches were found by id and title alone.
+        _db.Held.Arm("\"Classification\"");
+        var search = Search().SearchAsync("wombat");
+        (await Task.WhenAny(_db.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(_db.Held.Reached);
+        try { await _db.Articles().DeleteAsync(deleted); }
+        finally { _db.Held.Release(); }
+
+        var r = await search.WaitAsync(TimeSpan.FromSeconds(30));
+
+        r.Articles.Items.Select(a => a.Id).Should().Equal(kept);
+    }
+
     [Theory]
     [InlineData(SearchService.MaxTake - 1, SearchService.MaxTake - 1, false)]
     [InlineData(SearchService.MaxTake, SearchService.MaxTake, false)]
@@ -192,6 +209,19 @@ public class SearchServiceTests : IDisposable
         ind.Sightings.Items.Should().NotContain(s => s.Value == "203.0.113.46", "another address isn't the same host");
         ind.Actions.Items.Single().Hunted.Should().Be(HuntResult.NoHits);
         r.Articles.Items.Select(x => x.Id).Should().BeEquivalentTo([a, b]);
+    }
+
+    [Theory]
+    [InlineData(IndicatorType.Host, "dc01.corp.local")]
+    [InlineData(IndicatorType.Process, "mimikatz.exe")]
+    public async Task Lookup_FindsAHostOrProcess_TypedAsSuch_ThoughItsValueReadsAsADomainOrFileName(IndicatorType type, string value)
+    {
+        var a = await Article("Lateral movement", indicators: [(type, value)]);
+
+        var r = await Search().SearchAsync(value);
+
+        r.Indicator!.Sightings.Items.Where(s => !s.Related).Select(s => s.ArticleId).Should().Equal(a);
+        r.Articles.Items.Select(x => x.Id).Should().Equal(a);
     }
 
     [Fact]
@@ -384,6 +414,34 @@ public class SearchServiceTests : IDisposable
         summary.LastBriefed.Should().Be(new DateOnly(2025, 3, 3));
         summary.NewInTriage.Should().Be(1, "items naming a longer id don't use up the count");
         (await Search().SearchAsync(cve, Once)).Cve!.InTriage.Select(i => (i.Title, i.Source)).Should().Equal(("Item -1", "Lookup feed"));
+    }
+
+    [Fact]
+    public async Task Lookup_Cve_TriageCount_MatchesTheTriageSearchItLinksTo_NotItemsAboutALongerId()
+    {
+        const string cve = "CVE-2024-1234";
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Advisories", Url = "https://advisories.example.net/rss" };
+            FeedItem Item(string title, string cves) => new()
+            {
+                Source = feed, Title = title, Url = $"https://{cves.ToLowerInvariant()}.example.net/{title.Length}", UrlHash = $"h-{title}", Cves = cves,
+                Status = FeedItemStatus.New, PublishedAtUtc = now, FetchedAtUtc = now,
+            };
+            db.FeedItems.AddRange(
+                Item($"Patch for {cve}", cve),
+                Item("Patch for CVE-2024-12345", "CVE-2024-12345"),
+                Item("Exploit for CVE-2024-12345 seen", "CVE-2024-12345"));
+            await db.SaveChangesAsync();
+        }
+
+        var summary = (await Search().SearchAsync(cve, Once)).Cve!.Summary;
+        var linked = await _db.Intake().InboxPageAsync(new InboxFilter(Search: cve, Older: summary.NewInTriageOlder));
+
+        summary.NewInTriage.Should().Be(1);
+        linked.Total.Should().Be(summary.NewInTriage, "Triage's search for a CVE id lists the items the count is of");
+        linked.Rows.Select(r => r.Item.Title).Should().Equal($"Patch for {cve}");
     }
 
     [Fact]

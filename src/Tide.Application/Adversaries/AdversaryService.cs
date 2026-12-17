@@ -546,14 +546,21 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
 
     private Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct) => dbs.SerializedAsync(change, ct);
 
-    /// <summary>Untags a profile from an article; nothing else changes, and one already untagged is fine.</summary>
+    /// <summary>Untags a profile from an article; nothing else changes, and one already untagged is fine. A profile
+    /// merged into another since the page loaded untags the one it was merged into, where its tag went.</summary>
     public async Task UntagArticleAsync(Guid articleId, Guid id, CancellationToken ct = default)
     {
         RequireWrite();
-        await using var db = await dbs.CreateAsync(ct);
-        if (await db.ArticleAdversaries.FirstOrDefaultAsync(t => t.ArticleId == articleId && t.AdversaryId == id, ct) is not { } tag) return;
-        db.ArticleAdversaries.Remove(tag);
-        try { await db.SaveChangesAsync(ct); }
+        try
+        {
+            // Serialized, as a tag is: a merge moving the tag can't slip between the read and the save.
+            await Serialized(async db =>
+            {
+                var target = await LiveTargetAsync(db, id, ct) ?? id;
+                if (await db.ArticleAdversaries.FirstOrDefaultAsync(t => t.ArticleId == articleId && t.AdversaryId == target, ct) is { } tag)
+                    db.ArticleAdversaries.Remove(tag);
+            }, ct);
+        }
         // Someone untagged it first.
         catch (DbUpdateConcurrencyException) { }
     }

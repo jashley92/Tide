@@ -292,14 +292,15 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
 
         var briefs = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= from && b.BriefDate <= to)
             .Select(b => new BriefRow(b.Id, b.BriefDate, b.AnalystId, b.AnalystName, b.Status, b.DistributedAtUtc, b.NotSentAtUtc,
-                b.SharePointPostedAtUtc, b.SharePointRequired))
+                b.SharePointPostedAtUtc, b.SharePointRequired, b.TeamHadNothing, b.PublicHadNothing))
             .ToDictionaryAsync(b => b.BriefDate, ct);
         var ids = briefs.Values.Select(b => b.Id).ToList();
         var went = (await db.BriefSends.AsNoTracking()
                 .Where(s => s.BriefId != null && ids.Contains(s.BriefId.Value) && !s.IsTest && s.Status == SendStatus.Sent)
                 .Select(s => new { BriefId = s.BriefId!.Value, s.Edition, s.SentAtUtc }).ToListAsync(ct))
             .ToLookup(s => s.BriefId, s => (s.Edition, s.SentAtUtc));
-        // Each brief's lowest article marking, which says which edition has nothing in it (BriefSteps.NothingToSend).
+        // Each brief's lowest article marking, which says which edition has nothing in it (BriefSteps.NothingToSend) for a
+        // brief that hasn't kept it (NothingIn).
         var lowest = await db.BriefItems.AsNoTracking().Where(i => ids.Contains(i.BriefId))
             .GroupBy(i => i.BriefId).Select(g => new { g.Key, Lowest = g.Min(i => i.Article!.Tlp) })
             .ToDictionaryAsync(g => g.Key, g => (TlpLevel?)g.Lowest, ct);
@@ -321,7 +322,7 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
             if (brief is { Status: BriefStatus.Sent, DistributedAtUtc: null, NotSentAtUtc: null } && !went[brief.Id].Any()) continue;
 
             var facts = brief is null ? new DayFacts(null, null, requireSharePoint)
-                : Facts(brief, went[brief.Id], BriefSteps.NothingToSend(lowest.GetValueOrDefault(brief.Id), teamMax, publicMax), requireSharePoint);
+                : Facts(brief, went[brief.Id], NothingIn(brief, went[brief.Id], lowest.GetValueOrDefault(brief.Id), teamMax, publicMax), requireSharePoint);
             var sendBy = OrgClock.At(clock.Zone, date, clock.SentBy);
             DateTimeOffset? postBy = facts.PostRequired ? OrgClock.At(clock.Zone, date, clock.PostedBy) : null;
             var (verdict, lateBy) = BriefDeadlines.Judge(facts, sendBy, postBy, now);
@@ -329,6 +330,19 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
                 excuses.GetValueOrDefault(date)));
         }
         return days;
+    }
+
+    // Which editions had nothing in them: as kept when the brief went, so a ceiling raised or a marking changed since
+    // doesn't rewrite the day. A brief not gone, or gone before that was kept, is read from today's markings and
+    // ceilings, though an edition that went had something in it. So is an edition that hasn't gone yet: one left empty
+    // by a marking raised after the first edition went can't go, and isn't waited for.
+    private static IReadOnlyCollection<Edition> NothingIn(BriefRow brief, IEnumerable<(Edition Edition, DateTimeOffset)> went, TlpLevel? lowest,
+        TlpLevel teamMax, TlpLevel publicMax)
+    {
+        var now = BriefSteps.NothingToSend(lowest, teamMax, publicMax).Except(went.Select(w => w.Edition));
+        if (brief is { Status: BriefStatus.Sent, TeamHadNothing: { } team, PublicHadNothing: { } pub })
+            return [.. new[] { (Edition.Team, team), (Edition.Public, pub) }.Where(e => e.Item2).Select(e => e.Item1).Union(now)];
+        return [.. now];
     }
 
     // What a day is judged on. The SharePoint copy counts where it's required now and was when the brief went (a brief not
@@ -344,5 +358,6 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
 
     // Only what a brief day is judged on, not the brief's text.
     private sealed record BriefRow(Guid Id, DateOnly BriefDate, string AnalystId, string AnalystName, BriefStatus Status,
-        DateTimeOffset? DistributedAtUtc, DateTimeOffset? NotSentAtUtc, DateTimeOffset? SharePointPostedAtUtc, bool SharePointRequired);
+        DateTimeOffset? DistributedAtUtc, DateTimeOffset? NotSentAtUtc, DateTimeOffset? SharePointPostedAtUtc, bool SharePointRequired,
+        bool? TeamHadNothing, bool? PublicHadNothing);
 }

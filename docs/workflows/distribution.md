@@ -252,8 +252,8 @@ stateDiagram-v2
 - finishes the brief's Draft and Ready articles as Presented. After a meeting, that's an article added since it ended;
   without one, it's every article, so they aren't offered on every later brief. An article the meeting carried to a
   later unsent brief keeps its status, as that brief's to present;
-- sets `SharePointRequired` from `Distribution:RequireSharePoint` the first time (or when a brief finished as not sent
-  is emailed after all).
+- sets `SharePointRequired` from `Distribution:RequireSharePoint`, and `TeamHadNothing`/`PublicHadNothing` from the
+  ceilings and the articles' markings, the first time (or when a brief finished as not sent is emailed after all).
 
 Once Sent, a day's numbers lock for everyone but administrators (`MetricsService.IsLockedAsync`), and the running order,
 presenter, title slide line and opening note are fixed.
@@ -377,10 +377,13 @@ quoted, headline included: each article is given as it is now.
 - Its recipients are the original send's. Nobody is added; the plan counts how the list differs now (`NewOnList`,
   `OffList`).
 - Refused if anything confirmed changed, as a send is.
-- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`.
+- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`. A flash's subject carries its
+  article's headline, so it's left out (`CorrectionRenderer.WithoutHeadline`) whenever the body leaves the headline out:
+  a slip without `NameHeadline`, and any correction or slip after the ceiling was lowered.
 - Its outcomes and settling are a send's (`CorrectionService.SettleAsync`).
-- A send a TLP slip withdrew can't be corrected, only slipped again: a correction's "as sent" side would repeat what
-  slipped.
+- A send a TLP slip covers can't be corrected, only slipped again: a correction's "as sent" side would repeat what
+  slipped to the people the slip asked to delete it. That holds for a security-team edition or team flash too, though
+  a team slip withdraws nothing from Readers (`DistributionService.Slipped`).
 
 ## TLP slips
 
@@ -486,10 +489,12 @@ flowchart LR
   `Distribution:PublicUrgentRecipients`), each address once. With no urgent list, the edition's list alone. A daily
   brief never goes to the urgent list. An administrator sets both on Access.
 - **Carried onto the next brief.** Once the relay takes it (or it's settled as sent), the article is put on the
-  earliest brief dated today or later that hasn't gone, or on the next working day's, started if need be, unless it's
-  on one already. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
+  earliest brief dated today or later whose meeting hasn't been held, or on the next working day's, started if need
+  be, unless it's on one already. A brief whose meeting has ended but that hasn't been emailed yet is skipped, as the
+  meeting's own carry skips one, so a flash after today's meeting goes on the next working day's brief. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
   says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
-  15:04." under the article's bottom line, so readers see it once and not as new.
+  15:04." under the article's bottom line, so readers see it once and not as new. A correction of that edition leaves
+  the line out of the article as sent: it's a note on the edition, not the article's text.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
   went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.

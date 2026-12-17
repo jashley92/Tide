@@ -270,6 +270,21 @@ public class WhatsNewTests
         c.Due(V("1.18.0"), V("1.17.3"), everyone).Single().Version.Should().Be(V("1.18.0"), "someone who saw 1.17's sees 1.18.0's");
     }
 
+    [Fact]
+    public void TheBuiltInCatalog_HasV119sHighlights_ForEveryGroup_AndItsFullNotes()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        var v = c.Releases.Single(r => r.Version == V("1.19.0"));
+        v.Notes.Should().Contain("BriefEditionsWithNothing").And.Contain("Ai:Providers:Azure").And.Contain("Web-AppInit");
+        v.Highlights!.Sections.Keys.Should().BeEquivalentTo(RoleGroups.Headings.Select(h => h.Group));
+        v.Highlights.Sections[RoleGroup.Analysts].Should().Contain("Send as flash").And.Contain("Look up now");
+        v.Highlights.Sections[RoleGroup.Presenters].Should().Contain("Confidence");
+        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("eight migrations").And.Contain("Teams");
+        v.Highlights.Sections[RoleGroup.ViewersAndActionOwners].Should().Contain("Flashes");
+        var everyone = RoleGroups.Headings.Select(h => h.Group).ToList();
+        c.Due(V("1.19.0"), V("1.18.2"), everyone).Single().Version.Should().Be(V("1.19.0"), "someone who saw 1.18's sees 1.19.0's");
+    }
+
     // A patch has notes and no highlights: nobody who saw the release before it has anything new in What's new, and a
     // new install still sees the latest highlights.
     [Theory]

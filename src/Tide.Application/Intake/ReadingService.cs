@@ -89,7 +89,10 @@ public sealed class ReadingService(IAppDbContextFactory dbs, ICurrentUser user, 
         return old.Count;
     }
 
-    private DateTimeOffset Cutoff() => time.GetUtcNow().AddDays(-Math.Clamp(options.CurrentValue.ReadingDays, 1, 30));
+    private DateTimeOffset Cutoff() => time.GetUtcNow().AddDays(-DaysInForce(options.CurrentValue));
+
+    /// <summary>The days a kept text is kept, as the prune uses them: <see cref="IntakeOptions.ReadingDays"/>, held to 1 to 30.</summary>
+    public static int DaysInForce(IntakeOptions options) => Math.Clamp(options.ReadingDays, 1, 30);
 
     private static async Task<ReadingText> MarkAsync(IAppDbContext db, FeedItemText kept, CancellationToken ct)
     {

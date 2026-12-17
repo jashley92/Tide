@@ -160,6 +160,27 @@ public class EmailBoundaryTests : IDisposable
     }
 
     [Fact]
+    public async Task RaisingOnlyTheTeamsCeiling_LeavesTheCompanyWideOneAsThePageShowedIt_EvenWithAHigherOneStoredBeneath()
+    {
+        var settings = _db.Settings();
+        await settings.SaveRecipientsAsync("cti@example.org", "all@example.org; partner@othercorp.example", confirmOutside: true);   // confirmed at GREEN
+        // As an import that lowered only the team ceiling leaves them: a company-wide AMBER held down to the team's GREEN.
+        await using (var ctx = _db.Context())
+        {
+            ctx.Settings.Add(new AppSetting { Key = DistributionSettings.PublicMaxTlpKey, Value = nameof(TlpLevel.Amber), UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = "x" });
+            ctx.Settings.Add(new AppSetting { Key = DistributionSettings.TeamMaxTlpKey, Value = nameof(TlpLevel.Green), UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = "x" });
+            await ctx.SaveChangesAsync();
+        }
+        var loaded = await settings.GetAsync();
+        loaded.Should().Be((TlpLevel.Green, TlpLevel.Green));
+
+        await settings.SaveAsync(TlpLevel.Green, TlpLevel.Amber, loaded);   // the team list has nobody outside: not asked
+
+        (await settings.GetAsync()).Should().Be((TlpLevel.Green, TlpLevel.Amber),
+            "the company-wide ceiling wasn't raised here, so its outside partner still gets only GREEN");
+    }
+
+    [Fact]
     public async Task TheManagersToldAboutSwaps_AskBeforeAnAddressOutside()
     {
         var rotation = _db.Rotation();

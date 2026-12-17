@@ -56,11 +56,13 @@ public sealed record OtherSource(string Url, string Name, string? Text, string? 
 
 /// <summary>A draft's checked suggestions, the stored draft they're counted against, what it was based on, the model that
 /// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.
-/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.
+/// <see cref="InputTlp"/> is the TLP the draft was made at, which an accepted suggestion goes into the form at, at least.</summary>
 public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string BasedOn, string Model = "", IReadOnlyList<string>? SourceNames = null)
 {
     public IReadOnlyList<string> SourceNames { get; init; } = SourceNames ?? [];
     public string? SentTo { get; init; }
+    public TlpLevel InputTlp { get; init; }
 }
 
 /// <summary>
@@ -211,19 +213,18 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     private static DraftResult Result(Recorded<Suggestions> r, DraftInput input) =>
-        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo };
+        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo, InputTlp = r.InputTlp };
 
-    /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected.</summary>
+    /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected. Added in the
+    /// database, so two Adds in quick succession, the second sent while the first is still saving, are both counted.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, int count = 1, CancellationToken ct = default)
     {
         RequireWrite();
         if (count <= 0) return;
         await using var db = await dbs.CreateAsync(ct);
-        var draft = await db.AiDrafts.FirstOrDefaultAsync(d => d.Id == draftId && d.Kind == AiDraftKind.Article, ct);
-        if (draft is null) return;
-        if (accepted) draft.Accepted += count;
-        else draft.Rejected += count;
-        await db.SaveChangesAsync(ct);
+        var draft = db.AiDrafts.Where(d => d.Id == draftId && d.Kind == AiDraftKind.Article);
+        if (accepted) await draft.ExecuteUpdateAsync(u => u.SetProperty(d => d.Accepted, d => d.Accepted + count), ct);
+        else await draft.ExecuteUpdateAsync(u => u.SetProperty(d => d.Rejected, d => d.Rejected + count), ct);
     }
 
     // Held to the lower of the AI limit and the team edition's ceiling, as report and title line drafts are (ADR 0004,

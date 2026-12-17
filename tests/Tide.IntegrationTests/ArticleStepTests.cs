@@ -1,8 +1,10 @@
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Domain.Entities;
+using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
 using Tide.Web.Components.Shared;
 using static Tide.IntegrationTests.ComponentHarness;
@@ -17,7 +19,8 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
     {
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        var a = new Article { Title = title, AuthorId = "x", AuthorName = "X", Bluf = "Exploited in the wild." };
+        // "Why it matters" at AMBER, so typing there is autosaved rather than waiting for Save.
+        var a = new Article { Title = title, AuthorId = "x", AuthorName = "X", Bluf = "Exploited in the wild.", WhyItMattersTlp = TlpLevel.Amber };
         db.Articles.Add(a);
         await db.SaveChangesAsync();
         return a.Id;
@@ -53,5 +56,45 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
         html.Should().Contain("Step reached article").And.NotContain("Step overtaken article",
             "the editor shows the article in the address, not the one it stepped past");
         await FluentActions.Awaiting(() => dropped).Should().NotThrowAsync("the article the editor moved on from is dropped, not read on");
+    }
+
+    private const string LeftTyped = "Typed on the article left.";
+
+    // An autosave of the article left behind (Discard and leave, pressed while it was saving) that finishes once the next
+    // article is open: its edit version stays with the article it saved, so the next one's Save isn't refused as stale.
+    [Fact]
+    public async Task AnAutosaveFinishing_AfterDiscardAndLeave_ToTheNextArticle_LeavesTheNextOnesSaveWorking()
+    {
+        Guid left = await NewArticle("Autosave left article"), next = await NewArticle("Autosave next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        // Autosave runs from a timer, not a click, so it signs in from the circuit's state.
+        if (r.Scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is IHostEnvironmentAuthenticationStateProvider circuit)
+            circuit.SetAuthenticationState(Task.FromResult(new AuthenticationState(r.Signedin.User)));
+        await r.Click(p => p.MentionAsync(LeftTyped));
+
+        // The autosave, held while it checks the article isn't on a sent brief.
+        app.Held.Arm("FROM \"Briefs\"");
+        Task autosave = Task.CompletedTask;
+        await r.Renderer.Dispatcher.InvokeAsync(() => { autosave = r.Component.AutosaveNowAsync(); });
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+        try
+        {
+            var leaving = Task.FromResult(false);
+            await r.Press(p => leaving = p.MayLeave());
+            await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Leave.Close(LeaveDialog.Choice.Discard));
+            (await leaving).Should().BeTrue();
+            await r.Click(To(next));
+        }
+        finally { app.Held.Release(); }
+        await autosave.WaitAsync(TimeSpan.FromSeconds(30));
+        await using (var s = SignedIn(app, SignIn.Analyst))
+            (await s.ServiceProvider.GetRequiredService<ArticleService>().GetAsync(left))!.WhyItMatters.Should().Be(LeftTyped, "the save already under way went through");
+
+        await r.Click(p => p.MentionAsync("Typed on the next article."));
+        var saved = false;
+        await r.Click(async p => saved = await p.Save());
+
+        saved.Should().BeTrue("the next article's form keeps its own edit version");
+        (await r.Html()).Should().Contain("Autosave next article");
     }
 }

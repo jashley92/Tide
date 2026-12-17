@@ -62,6 +62,21 @@ public static class CorrectionRenderer
         return SingleLine("Correction: " + subject);
     }
 
+    /// <summary>
+    /// A flash's subject (<see cref="BriefRenderer.Subject"/>) without its article's headline: "CTI flash, Tue Dec 15
+    /// [TLP:CLEAR]". What follows the day up to the edition and marking is the headline.
+    /// </summary>
+    public static string WithoutHeadline(string flashSubject, DateOnly day)
+    {
+        var at = $", {day.ToString("ddd MMM d", Invariant)}: ";
+        var start = flashSubject.IndexOf(at, StringComparison.Ordinal);
+        var end = flashSubject.LastIndexOf(" [", StringComparison.Ordinal);
+        if (start < 0 || end < start + at.Length) return flashSubject;
+        const string team = " (security team)";
+        if (flashSubject[..end].EndsWith(team, StringComparison.Ordinal)) end -= team.Length;
+        return flashSubject[..(start + at.Length - 2)] + flashSubject[end..];
+    }
+
     public static RenderedCorrection Render(CorrectionContent c)
     {
         var html = Email(c);

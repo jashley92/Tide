@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
@@ -75,7 +76,7 @@ public sealed record RenderedBrief(string Subject, string EmailHtml, string Text
 /// filter to drift: nothing withheld can appear. Metrics, indicators and follow-up actions are drawn only on the team edition
 /// (the edition carries them only there).
 /// </summary>
-public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<ConfidenceOptions>? confidence = null)
+public sealed partial class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<ConfidenceOptions>? confidence = null)
 {
     // The confidence labels in force (ConfidenceLabels): ICD 203's unless an administrator renamed them.
     private ConfidenceLabels Labels => confidence is null ? ConfidenceLabels.Standard : ConfidenceLabels.Of(confidence);
@@ -112,6 +113,13 @@ public sealed class BriefRenderer(IMarkdownService markdown, IOptionsMonitor<Con
     /// <summary>The line beside an article a brief carries after it went out as a flash (ADR 0032).</summary>
     public static string FlashedLine(DateTime local) =>
         $"First sent as a flash on {local.ToString("ddd MMM d", Invariant)} at {local.ToString("HH:mm", Invariant)}.";
+
+    /// <summary>Whether a line of a sent copy is the <see cref="FlashedLine"/>: a note on the edition, not the article's
+    /// text, so a correction leaves it out of the article as sent.</summary>
+    public static bool IsFlashedLine(string line) => FlashedLinePattern().IsMatch(line);
+
+    [GeneratedRegex(@"^First sent as a flash on [A-Z][a-z]{2} [A-Z][a-z]{2} \d{1,2} at \d{2}:\d{2}\.$", RegexOptions.CultureInvariant)]
+    private static partial Regex FlashedLinePattern();
 
     /// <summary>The screenshots the edition shows, numbered in order, each with a Content-ID. <paramref name="include"/>,
     /// when given, keeps only the screenshots it accepts (an email leaves out one whose file is gone).</summary>

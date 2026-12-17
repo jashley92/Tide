@@ -73,6 +73,12 @@ public class Brief : AuditableEntity
     /// <summary>Whether its SharePoint copy was required when it went out. Only those wait for it: turning the requirement
     /// on doesn't make every brief already sent look unfinished.</summary>
     public bool SharePointRequired { get; set; }
+
+    /// <summary>Whether each edition had nothing in it (every article above that edition's ceiling) when the brief went
+    /// out, so its day is judged on what was due then: raising a ceiling or changing a marking later doesn't rewrite it.
+    /// Null on a brief that hasn't gone, or went before this was kept.</summary>
+    public bool? TeamHadNothing { get; set; }
+    public bool? PublicHadNothing { get; set; }
     public string? SharePointPostedById { get; set; }
     public string? SharePointPostedByName { get; set; }
 

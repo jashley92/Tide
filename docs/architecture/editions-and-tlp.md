@@ -42,7 +42,7 @@ Decisions: ADR [0005](../decisions/0005-editions-from-one-model.md) (editions fr
 
 | What | Field | Default |
 |---|---|---|
-| An article | `Article.Tlp` | The source's `DefaultTlp` when promoted from triage; CLEAR otherwise |
+| An article | `Article.Tlp` | The source's `DefaultTlp` when promoted from triage, raised to an attached report's source's when that is higher; CLEAR otherwise |
 | A bullet (key point) | `ArticleBullet.Tlp` | The article's |
 | A screenshot (and its caption) | `ArticleScreenshot.Tlp` | AMBER, or the article's when higher, when added (see below) |
 | "Why it matters to us" | `Article.WhyItMattersTlp` | See below |
@@ -222,8 +222,8 @@ or falls back to the `Distribution` configuration section. Rules:
 A token's ceiling is the lower of its own `MaxTlp` and the team edition's ceiling: a RED token is still held to the team
 edition, as its brief is. `ApiService.BriefAsync` cuts with `Build(brief, Edition.Team, ceiling)`;
 `ApiService.ActionsAsync`, `ActionAsync`, `OpenFileAsync` and `UpdateActionAsync` treat an action raised from an
-article above the ceiling as not there (404). Our stack's notes are internal (AMBER) and go only to a caller whose
-ceiling allows it. A person calling the API (Windows sign-in, no token ceiling) reads what the pages show them.
+article above the ceiling as not there (404). Our stack's notes are internal (AMBER) and go only to a token whose
+ceiling, so lowered, allows it. A person calling the API (Windows sign-in, no token ceiling) reads what the pages show them.
 
 ### Webhooks
 

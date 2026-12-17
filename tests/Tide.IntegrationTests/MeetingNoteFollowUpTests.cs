@@ -70,6 +70,29 @@ public class MeetingNoteFollowUpTests : IDisposable
     }
 
     [Fact]
+    public async Task ANoteWhoseActionWasDeleted_CanBeRaisedAgain_AndLinksTheNewAction()
+    {
+        var (brief, article) = await Brief();
+        await _db.Teams().AddAsync("Cyber Defense", null, null);
+        var svc = _db.Meetings();
+        var note = await svc.AddNoteAsync(brief, article, "Ask the vendor if the hotfix covers 9.x");
+        var first = await svc.RaiseFromNoteAsync(note);
+        var firstId = (await _db.Actions().GetAsync(first.Number))!.Action.Id;
+        await _db.Actions().DeleteAsync(firstId, "mistake");
+
+        var record = await svc.GetAsync(brief);
+        record.RaisedAs(record.Notes.Single()).Should().BeNull("a deleted action no longer counts, so the note offers Raise again");
+
+        var again = await svc.RaiseFromNoteAsync(note);
+
+        again.Number.Should().NotBe(first.Number);
+        var action = (await _db.Actions().GetAsync(again.Number))!.Action;
+        (await Note(note)).ActionId.Should().Be(action.Id, "the note now links the action it raised again");
+        record = await svc.GetAsync(brief);
+        record.RaisedAs(record.Notes.Single()).Should().Be(again.Number);
+    }
+
+    [Fact]
     public async Task RaisingTheSameNoteFromTwoTabsAtOnce_MakesOneAction_AndTheSecondRaiseIsRefused()
     {
         using var db = new TestDb(connectionPerContext: true);

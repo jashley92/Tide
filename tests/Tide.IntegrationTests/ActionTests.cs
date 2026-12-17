@@ -968,6 +968,38 @@ public class ActionServiceTests : IDisposable
         var notAHunt = () => svc.CloseWithNoHitsAsync(blockHunt.Id, 30, false);
         await notAHunt.Should().ThrowAsync<InvalidOperationException>();
     }
+
+    // A query a colleague adds between a close as no hits reading the action's queries and saving: the close is refused as
+    // stale, so no sweep is closed as having found nothing with a query nobody ran.
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task NoHits_IsRefusedAsStale_WhenAColleagueAddsAQueryWhileItCloses(bool fromTheQueriesCard)
+    {
+        var team = await Team();
+        var svc = _db.Actions();
+        var n = await svc.CreateAsync(new ActionForm { Title = "Sweep", Kind = ActionKind.IocSweep, TeamId = team, ArticleId = await ArticleWithIndicators() });
+        var id = (await svc.GetAsync(n))!.Action.Id;
+        var first = await svc.GenerateHuntAsync(id, "kql");
+        if (!fromTheQueriesCard) await svc.RecordHuntResultAsync(first.Id, HuntResult.NoHits, 0, null, null);
+
+        // The colleague's add lands as the close saves: after its check of the queries, before its write.
+        _db.BeforeSave = _ =>
+        {
+            _db.BeforeSave = null;
+            var colleague = _db.Actions();
+            if (fromTheQueriesCard) colleague.AddHandWrittenHuntAsync(id, "xql", "dataset = xdr_data | filter action_remote_ip = \"203.0.113.45\"").GetAwaiter().GetResult();
+            else colleague.GenerateHuntAsync(id, "fql").GetAwaiter().GetResult();
+        };
+        Func<Task> close = fromTheQueriesCard
+            ? () => svc.CloseWithNoHitsAsync(first.Id, 30, checkedLeftOut: false)
+            : () => svc.SetStatusAsync(id, ActionStatus.Done, ActionOutcome.NoHits, null);
+
+        await FluentActions.Awaiting(close).Should().ThrowAsync<StaleEditException>();
+        var a = (await svc.GetAsync(n))!.Action;
+        a.IsOpen.Should().BeTrue("the colleague's query hasn't been run");
+        a.Hunts.Should().HaveCount(2).And.Contain(h => h.Result == HuntResult.NotRun);
+    }
 }
 
 [Trait(Areas.Trait, Areas.Actions)]

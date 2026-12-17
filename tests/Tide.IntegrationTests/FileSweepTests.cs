@@ -83,6 +83,36 @@ public class FileSweepTests
         log.Warnings.Should().ContainSingle().Which.Should().Contain("Nothing was changed");
     }
 
+    // A check that failed (the database busy a moment) waited the whole week, though the log said it's tried again
+    // shortly, and Diagnostics showed it due in seven days.
+    [Fact]
+    public async Task A_failed_check_is_tried_again_at_the_next_look_and_one_that_went_well_waits_the_week()
+    {
+        using var db = new TestDb();
+        var services = new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+        Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<Tide.Application.Abstractions.IAppDbContextFactory>(services, db);
+        await using var provider = Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+        var jobs = new Tide.Application.Operations.JobMonitor(TimeProvider.System);
+        var job = new Tide.Web.Services.FileSweepHostedService(
+            Microsoft.Extensions.DependencyInjection.ServiceProviderServiceExtensions.GetRequiredService<Microsoft.Extensions.DependencyInjection.IServiceScopeFactory>(provider),
+            db.Store, jobs, new HeldLease(), TimeProvider.System, new ListLogger<Tide.Web.Services.FileSweepHostedService>());
+        var started = DateTimeOffset.UtcNow - Tide.Web.Services.FileSweepHostedService.FirstAfter;
+        db.Commands.Before(sql => sql.Contains("\"Files\"", StringComparison.Ordinal), () => throw new InvalidOperationException("The database is busy."));
+
+        await job.PassAsync(started, CancellationToken.None);
+        var failed = jobs.Get(Tide.Application.Operations.JobMonitor.FileSweep);
+        failed.LastSucceeded.Should().BeFalse();
+        failed.NextDueUtc.Should().BeBefore(DateTimeOffset.UtcNow.AddHours(1), "it's tried again at the next look");
+
+        await job.PassAsync(started, CancellationToken.None);
+        var good = jobs.Get(Tide.Application.Operations.JobMonitor.FileSweep);
+        good.LastSucceeded.Should().BeTrue("the failed check ran again");
+        good.NextDueUtc.Should().BeAfter(DateTimeOffset.UtcNow.AddDays(6));
+
+        await job.PassAsync(started, CancellationToken.None);
+        jobs.Get(Tide.Application.Operations.JobMonitor.FileSweep).LastStartedUtc.Should().Be(good.LastStartedUtc, "a check that went well waits the week");
+    }
+
     private sealed class Env : Microsoft.Extensions.Hosting.IHostEnvironment
     {
         public string EnvironmentName { get; set; } = "Testing";
