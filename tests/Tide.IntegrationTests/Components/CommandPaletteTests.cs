@@ -3,7 +3,11 @@ using Bunit;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Web;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Tide.Application.Org;
+using Tide.TestSupport;
 using Tide.Web.Components.Layout;
+using Tide.Web.Components.Shared;
 using Tide.Web.Services;
 
 namespace Tide.IntegrationTests.Components;
@@ -113,5 +117,23 @@ public sealed class CommandPaletteTests : ComponentTest
 
         cut.WaitForAssertion(() => ran.Should().Be(1, "the verb runs once the palette has closed"));
         cut.FindAll("[role=dialog]").Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task PresentTodaysBrief_OpensTheBriefDayWhenChosen_NotTheOneWhenThePaletteWasFirstDrawn()
+    {
+        // A Wednesday, 11:00 in New York: today's brief is Wednesday's.
+        var time = new TestClock(new DateTimeOffset(2026, 12, 16, 11, 0, 0, TimeSpan.FromHours(-5)));
+        Services.AddSingleton(new OrgClock(Options.Create(new OrgOptions()), time));
+        var cut = await Opened();
+        await Key(cut, "escape");
+
+        // The session stays open overnight; the next morning, the palette (kept by the layout) is opened again.
+        time.Now = time.Now.AddDays(1);
+        await cut.Find(".tide-palette-btn").ClickAsync(new MouseEventArgs());
+        await Type(cut, Box, "present today");
+        await Key(cut, "enter");
+
+        Services.GetRequiredService<NavigationManager>().Uri.Should().EndWith(Ui.PresentUrl(new DateOnly(2026, 12, 17)));
     }
 }

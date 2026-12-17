@@ -121,13 +121,19 @@
 
     private string OptionId(int i) => $"{_id}-opt-{i}";
 
-    protected override void OnInitialized() => _commands = PaletteEntries.For(CurrentUser, Clock.CurrentBriefDate);
+    protected override void OnInitialized() => Build();
+
+    // Built again at each opening: the layout keeps the palette across pages, and "Present today's brief" names the
+    // brief day, which moves on at midnight in a session left open.
+    private void Build() => _commands = PaletteEntries.For(CurrentUser, Clock.CurrentBriefDate);
 
     /// <summary>Opens the palette, empty (Ctrl+K, through palette.js, or the Go to button).</summary>
     [JSInvokable]
     public void Open()
     {
-        if (_open || _commands.Count == 0) return;
+        if (_open) return;
+        Build();
+        if (_commands.Count == 0) return;
         _typing?.Cancel();
         (_open, _query, _found, _active, _searching, _failed, _said) = (true, "", null, 0, false, false, "");
         StateHasChanged();
