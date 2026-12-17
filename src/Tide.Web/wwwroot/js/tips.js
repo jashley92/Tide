@@ -493,9 +493,10 @@ window.tideTips = (function () {
         present: function (steps) {
             return new Promise(function (resolve) {
                 var quiet = 0, most = 0, done = false;
-                // Settled: the page left (leaving) gone, nothing still loading (LoadingBlock), and no change for a moment.
+                // Settled: the page left (leaving) gone, nothing still loading (LoadingBlock; not the top bar's slow-page cue,
+                // which is always there), and no change for a moment.
                 function settled() {
-                    if (leavingFrom && leavingFrom.isConnected || document.querySelector('.tide-loading')) { quiet = setTimeout(settled, 300); return; }
+                    if (leavingFrom && leavingFrom.isConnected || document.querySelector('.tide-loading:not(.tide-nav-cue)')) { quiet = setTimeout(settled, 300); return; }
                     answer();
                 }
                 function answer() {
