@@ -1359,7 +1359,7 @@ else
     // edition check are the producers'). The meeting, the rotation and recent articles are in the rail.
     private RenderFragment OwnerToday() => __builder =>
     {
-        <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+        <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
         @Queue()
         @TeamNoteCard()
         <section class="tide-card" aria-labelledby="todays-brief-h">
@@ -1400,7 +1400,7 @@ else
             {
                 <TeamsQueueSection Queue="q" Busy="_busy" Marks="_actionMarks" OnTake="Take" />
             }
-            <EscalatedCard Rows="_queue?.Escalated" Marks="_actionMarks" />
+            <EscalatedCard Rows="_queue?.Escalated" Total="_queue?.EscalatedTotal ?? 0" Marks="_actionMarks" />
             <ReviewsForYou />
         }
         @if (_brief is not null) { @Meeting() }
