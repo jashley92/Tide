@@ -379,6 +379,29 @@ public class FlashTests : IDisposable
     }
 
     [Fact]
+    public async Task AFlashBeforeTodaysBriefIsStarted_GoesOnTodaysBrief_NotTheNextWorkingDays()
+    {
+        // Tuesday, Dec 8, 7:30 am in the organization's time: nobody has started today's brief, and the meeting is at 10:30.
+        using var db = new TestDb(time: new TestClock(new DateTimeOffset(2026, 12, 8, 12, 30, 0, TimeSpan.Zero)));
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var today = db.Clock.Today;
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        var id = await db.Articles().CreateAsync("Overnight edge VPN zero-day", "Vendor");
+        var form = ArticleForm.From((await db.Articles().GetAsync(id))!);
+        form.Bluf = "Patch the edge VPN now.";
+        form.Bullets = [new() { Text = "public bullet" }];
+        await db.Articles().SaveAsync(form);
+        await db.Articles().SetStatusAsync(id, ArticleStatus.Ready);
+        var svc = db.Distribution();
+
+        var sent = await svc.SendFlashAsync(await svc.FlashPlanAsync(id, Edition.Team), Reason);
+
+        sent.CarriedTo.Should().Be(today, "today's meeting hasn't been held, so it should discuss the article");
+        (await db.Briefs().GetAsync(today))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+        (await db.Briefs().GetAsync(db.Clock.Days.Next(today))).Should().BeNull("no brief is started for tomorrow");
+    }
+
+    [Fact]
     public async Task TheNextBrief_CarriesTheFlashedArticleOnce_WithAFirstSentAsAFlashLine()
     {
         var id = await ReadyArticle();
