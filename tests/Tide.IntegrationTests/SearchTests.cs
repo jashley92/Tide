@@ -154,6 +154,23 @@ public class SearchServiceTests : IDisposable
         return made.Select(a => a.Id).ToList();
     }
 
+    [Fact]
+    public async Task Text_LeavesOutAnArticleDeleted_BetweenFindingTheMatchesAndReadingThem()
+    {
+        var kept = await Article("Wombat sighting, kept");
+        var deleted = await Article("Wombat sighting, deleted");
+        // The read of the picked articles in full: the matches were found by id and title alone.
+        _db.Held.Arm("\"Classification\"");
+        var search = Search().SearchAsync("wombat");
+        (await Task.WhenAny(_db.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(_db.Held.Reached);
+        try { await _db.Articles().DeleteAsync(deleted); }
+        finally { _db.Held.Release(); }
+
+        var r = await search.WaitAsync(TimeSpan.FromSeconds(30));
+
+        r.Articles.Items.Select(a => a.Id).Should().Equal(kept);
+    }
+
     [Theory]
     [InlineData(SearchService.MaxTake - 1, SearchService.MaxTake - 1, false)]
     [InlineData(SearchService.MaxTake, SearchService.MaxTake, false)]

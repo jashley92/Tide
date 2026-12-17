@@ -306,8 +306,9 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         var dates = await Lookups.BriefDatesAsync(db, picked, ct);
         var actors = await Adversaries.AdversaryService.ActorNamesAsync(db, rows.Select(a => (a.Id, a.Actors)).ToList(), ct);
         var byId = rows.ToDictionary(a => a.Id);
-        // An indicator goes in as pages show it (defanged), so a snippet never carries a live link.
-        var hits = picked.Select(id => byId[id]).Select(a => new ArticleHit(a.Id, a.Title, a.SourceName, a.Tlp, a.Classification,
+        // An indicator goes in as pages show it (defanged), so a snippet never carries a live link. An article deleted
+        // since its match was found is left out.
+        var hits = picked.Where(byId.ContainsKey).Select(id => byId[id]).Select(a => new ArticleHit(a.Id, a.Title, a.SourceName, a.Tlp, a.Classification,
             a.Priority, a.Status, a.AuthorName, a.CreatedAtUtc, dates.GetValueOrDefault(a.Id) ?? [],
             SearchText.Snippet(
                 new[] { a.Bluf, a.WhyItMatters, a.RecommendedActions }
