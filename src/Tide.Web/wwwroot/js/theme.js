@@ -550,7 +550,7 @@ document.addEventListener('click', function (e) {
     // Choosing a link closes the phone menu, so the page it opens is what you see.
     if (window.tideNav.isOpen() && e.target.closest('#tide-nav-links a')) window.tideNav.setOpen(false);
     // The circuit-disconnect modal: retry the connection, or reload when the server lost the session.
-    if (e.target.closest('#components-reconnect-retry')) { tideReconnectRetry(); return; }
+    if (e.target.closest('#components-reconnect-retry')) { void tideReconnectRetry(); return; }   // it handles its own failure
     if (e.target.closest('#components-reconnect-reload')) { location.reload(); return; }
     // The error bar's dismiss button (a button, so the keyboard reaches it); Blazor wires it too once the bar shows.
     if (e.target.closest('#blazor-error-ui .dismiss')) {
