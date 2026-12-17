@@ -153,6 +153,7 @@ public class OutreachFillTests
         var quiet = new CveRecord
         {
             CveId = "CVE-2026-0002", EpssScore = 0.012m, EpssPercentile = 0.41m, SsvcExploitation = "poc", KevCheckedAtUtc = DateTimeOffset.UnixEpoch,
+            SsvcCheckedAtUtc = DateTimeOffset.UnixEpoch,
         };
         var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [quiet.CveId] = quiet } };
         const string body = "{{#cve}}{{cve.id}}\n{{cve.kev?}}\n{{cve.exploited?}}\n{{cve.maturity?}}\n{{cve.epss-percentile?}}\n{{/cve}}";
@@ -178,6 +179,20 @@ public class OutreachFillTests
             "CVE-2026-0002\nKEV: not yet checked\nExploited: not yet checked\n", "KEV wasn't read for it, so neither No is known");
         OutreachFill.Fill("x", body, facts with { ArticleSaysExploited = true }).Body.Should().Contain(
             "CVE-2026-0002\nKEV: not yet checked\nExploited: Yes, per the article\n");
+    }
+
+    [Fact]
+    public void TheCveBlock_SaysNotYetChecked_ForExploitation_WhenKevIsReadButCveOrgHasntBeenForIt()
+    {
+        // A refresh by hand reads KEV for every record but asks CVE.org about five: SSVC may yet say it's exploited.
+        var unread = new CveRecord { CveId = "CVE-2026-0002", EpssScore = 0.012m, KevCheckedAtUtc = DateTimeOffset.UnixEpoch };
+        var facts = Facts(Article(), TlpLevel.Clear) with { Cves = new Dictionary<string, CveRecord> { [unread.CveId] = unread } };
+        const string body = "{{#cve}}{{cve.id}}\nKEV: {{cve.kev|not yet checked}}\nExploited: {{cve.exploited|not yet checked}}\n{{/cve}}";
+
+        OutreachFill.Fill("x", body, facts).Body.Should().Contain(
+            "CVE-2026-0002\nKEV: No\nExploited: not yet checked\n", "CISA's SSVC wasn't read for it, so No known exploitation isn't known");
+        unread.SsvcCheckedAtUtc = DateTimeOffset.UnixEpoch;
+        OutreachFill.Fill("x", body, facts).Body.Should().Contain("CVE-2026-0002\nKEV: No\nExploited: No known exploitation\n");
     }
 
     [Fact]
