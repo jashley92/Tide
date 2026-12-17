@@ -349,7 +349,8 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
     /// <summary>
     /// Raises an action for <paramref name="teamId"/> to add or tag a rule for a briefed technique with none, linked to
     /// the latest article that shows it, and remembers it on the Coverage row. Its details name up to five of the articles,
-    /// only those within the linked article's TLP. Refused while an earlier one is open.
+    /// only those within the linked article's TLP. Refused while an earlier one is open, and once the technique has an enabled
+    /// rule (a Coverage page read before the import still offers it).
     /// A team at its active limit that warns needs <paramref name="overLimitReason"/>, as creating any action does.
     /// Returns the action's number.
     /// </summary>
@@ -361,15 +362,19 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
         var row = report.Rows.FirstOrDefault(r => string.Equals(r.TechniqueId, id, StringComparison.OrdinalIgnoreCase))
                   ?? throw new KeyNotFoundException($"{id} wasn't briefed in the last {CoverageDays} days.");
         if (row.ActionOpen) throw new InvalidOperationException($"A-{row.ActionNumber} is already open for {id}.");
+        // A page read before a rule import can still offer it: it isn't a gap now, so no action says it has no rule.
+        if (!row.Gap) throw new InvalidOperationException($"{id} has {row.Rules.Label} now, so it isn't a gap. Reload Coverage to see it.");
         List<(Guid Id, string Title, TlpLevel Tlp)> articles;
         await using (var db = await dbs.CreateAsync(ct))
         {
-            var since = clock.Today.AddDays(-CoverageDays);
+            // The days Coverage counts: an article only on a later day's brief isn't briefed yet.
+            var today = clock.Today;
+            var since = today.AddDays(-CoverageDays);
             articles = (await (from t in db.ArticleTechniques.AsNoTracking()
                                join i in db.BriefItems on t.ArticleId equals i.ArticleId
                                join b in db.Briefs on i.BriefId equals b.Id
                                join a in db.Articles on t.ArticleId equals a.Id
-                               where t.TechniqueId == row.TechniqueId && b.BriefDate >= since
+                               where t.TechniqueId == row.TechniqueId && b.BriefDate >= since && b.BriefDate <= today
                                select new { a.Id, a.Title, a.Tlp, b.BriefDate }).ToListAsync(ct))
                 .OrderByDescending(x => x.BriefDate).DistinctBy(x => x.Id).Select(x => (x.Id, x.Title, x.Tlp)).ToList();
         }
