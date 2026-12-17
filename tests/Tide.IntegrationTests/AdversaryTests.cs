@@ -94,6 +94,22 @@ public class AdversaryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task Untagging_AProfileMergedSinceTheEditorOpened_UntagsTheOneItWasMergedInto()
+    {
+        var spider = await Spider();
+        var libra = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "Muddled Libra" });
+        var article = await Article("SIM swaps");
+        await _db.Adversaries().TagArticleAsync(article, libra);
+
+        // The editor still shows Muddled Libra's chip; a colleague merged it into Scattered Spider meanwhile.
+        await _db.Adversaries().MergeAsync(libra, spider);
+        await _db.Adversaries().UntagArticleAsync(article, libra);
+
+        await using var ctx = _db.Context();
+        (await ctx.ArticleAdversaries.AnyAsync(t => t.ArticleId == article)).Should().BeFalse("the tag moved with the merge, and untagging it takes it off");
+    }
+
+    [Fact]
     public async Task AMergedProfile_DoesntOfferToTag_ArticlesAlreadyTaggedWithTheOneItWasMergedInto()
     {
         var spider = await Spider();
