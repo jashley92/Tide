@@ -234,8 +234,9 @@ public sealed partial class DistributionService
         return rows.GroupBy(r => r.ArticleId).ToDictionary(g => g.Key, g => clock.ToLocal(g.Min(r => r.SentAtUtc)));
     }
 
-    // A flash that went puts its article on the next brief that hasn't gone, so the meeting still discusses it: the
-    // earliest from today on, or the next working day's, started if there's none. It happens here, once, and nothing
+    // A flash that went puts its article on the next brief whose meeting hasn't been held, so the meeting still discusses
+    // it: the earliest from today on, or the next working day's, started if there's none. A brief presented but not yet
+    // sent is skipped, as the meeting's own carry skips one. It happens here, once, and nothing
     // builds a brief again later, so an article the presenter takes off stays off. One already on a brief from today on
     // is left where it is. Null when it wasn't put on one (a brief that can't take it now; a person who can't build briefs).
     private async Task<DateOnly?> CarryFlashedAsync(Guid articleId)
@@ -250,7 +251,8 @@ public sealed partial class DistributionService
             {
                 if (await db.BriefItems.AnyAsync(i => i.ArticleId == articleId && db.Briefs.Any(b => b.Id == i.BriefId && b.BriefDate >= today), ct))
                     return null;
-                var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.Status != BriefStatus.Sent)
+                var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.MeetingHeldAtUtc == null && b.PresentedAtUtc == null
+                        && (b.Status == BriefStatus.Draft || b.Status == BriefStatus.Ready))
                     .Select(b => b.BriefDate).ToListAsync(ct);
                 target = dates.Count > 0 ? dates.Min() : clock.Days.Next(today);
             }
