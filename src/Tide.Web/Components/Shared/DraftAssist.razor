@@ -179,7 +179,7 @@
                     }
                     @if (s.Bluf is { } bluf && !_done.Contains("bluf"))
                     {
-                        @Item("bluf", "Bottom line", bluf, string.IsNullOrWhiteSpace(Form.Bluf) ? "Use it" : "Replace mine", () => Form.Bluf = bluf, Cites(s.BlufSources, null, true))
+                        @Item("bluf", "Bottom line", bluf, string.IsNullOrWhiteSpace(Form.Bluf) ? "Use it" : "Replace mine", () => UseBluf(bluf), Cites(s.BlufSources, null, true))
                     }
                     @foreach (var (b, i) in s.Bullets.Select((b, i) => (b, i)))
                     {
@@ -388,8 +388,8 @@
     private Tide.Domain.Enums.TlpLevel? _statusTlp;
 
     /// <summary>A draft's suggestions with who answered ("AzureOpenAI · gpt-5-mini", or "Pasted"), and the sources' names
-    /// in the order the suggestions number them.</summary>
-    private sealed record Result(Guid DraftId, Suggestions Suggestions, string BasedOn, string Provider, IReadOnlyList<string> SourceNames);
+    /// in the order the suggestions number them, and the TLP the draft was made at.</summary>
+    private sealed record Result(Guid DraftId, Suggestions Suggestions, string BasedOn, string Provider, IReadOnlyList<string> SourceNames, TlpLevel InputTlp);
 
     private bool HasLink => Uri.TryCreate(Form.SourceUrl, UriKind.Absolute, out var u) && u.Scheme is "http" or "https";
 
@@ -527,7 +527,7 @@
 
     private void Show(DraftResult r, string provider)
     {
-        _result = new(r.DraftId, r.Suggestions, r.BasedOn, provider, r.SourceNames);
+        _result = new(r.DraftId, r.Suggestions, r.BasedOn, provider, r.SourceNames, r.InputTlp);
         _passage = null;
         _done.Clear();
         (_accepted, _rejected) = (0, 0);
@@ -615,26 +615,45 @@
         catch (ForbiddenException) { /* counted only for analysts, who are the only ones here */ }
     }
 
-    private void AddBullet(string text)
+    // A suggestion goes in at least at the TLP its draft was made at (as a report or title line draft does), so text drafted
+    // from AMBER material isn't marked lower. The bottom line and recommended actions have no marking of their own: they
+    // count at the article's, so the article is raised.
+    private TlpLevel DraftTlp => _result?.InputTlp ?? TlpLevel.Clear;
+
+    internal void UseBluf(string text)
+    {
+        Form.Bluf = text;
+        RaiseArticle();
+    }
+
+    internal void AddBullet(string text)
     {
         if (Form.Bullets.Count >= Tide.Domain.Entities.Article.MaxBullets) { Toasts.Error($"An article has at most {Tide.Domain.Entities.Article.MaxBullets} bullets."); return; }
         // An empty bullet left from "Add a bullet" is filled first.
-        if (Form.Bullets.Find(b => string.IsNullOrWhiteSpace(b.Text)) is { } empty) empty.Text = text;
-        else Form.Bullets.Add(new BulletForm { Text = text, Tlp = Form.Tlp });
+        if (Form.Bullets.Find(b => string.IsNullOrWhiteSpace(b.Text)) is { } empty) (empty.Text, empty.Tlp) = (text, empty.Tlp.Higher(DraftTlp));
+        else Form.Bullets.Add(new BulletForm { Text = text, Tlp = Form.Tlp.Higher(DraftTlp) });
     }
 
     // Internal context: the paragraph is kept at AMBER or above, whatever it was.
-    private void AddWhy(string text)
+    internal void AddWhy(string text)
     {
         var why = Form.WhyItMatters?.TrimEnd() ?? "";
         Form.WhyItMatters = why.Length == 0 ? text : why + "\n\n" + text;
-        Form.WhyItMattersTlp = Form.WhyItMattersTlp.Higher(TlpLevel.Amber);
+        Form.WhyItMattersTlp = Form.WhyItMattersTlp.Higher(TlpLevel.Amber).Higher(DraftTlp);
     }
 
-    private void AddRecommended(string text)
+    internal void AddRecommended(string text)
     {
         var rec = Form.RecommendedActions?.TrimEnd() ?? "";
         Form.RecommendedActions = rec.Length == 0 ? text : rec + "\n" + text;
+        RaiseArticle();
+    }
+
+    private void RaiseArticle()
+    {
+        if (!Tlp.Above(DraftTlp, Form.Tlp)) return;
+        Form.SetTlp(DraftTlp);
+        Toasts.Show($"Raised the article to {Tlp.Label(DraftTlp)}: the draft was made from {Tlp.Label(DraftTlp)} text.");
     }
 
     private static string IndicatorKey(SuggestedIndicator i) => DraftChecks.IndicatorKey(i.Type, i.Value);

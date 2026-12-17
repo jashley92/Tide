@@ -56,11 +56,13 @@ public sealed record OtherSource(string Url, string Name, string? Text, string? 
 
 /// <summary>A draft's checked suggestions, the stored draft they're counted against, what it was based on, the model that
 /// answered (empty for a pasted answer), and the sources' names in the order the suggestions number them.
-/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.</summary>
+/// <see cref="SentTo"/> says where it went ("Sent to gpu01 (on our network) at AMBER"); null for a pasted answer.
+/// <see cref="InputTlp"/> is the TLP the draft was made at, which an accepted suggestion goes into the form at, at least.</summary>
 public sealed record DraftResult(Guid DraftId, Suggestions Suggestions, string BasedOn, string Model = "", IReadOnlyList<string>? SourceNames = null)
 {
     public IReadOnlyList<string> SourceNames { get; init; } = SourceNames ?? [];
     public string? SentTo { get; init; }
+    public TlpLevel InputTlp { get; init; }
 }
 
 /// <summary>
@@ -211,7 +213,7 @@ public sealed class AssistService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     private static DraftResult Result(Recorded<Suggestions> r, DraftInput input) =>
-        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo };
+        new(r.DraftId, r.Value, r.BasedOn, r.Model, DraftPrompt.Numbered(input).Select(x => x.Name).ToList()) { SentTo = r.SentTo, InputTlp = r.InputTlp };
 
     /// <summary>Counts a decision on a draft's suggestions: <paramref name="count"/> accepted or rejected.</summary>
     public async Task RecordAsync(Guid draftId, bool accepted, int count = 1, CancellationToken ct = default)
