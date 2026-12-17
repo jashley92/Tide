@@ -904,7 +904,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     private static IQueryable<FeedItem> Light(IQueryable<FeedItem> q) => q.Select(i => new FeedItem
     {
         Id = i.Id, SourceId = i.SourceId, Title = i.Title, Cves = i.Cves, PublishedAtUtc = i.PublishedAtUtc, FetchedAtUtc = i.FetchedAtUtc,
-        Status = i.Status, Excerpt = i.Excerpt == null ? null : i.Excerpt.Substring(0, Stack.StackService.SummaryStart),
+        StatusAtUtc = i.StatusAtUtc, Status = i.Status, Excerpt = i.Excerpt == null ? null : i.Excerpt.Substring(0, Stack.StackService.SummaryStart),
     });
 
     // The window triage learns from: TriageLearning.WindowDays, or less when dismissed items aren't kept that long.
@@ -1025,12 +1025,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>The EPSS score from which a new item never ages out of New (with KEV-listed ones).</summary>
     public const decimal AgeExemptEpss = 0.10m;
 
-    // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and still untouched, naming no
+    // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and not put back since, naming no
     // KEV-listed CVE and no CVE with an EPSS score of AgeExemptEpss or more. (A KEV item never hides in a slow week.) The
     // caller leaves out those naming a product on Our stack, which never age either.
     private static async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var old = items.Where(i => i.FetchedAtUtc < cutoff).ToList();
+        var old = items.AsQueryable().Where(UntouchedSince(cutoff)).ToList();
         if (old.Count == 0) return [];
         var cves = old.SelectMany(i => i.CveList).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exempt = cves.Count == 0 ? [] : (await db.CveRecords.AsNoTracking()
@@ -1045,11 +1045,16 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     private DateTimeOffset AgeCutoff() => AgeCutoff(time.GetUtcNow(), options.CurrentValue.AgeDays);
 
+    // A new item no one has touched since the cutoff: fetched before it, and not put back in New since (StatusAtUtc on a
+    // new item is when it was put back), so an item put back starts its days in New, and its retention, again.
+    private static System.Linq.Expressions.Expression<Func<FeedItem, bool>> UntouchedSince(DateTimeOffset cutoff) =>
+        i => i.FetchedAtUtc < cutoff && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff);
+
     /// <summary>Of the new items <paramref name="q"/> finds, the ones that aged out of New into Older, as Triage's tabs
     /// split them. Only items older than the cutoff can have aged, so only those are read.</summary>
     public static async Task<HashSet<Guid>> AgedAmongAsync(IAppDbContext db, IQueryable<FeedItem> q, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New).Where(UntouchedSince(cutoff))).ToListAsync(ct);
         if (items.Count == 0) return [];
         var weRun = Stack.StackService.Matcher(await Stack.StackService.EntriesAsync(db, ct));
         return await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), cutoff, ct);
@@ -1073,7 +1078,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var ageDays = options.CurrentValue.AgeDays;
         var cutoff = AgeCutoff(now, ageDays);
         if (agedCounts is null) return (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
-        var pastCutoff = await inUse.CountAsync(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff, ct);
+        var pastCutoff = await inUse.Where(i => i.Status == FeedItemStatus.New).CountAsync(UntouchedSince(cutoff), ct);
         if (pastCutoff == 0) return 0;
         if (agedCounts.TryGet(ageDays, pastCutoff, now, out var aged)) return aged;
         aged = (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
@@ -1301,7 +1306,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         var by = user.DisplayName;
         return await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == decided && i.StatusAtUtc == at && i.StatusByName == by),
-            FeedItemStatus.New, null, null, ct) > 0;
+            FeedItemStatus.New, null, null, ct, undo: true) > 0;
     }
 
     // FeedItem.DismissKept as a query: a dismissal no one has said was right since it was made.
@@ -1411,15 +1416,17 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // read first and saved after, a dismissal landing just after a colleague's promotion (or a "dismiss the rest" racing
     // it) marked the promoted item Dismissed, its article still pointing at it. Feed items aren't audited: who decided,
     // and when, is kept on the item, as Stamp keeps it. Returns how many changed.
-    // stamp: the time to stamp, when the caller needs to know it (DecideAsync); now otherwise.
+    // stamp: the time to stamp, when the caller needs to know it (DecideAsync); now otherwise. An item put back in New is
+    // stamped too (by no one), so it doesn't age into Older or get pruned at once (UntouchedSince); an undone decision
+    // (undo) leaves it as it was before, unstamped.
     private Task<int> StampAsync(IQueryable<FeedItem> items, FeedItemStatus status, string? reason, Guid? duplicateOf, CancellationToken ct,
-        DateTimeOffset? stamp = null)
+        DateTimeOffset? stamp = null, bool undo = false)
     {
         _learned = null;   // a decision changes what's learned
         var dismissReason = status == FeedItemStatus.Dismissed ? reason : null;
         var duplicate = status == FeedItemStatus.Duplicate ? duplicateOf : null;
         var by = status == FeedItemStatus.New ? null : user.DisplayName;
-        var at = status == FeedItemStatus.New ? null : stamp ?? (DateTimeOffset?)time.GetUtcNow();
+        var at = status == FeedItemStatus.New && undo ? null : stamp ?? (DateTimeOffset?)time.GetUtcNow();
         return items.ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, status).SetProperty(i => i.DismissReason, dismissReason)
             .SetProperty(i => i.DuplicateOfId, duplicate).SetProperty(i => i.StatusByName, by).SetProperty(i => i.StatusAtUtc, at), ct);
     }
@@ -1431,7 +1438,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         item.DismissReason = status == FeedItemStatus.Dismissed ? reason : null;
         item.DuplicateOfId = status == FeedItemStatus.Duplicate ? duplicateOf : null;
         item.StatusByName = status == FeedItemStatus.New ? null : user.DisplayName;
-        item.StatusAtUtc = status == FeedItemStatus.New ? null : time.GetUtcNow();
+        item.StatusAtUtc = time.GetUtcNow();
     }
 
     /// <summary>
@@ -1953,7 +1960,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // StoreAsync dates when it was fetched) is kept: only a past date keeps a pruned item from being stored again, so a
     // feed still listing it would bring it back as New, the decision lost, every retention period.
     private static IQueryable<FeedItem> Prunable(IQueryable<FeedItem> items, DateTimeOffset cutoff) => items
-        .Where(i => i.FetchedAtUtc < cutoff && (i.Status == FeedItemStatus.New
+        .Where(i => i.FetchedAtUtc < cutoff && ((i.Status == FeedItemStatus.New && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff))
             || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
     private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));

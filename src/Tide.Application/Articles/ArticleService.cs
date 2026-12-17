@@ -342,7 +342,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
                 item.Status = FeedItemStatus.New;
                 item.ArticleId = null;
                 item.StatusByName = null;
-                item.StatusAtUtc = null;
+                item.StatusAtUtc = DateTimeOffset.UtcNow;   // put back now: in New, not aged into Older (IntakeService)
             }
         await db.SaveChangesAsync(ct);
     }
@@ -661,7 +661,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             item.Status = FeedItemStatus.New;
             item.ArticleId = null;
             item.StatusByName = null;
-            item.StatusAtUtc = null;
+            item.StatusAtUtc = DateTimeOffset.UtcNow;   // as RemoveLinkAsync
         }
         db.Articles.Remove(a);
         try { await db.SaveChangesAsync(ct); }

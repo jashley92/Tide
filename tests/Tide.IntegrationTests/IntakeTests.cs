@@ -296,6 +296,41 @@ public class IntakeServiceTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnItemPutBackInNew_ShowsInNew_NotOlder_AndIsntPrunedStraightAway(string provider)
+    {
+        _db = _db.On(provider);
+        var source = await Source();
+        var fetched = DateTimeOffset.UtcNow.AddDays(-100);   // past both the 7 days to age and the 90 kept
+        Guid shortlisted, promoted;
+        await using (var ctx = _db.Context())
+        {
+            FeedItem Item(string t, FeedItemStatus s) => new()
+            {
+                SourceId = source, Title = t, Url = "https://x.example/" + t.Replace(' ', '-'), UrlHash = t,
+                PublishedAtUtc = fetched.AddHours(-1), FetchedAtUtc = fetched, Status = s,
+            };
+            var items = new[] { Item("long shortlisted", FeedItemStatus.Shortlisted), Item("promoted then deleted", FeedItemStatus.New), Item("untouched", FeedItemStatus.New) };
+            ctx.FeedItems.AddRange(items);
+            await ctx.SaveChangesAsync();
+            (shortlisted, promoted) = (items[0].Id, items[1].Id);
+        }
+        var intake = _db.Intake(new IntakeOptions { Enabled = true, MinPollMinutes = 5, AgeDays = 7 });
+        var draft = await intake.PromoteAsync(promoted);
+
+        await intake.RestoreAsync(shortlisted);
+        await _db.Articles().DeleteAsync(draft);
+
+        (await intake.InboxAsync(new InboxFilter())).Select(r => r.Item.Title).Should().BeEquivalentTo(["long shortlisted", "promoted then deleted"],
+            "an item just put back in New has been touched");
+        (await intake.InboxAsync(new InboxFilter(Older: true))).Select(r => r.Item.Title).Should().Equal("untouched");
+        (await intake.TallyAsync()).Older.Should().Be(1);
+        (await intake.PruneAsync()).Should().Be(1, "only the untouched item is past retention");
+        await using var check = _db.Context();
+        (await check.FeedItems.Select(i => i.Title).ToListAsync()).Should().BeEquivalentTo("long shortlisted", "promoted then deleted");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task TheSidebarsCount_ReadsTheAgedItemsOnce_UntilWhatsPastTheCutoffChanges_OrHalfAMinutePasses(string provider)
     {
         _db = _db.On(provider);
