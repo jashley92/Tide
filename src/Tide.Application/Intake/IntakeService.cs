@@ -655,7 +655,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // The CVEs of the items the KEV catalog sends are KEV-listed from the poll that brings them in: the chip, the KEV
     // filter, the round-up and the P1 suggestion read the CVE records, which waited for the next CVE refresh (up to a
     // day, or never with Cve:Enabled off). Only the listing is written; the refresh fills the rest, and checks the whole
-    // catalog. A record the refresh adds at the same moment wins: it says the same.
+    // catalog. A new CVE's record the refresh stores first is left as it is here; one stored here first, the refresh
+    // updates as it saves, keeping this listing.
     private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
     {
         var entries = FeedParser.NewestKev(listed).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
