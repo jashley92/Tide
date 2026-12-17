@@ -1273,18 +1273,21 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     // A single shortlist or dismissal. From New first, in a statement of its own, so the caller learns whether the item
     // was new as it was decided, not as the page last read it: a stale row can still show New after a colleague's
-    // decision, which this then replaces, and putting that item back in New would be wrong.
+    // decision, which this then replaces, and putting that item back in New would be wrong. The new item's own stamp
+    // (when it was put back in New, if it was) is read first and must still hold as it's decided, so its Undo restores it.
     private async Task<TriageDecision> DecideAsync(Guid id, FeedItemStatus status, string? reason, CancellationToken ct)
     {
         RequireTriage();
         await using var db = await dbs.CreateAsync(ct);
         var at = time.GetUtcNow();
-        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New), status, reason, null, ct, at) > 0)
-            return new(at, FromNew: true);
+        var asNew = await db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New).Select(i => new { i.StatusAtUtc }).FirstOrDefaultAsync(ct);
+        if (asNew is { StatusAtUtc: var before } && await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New && i.StatusAtUtc == before),
+                status, reason, null, ct, at) > 0)
+            return new(at, FromNew: true, before);
         var stale = at - ClaimTimeout;
         if (await StampAsync(db.FeedItems.Where(i => i.Id == id && (i.Status != FeedItemStatus.Promoted || (i.ArticleId == null && i.StatusAtUtc < stale))),
                 status, reason, null, ct, at) > 0)
-            return new(at, FromNew: false);
+            return new(at, FromNew: false, null);
         if (await db.FeedItems.AnyAsync(i => i.Id == id, ct)) throw new InvalidOperationException("That item is already an article.");
         throw new KeyNotFoundException("That item is gone.");
     }
@@ -1309,9 +1312,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Undoes a new item's shortlist or dismissal (its toast's Undo): back to new, only while it's still this person's
     /// <paramref name="decided"/> stamped <paramref name="at"/> (<see cref="TriageDecision.At"/>), so a colleague's
-    /// decision since stands, the same one made again included. Whether it went back.
+    /// decision since stands, the same one made again included. It goes back as it was, with the stamp it had in New
+    /// (<paramref name="before"/>, <see cref="TriageDecision.Before"/>). Whether it went back.
     /// </summary>
-    public async Task<bool> UndoDecisionAsync(Guid id, FeedItemStatus decided, DateTimeOffset at, CancellationToken ct = default)
+    public async Task<bool> UndoDecisionAsync(Guid id, FeedItemStatus decided, DateTimeOffset at, DateTimeOffset? before, CancellationToken ct = default)
     {
         if (decided is not (FeedItemStatus.Shortlisted or FeedItemStatus.Dismissed))
             throw new ArgumentException("Only a shortlist or a dismissal is undone this way.", nameof(decided));
@@ -1319,7 +1323,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         var by = user.DisplayName;
         return await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == decided && i.StatusAtUtc == at && i.StatusByName == by),
-            FeedItemStatus.New, null, null, ct, undo: true) > 0;
+            FeedItemStatus.New, null, null, ct, before, undo: true) > 0;
     }
 
     // FeedItem.DismissKept as a query: a dismissal no one has said was right since it was made.
@@ -1431,7 +1435,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // and when, is kept on the item, as Stamp keeps it. Returns how many changed.
     // stamp: the time to stamp, when the caller needs to know it (DecideAsync); now otherwise. An item put back in New is
     // stamped too (by no one), so it doesn't age into Older or get pruned at once (UntouchedSince); an undone decision
-    // (undo) leaves it as it was before, unstamped.
+    // (undo) puts back the stamp it had in New (stamp): none, or when it was put back in New.
     private Task<int> StampAsync(IQueryable<FeedItem> items, FeedItemStatus status, string? reason, Guid? duplicateOf, CancellationToken ct,
         DateTimeOffset? stamp = null, bool undo = false)
     {
@@ -1439,7 +1443,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var dismissReason = status == FeedItemStatus.Dismissed ? reason : null;
         var duplicate = status == FeedItemStatus.Duplicate ? duplicateOf : null;
         var by = status == FeedItemStatus.New ? null : user.DisplayName;
-        var at = status == FeedItemStatus.New && undo ? null : stamp ?? (DateTimeOffset?)time.GetUtcNow();
+        var at = status == FeedItemStatus.New && undo ? stamp : stamp ?? (DateTimeOffset?)time.GetUtcNow();
         return items.ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, status).SetProperty(i => i.DismissReason, dismissReason)
             .SetProperty(i => i.DuplicateOfId, duplicate).SetProperty(i => i.StatusByName, by).SetProperty(i => i.StatusAtUtc, at), ct);
     }
@@ -2021,5 +2025,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 }
 
 /// <summary>A single shortlist or dismissal: when it was stamped, which its Undo matches, and whether the item was new
-/// as it was decided (only then is putting it back in New its exact inverse).</summary>
-public sealed record TriageDecision(DateTimeOffset At, bool FromNew);
+/// as it was decided (only then is putting it back in New its exact inverse), with the stamp it had in New then, which
+/// its Undo puts back (none, or when it was put back in New).</summary>
+public sealed record TriageDecision(DateTimeOffset At, bool FromNew, DateTimeOffset? Before);

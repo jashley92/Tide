@@ -100,6 +100,35 @@ public class TriageUndoTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task Undo_OfAnOldItemPutBackInNew_KeepsItsPutBackTime_SoItStaysInNewAndUnpruned()
+    {
+        // Fetched long ago, then put back in New (stamped by no one as it was): an undone S keeps that stamp, or the item
+        // reads as untouched since it was fetched, goes to Older and is pruned.
+        const string key = "putback";
+        var (id, lead) = await Seed(key, 450);
+        var putBack = DateTimeOffset.UtcNow.AddMinutes(-5);
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            await db.FeedItems.Where(i => i.Id == id).ExecuteUpdateAsync(u => u.SetProperty(i => i.FetchedAtUtc, DateTimeOffset.UtcNow.AddDays(-40))
+                .SetProperty(i => i.PublishedAtUtc, DateTimeOffset.UtcNow.AddDays(-40)).SetProperty(i => i.StatusAtUtc, putBack));
+        }
+        await using var r = await Open(id);
+        await r.HtmlOnce(TitleOf(key));
+        await r.Click(t => t.OnTriageKey("shortlist"));
+        var toasts = r.Scope.ServiceProvider.GetRequiredService<ToastService>();
+        var toast = toasts.Toasts.Single(t => t.Message == $"Shortlisted: {TitleOf(key)}");
+
+        await r.Click(_ => toasts.UndoAsync(toast.Id));
+
+        var item = await Item(id);
+        item.Status.Should().Be(FeedItemStatus.New);
+        item.StatusByName.Should().BeNull();
+        item.StatusAtUtc.Should().BeCloseTo(putBack, TimeSpan.FromMilliseconds(1), "the undo puts it back as it was, put-back time included");
+        await SetAside(id, lead);
+    }
+
+    [Fact]
     public async Task Undo_LeavesAColleaguesSameDecisionMadeAfter()
     {
         // Both pressed X; the colleague's dismissal landed second, and is theirs to undo, not ours.
