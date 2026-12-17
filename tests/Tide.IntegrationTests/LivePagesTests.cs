@@ -1,11 +1,14 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Org;
 using Tide.Application.Rotation;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Pages;
+using Tide.Web.Components.Shared;
 using Tide.Web.Services;
 
 namespace Tide.IntegrationTests;
@@ -165,5 +168,66 @@ public class RotationHeardTests
 
         RotationPage.Heard(With(mine: [mine]), With(), [decided], "Sam").Should().Be(said);
         RotationPage.Heard(With(mine: [mine]), With(), [], "Sam").Should().Be("Sam answered your request.", "without the change, its status isn't known");
+    }
+}
+
+/// <summary>A rotation decision heard while Today is busy with its own save is shown once the save is done, not lost.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
+public class TodayBusyRotationTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
+{
+    [Fact]
+    public async Task ACoverRequestApproved_WhileTodayIsAddingAnArticle_IsToldAndShown_OnceTheAddIsDone()
+    {
+        var asker = new ComponentHarness.SignIn("dev:busy-asker", "Asker", "Analyst");
+        var partner = new ComponentHarness.SignIn("dev:busy-partner", "Partner", "Analyst");
+        DateOnly week;
+        await using (var admin = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var rotation = admin.ServiceProvider.GetRequiredService<RotationService>();
+            await rotation.AddMemberAsync(asker.UserId, asker.Name);
+            await rotation.AddMemberAsync(partner.UserId, partner.Name);
+            week = RotationService.WeekStart(rotation.Today).AddDays(14);
+            await rotation.SetWeekAsync(week, asker.UserId);
+        }
+        RotationChange cover;
+        Guid ready;
+        await using (var a = ComponentHarness.SignedIn(app, asker))
+        {
+            cover = await a.ServiceProvider.GetRequiredService<RotationService>()
+                .RequestAsync(new RotationRequest { PartnerId = partner.UserId, GiveFrom = week, GiveTo = week.AddDays(4) });
+            ready = await a.ServiceProvider.GetRequiredService<ArticleService>().CreateAsync("Busy Today ready advisory", "Vendor", null, TlpLevel.Clear);
+        }
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync();
+            (await db.Articles.SingleAsync(x => x.Id == ready)).Status = ArticleStatus.Ready;
+            await db.SaveChangesAsync();
+        }
+        await using var today = await ComponentHarness.RenderAsync<BriefPage>(app, "/",
+            new() { ["Day"] = $"{app.Services.GetRequiredService<OrgClock>().CurrentBriefDate:yyyy-MM-dd}", ["AsToday"] = true }, asker);
+        var running = $"You present {Ui.ShortDay(week)} to {Ui.ShortDay(week.AddDays(4))}";
+        (await today.Html()).Should().Contain(running);
+
+        // Add from Not on a brief yet, held on its read of the brief while the partner approves the cover.
+        app.Held.Arm("FROM \"Briefs\"");
+        await today.Press(p => p.AddFromCard(p.NotYetBriefed.Single(c => c.Id == ready)));
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+        // The partner's approval runs in a flow of its own: signing them in on this one would end the sign-in the held add
+        // still has.
+        Task approved;
+        using (ExecutionContext.SuppressFlow())
+            approved = Task.Run(async () =>
+            {
+                await using var p = ComponentHarness.SignedIn(app, partner);
+                await p.ServiceProvider.GetRequiredService<RotationService>().ApproveAsync(cover.Id);
+            });
+        await approved;
+        await Task.Delay(LiveChanges.Pause + TimeSpan.FromSeconds(1));   // heard while the add is still under way
+        app.Held.Release();
+
+        var toasts = today.Scope.ServiceProvider.GetRequiredService<ToastService>();
+        for (var i = 0; i < 50 && !toasts.Toasts.Any(t => t.Message == "Partner approved your request."); i++) await Task.Delay(100);
+        toasts.Toasts.Select(t => t.Message).Should().Contain("Partner approved your request.", "the decision heard during the add is told once it's done");
+        (await today.Html()).Should().NotContain(running, "Coming up for you no longer has the week the partner now covers");
     }
 }

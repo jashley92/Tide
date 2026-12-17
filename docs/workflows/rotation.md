@@ -60,7 +60,7 @@ given, for a swap the days taken in return, and an optional note (500 characters
 The change is saved as Pending and the partner is emailed the "Swap or cover request" template. The request shows at
 once for the colleague (the page and Today's "Coming up for you" follow the `rotation` topic). When the colleague
 answers, the requester's open rotation page or Today says so in a toast: "… approved your request" or "… declined your
-request".
+request". An answer that arrives while Today is saving something of its own (Add, Take it) is shown once that's done.
 
 An administrator can name another analyst as the requester ("arrange cover"); the colleague still approves.
 
