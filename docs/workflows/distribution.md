@@ -488,8 +488,9 @@ flowchart LR
   `Distribution:PublicUrgentRecipients`), each address once. With no urgent list, the edition's list alone. A daily
   brief never goes to the urgent list. An administrator sets both on Access.
 - **Carried onto the next brief.** Once the relay takes it (or it's settled as sent), the article is put on the
-  earliest brief dated today or later that hasn't gone, or on the next working day's, started if need be, unless it's
-  on one already. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
+  earliest brief dated today or later whose meeting hasn't been held, or on the next working day's, started if need
+  be, unless it's on one already. A brief whose meeting has ended but that hasn't been emailed yet is skipped, as the
+  meeting's own carry skips one, so a flash after today's meeting goes on the next working day's brief. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
   says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
   15:04." under the article's bottom line, so readers see it once and not as new.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
