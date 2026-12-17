@@ -437,6 +437,41 @@ public class FlashTests : IDisposable
     }
 
     [Fact]
+    public async Task ASlipOfAFlash_LeavesItsHeadlineOutOfTheSubject_UnlessTheWriterSaysTheHeadlineIsntWhatSlipped()
+    {
+        var id = await ReadyArticle(title: "Ransomware hits Acme Corp payroll");
+        var flash = (await Flash(id, Edition.Public)).Send;
+        var corrections = _db.Corrections();
+
+        var named = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null, NameHeadline: true));
+        var plan = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null));
+        var row = await corrections.SendAsync(plan, acknowledgedNoRecall: true);
+
+        flash.Subject.Should().Contain("Acme Corp");
+        named.Subject.Should().Be("Correction: " + flash.Subject);
+        var expected = "Correction: " + flash.Subject.Replace(": Ransomware hits Acme Corp payroll", "");
+        plan.Subject.Should().Be(expected).And.EndWith("[TLP:CLEAR]");
+        row.Subject.Should().Be(expected);
+        _db.Email.Sent[^1].Subject.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ACorrectionOfAFlash_AfterTheCeilingIsLowered_LeavesTheHeadlineAsSentOutOfTheSubject()
+    {
+        var id = await ReadyArticle(TlpLevel.Amber, "Partner-only headline");
+        var flash = (await Flash(id, Edition.Team)).Send;
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        var corrections = _db.Corrections();
+
+        var plan = await corrections.PlanAsync(new CorrectionRequest(flash.Id, false, [new CorrectedSection(1, id)], "Read it again."));
+        var slip = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null, NameHeadline: true));
+
+        flash.Subject.Should().Contain("Partner-only headline").And.EndWith("[TLP:AMBER]");
+        plan.Subject.Should().NotContain("Partner-only headline").And.Contain("(security team)").And.EndWith("[TLP:GREEN]");
+        slip.Subject.Should().NotContain("Partner-only headline").And.EndWith("[TLP:GREEN]");
+    }
+
+    [Fact]
     public async Task ASlipOfAFlash_LeavesTheDaysEdition_AndASlipOfTheEdition_WithdrawsTheDaysFlashesBeforeIt()
     {
         // Wednesday, Dec 9, 3:04 pm in the organization's time: the day's brief went this morning.

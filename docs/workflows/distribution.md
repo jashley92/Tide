@@ -377,7 +377,9 @@ quoted, headline included: each article is given as it is now.
 - Its recipients are the original send's. Nobody is added; the plan counts how the list differs now (`NewOnList`,
   `OffList`).
 - Refused if anything confirmed changed, as a send is.
-- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`.
+- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`. A flash's subject carries its
+  article's headline, so it's left out (`CorrectionRenderer.WithoutHeadline`) whenever the body leaves the headline out:
+  a slip without `NameHeadline`, and any correction or slip after the ceiling was lowered.
 - Its outcomes and settling are a send's (`CorrectionService.SettleAsync`).
 - A send a TLP slip withdrew can't be corrected, only slipped again: a correction's "as sent" side would repeat what
   slipped.
