@@ -69,13 +69,20 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
 
     private async Task<(TlpLevel Public, TlpLevel Team)> CeilingsIn(IAppDbContext db, CancellationToken ct)
     {
+        var (pub, team) = await StoredCeilingsIn(db, ct);
+        // The public edition never carries more than the team one.
+        return (pub > team ? team : pub, team);
+    }
+
+    // The ceilings as saved (else configured), the public one not yet held to the team's.
+    private async Task<(TlpLevel Public, TlpLevel Team)> StoredCeilingsIn(IAppDbContext db, CancellationToken ct)
+    {
         var saved = await db.Settings.AsNoTracking()
             .Where(s => s.Key == PublicMaxTlpKey || s.Key == TeamMaxTlpKey)
             .ToDictionaryAsync(s => s.Key, s => s.Value, ct);
         var pub = saved.TryGetValue(PublicMaxTlpKey, out var p) && Tlp.Parse(p) is { } pv ? pv : defaults.Value.PublicMaxTlp;
         var team = saved.TryGetValue(TeamMaxTlpKey, out var t) && Tlp.Parse(t) is { } tv ? tv : defaults.Value.TeamMaxTlp;
-        // The public edition never carries more than the team one.
-        return (pub > team ? team : pub, team);
+        return (pub, team);
     }
 
     /// <summary>Saves the edition ceilings. A page passes the ceilings it showed when it loaded as <paramref name="loaded"/>:
@@ -114,6 +121,9 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
             if (stale || pub > team) throw Stale();
             if (pubChanged) await Upsert(db, PublicMaxTlpKey, publicMax.ToString(), ct);
             if (teamChanged) await Upsert(db, TeamMaxTlpKey, teamMax.ToString(), ct);
+            // A public ceiling stored above the team one (an import can leave one) is held down to it: raising the team
+            // ceiling would lift it unseen and unconfirmed, so it's kept at what was in force.
+            if (teamChanged && !pubChanged && (await StoredCeilingsIn(db, ct)).Public != pub) await Upsert(db, PublicMaxTlpKey, pub.ToString(), ct);
         }, ct);
     }
 
