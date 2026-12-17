@@ -41,10 +41,10 @@ public class WhatsNewPagesTests(TideApp app) : IClassFixture<TideApp>
             (await r.Html()).Should().NotContain("tide-whatsnew", "nothing is drawn before it's checked");
             await r.Click(c => c.CheckAsync());
             var html = await r.Html();
-            html.Should().Contain("What&#x27;s new in TIDE 1.18.0").And.Contain("role=\"dialog\"").And.Contain("aria-modal=\"true\"");
+            html.Should().Contain("What&#x27;s new in TIDE 1.19.0").And.Contain("role=\"dialog\"").And.Contain("aria-modal=\"true\"");
             html.Should().Contain("For analysts").And.Contain("For presenters").And.NotContain("For administrators")
                 .And.NotContain("For viewers and action owners");
-            html.Should().Contain("href=\"help?release=1.18.0#v1-18-0\"").And.Contain("See all changes");
+            html.Should().Contain("href=\"help?release=1.19.0#v1-19-0\"").And.Contain("See all changes");
             r.Component.IsOpen.Should().BeTrue();
             (await Seen(who)).Should().BeEmpty("it's marked seen as it's closed, so a reload while it's up shows it again");
             await r.Click(c => c.CloseAsync());
@@ -64,16 +64,16 @@ public class WhatsNewPagesTests(TideApp app) : IClassFixture<TideApp>
         app.Services.GetRequiredService<ReleaseHistory>().UpgradedFrom.Should().BeNull();
         await using var scope = SignedIn(app, Person("Analyst"));
         var due = await scope.ServiceProvider.GetRequiredService<WhatsNewService>().DueAsync();
-        due.Select(h => h.Version.ToString()).Should().Equal("1.18.0");
+        due.Select(h => h.Version.ToString()).Should().Equal("1.19.0");
     }
 
     [Fact]
     public async Task AnAdministrator_AlsoReadsTheAdministratorsHighlights()
     {
-        // 1.18.0 has highlights for every group: an administrator reads theirs beside the rest.
+        // 1.19.0 has highlights for every group: an administrator reads theirs beside the rest.
         await using var r = await RenderAsync<WhatsNewDialog>(app, "/", @as: Person("Admin"));
         await r.Click(c => c.CheckAsync());
-        (await r.Html()).Should().Contain("What&#x27;s new in TIDE 1.18.0").And.Contain("For administrators");
+        (await r.Html()).Should().Contain("What&#x27;s new in TIDE 1.19.0").And.Contain("For administrators");
     }
 
     [Fact]
