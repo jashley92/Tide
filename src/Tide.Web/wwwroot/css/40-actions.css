@@ -4,9 +4,10 @@
 .tide-action-num-after { margin-left: .4em; font-size: .8em; font-weight: var(--tide-weight-regular); }
 a.tide-action-ref { text-decoration: none; }
 a.tide-action-ref:hover, a.tide-action-ref:focus-visible { text-decoration: underline; }
-/* In a rail's list, and in a product's Actions on Our stack, the title shares its line with the number, its team and badges,
-   so it's underlined as other links in text are, not told apart by colour alone (axe link-in-text-block). */
-:is(.tide-rail-list-title, .tide-stack-row) > a.tide-action-ref { text-decoration: underline; text-underline-offset: .2em; }
+/* In a product's Actions on Our stack the title runs on into its number, team, holder and badges on one line, so it's
+   underlined as other links in text are, not told apart by colour alone (axe link-in-text-block). A rail's lists keep their
+   links alike (none underlined): there each title is a line of its own. */
+.tide-stack-row > a.tide-action-ref { text-decoration: underline; text-underline-offset: .2em; }
 /* On a slide the title is the button that opens the action over it (.tide-action-open is the number-only one, "Raised as"). */
 .tide-action-ref-btn { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-align: start; cursor: pointer; }
 .tide-action-ref-btn:hover, .tide-action-ref-btn:focus-visible { text-decoration: underline; text-underline-offset: .2em; }
