@@ -354,9 +354,9 @@ else
     private ActionStatus? _status;
 
     // Recently closed's reach in days (?closed=7, from the board's closed strip; none: its 90 days), and only the actions
-    // of the person's teams (?on=myteams, from My teams' strip).
+    // of the person's teams (?on=myteams, from My teams' strip), or only theirs to chase (?on=me, from Today's Escalated card).
     private int? _closedWithin;
-    private bool _onMyTeams;
+    private bool _onMyTeams, _toChase;
 
     // The parts of one action (?parent=12), and the team filtered to's active count against its limit, if it has one.
     private int? _parentNumber;
@@ -375,7 +375,7 @@ else
 
     // The filters besides the card rule and the bar's Team, Kind and Held by.
     private bool Narrowed => Words is not null || _priorities.Count > 0 || _due is not null || _status is not null || _parentNumber is not null
-        || _side is not null || _raised || _closedWithin is not null || _onMyTeams;
+        || _side is not null || _raised || _closedWithin is not null || _onMyTeams || _toChase;
 
     // Every filter but the card rule, which the empty message counts only off the board. AnyFilter is these or the rule.
     private bool FilteredBesidesRule => Narrowed || _teamId is not null || _kind is not null || _assignee is not null;
@@ -485,6 +485,7 @@ else
         _status = EnumNames.OrNull<ActionStatus>(StatusParam, ignoreCase: true);
         _closedWithin = ReachFrom(ClosedParam);
         _onMyTeams = string.Equals(OnParam, OnMine, StringComparison.OrdinalIgnoreCase);
+        _toChase = string.Equals(OnParam, Me, StringComparison.OrdinalIgnoreCase);
         FitFilters();
         _page = TableView.PageFrom(PageParam);
         _selected = RowSelection.From(RowParam);
@@ -544,7 +545,7 @@ else
         (_view, _asBoard, _groupByKind, _ruleId, _teamId, _assignee) = (p._view, p._asBoard, p._groupByKind, p._ruleId, p._teamId, p._assignee);
         (_search, _kind, _priorities, _due, _status) = (p._search, p._kind, p._priorities, p._due, p._status);
         (_parentNumber, _active, _side, _raised, _holders) = (p._parentNumber, p._active, p._side, p._raised, p._holders);
-        (_closedWithin, _onMyTeams) = (p._closedWithin, p._onMyTeams);
+        (_closedWithin, _onMyTeams, _toChase) = (p._closedWithin, p._onMyTeams, p._toChase);
         (_total, _page, _groups, _sort, _ruleCounts) = (p._total, p._page, p._groups, p._sort, p._ruleCounts);
         (_loading, _adopted, _counts, _workers) = (false, true, p._counts, p._workers);
         (_selected, _groupsUnowned) = (p._selected, p._groupsUnowned);
@@ -574,8 +575,8 @@ else
 
     private static string Invariant(int n) => n.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
-    // on=myteams: the only value the Your teams filter takes.
-    private const string OnMine = "myteams";
+    // The Your teams filter's values: on=myteams, only their teams'; on=me, only theirs to chase (Today's Escalated card's).
+    private const string OnMine = "myteams", ToChaseText = "Yours, your teams' and parts of yours";
     private IReadOnlyList<FilterOption> _teamOptions = [];
 
     private static IReadOnlyList<FilterOption> TeamOptions(IEnumerable<Team> teams) => [.. teams.Select(t => new FilterOption(t.Id.ToString(), t.Name))];
@@ -663,10 +664,11 @@ else
                     Options = ReachOptions, Values = _closedWithin is { } within ? [Invariant(within)] : [], Section = "When",
                     ChipText = _closedWithin is { } days ? $"Closed in the last {days} days" : null,
                 });
-            if (_view == ActionView.Closed || _onMyTeams)
-                defs.Add(new("on", "Your teams", FilterKind.Single, v => _onMyTeams = FilterValues.First(v) == OnMine)
+            if (_view == ActionView.Closed || _onMyTeams || _toChase)
+                defs.Add(new("on", "Your teams", FilterKind.Single, v => (_onMyTeams, _toChase) = (FilterValues.First(v) == OnMine, FilterValues.First(v) == Me))
                 {
-                    Options = [new(OnMine, "Only your teams'")], Values = _onMyTeams ? [OnMine] : [], ChipText = _onMyTeams ? "On your teams" : null, Section = "Where",
+                    Options = [new(OnMine, "Only your teams'"), new(Me, ToChaseText)], Values = _onMyTeams ? [OnMine] : _toChase ? [Me] : [],
+                    ChipText = _onMyTeams ? "On your teams" : _toChase ? ToChaseText : null, Section = "Where",
                 });
             // An administrator's card rules shown as filters, each with how many it matches (counted as the list or board is read).
             var rules = _rules.Where(r => r.ShowAsFilter).ToList();
@@ -690,7 +692,7 @@ else
     internal Task ClearFilters()
     {
         (_search, _teamId, _kind, _assignee, _due, _status, _ruleId, _parentNumber, _side, _raised) = (null, null, null, null, null, null, null, null, null, false);
-        (_closedWithin, _onMyTeams) = (null, false);
+        (_closedWithin, _onMyTeams, _toChase) = (null, false, false);
         _priorities = [];
         return Refilter();
     }
@@ -833,7 +835,7 @@ else
         var (kind, priority, status) = (_kind?.ToString().ToLowerInvariant(), FilterValues.Join(_priorities.Select(p => p.ToString().ToLowerInvariant())), _status?.ToString().ToLowerInvariant());
         var page = !_asBoard && _page > 1 ? Invariant(_page) : null;
         var (teams, raised) = (_side?.ToString().ToLowerInvariant(), _raised ? Me : null);
-        var (closed, on) = (_closedWithin is { } within ? Invariant(within) : null, _onMyTeams ? OnMine : null);
+        var (closed, on) = (_closedWithin is { } within ? Invariant(within) : null, _onMyTeams ? OnMine : _toChase ? Me : null);
         return new()
         {
             ["view"] = view, ["layout"] = layout, ["group"] = group, ["rule"] = _ruleId, ["team"] = _teamId, ["assignee"] = _assignee,
@@ -1239,7 +1241,7 @@ else
     private ActionFilter Filter() => new ActionFilter(_view, _teamId, _kind, AssigneeId: _assignee)
     {
         Search = Words, Priorities = _priorities, Due = _due, Status = _status, ParentNumber = _parentNumber, Teams = _side, RaisedByMe = _raised,
-        ClosedDays = _closedWithin, OnMyTeams = _onMyTeams,
+        ClosedDays = _closedWithin, OnMyTeams = _onMyTeams, ToChase = _toChase,
     };
 
     private ActionSort SortOf(TableSort? sort) => sort?.Key switch

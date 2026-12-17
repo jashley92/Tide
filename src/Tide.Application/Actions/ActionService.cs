@@ -291,6 +291,10 @@ public sealed record ActionFilter(ActionView View = ActionView.Open, Guid? TeamI
     /// <summary>Only the actions of the reader's teams (<c>on=myteams</c>): My teams' closed ones, from the board's strip.</summary>
     public bool OnMyTeams { get; init; }
 
+    /// <summary>Only the actions that are the reader's to chase (<c>on=me</c>): assigned to them, on a team of theirs, or a
+    /// part of an action assigned to them. Today's Escalated card counts these, and its links open them.</summary>
+    public bool ToChase { get; init; }
+
     /// <summary>An administrator's card rule shown as a filter: the actions it matches (the list's; the board matches
     /// its cards itself, to count each rule's).</summary>
     public Guid? RuleId { get; init; }
@@ -940,6 +944,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 break;
         }
         if (filter.OnMyTeams) q = OnMyTeams(q);
+        if (filter.ToChase) q = ToChase(db, q, user.UserId);
         if (filter.TeamId is { } team) q = q.Where(a => a.TeamId == team);
         if (filter.Teams is { } side)
         {
@@ -1246,12 +1251,15 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// </summary>
     private async Task<IReadOnlyList<ActionRow>> EscalatedRowsAsync(IAppDbContext db, CancellationToken ct)
     {
-        var me = user.UserId;
-        var q = db.Actions.AsNoTracking().WhereEscalated().Where(a => a.AssigneeId == me
-            || db.TeamMembers.Any(m => m.TeamId == a.TeamId && m.UserId == me)
-            || db.Actions.Any(p => p.Id == a.ParentId && p.AssigneeId == me));
+        var q = ToChase(db, db.Actions.AsNoTracking().WhereEscalated(), user.UserId);
         return (await RowsAsync(db, q, ct)).OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.Priority).ThenBy(r => r.Number).ToList();
     }
+
+    // The actions that are the user's (me) to chase (ActionFilter.ToChase): assigned to me, on a team of mine, or a part of one assigned to me.
+    private static IQueryable<ActionItem> ToChase(IAppDbContext db, IQueryable<ActionItem> q, string me) =>
+        q.Where(a => a.AssigneeId == me
+            || db.TeamMembers.Any(m => m.TeamId == a.TeamId && m.UserId == me)
+            || db.Actions.Any(p => p.Id == a.ParentId && p.AssigneeId == me));
 
     /// <summary>One action's list row, or null.</summary>
     public async Task<ActionRow?> RowAsync(Guid id, CancellationToken ct = default)
