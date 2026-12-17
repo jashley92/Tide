@@ -108,6 +108,9 @@
     private IReadOnlyList<AppUser> _people = [];
     private List<KeyValuePair<DateOnly, string?>> _rota = [];
     private string? _add, _managers;
+    // The managers' list as the page loaded it (or last saved it): a change saved here that someone else has changed
+    // since is refused rather than putting back what they took off.
+    private string? _managersLoaded;
     internal string? _weekNote;
     internal bool _correctPast;
     private bool _busy;
@@ -118,7 +121,7 @@
     {
         _from = RotationService.WeekStart(Rotation.Today);
         _people = await Users.ListAsync();
-        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
+        _managers = _managersLoaded = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
         await Load();
     }
 
@@ -185,12 +188,13 @@
         var ask = (string?)null;
         await Run(async () =>
         {
-            try { await Rotation.SaveManagerEmailsAsync(_managers, confirmOutside); }
+            try { await Rotation.SaveManagerEmailsAsync(_managers, confirmOutside, _managersLoaded); }
             catch (Tide.Application.Distribution.OutsideAddressesException ex)
             {
                 ask = ex.Message;
                 return;
             }
+            _managersLoaded = _managers;
             Toasts.Show("Saved.");
         });
         if (await _confirm.AskOutside(ask)) await SaveManagers(true);
