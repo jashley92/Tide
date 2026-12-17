@@ -19,7 +19,8 @@ public sealed record ReportFigure(string Name, double? Current, double? Previous
 }
 
 /// <summary>One opening metric over the period: its last value, average, lowest and highest, how many business days had
-/// no value, and how many were past a threshold.</summary>
+/// no value (from the day it was added, and today only once its meeting has started), and how many were past a
+/// threshold.</summary>
 public sealed record ReportMetric(MetricDefinition Metric, string Group, decimal? Latest, decimal? Average, decimal? Lowest, decimal? Highest,
     int Missing, int Breaches);
 
@@ -104,19 +105,24 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
         var byTeam = report.Actions.Where(r => r.Group == "Raised by team" && (r.Current > 0 || r.Previous > 0)).Select(Top).ToList();
 
         // Every value dated in the period counts, including one entered ahead of today for the next brief day (on a
-        // weekend, "today's numbers" are Monday's). Only the days that can be missing stop at today.
+        // weekend, "today's numbers" are Monday's). Only the days that can be missing stop at today, and today only once
+        // its meeting has started (the numbers are read out there). A metric's days start when it was added, or at its
+        // first value when numbers were entered or imported for days before that.
         var history = await metrics.HistoryAsync(period.Start, period.End, ct);
-        var end = period.End < clock.Today ? period.End : clock.Today;
-        var businessDays = Enumerable.Range(0, Math.Max(0, end.DayNumber - period.Start.DayNumber + 1))
-            .Select(i => period.Start.AddDays(i)).Count(clock.Days.IsWorkingDay);
+        var end = period.End < clock.Today ? period.End : clock.Now < clock.MeetingStart(clock.Today) ? clock.Today.AddDays(-1) : clock.Today;
         var reportMetrics = history.Metrics.Where(m => !m.IsRetired).Select(m =>
         {
             var values = history.Values.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
             var numbers = values.Select(v => v.Value).ToList();
+            var added = clock.DayOf(m.CreatedAtUtc);
+            if (values.Count > 0 && values[0].BriefDate < added) added = values[0].BriefDate;
+            var from = added > period.Start ? added : period.Start;
+            var entered = values.Select(v => v.BriefDate).ToHashSet();
+            var missing = Enumerable.Range(0, Math.Max(0, end.DayNumber - from.DayNumber + 1)).Select(i => from.AddDays(i))
+                .Count(d => clock.Days.IsWorkingDay(d) && !entered.Contains(d));
             return new ReportMetric(m, m.Group?.Name ?? "", numbers.Count > 0 ? numbers[^1] : null,
                 numbers.Count > 0 ? Math.Round(numbers.Average(), 1) : null, numbers.Count > 0 ? numbers.Min() : null, numbers.Count > 0 ? numbers.Max() : null,
-                Math.Max(0, businessDays - values.Select(v => v.BriefDate).Where(d => d <= end).Distinct().Count(clock.Days.IsWorkingDay)),
-                numbers.Count(n => MetricMath.LevelOf(m, n) != MetricLevel.Normal));
+                missing, numbers.Count(n => MetricMath.LevelOf(m, n) != MetricLevel.Normal));
         }).ToList();
 
         var words = labels ?? ConfidenceLabels.Standard;

@@ -263,6 +263,10 @@ and techniques briefed most, and the actions raised by team. Every number comes 
 so it can't disagree with Trends or Metrics. Above the report, the [What moved](#what-moved) strip names the lines that
 changed most (`PeriodReport.Highlights`); it isn't printed or exported.
 
+A metric's **days missing** are the working days in the period with no value, counted from the day it was added
+(its `CreatedAtUtc`, or its first value's day when numbers were entered or imported for earlier days), and up to
+yesterday until today's meeting starts: today's numbers aren't due before they're read out.
+
 Each section has the team's **assessment**: what the numbers mean, in words. It's saved with its period and section
 (`ReportService.SaveAssessmentAsync`, the `ReportAssessments` table), so next quarter's report can look back at this
 one's, with a TLP of its own (a judgement may name the team's own gaps; AMBER unless changed) and an "Edited by Pat,
