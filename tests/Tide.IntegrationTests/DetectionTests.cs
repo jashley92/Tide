@@ -270,6 +270,28 @@ public class DetectionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RaisingAGap_NamesOnlyArticlesWithinTheLinkedArticlesMarking_SoARedTitleDoesntGoOutUnderClear()
+    {
+        var team = await _db.Teams().AddAsync("MSSP SOC", null, null);
+        var red = await Briefed("Breach at partner X via its VPN", "T1190");
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Articles.Where(a => a.Id == red).ExecuteUpdateAsync(u => u.SetProperty(a => a.Tlp, TlpLevel.Red));
+            // The RED article was on last week's brief, so the CLEAR one below is the latest.
+            var lastWeek = await _db.Briefs().GetOrStartAsync(_db.SendDay.AddDays(-7));
+            await ctx.BriefItems.Where(i => i.ArticleId == red).ExecuteUpdateAsync(u => u.SetProperty(i => i.BriefId, lastWeek.Id));
+        }
+        var clear = await Briefed("Edge appliance exploited", "T1190");
+
+        var number = await Detections().RaiseAsync("T1190", team);
+
+        var action = await _db.Context().Actions.SingleAsync(a => a.Number == number);
+        action.ArticleId.Should().Be(clear, "the action is linked to the latest article");
+        action.Description.Should().Contain("- Edge appliance exploited")
+            .And.NotContain("Breach at partner X", "a TLP:RED title mustn't go out on an action marked by a TLP:CLEAR article");
+    }
+
+    [Fact]
     public async Task TwoAnalystsRaisingTheSameGapAtOnce_MakeOneAction_AndTheSecondRaiseIsRefused()
     {
         _db.Dispose();

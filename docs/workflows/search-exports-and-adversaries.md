@@ -300,7 +300,9 @@ quiet but still counts until its token can't push again. An administrator can re
 **The page.** Gaps first: techniques with no enabled rule, those a watched adversary uses at the top, each with how many
 articles showed it. *Raise action* (`DetectionService.RaiseAsync`) opens a Config change action titled "Detection gap:
 {technique}" for the chosen team, P2 when a watched adversary uses it and P3 otherwise, linked to the latest article that
-shows it, and remembers it on the row (`DetectionGap`) until it's closed. A second one is refused while the first is
+shows it, and remembers it on the row (`DetectionGap`) until it's closed. Its details list up to five of the articles'
+titles, only those within the linked article's TLP: the action is marked by that article wherever it goes (an external
+team's reminders, the API, a Visitor's meeting), so a TLP:RED title doesn't go out on an action marked CLEAR. A second one is refused while the first is
 open; the gap is checked and remembered in the save that adds the action, one create at a time, so of two analysts
 raising it at once the second is refused and raises nothing. A team at its active limit that warns asks why first (`OverLimitDialog`, the reason going in the action's
 history), as raising any action does; one that refuses refuses. The editor's technique chips and a profile's techniques say "2 rules", "1 disabled" or "no rule". Rule names and
