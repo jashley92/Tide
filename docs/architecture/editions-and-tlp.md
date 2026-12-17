@@ -222,8 +222,8 @@ or falls back to the `Distribution` configuration section. Rules:
 A token's ceiling is the lower of its own `MaxTlp` and the team edition's ceiling: a RED token is still held to the team
 edition, as its brief is. `ApiService.BriefAsync` cuts with `Build(brief, Edition.Team, ceiling)`;
 `ApiService.ActionsAsync`, `ActionAsync`, `OpenFileAsync` and `UpdateActionAsync` treat an action raised from an
-article above the ceiling as not there (404). Our stack's notes are internal (AMBER) and go only to a caller whose
-ceiling allows it. A person calling the API (Windows sign-in, no token ceiling) reads what the pages show them.
+article above the ceiling as not there (404). Our stack's notes are internal (AMBER) and go only to a token whose
+ceiling, so lowered, allows it. A person calling the API (Windows sign-in, no token ceiling) reads what the pages show them.
 
 ### Webhooks
 

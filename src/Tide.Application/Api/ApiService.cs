@@ -179,7 +179,8 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
 
     public async Task<IReadOnlyList<ApiProduct>> StackAsync(TlpLevel? callerCeiling, CancellationToken ct = default)
     {
-        var notes = callerCeiling is not { } c || c.AtLeast(TlpLevel.Amber);
+        // Our notes are AMBER: a token gets them only when its ceiling, the lower of its own and the team edition's, reaches it.
+        var notes = callerCeiling is not { } c || Tlp.Within(Assist.AssistStatus.NotesTlp, c.Lower((await editions.GetAsync(ct)).Team));
         return (await stack.ListAsync(ct: ct)).Select(r => new ApiProduct(r.Product.Id, r.Product.Name, r.Product.OtherNames, r.Product.Versions,
             notes ? r.Product.Notes : null, r.TeamName, r.Articles, r.OpenActions)).ToList();
     }

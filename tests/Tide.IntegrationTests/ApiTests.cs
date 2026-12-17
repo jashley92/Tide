@@ -55,6 +55,19 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OurStacksNotes_AreLeftOut_WhenTheTeamEditionsCeilingIsBelowAmber()
+    {
+        // A token's ceiling is the lower of its own and the team edition's: an AMBER token, with the team edition at GREEN,
+        // reads at GREEN, and our notes are AMBER.
+        await _db.Stack().SaveAsync(new Tide.Application.Stack.StackForm { Name = "GitLab", Notes = "Two hosts." });
+        (await _db.Api().StackAsync(TlpLevel.Amber)).Single().Notes.Should().Be("Two hosts.");
+
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        (await _db.Api().StackAsync(TlpLevel.Amber)).Single().Notes.Should().BeNull();
+        (await _db.Api().StackAsync(null)).Single().Notes.Should().Be("Two hosts.", "a person signed in reads what Our stack's page shows them");
+    }
+
+    [Fact]
     public async Task ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling()
     {
         var id = await _db.Articles().CreateAsync("VPN flaws chained", "Vendor", "https://vendor.example.com/a");

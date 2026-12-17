@@ -1,6 +1,7 @@
 @* An Our stack product's card, opened over an article's slide in present mode from its "We run" chip: what we run and
    where, who owns it, its notes (as the stack page renders them), when it was last checked, and the other articles
-   about it. Team edition only: the notes are internal (TLP:AMBER); Present draws it only there. *@
+   about it. Team edition only: the notes are internal (TLP:AMBER); Present draws it only there, and the notes are left
+   out when the team edition's ceiling is below AMBER. *@
 @using Tide.Application.Stack
 @inherits PresentCardBase
 
@@ -22,7 +23,8 @@
         <div class="tide-present-action-cols">
             <div>
                 <div class="tide-slide-section">Notes</div>
-                @if (p.Notes is { } notes) { <Md Text="@notes" /> } else { <div class="tide-present-help">No notes yet.</div> }
+                @if (p.Notes is { } notes) { <Md Text="@notes" /> }
+                else { <div class="tide-present-help">@(Card.NotesHeld ? "Left out: above the meeting's TLP." : "No notes yet.")</div> }
             </div>
             <div>
                 <div class="tide-slide-section">Other recent articles</div>
