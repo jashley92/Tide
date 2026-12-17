@@ -42,7 +42,7 @@ Decisions: ADR [0005](../decisions/0005-editions-from-one-model.md) (editions fr
 
 | What | Field | Default |
 |---|---|---|
-| An article | `Article.Tlp` | The source's `DefaultTlp` when promoted from triage; CLEAR otherwise |
+| An article | `Article.Tlp` | The source's `DefaultTlp` when promoted from triage, raised to an attached report's source's when that is higher; CLEAR otherwise |
 | A bullet (key point) | `ArticleBullet.Tlp` | The article's |
 | A screenshot (and its caption) | `ArticleScreenshot.Tlp` | AMBER, or the article's when higher, when added (see below) |
 | "Why it matters to us" | `Article.WhyItMattersTlp` | See below |

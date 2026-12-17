@@ -607,6 +607,9 @@ Attaching:
   address;
 - copies the item's CVEs the article doesn't have, up to 50 in all, and then bumps the article's `EditVersion`, so an
   editor open on it is told rather than saving over them;
+- raises the article's TLP to the strictest of the items' sources' default TLPs when it is lower (as Promote as one
+  would have set it), so a report's link never goes out at a lower marking than its source's; this bumps the
+  `EditVersion` too;
 - marks the item Promoted with `ArticleId` set to that article, in one transaction with the link.
 
 An article already presented, or on a brief that was presented or sent, is refused ("Promote this item as a follow-up
