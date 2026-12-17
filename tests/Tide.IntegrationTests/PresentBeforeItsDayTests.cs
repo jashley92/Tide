@@ -74,10 +74,32 @@ public class PresentBeforeItsDayTests(SaturdayApp app) : IClassFixture<SaturdayA
     public void TheLayoutChecksDemoClock_IsAWorkingDays_TheTimeOfDayKept(int year, int month, int day, int days)
     {
         var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
-        // 11 PM in New York: already the next day in UTC, which mustn't decide it.
-        var now = new DateTimeOffset(year, month, day, 23, 0, 0, TimeSpan.FromHours(-5));
+        // 11 AM in New York.
+        var now = new DateTimeOffset(year, month, day, 11, 0, 0, TimeSpan.FromHours(-5));
         var clock = new DemoWorkingDayClock(zone, new TestClock(now));
         clock.Days.Should().Be(days);
+        clock.Hours.Should().Be(0);
         clock.GetUtcNow().Should().Be(now.AddDays(days));
+    }
+
+    [Theory]
+    [InlineData(2026, 11, 14, 2)]   // Saturday: Monday
+    [InlineData(2026, 11, 15, 1)]   // Sunday: Monday
+    [InlineData(2026, 11, 16, 0)]   // Monday: as it is
+    [InlineData(2026, 11, 13, 0)]   // Friday: as it is
+    public void TheLayoutChecksDemoClock_StartedLateInTheEvening_StaysOnItsDayPastMidnight(int year, int month, int day, int days)
+    {
+        var zone = TimeZoneInfo.FindSystemTimeZoneById("America/New_York");
+        // 11:59 PM in New York (already the next day in UTC, which mustn't decide it); a run then crosses midnight.
+        var now = new DateTimeOffset(year, month, day, 23, 59, 0, TimeSpan.FromHours(-5));
+        var system = new TestClock(now);
+        var clock = new DemoWorkingDayClock(zone, system);
+        clock.Days.Should().Be(days);
+        var started = TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone);
+        started.Date.Should().Be(new DateTime(year, month, day).AddDays(days), "the working day the run started on");
+
+        system.Now += TimeSpan.FromHours(2);   // 1:59 AM the next day, by the system clock
+        TimeZoneInfo.ConvertTime(clock.GetUtcNow(), zone).Date.Should().Be(started.Date, "today's brief stays today's");
+        (clock.GetUtcNow() - started).Should().Be(TimeSpan.FromHours(2), "its time goes on as the system's does");
     }
 }
