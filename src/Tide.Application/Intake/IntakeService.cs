@@ -1051,7 +1051,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // caller leaves out those naming a product on Our stack, which never age either.
     private static async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var old = items.AsQueryable().Where(UntouchedSince(cutoff)).ToList();
+        var old = items.Where(UntouchedSince(cutoff).Compile()).ToList();
         if (old.Count == 0) return [];
         var cves = old.SelectMany(i => i.CveList).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exempt = cves.Count == 0 ? [] : (await db.CveRecords.AsNoTracking()
