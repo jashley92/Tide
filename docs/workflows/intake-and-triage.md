@@ -424,7 +424,9 @@ Every triage decision publishes the `triage` topic on `ChangeFeed` with who made
 publishes it too. An open inbox re-reads and shows the difference through `LiveMarks`: arrivals slide in with a "New"
 marker, changed rows are highlighted, and a row a colleague took leaves a ghost line ("Sam dismissed …") before it
 folds away. The tab counts tick, and one toast (`TriageNews`) sums it up. The selected row stays selected (or the next
-one is, with a note). While a promote form or the attach picker is open, changes wait behind an "Updates waiting" pill.
+one is, with a note). While a promote form or the attach picker is open, changes wait behind an "Updates waiting" pill. Showing them
+keeps a group's form open when the group still holds its reports; a report that joined from a stricter source
+raises the form's TLP to that source's.
 See [architecture/collaboration.md](../architecture/collaboration.md).
 
 ## Triage decisions and the item lifecycle

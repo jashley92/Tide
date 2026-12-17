@@ -180,6 +180,48 @@ public class TriageGroupTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AStricterReport_JoiningTheGroupUnderAnOpenForm_RaisesTheFormsTlp_AndTheArticleIsMadeAtIt()
+    {
+        // The form opened at CLEAR from two CLEAR feeds; an AMBER feed's report joined when the waiting updates were shown,
+        // and the article was still made at CLEAR.
+        const string key = "f";
+        var ids = await Seed(key, 600);
+        await using var scope = app.Services.CreateAsyncScope();
+        var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+        try
+        {
+            // The third report from a second CLEAR feed, and the AMBER one held back until the form is open.
+            var other = new Source { Name = "Other clear feed " + key, Url = "https://group.example/feed/other-" + key, DefaultTlp = TlpLevel.Clear };
+            db.Add(other);
+            await db.SaveChangesAsync();
+            await db.FeedItems.Where(i => i.Id == ids[2]).ExecuteUpdateAsync(u => u.SetProperty(i => i.SourceId, other.Id));
+            await db.FeedItems.Where(i => i.Id == ids[1]).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, FeedItemStatus.Duplicate));
+
+            await using var r = await ComponentHarness.RenderAsync<Triage>(app, "/triage");
+            await r.HtmlOnce("Looks like one event");
+            await r.Click(t => t.OnTriageKey("promote"));
+            (await r.Html()).Should().Contain("<option value=\"Clear\" selected");
+
+            await db.FeedItems.Where(i => i.Id == ids[1]).ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, FeedItemStatus.New));
+            app.Services.GetRequiredService<Tide.Application.Abstractions.ChangeFeed>().Publish(
+                new Tide.Application.Abstractions.Change(Tide.Application.Abstractions.ChangeFeed.Triage, "dev:robin", "Robin", Guid.NewGuid()));
+            await r.HtmlOnce("Updates waiting");
+            await r.Click(t => t.ShowWaiting());
+
+            var html = await r.Html();
+            html.Should().Contain("Promote 3 as one and write", "the form takes the report that joined")
+                .And.Contain("<option value=\"Amber\" selected", "the form's TLP rises to the stricter source's");
+
+            await r.Click(t => t.SubmitPromote());
+
+            var rows = await db.FeedItems.AsNoTracking().Where(i => ids.Contains(i.Id)).ToListAsync();
+            rows.Should().OnlyContain(i => i.Status == FeedItemStatus.Promoted && i.ArticleId == rows[0].ArticleId && i.ArticleId != null);
+            (await db.Articles.AsNoTracking().SingleAsync(a => a.Id == rows[0].ArticleId)).Tlp.Should().Be(TlpLevel.Amber);
+        }
+        finally { await SetAside(ids); }
+    }
+
+    [Fact]
     public async Task TheAddress_OpensTheGroupAtItsReport()
     {
         const string key = "d";
