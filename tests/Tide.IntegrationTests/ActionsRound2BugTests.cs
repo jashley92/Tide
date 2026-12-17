@@ -51,6 +51,28 @@ public class ActionsRound2BugTests : IDisposable
     }
 
     [Fact]
+    public async Task ChangingTheOutcome_AfterAColleagueChangedItSinceThePromptOpened_IsRefused_AndKeepsTheirs()
+    {
+        var team = await _db.Teams().AddAsync("Vulnerability Management", null, null);
+        var svc = _db.Actions();
+        var n = await svc.CreateAsync(new ActionForm { Title = "Patch the VPN", Kind = ActionKind.PatchRemediate, TeamId = team });
+        var id = (await svc.GetAsync(n))!.Action.Id;
+        await svc.MoveAsync(id, ActionStatus.Open, ActionStatus.Done, ActionOutcome.Remediated);
+
+        // The outcome prompt opened on what was there; a colleague saved another outcome and note before it was saved.
+        var opened = (await svc.GetAsync(n))!.Action.EditVersion;
+        await svc.ChangeOutcomeAsync(id, ActionStatus.Done, ActionOutcome.NotAffected, "Not running that version");
+        var save = () => svc.ChangeOutcomeAsync(id, ActionStatus.Done, ActionOutcome.RiskAccepted, "Accepted until the upgrade", opened);
+        await save.Should().ThrowAsync<StaleEditException>();
+        var action = (await svc.GetAsync(n))!.Action;
+        (action.Outcome, action.OutcomeNote).Should().Be((ActionOutcome.NotAffected, "Not running that version"), "the colleague's outcome stands");
+
+        // From what's there now, it saves.
+        await svc.ChangeOutcomeAsync(id, ActionStatus.Done, ActionOutcome.RiskAccepted, "Accepted until the upgrade", action.EditVersion);
+        (await svc.GetAsync(n))!.Action.Outcome.Should().Be(ActionOutcome.RiskAccepted);
+    }
+
+    [Fact]
     public void ADetectionCsv_LongerThanTheRowLimit_IsRefused_NotReadInPart()
     {
         // Reading stopped at the limit, and the rules past it were stored as "not in this import", so they stopped counting.
