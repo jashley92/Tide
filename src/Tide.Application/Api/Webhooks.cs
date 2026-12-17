@@ -9,6 +9,7 @@ using Tide.Application.Actions;
 using Tide.Application.Distribution;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -102,16 +103,35 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         return new AddedWebhook(hook.Id, secret);
     }
 
-    /// <summary>Changes how a webhook posts. Saved by an administrator, a ceiling carried over on upgrade counts as reviewed.</summary>
-    public async Task UpdateAsync(Guid id, WebhookSetup setup, CancellationToken ct = default)
+    /// <summary>Changes how a webhook posts. Saved by an administrator, a ceiling carried over on upgrade counts as reviewed.
+    /// A page passes the setup it showed as <paramref name="loaded"/>: then only a setting changed on it is saved, so
+    /// another administrator's change to the rest stands, and one changed here that someone else has changed since is
+    /// refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task UpdateAsync(Guid id, WebhookSetup setup, WebhookSetup? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
-        await ApplyAsync(db, hook, setup, ct);
-        hook.CeilingCarriedOver = false;
-        await db.SaveChangesAsync(ct);
+        await dbs.SerializedAsync(async db =>
+        {
+            var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
+            if (loaded is not null)
+            {
+                // The ceiling as the page showed it: held to the team edition's.
+                var (_, team) = await editions.ReadAsync(ct);
+                var stale = false;
+                setup = new WebhookSetup(
+                    StaleMerge.Pick(setup.Ceiling, loaded.Ceiling, hook.MaxTlp.Lower(team), ref stale),
+                    StaleMerge.Pick(setup.SkipAboveCeiling, loaded.SkipAboveCeiling, hook.SkipAboveCeiling, ref stale),
+                    StaleMerge.Pick(setup.Format, loaded.Format, hook.Format, ref stale),
+                    TeamsOf(StaleMerge.Pick(TeamsKey(setup.Teams), TeamsKey(loaded.Teams), TeamsKey(TeamsOf(hook.Teams)), ref stale)));
+                if (stale) throw new Articles.StaleEditException("Someone else changed this webhook since this page loaded it. Choose Change again to start from theirs.");
+            }
+            await ApplyAsync(db, hook, setup, ct);
+            hook.CeilingCarriedOver = false;
+        }, ct);
     }
+
+    // A team filter as one value to compare: the same teams in any order are the same filter.
+    private static string TeamsKey(IEnumerable<Guid>? teams) => string.Join(' ', (teams ?? []).Distinct().Order());
 
     /// <summary>The highest ceiling a webhook may be set to now: the team edition's, and never RED (named recipients only).</summary>
     public async Task<TlpLevel> HighestCeilingAsync(CancellationToken ct = default)

@@ -704,7 +704,9 @@ In **Administration › API access › Webhooks** (administrators only):
    TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
    the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
 2. **Change** fills the form with the webhook's ceiling, format and teams; **Save the webhook** saves them. The address
-   and events can't be changed: add another webhook instead.
+   and events can't be changed: add another webhook instead. Only what was changed on the form is saved, so another
+   administrator's change since the page listed the webhook stands. A setting changed on the form that they changed
+   too is refused with a message, the list is read again, and **Change** starts from theirs.
 3. **Send a test.** Posts a `ping` event now, in the webhook's format, and shows the status the address answered.
 4. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
    in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
