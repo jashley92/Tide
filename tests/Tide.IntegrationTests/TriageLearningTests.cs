@@ -198,6 +198,31 @@ public class TriageLearningTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task Missed_KnowsAnArticleCoversAKevCve_ThoughTheItemsOtherCvesMatchMoreThanItShows(string provider)
+    {
+        _db = _db.On(provider);
+        var news = await Source("News");
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.Add(new CveRecord { CveId = "CVE-2026-1111", IsKev = true });
+            await ctx.SaveChangesAsync();
+        }
+        var early = Enumerable.Range(1, 5).Select(n => $"CVE-2026-900{n}").ToList();
+        var many = await _db.Articles().CreateAsync("Patch Tuesday, the early CVEs", "Vendor", "https://vendor.example.com/early");
+        var form = ArticleForm.From((await _db.Articles().GetAsync(many))!);
+        form.Cves = early;
+        await _db.Articles().SaveAsync(form);
+        var kevArticle = await _db.Articles().CreateAsync("The exploited one", "Vendor", "https://vendor.example.com/kev");
+        form = ArticleForm.From((await _db.Articles().GetAsync(kevArticle))!);
+        form.Cves = ["CVE-2026-1111"];
+        await _db.Articles().SaveAsync(form);
+        await Item(news, "Patch Tuesday", FeedItemStatus.Dismissed, cves: string.Join(",", early.Append("CVE-2026-1111")), daysAgo: 1);
+
+        (await _db.Intake().MissedAsync()).Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task RightToDismiss_StopsTheCheckAskingForEveryone_UntilTheItemIsDecidedAgain(string provider)
     {
         _db = _db.On(provider);
