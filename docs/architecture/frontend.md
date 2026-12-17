@@ -982,8 +982,11 @@ flowchart TD
   shows for an error that ends the circuit. Disposal is the usual cause, which is why `JsTeardown` swallows calls
   that can't happen.
 - **Reconnecting.** `App.razor` holds `#components-reconnect-modal` as static markup, so it stays styled while the
-  circuit is frozen. The framework toggles its show, failed and rejected states; `theme.js` wires *Try again*
-  (`Blazor.reconnect()`) and *Reload the page*. Because a dropped circuit is kept 20 minutes, coming back within that
+  circuit is frozen. The framework toggles its show, failed and rejected states while it retries; `theme.js` wires
+  *Try again* and *Reload the page*. Once the retries have run out, Blazor no longer moves the dialog, so *Try again*
+  does what Blazor's own dialog does: `Blazor.reconnect()`, then `Blazor.resumeCircuit()`, and if the server answered
+  but has neither (it restarted), the rejected state's *Reload the page*. A server that's still unreachable leaves the
+  failed state. Because a dropped circuit is kept 20 minutes, coming back within that
   picks up where it was.
 - **Status codes.** Outside Development, `UseExceptionHandler("/error")` handles server errors. `UseStatusCodePages`
   turns a page GET's 403 into a redirect to `/access-denied?from=…` and a 404 into `/not-found`, and logs every 403
