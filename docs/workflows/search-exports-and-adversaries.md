@@ -248,9 +248,9 @@ column.
 **Changing profiles** (analysts, `WriteArticles`): save (a name no other live profile uses), add by name from the
 picker (`AddByNameAsync`), watch (triage marks items naming a watched profile), retire or bring back, and merge one into
 another (`MergeAsync`: its tags move, its name and aliases become the other's aliases, and it's retired pointing at
-it). A merge, a tag and a link each run in one serializable transaction, so a colleague tagging an article with the old
-profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page still
-showing a merged profile goes there too. A profile's form opened before a colleague's save, a merge into it, watching it
+it). A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
+the old profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page
+still showing a merged profile goes there too, and an untag there takes the tag off the profile it was merged into. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged
 names aren't saved away. A merge into a profile a colleague retired or merged since it was chosen is refused: the page
 says so, keeps what's typed, and Merge waits for another choice.
