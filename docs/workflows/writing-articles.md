@@ -445,7 +445,8 @@ the article again, forgets the pick; once raised, the picker says what it was ra
 The `[1] [3]` citation markers are for the editor only; they never reach the emails. Each suggestion goes into the form
 only when accepted, and at least at the TLP the draft was sent at, so text drafted from AMBER material isn't marked
 lower: a bullet or "why it matters" takes that marking, and the bottom line and recommended actions, which count at the
-article's TLP, raise the article to it (a toast says so). Every draft is an `AiDraft` row: provider (or "Pasted"), model, `DraftPrompt.Version`, a SHA-256 of
+article's TLP, raise the article to it (a toast says so). A bullet added when the article already has 30 doesn't go in: a
+toast says so, and the suggestion stays to add once a bullet is removed, uncounted. Every draft is an `AiDraft` row: provider (or "Pasted"), model, `DraftPrompt.Version`, a SHA-256 of
 what was sent, the input TLP, what it was based on, the suggestions, and counts offered, accepted and rejected. The
 source text itself isn't kept.
 
