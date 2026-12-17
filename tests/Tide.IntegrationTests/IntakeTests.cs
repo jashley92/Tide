@@ -1735,6 +1735,32 @@ public class CveAndStoryTests : IDisposable
         (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"].KevCheckedAtUtc.Should().NotBeNull("the whole catalog was read, and it isn't on it");
     }
 
+    [Fact]
+    public async Task Enrich_ARecordTheKevPollAddsDuringTheRun_DoesntLoseTheRun_AndKeepsThePollsListing()
+    {
+        await ArticleWithCve("CVE-2026-0009");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0009","epss":"0.4","percentile":"0.9"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0009","descriptions":[{"lang":"en","value":"Read."}]}}]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying("active"));
+        // CISA lists it while the refresh is under way: the KEV source's poll stores its record first.
+        _db.Http.During = async () =>
+        {
+            await using var poll = await _db.CreateAsync();
+            poll.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0009", IsKev = true, KevAddedDate = new DateOnly(2026, 12, 17) });
+            await poll.SaveChangesAsync();
+        };
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().BeNull();
+        var r = (await _db.Cves(o).GetAsync(["CVE-2026-0009"]))["CVE-2026-0009"];
+        (r.EpssScore, r.Description, r.SsvcExploitation).Should().Be((0.4m, "Read.", "active"), "the run's results are saved");
+        (r.IsKev, r.KevAddedDate).Should().Be((true, new DateOnly(2026, 12, 17)), "the poll's listing is newer than the catalog the run read");
+        r.KevCheckedAtUtc.Should().NotBeNull();
+    }
+
     // NVD's API is slow (8 to 15 seconds a request) and now and then answers 503: a timeout, a 5xx or a 429 is tried
     // again, twice, after 10 and then 30 seconds, before the NVD part stops for the run.
     private const string NvdAnswer = """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0007","descriptions":[{"lang":"en","value":"Slow."}]}}]}""";

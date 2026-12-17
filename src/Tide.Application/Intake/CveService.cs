@@ -403,8 +403,36 @@ public sealed class CveService(IAppDbContextFactory dbs, ICurrentUser user, IOut
         // Only a full run that worked sets when the next is due (EnrichAsync sets a failed one's retry). A capped refresh
         // by hand leaves the schedule as it was, or doing one each morning kept the full run from ever coming round.
         if (lookupCap is null && error is null) await SystemStamps.WriteAsync(db, LastRunKey, now, now, ct);
-        await db.SaveChangesAsync(ct);
+        await SaveAsync(db, ct);
         return log.Last = new CveRun(now, kev, epss, nvd, error is null ? null : Trim(error, 300), ssvc);
+    }
+
+    // Saves the run. A KEV poll (IntakeService.MarkKevAsync) can store a record of a CVE the run added, while the run was
+    // asking NVD and CVE.org: the run's insert would break the key and lose everything it read. Each such record is
+    // updated instead, but for its listing, which the poll read from a newer catalog than the run's.
+    private static async Task SaveAsync(IAppDbContext db, CancellationToken ct)
+    {
+        while (true)
+        {
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException)
+            {
+                var added = db.ChangeTracker.Entries<CveRecord>().Where(e => e.State == EntityState.Added).ToList();
+                var ids = added.Select(e => e.Entity.CveId).ToList();
+                var stored = (await db.CveRecords.AsNoTracking().Where(c => ids.Contains(c.CveId)).Select(c => c.CveId).ToListAsync(ct)).ToHashSet();
+                if (stored.Count == 0) throw;
+                foreach (var e in added.Where(e => stored.Contains(e.Entity.CveId)))
+                {
+                    e.State = EntityState.Modified;
+                    foreach (var listing in new[] { nameof(CveRecord.IsKev), nameof(CveRecord.KevAddedDate), nameof(CveRecord.KevDueDate), nameof(CveRecord.KevRansomware) })
+                        e.Property(listing).IsModified = false;
+                }
+            }
+        }
     }
 
     /// <summary>The waits before NVD is asked again for a CVE after a timeout, a 5xx or a 429: its API is slow and now and
