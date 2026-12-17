@@ -194,6 +194,19 @@ public class SearchServiceTests : IDisposable
         r.Articles.Items.Select(x => x.Id).Should().BeEquivalentTo([a, b]);
     }
 
+    [Theory]
+    [InlineData(IndicatorType.Host, "dc01.corp.local")]
+    [InlineData(IndicatorType.Process, "mimikatz.exe")]
+    public async Task Lookup_FindsAHostOrProcess_TypedAsSuch_ThoughItsValueReadsAsADomainOrFileName(IndicatorType type, string value)
+    {
+        var a = await Article("Lateral movement", indicators: [(type, value)]);
+
+        var r = await Search().SearchAsync(value);
+
+        r.Indicator!.Sightings.Items.Where(s => !s.Related).Select(s => s.ArticleId).Should().Equal(a);
+        r.Articles.Items.Select(x => x.Id).Should().Equal(a);
+    }
+
     [Fact]
     public async Task Lookup_Domain_FindsSubdomainsUrlsAndEmailOnIt_AsRelated()
     {
