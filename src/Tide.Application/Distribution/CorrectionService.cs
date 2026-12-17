@@ -220,7 +220,8 @@ public sealed class CorrectionService(
             }
             var nowLines = SentSections.TextLines(nowSection.Html);
             var restricted = whole.TryGetValue(p.ArticleId, out var all) ? Without(SentSections.TextLines(all.Html), nowLines) : [];
-            var was = SentSections.TextLines(p.Section.Html);
+            // The "first sent as a flash" line went with the edition, not the article: the "now" side has none to match.
+            var was = SentSections.TextLines(p.Section.Html).Where(l => !BriefRenderer.IsFlashedLine(l)).ToList();
             var kept = lowered ? [] : was.Where(l => !restricted.Contains(Unmarked(l))).ToList();
             var lines = SentSections.Diff(kept, nowLines);
             var state = lines.All(l => l.Kind == DiffKind.Same) ? CorrectedState.Unchanged : CorrectedState.Changed;
