@@ -818,8 +818,10 @@ public sealed partial class DistributionService(
     // A flash (ADR 0032) is withdrawn as a send is: by a slip of it, or of an earlier flash of its article that day, and
     // by a slip of the day's edition (which doesn't say which article slipped). A slip of a flash names one article, so it
     // withdraws only that article's flashes, not the day's edition or another article's flash.
-    private static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
-        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == Edition.Public && c.BriefDate == s.BriefDate
+    // A team send or flash is covered by a team slip the same way: nothing is published to withdraw, but no correction of
+    // it may follow (CorrectionService), since its "as sent" side would repeat what slipped.
+    internal static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
+        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == s.Edition && c.BriefDate == s.BriefDate
             && c.SentAtUtc > s.SentAtUtc
             && (c.CorrectsSend!.FlashArticleId == null || c.CorrectsSend.FlashArticleId == s.FlashArticleId));
 

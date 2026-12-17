@@ -709,6 +709,26 @@ public class CorrectionTests : IDisposable
     }
 
     [Fact]
+    public async Task AfterATlpSlipOfATeamSend_NoCorrectionOfItCanFollow_ButAnotherSlipOrALaterSendsCorrectionMay()
+    {
+        var s = await Brief();
+        var send = await Send(Edition.Team);
+        var slip = await _db.Corrections().PlanAsync(new CorrectionRequest(send.Id, true, [new CorrectedSection(2, s.Amber)], null));
+        await _db.Corrections().SendAsync(slip, acknowledgedNoRecall: true);
+        await Edit(s.Amber, f => f.Bluf = "Reworded, without what slipped.");   // put right by rewording, not by raising its TLP
+
+        var fix = () => _db.Corrections().PlanAsync(Fix(send.Id, s.Amber, "Fixed the date.", number: 2));
+        await fix.Should().ThrowAsync<InvalidOperationException>().WithMessage("A TLP slip withdrew that send*",
+            "its \"as sent\" side would quote what slipped back to the recipients just asked to delete it");
+        (await _db.Corrections().PlanAsync(new CorrectionRequest(send.Id, true, [new CorrectedSection(1, s.Open)], null))).Articles.Should()
+            .ContainSingle("another slip of it carries no words, so it may still go");
+
+        var later = await Send(Edition.Team);   // sent again after the slip, put right
+        (await _db.Corrections().PlanAsync(Fix(later.Id, s.Amber, "Fixed the date.", number: 2))).WebHtml.Should()
+            .NotContain("Shared by a partner.", "a send made after the slip never carried what slipped");
+    }
+
+    [Fact]
     public async Task AnOlderSend_IsMatchedByHeadline_OrByTheWriter_WhenTheHeadlineChanged()
     {
         var s = await Brief();
