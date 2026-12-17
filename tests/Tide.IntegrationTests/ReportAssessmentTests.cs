@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
 using Tide.Application.Articles;
+using Tide.Application.Metrics;
 using Tide.Application.Security;
 using Tide.Application.Trends;
 using Tide.Domain.Entities;
@@ -136,6 +137,23 @@ public class ReportAssessmentTests : IDisposable
         var red = await _db.Reports().AssessmentsAsync(Oct);
         ReportService.Marking(red).Should().Be(TlpLevel.Red);
         ReportService.ToCsv(report, red, _db.Clock).Should().EndWith(",,,TLP:RED,We missed the patch window.\n", "the teams' assessment follows their numbers, last");
+    }
+
+    [Fact]
+    public async Task ARetiredGroupsMetrics_AreLeftOffTheReport_AsTheDaysNumbersLeaveThemOff()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var metrics = _db.Metrics();
+        var queue = await metrics.AddGroupAsync("Alert queue");
+        await metrics.SaveMetricAsync(new MetricForm { GroupId = queue, Name = "Older than 24 hours" });
+        var cases = await metrics.AddGroupAsync("Cases");
+        var open = await metrics.SaveMetricAsync(new MetricForm { GroupId = cases, Name = "Open cases" });
+        await metrics.SaveValueAsync(open, new DateOnly(2026, 9, 30), 4, null);   // kept, so retiring keeps the group
+        await metrics.SetGroupRetiredAsync(cases, true);
+
+        var report = await _db.Reports().BuildAsync(Oct);
+
+        report.Metrics.Select(m => m.Metric.Name).Should().Equal(["Older than 24 hours"], "a retired group's metrics aren't collected, so none of their days is missing");
     }
 
     [Fact]
