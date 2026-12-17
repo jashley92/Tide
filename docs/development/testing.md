@@ -294,6 +294,17 @@ public sealed class MyPickerTests : ComponentTest
   later the test that set something up, so a test sets up what it needs itself (a reminder turned on, say) rather than relying on a sibling having done it. Nor does
   it rely on a background job having run since start-up: the screenshot folder, for one, is made when the file store
   is first used, which the intake job's first pass usually does but a fast test can beat.
+- The app's background jobs run in every `TideApp`, and they read the same tables a page does (the statistics job
+  reads every table as the app starts). A test helper that catches "the next read of X" on the whole app must not catch
+  theirs: `HeldReads` skips any read made by work that started with the host (`HeldMeetingReadApp.CreateHost` marks it
+  with `HeldReads.StartingBackgroundJobs`); a new app that holds reads does the same.
+- `Rendered.Click` runs a handler on the renderer's thread but doesn't render after it, as a browser's click does. A
+  test that clicks and then reads the markup renders first (`PresentHarness.Do` on the present page) or waits for what
+  it expects (`HtmlOnce`, `Until`); otherwise it reads whatever the last unrelated render left
+  (`PresentActionsReviewTests`, 2026-12).
+- A test that acts on a day and then looks again uses the day it acted on (a send's `BriefDate`, the day it rendered),
+  not the org's today read a second time. CI's runs reach 05:00 UTC, midnight in New York, and a test that reads today
+  twice looks for its send on the next day (`CorrectionRenderTests`, 2026-11-30).
 - In `TideApp`, a confirmation toast stays until something dismisses it (its `ToastService` runs on a `ManualClock`), so a test can read it after a step that took more than its four seconds on a loaded machine. `ToastServiceTests` holds the four and ten seconds themselves.
 
 ## SQL Server tests
