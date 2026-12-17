@@ -55,7 +55,10 @@ left behind is Attention. Triage is never "done": the feed is never finished.
 
 Today (`/`, `Components/Pages/Home.razor`) is where the presenting analyst starts. It's the brief page drawn for the
 current brief date (`BriefPage` with `AsToday`, the date from `OrgClock.CurrentBriefDate` in the organization's time
-zone). Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
+zone). Left open overnight, it moves on to the new brief date at the organization's midnight (`BriefPage.DayMayHaveTurned`),
+so Start the brief, Add and Present act on that day's brief; while one of the page's own actions runs, or the opening
+note or the meeting's details are typed and not saved, it waits a minute at a time and shows the past-day note
+meanwhile. Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
 
 - the step strip, with one main button for whichever step is next (`BriefSteps.Next`: Mark ready, Present, Send, Post
   to SharePoint, or read it as sent). The step it's on also shows in the top bar of every page, as a link back to
