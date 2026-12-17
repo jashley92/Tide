@@ -239,6 +239,17 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.19.1
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations, no new settings, and no new outbound hosts.
+
+**Fixes**
+- **Add a bullet** takes you into the bullet it added, so typing goes there. Before, focus stayed on the button, and
+  each space typed pressed it again.
+- **A closed action reads as closed in Present mode.** On the slide, an action raised by hand shows its status, and its
+  due date only while it's open. In the presenter's rail, a closed action shows its status instead of its due date
+  and assignee controls.
+
 ### v1.19.0
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds eight migrations: `ApiTokenLimits` (two columns on
