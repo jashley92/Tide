@@ -332,6 +332,10 @@ public enum ActionDue
 
     /// <summary>Open and due today or the next working day: the SLA's Due soon (<see cref="SlaState.DueSoon"/>), as Workload counts it.</summary>
     Soon = 3,
+
+    /// <summary>Open and flagged by the escalation ladder for the due date it has (<see cref="ActionQueries.WhereEscalated"/>),
+    /// overdue or not: the Escalated card's whole list.</summary>
+    Escalated = 4,
 }
 
 /// <summary>What the actions list is sorted by. <see cref="Closed"/> is most recently closed first, the closed view's own.</summary>
@@ -496,6 +500,9 @@ public sealed record TeamQueue(IReadOnlyList<ActionRow> Rows, int Mine, int Unas
     /// <summary>The escalated actions that are theirs to chase, soonest due first, at most <see cref="ActionService.EscalatedSize"/>: read
     /// with the queue by <see cref="ActionService.TeamQueueAsync"/>, when the ladder is on or anything is still flagged.</summary>
     public IReadOnlyList<ActionRow> Escalated { get; init; } = [];
+
+    /// <summary>How many escalated actions are theirs to chase in all, shown in <see cref="Escalated"/> or not.</summary>
+    public int EscalatedTotal { get; init; }
 }
 
 /// <summary>
@@ -982,6 +989,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 var nextDay = clock.Days.Next(today);
                 q = q.WhereOpen().Where(a => a.DueDate != null && a.DueDate >= today && a.DueDate <= nextDay);
                 break;
+            case ActionDue.Escalated:
+                q = q.WhereEscalated();
+                break;
         }
         return q;
 
@@ -1218,11 +1228,12 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         RequireRead(user);
         await using var db = await dbs.CreateAsync(ct);
         IReadOnlyList<ActionRow> mineEscalated = ladderOn || await db.Actions.WhereEscalated().AnyAsync(ct) ? await EscalatedRowsAsync(db, ct) : [];
+        var (escalated, escalatedTotal) = (mineEscalated.Take(EscalatedSize).ToList(), mineEscalated.Count);
         var onATeam = await db.TeamMembers.AsNoTracking().AnyAsync(m => m.UserId == user.UserId, ct);
-        if (!onATeam) return new([], 0, 0, false) { Escalated = mineEscalated };
+        if (!onATeam) return new([], 0, 0, false) { Escalated = escalated, EscalatedTotal = escalatedTotal };
         var q = Narrow(db, db.Actions.AsNoTracking(), new ActionFilter(ActionView.MyTeams)).WhereOpen()
             .Where(a => a.AssigneeId == null || a.AssigneeId == user.UserId);
-        return TeamQueue.From(await RowsAsync(db, q, ct), user.UserId, true, TeamQueueSize) with { Escalated = mineEscalated };
+        return TeamQueue.From(await RowsAsync(db, q, ct), user.UserId, true, TeamQueueSize) with { Escalated = escalated, EscalatedTotal = escalatedTotal };
     }
 
     /// <summary>How many escalated actions Today lists.</summary>
@@ -1230,8 +1241,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>
     /// Today's Escalated list: the open actions the escalation ladder flagged that are the current user's to chase: assigned
-    /// to them, on a team of theirs, or a part of an action assigned to them. Soonest due first, at most
-    /// <see cref="EscalatedSize"/>.
+    /// to them, on a team of theirs, or a part of an action assigned to them. Soonest due first, all of them (Today lists
+    /// the first <see cref="EscalatedSize"/> and counts the rest).
     /// </summary>
     private async Task<IReadOnlyList<ActionRow>> EscalatedRowsAsync(IAppDbContext db, CancellationToken ct)
     {
@@ -1239,8 +1250,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         var q = db.Actions.AsNoTracking().WhereEscalated().Where(a => a.AssigneeId == me
             || db.TeamMembers.Any(m => m.TeamId == a.TeamId && m.UserId == me)
             || db.Actions.Any(p => p.Id == a.ParentId && p.AssigneeId == me));
-        return (await RowsAsync(db, q, ct)).OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.Priority).ThenBy(r => r.Number)
-            .Take(EscalatedSize).ToList();
+        return (await RowsAsync(db, q, ct)).OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.Priority).ThenBy(r => r.Number).ToList();
     }
 
     /// <summary>One action's list row, or null.</summary>
@@ -1934,10 +1944,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Moves an action to a status. Closing it Done needs an outcome; a hunt or sweep closed Done needs one that says
     /// what was found. Reopening clears the closure. The status it already has, with no note (and, closed, the outcome it
-    /// has), changes nothing.
+    /// has), changes nothing. <paramref name="reportedBy"/> names an API token reporting a search it ran outside TIDE: its
+    /// no hits is taken with no query on record, and the history line says whose report it was.
     /// </summary>
     public async Task SetStatusAsync(Guid id, ActionStatus status, ActionOutcome outcome, string? note, string? overLimitReason = null,
-        CancellationToken ct = default)
+        string? reportedBy = null, CancellationToken ct = default)
     {
         if (!Enum.IsDefined(status) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
@@ -1946,11 +1957,11 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // history line and the same edit version, so an edit opened before still saves (as a move to its own column).
         if (a.Status == status && (!ActionItem.IsClosedStatus(status) || a.Outcome == outcome)
             && ArticleService.CleanOrNull(note, 2000, multiline: true) is null) return;
-        await RequireNoHitsOnRecordAsync(db, a, status, outcome, ct);
+        var reported = await RequireNoHitsOnRecordAsync(db, a, status, outcome, ct, reportedBy);
         var over = await OverLimit(db, a, status, overLimitReason, ct);
         var was = a.Status;
         var line = ApplyStatus(db, a, status, outcome, note);
-        line.Text = ClipEvent(line.Text + over + await KeepLineOrLetGoAsync(db, a, was, ct));
+        line.Text = ClipEvent(line.Text + reported + over + await KeepLineOrLetGoAsync(db, a, was, ct));
         await SaveEditAsync(db, ct);
     }
 
@@ -2022,14 +2033,18 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Changes a closed action's outcome and note without moving it, from the status it was at when the change began
     /// (<paramref name="at"/>). Refused, as a move is, when it has moved since: someone reopened it meanwhile, and saving
-    /// the outcome would close it again over their change.
+    /// the outcome would close it again over their change. Given the action's edit version when the change began
+    /// (<paramref name="editVersion"/>), it's refused too when anything else changed since, such as a colleague's outcome
+    /// and note, rather than overwriting theirs unseen.
     /// </summary>
-    public async Task ChangeOutcomeAsync(Guid id, ActionStatus at, ActionOutcome outcome, string? note, CancellationToken ct = default)
+    public async Task ChangeOutcomeAsync(Guid id, ActionStatus at, ActionOutcome outcome, string? note, Guid? editVersion = null, CancellationToken ct = default)
     {
         if (!ActionItem.IsClosedStatus(at) || !Enum.IsDefined(outcome)) throw new ArgumentException("Choose a status and an outcome.");
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
         RequireAt(a, at);
+        if (editVersion is { } began && began != a.EditVersion)
+            throw new StaleEditException("Someone else changed this action since you opened it. Reload to see their changes.");
         await RequireNoHitsOnRecordAsync(db, a, at, outcome, ct);
         ApplyStatus(db, a, at, outcome, note);
         await SaveEditAsync(db, ct);
@@ -2164,17 +2179,21 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// queries card's "No hits, close" (<see cref="CloseWithNoHitsAsync"/>) holds it: at least one query, every one run,
     /// none with hits. Asked whichever way no hits is newly said (Change status, the board, a team's update, a changed
     /// outcome); not of an external team's action, whose queries run where that team works, outside TIDE; nor of a move to
-    /// an open <paramref name="status"/>, which drops the outcome it was given.
+    /// an open <paramref name="status"/>, which drops the outcome it was given. An API token (<paramref name="reportedBy"/>)
+    /// reports a search its caller ran outside TIDE, so with no query on record its no hits is taken, and what's returned
+    /// goes on the history line to say whose report it was; a query on record still has to have been run and found nothing.
     /// </summary>
-    private static async Task RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionStatus status, ActionOutcome outcome, CancellationToken ct)
+    private static async Task<string> RequireNoHitsOnRecordAsync(IAppDbContext db, ActionItem a, ActionStatus status, ActionOutcome outcome,
+        CancellationToken ct, string? reportedBy = null)
     {
-        if (!ActionItem.IsClosedStatus(status) || outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return;
-        if (await db.Teams.Where(t => t.Id == a.TeamId).Select(t => t.IsExternal).FirstOrDefaultAsync(ct)) return;
+        if (!ActionItem.IsClosedStatus(status) || outcome != ActionOutcome.NoHits || a.Outcome == ActionOutcome.NoHits || !ActionGuide.IsHunt(a.Kind)) return "";
+        if (await db.Teams.Where(t => t.Id == a.TeamId).Select(t => t.IsExternal).FirstOrDefaultAsync(ct)) return "";
         var results = await db.HuntQueries.Where(h => h.ActionId == a.Id).Select(h => h.Result).ToListAsync(ct);
         if (results.Contains(HuntResult.Hits)) throw new InvalidOperationException("A query on this action found hits, so it can't close as no hits.");
         if (results.Contains(HuntResult.NotRun)) throw new InvalidOperationException("A query on this action hasn't been run: record its result, or remove it, first.");
-        if (results.Count == 0)
-            throw new InvalidOperationException("No query on this action has been kept and run, so it can't close as no hits yet. Copy or keep one on its Hunt queries card, then use No hits, close there.");
+        if (results.Count > 0) return "";
+        if (reportedBy is not null) return $" No hits as reported by the API token \"{reportedBy}\", with no query on record here.";
+        throw new InvalidOperationException("No query on this action has been kept and run, so it can't close as no hits yet. Copy or keep one on its Hunt queries card, then use No hits, close there.");
     }
 
     /// <summary>
@@ -2593,7 +2612,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<HuntQuery> GenerateHuntAsync(Guid actionId, string dialect, bool fromStory = false, int? days = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var a = await HuntActionAsync(db, actionId, tracked: false, ct);
+        var a = await HuntActionAsync(db, actionId, tracked: true, ct);
         await RequireWork(db, user, a, ct);
         RequireOpen(a);
         var inputs = Over(await HuntInputsAsync(db, a, fromStory, ct), days);
@@ -2606,9 +2625,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             ActionId = a.Id, Dialect = dialect, GeneratedText = text, Text = text, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
         };
+        return await AddHuntAsync(db, a, hunt, $"Generated a {HuntQueryBuilder.DialectName(dialect)} hunt query{(fromStory ? $" from the story's {inputs.Articles} articles" : "")}.", ct);
+    }
+
+    // A new query on the action, with its history line. The action's version moves with it (as a recording's does), so a
+    // close as no hits that read the action's queries before this one landed (its "No hits, close", Change status, the
+    // board, the API) is refused as stale rather than closing with this query unrun; and an add on an action closed since
+    // its read is refused the same way.
+    private async Task<HuntQuery> AddHuntAsync(IAppDbContext db, ActionItem a, HuntQuery hunt, string line, CancellationToken ct)
+    {
         db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Generated a {HuntQueryBuilder.DialectName(dialect)} hunt query{(fromStory ? $" from the story's {inputs.Articles} articles" : "")}."));
-        await db.SaveChangesAsync(ct);
+        db.ActionEvents.Add(Event(user, a.Id, line));
+        a.EditVersion = Guid.NewGuid();
+        await SaveEditAsync(db, ct);
         return hunt;
     }
 
@@ -2651,10 +2680,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             ActionId = a.Id, Dialect = d.Key, GeneratedText = "", Text = clean, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
         };
-        db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Added a hand-written {d.Name} hunt query."));
-        await db.SaveChangesAsync(ct);
-        return hunt;
+        return await AddHuntAsync(db, a, hunt, $"Added a hand-written {d.Name} hunt query.", ct);
     }
 
     /// <summary>
@@ -2670,17 +2696,14 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, ct);
+        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, tracked: true, ct);
         if (previewed is not null && (previewed.EditVersion != a.EditVersion || previewed.Text != text)) throw StalePreview();
         var hunt = new HuntQuery
         {
             ActionId = a.Id, Dialect = d.Key, GeneratedText = text, Text = text, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
             SavedQueryId = saved.Id, SavedQueryName = saved.Name,
         };
-        db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Added the saved {d.Name} hunt query \"{saved.Name}\"."));
-        await db.SaveChangesAsync(ct);
-        return hunt;
+        return await AddHuntAsync(db, a, hunt, $"Added the saved {d.Name} hunt query \"{saved.Name}\".", ct);
     }
 
     /// <summary>
@@ -2691,7 +2714,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<SavedHuntPreview> PreviewSavedHuntAsync(Guid actionId, Guid savedQueryId, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, ct);
+        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, tracked: false, ct);
         return new SavedHuntPreview(text, a.EditVersion, days);
     }
 
@@ -2699,11 +2722,12 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     private static StaleEditException StalePreview() => new("Someone else changed this action since you opened it. Reload to see their changes.");
 
     // The action, for someone who may work it, and the saved query filled in for it (over days, else the worked-out
-    // window): what Add saves and its preview shows, and the window it was filled over.
+    // window): what Add saves and its preview shows, and the window it was filled over. Tracked for Add, which moves the
+    // action's version.
     private async Task<(ActionItem Action, SavedQuery Saved, IQueryDialect Dialect, string Text, int Days)> SavedHuntAsync(IAppDbContext db, Guid actionId,
-        Guid savedQueryId, int? days, CancellationToken ct)
+        Guid savedQueryId, int? days, bool tracked, CancellationToken ct)
     {
-        var a = await HuntActionAsync(db, actionId, tracked: false, ct);
+        var a = await HuntActionAsync(db, actionId, tracked, ct);
         await RequireWork(db, user, a, ct);
         RequireOpen(a);
         var saved = await db.SavedQueries.AsNoTracking().FirstOrDefaultAsync(q => q.Id == savedQueryId, ct)

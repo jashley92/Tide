@@ -252,8 +252,8 @@ stateDiagram-v2
 - finishes the brief's Draft and Ready articles as Presented. After a meeting, that's an article added since it ended;
   without one, it's every article, so they aren't offered on every later brief. An article the meeting carried to a
   later unsent brief keeps its status, as that brief's to present;
-- sets `SharePointRequired` from `Distribution:RequireSharePoint` the first time (or when a brief finished as not sent
-  is emailed after all).
+- sets `SharePointRequired` from `Distribution:RequireSharePoint`, and `TeamHadNothing`/`PublicHadNothing` from the
+  ceilings and the articles' markings, the first time (or when a brief finished as not sent is emailed after all).
 
 Once Sent, a day's numbers lock for everyone but administrators (`MetricsService.IsLockedAsync`), and the running order,
 presenter, title slide line and opening note are fixed.
@@ -492,7 +492,8 @@ flowchart LR
   be, unless it's on one already. A brief whose meeting has ended but that hasn't been emailed yet is skipped, as the
   meeting's own carry skips one, so a flash after today's meeting goes on the next working day's brief. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
   says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
-  15:04." under the article's bottom line, so readers see it once and not as new.
+  15:04." under the article's bottom line, so readers see it once and not as new. A correction of that edition leaves
+  the line out of the article as sent: it's a note on the edition, not the article's text.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
   went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.

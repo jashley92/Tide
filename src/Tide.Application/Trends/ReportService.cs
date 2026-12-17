@@ -109,7 +109,7 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
         var end = period.End < clock.Today ? period.End : clock.Today;
         var businessDays = Enumerable.Range(0, Math.Max(0, end.DayNumber - period.Start.DayNumber + 1))
             .Select(i => period.Start.AddDays(i)).Count(clock.Days.IsWorkingDay);
-        var reportMetrics = history.Metrics.Where(m => !m.IsRetired).Select(m =>
+        var reportMetrics = history.Metrics.Where(m => !m.IsRetired && m.Group?.IsRetired != true).Select(m =>
         {
             var values = history.Values.Where(v => v.DefinitionId == m.Id).OrderBy(v => v.BriefDate).ToList();
             var numbers = values.Select(v => v.Value).ToList();

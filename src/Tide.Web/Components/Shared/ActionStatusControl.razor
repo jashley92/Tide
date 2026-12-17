@@ -80,8 +80,9 @@
     /// <summary>Drawn as the status badge, a button that shows the row and prompt (the action page's header).</summary>
     [Parameter] public bool AsBadge { get; set; }
 
-    /// <summary>A move waiting on its outcome: from the status the page showed when it opened, to a closed one.</summary>
-    private sealed record PendingClose(ActionStatus From, ActionStatus To);
+    /// <summary>A move waiting on its outcome: from the status the page showed when it opened, to a closed one; changing
+    /// the outcome in place, with the action's edit version then, so a colleague's outcome saved since isn't overwritten.</summary>
+    private sealed record PendingClose(ActionStatus From, ActionStatus To, Guid? Began = null);
 
     private readonly Dictionary<ActionStatus, ElementReference> _buttons = [];
     private PendingClose? _closing;
@@ -144,7 +145,7 @@
         if (ActionItem.IsClosedStatus(to) && _closing is null && OpenParts > 0 && !await ActionPrompts.ConfirmCloseParent(_confirm, Action.Number, OpenParts)) return;
         if (ActionItem.IsClosedStatus(to))
         {
-            await Open(new PendingClose(_closing?.From ?? Action.Status, to), ActionOutcome.None, null);
+            await Open(new PendingClose(_closing?.From ?? Action.Status, to, _closing?.Began), ActionOutcome.None, null);
             return;
         }
         var from = _closing?.From ?? Action.Status;
@@ -158,13 +159,13 @@
     }
 
     /// <summary>A closed action's outcome and note, changed without moving it.</summary>
-    public Task EditOutcome() => Open(new PendingClose(Action.Status, Action.Status), Action.Outcome, Action.OutcomeNote);
+    public Task EditOutcome() => Open(new PendingClose(Action.Status, Action.Status, Action.EditVersion), Action.Outcome, Action.OutcomeNote);
 
     /// <summary>The prompt's button: move with the outcome chosen (Done refuses none, as the service does).</summary>
     public async Task Confirm()
     {
         if (_busy || _closing is not { } c || !ActionCloseFields.CanClose(c.To, _outcome)) return;
-        if (await Move(c.From, c.To, _outcome, _note)) { await Close(); await Fold(); }
+        if (await Move(c.From, c.To, _outcome, _note, c.Began)) { await Close(); await Fold(); }
     }
 
     /// <summary>Esc or Cancel: the prompt closes and the buttons show the status as it was.</summary>
@@ -202,13 +203,13 @@
 
     // True when it moved. A refused move is a toast; one refused because it moved meanwhile reloads (a one-click move,
     // with nothing to lose) or leaves the prompt open for the page to say so (an outcome being written).
-    private async Task<bool> Move(ActionStatus from, ActionStatus to, ActionOutcome outcome, string? note)
+    private async Task<bool> Move(ActionStatus from, ActionStatus to, ActionOutcome outcome, string? note, Guid? began = null)
     {
         if (ReadOnly) return false;
         _busy = true;
         try
         {
-            if (from == to) await ActionSvc.ChangeOutcomeAsync(Action.Id, to, outcome, note);
+            if (from == to) await ActionSvc.ChangeOutcomeAsync(Action.Id, to, outcome, note, began);
             else if (!await _overLimit.RunAsync(reason => ActionSvc.MoveAsync(Action.Id, from, to, outcome, note, reason))) return false;
             _focus = to;
             Toasts.Show(from == to ? "Outcome saved." : $"{Ui.ActionLabel(Action.Number)} moved to {ActionService.StatusName(to)}.");

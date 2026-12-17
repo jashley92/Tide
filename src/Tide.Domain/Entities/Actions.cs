@@ -179,6 +179,13 @@ public class ActionItem : AuditableEntity
     /// </summary>
     public DateTimeOffset? StatusChangedAtUtc { get; set; } = DateTimeOffset.UtcNow;
 
+    /// <summary>
+    /// When it last became due afresh: its due date set or moved, or it reopened. Past its due date, that's when it became
+    /// overdue again, so the action.overdue webhook posts it again; other changes don't. Stamped on save; null until the
+    /// first such change after it was raised (then it's when it was raised).
+    /// </summary>
+    public DateTimeOffset? DueAfreshAtUtc { get; set; }
+
     public ActionOutcome Outcome { get; set; } = ActionOutcome.None;
     public string? OutcomeNote { get; set; }
 

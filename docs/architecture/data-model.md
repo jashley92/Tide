@@ -913,6 +913,7 @@ note, presented, reopen) and `DistributionService` (sent, not sent, distributed 
 | `NotSentAtUtc`, `NotSentById`, `NotSentByName`, `NotSentReason` | …, nvarchar(500) | yes | Finished without sending while email was on ("Not sent"). |
 | `SharePointPostedAtUtc`, `SharePointPostedById`, `SharePointPostedByName` | | yes | Someone confirmed the company-wide copy was posted to SharePoint. |
 | `SharePointRequired` | bit | no | Whether the SharePoint copy was required when the brief went out (`Distribution:RequireSharePoint`). |
+| `TeamHadNothing`, `PublicHadNothing` | bit | yes | Whether each edition had nothing in it (every article above its ceiling) when the brief went out, so brief timeliness judges the day on what was due then. Null before it went, or for a brief that went before this was kept (judged from today's markings and ceilings, an edition that went counting as having something). |
 | `EditVersion` | uniqueidentifier | no | Concurrency token. |
 | stamps | | | **S** columns. |
 
@@ -1108,6 +1109,7 @@ config change. A team owns it, it's due by a date the SLA targets suggest, and i
 | `HandoffReason` | nvarchar(500) | yes | Why, as they wrote it: shown on the action. Its history keeps every hand-off. |
 | `EscalatedForDue` | date | yes | The due date a step of the escalation ladder flagged it escalated for. It's escalated while it's open and `EscalatedForDue` equals `DueDate` (`ActionItem.EscalatedFor`, `ActionQueries.WhereEscalated`), so closing it or moving its date ends it with no write. A filtered index (`IS NOT NULL`) holds only flagged rows. The migration left existing rows null. |
 | `EscalatedAtUtc` | datetimeoffset | yes | When it was flagged, for the badge's title. Read only while it's escalated (`EscalatedSince`). |
+| `DueAfreshAtUtc` | datetimeoffset | yes | When it last became due afresh: its due date set or moved, or it reopened. Stamped on save by `AuditInterceptor`; other changes leave it. Past its due date, that's when it became overdue again, so the `action.overdue` webhook posts it then and not after any other edit. Null until the first such change (then it's when it was raised); the migration left existing rows null. |
 | `DeletedAtUtc` | datetimeoffset | yes | When it was deleted (a mistake or a duplicate); null while it stands. **A global query filter** (`HasQueryFilter(ActionItem.DeletedFilter, a => a.DeletedAtUtc == null)`, a named filter, in `AppDbContext.DeletedActionsLeftOut`) leaves a deleted row out of every query; `IgnoreQueryFilters([ActionItem.DeletedFilter])` reads it where it must be seen (numbering, the guards on its article, team and playbook, the administrator's deleted list and restore, the audit log's names). The row is never removed. |
 | `DeletedById`, `DeletedByName` | nvarchar(256) | yes | Who deleted it. Cleared on restore. |
 | `DeleteReason` | nvarchar(500) | yes | Why, as they wrote it (required to delete). Cleared on restore; the history keeps it. |

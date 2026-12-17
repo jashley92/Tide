@@ -137,7 +137,7 @@ check:
 | `Demo:SlideFiller=true` | A slide with a dozen indicators and CVEs, a long hash and a long URL, and an opening note carried over. |
 | `Demo:StaleFeeds=true` | Three enabled feeds on loopback addresses that are never fetched, last pulled the day before, so Today says the feeds aren't pulled (with `Intake:Enabled=true` and `Intake:PulledBy=00:00`). |
 | `Org:ActionBesideSlide=true` | A meeting's action beside the slide; only the `present-beside` pages open one. |
-| `Demo:WorkingDay=true` | On a weekend the app's clock is moved on to Monday, the time of day kept (`DemoWorkingDayClock`), so today's brief is today's and present mode's pages can start its meeting (a meeting isn't held before its brief's day). On a working day it changes nothing. The top bar is checked with a day off's brief chip as well (`dayOffChip`), whatever the day. |
+| `Demo:WorkingDay=true` | The app's clock keeps a run on the working day it started on (`DemoWorkingDayClock`): on a weekend it's moved on to Monday, the time of day kept, and from 6 PM (in the organization's zone) it's moved back six hours, so a run started late in the evening doesn't cross midnight into a day with no brief (the demo seeds today's brief once, as it starts). Today's brief is then today's for the whole run, and present mode's pages can start its meeting (a meeting isn't held before its brief's day). On a working day before 6 PM it changes nothing. The top bar is checked with a day off's brief chip as well (`dayOffChip`), whatever the day. |
 
 A setup that can't be done (a page that won't load, a meeting that won't start) fails that page at once, with why, and
 its other widths aren't tried: they would only wait out the same timeouts.

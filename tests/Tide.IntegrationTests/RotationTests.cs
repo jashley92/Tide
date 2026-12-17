@@ -51,6 +51,28 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingTheManagers_AfterAColleagueRemovedOneSince_IsRefused_NotPutBack()
+    {
+        var r = _db.Rotation();
+        await r.SaveManagerEmailsAsync("manager@example.org; deputy@example.org");
+        var opened = string.Join(Environment.NewLine, await r.ManagerEmailsAsync());   // the page shows the list
+
+        // Meanwhile a colleague takes the deputy off.
+        await r.SaveManagerEmailsAsync("manager@example.org", loaded: string.Join(Environment.NewLine, await r.ManagerEmailsAsync()));
+
+        // The first adds a lead to the list as it was shown: refused, rather than putting the deputy back.
+        var save = () => r.SaveManagerEmailsAsync(opened + Environment.NewLine + "lead@example.org", loaded: opened);
+        await save.Should().ThrowAsync<Tide.Application.Articles.StaleEditException>();
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org");
+
+        // Saving the page unchanged changes nothing; from the list as it is now, the lead is added.
+        await r.SaveManagerEmailsAsync(opened, loaded: opened);
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org");
+        await r.SaveManagerEmailsAsync("manager@example.org\nlead@example.org", loaded: "manager@example.org");
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org", "lead@example.org");
+    }
+
+    [Fact]
     public async Task Generate_FillsEmptyWeeksInRosterOrder_CarryingOnAfterTheLastAssigned()
     {
         await Roster();

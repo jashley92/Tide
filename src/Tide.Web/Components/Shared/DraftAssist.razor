@@ -179,7 +179,7 @@
                     }
                     @if (s.Bluf is { } bluf && !_done.Contains("bluf"))
                     {
-                        @Item("bluf", "Bottom line", bluf, string.IsNullOrWhiteSpace(Form.Bluf) ? "Use it" : "Replace mine", () => UseBluf(bluf), Cites(s.BlufSources, null, true))
+                        @Item("bluf", "Bottom line", bluf, string.IsNullOrWhiteSpace(Form.Bluf) ? "Use it" : "Replace mine", Always(() => UseBluf(bluf)), Cites(s.BlufSources, null, true))
                     }
                     @foreach (var (b, i) in s.Bullets.Select((b, i) => (b, i)))
                     {
@@ -189,23 +189,23 @@
                     }
                     @if (s.WhyItMatters is { } why && !_done.Contains("why"))
                     {
-                        @Item("why", "Why it matters to us (AMBER)", why, string.IsNullOrWhiteSpace(Form.WhyItMatters) ? "Use it" : "Add to mine", () => AddWhy(why))
+                        @Item("why", "Why it matters to us (AMBER)", why, string.IsNullOrWhiteSpace(Form.WhyItMatters) ? "Use it" : "Add to mine", Always(() => AddWhy(why)))
                     }
                     @if (s.RecommendedActions is { } rec && !_done.Contains("rec"))
                     {
-                        @Item("rec", "Recommended actions", rec, string.IsNullOrWhiteSpace(Form.RecommendedActions) ? "Use it" : "Add to mine", () => AddRecommended(rec))
+                        @Item("rec", "Recommended actions", rec, string.IsNullOrWhiteSpace(Form.RecommendedActions) ? "Use it" : "Add to mine", Always(() => AddRecommended(rec)))
                     }
                     @foreach (var t in s.Techniques.Where(t => !_done.Contains("t:" + t.Id)))
                     {
-                        @Item("t:" + t.Id, "ATT&CK technique", $"{t.Id} {t.Name}" + (t.Reason is null ? "" : $": {t.Reason}"), "Add", () => { if (!Form.TechniqueIds.Contains(t.Id)) Form.TechniqueIds.Add(t.Id); })
+                        @Item("t:" + t.Id, "ATT&CK technique", $"{t.Id} {t.Name}" + (t.Reason is null ? "" : $": {t.Reason}"), "Add", Always(() => { if (!Form.TechniqueIds.Contains(t.Id)) Form.TechniqueIds.Add(t.Id); }))
                     }
                     @foreach (var t in s.Tags.Where(t => !_done.Contains("g:" + t.Id)))
                     {
-                        @Item("g:" + t.Id, "Scorecard tag", t.Name, "Add", () => Form.TagIds.Add(t.Id))
+                        @Item("g:" + t.Id, "Scorecard tag", t.Name, "Add", Always(() => Form.TagIds.Add(t.Id)))
                     }
                     @foreach (var c in s.Cves.Where(c => !_done.Contains("c:" + c.Id)))
                     {
-                        @Item("c:" + c.Id, c.InSource ? "CVE" : "CVE (not in the text)", c.Id, "Add", () => { if (!Form.Cves.Contains(c.Id)) Form.Cves.Add(c.Id); })
+                        @Item("c:" + c.Id, c.InSource ? "CVE" : "CVE (not in the text)", c.Id, "Add", Always(() => { if (!Form.Cves.Contains(c.Id)) Form.Cves.Add(c.Id); }))
                     }
                     @if (PendingIndicators().Count > 0)
                     {
@@ -538,7 +538,7 @@
 
     // One suggestion, by its key ("bluf", "bullet:2", "t:T1190"), with its Accept and Reject buttons, what it cites, and
     // (flagged) a secondary Accept for one that cites nothing or misquotes.
-    private RenderFragment Item(string key, string label, string text, string accept, Action apply, RenderFragment? cites = null, bool flagged = false) => __builder =>
+    private RenderFragment Item(string key, string label, string text, string accept, Func<bool> apply, RenderFragment? cites = null, bool flagged = false) => __builder =>
     {
         <div class="tide-draft-item" @key="key">
             <div class="tide-field-label">@label</div>
@@ -590,15 +590,20 @@
         }
     };
 
-    internal async Task Accept(string key, Action apply)
+    // apply says whether the suggestion went in: one that couldn't (a bullet past the limit) stays to decide and isn't counted.
+    internal async Task Accept(string key, Func<bool> apply)
     {
-        apply();
+        if (!apply()) return;
         _done.Add(key);
         _accepted++;
         await OnEdited.InvokeAsync();
         await Record(true, 1);
         FoldIfDone();
     }
+
+    internal Task Accept(string key, Action apply) => Accept(key, Always(apply));
+
+    private static Func<bool> Always(Action apply) => () => { apply(); return true; };
 
     internal async Task Reject(string key)
     {
@@ -626,12 +631,13 @@
         RaiseArticle();
     }
 
-    internal void AddBullet(string text)
+    internal bool AddBullet(string text)
     {
-        if (Form.Bullets.Count >= Tide.Domain.Entities.Article.MaxBullets) { Toasts.Error($"An article has at most {Tide.Domain.Entities.Article.MaxBullets} bullets."); return; }
+        if (Form.Bullets.Count >= Tide.Domain.Entities.Article.MaxBullets) { Toasts.Error($"An article has at most {Tide.Domain.Entities.Article.MaxBullets} bullets."); return false; }
         // An empty bullet left from "Add a bullet" is filled first.
         if (Form.Bullets.Find(b => string.IsNullOrWhiteSpace(b.Text)) is { } empty) (empty.Text, empty.Tlp) = (text, empty.Tlp.Higher(DraftTlp));
         else Form.Bullets.Add(new BulletForm { Text = text, Tlp = Form.Tlp.Higher(DraftTlp) });
+        return true;
     }
 
     // Internal context: the paragraph is kept at AMBER or above, whatever it was.

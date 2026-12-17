@@ -43,14 +43,21 @@ public sealed class ShiftedClock(TimeSpan by) : TimeProvider
 }
 
 /// <summary>
-/// A clock whose timers fire only when the test moves it on (<see cref="Advance"/>). Its time of day is the system's.
+/// A clock whose timers fire only when the test moves it on (<see cref="Advance"/>). Its time of day is the system's,
+/// unless it's given one to start at (<paramref name="startsAt"/>): then it reads that, moved on as the test moves it.
 /// A timer with a period (a PeriodicTimer's) fires again a period after it last fired, at most once per move.
 /// Safe to hand an app: pages make and drop timers from their own threads.
 /// </summary>
-public sealed class ManualClock : TimeProvider
+public sealed class ManualClock(DateTimeOffset? startsAt = null) : TimeProvider
 {
     private readonly List<Timer> _timers = [];
     private TimeSpan _now;
+
+    public override DateTimeOffset GetUtcNow()
+    {
+        if (startsAt is not { } start) return base.GetUtcNow();
+        lock (_timers) return (start + _now).ToUniversalTime();
+    }
 
     /// <summary>How many timers are waiting to fire.</summary>
     public int Pending { get { lock (_timers) return _timers.Count(t => t.Due is not null); } }

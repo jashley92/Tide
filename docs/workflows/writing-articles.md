@@ -221,7 +221,9 @@ seconds. It keeps the same safety properties as an explicit save:
   typing stays in the form. A repeated save from the same copy is refused as stale.
 - **Markings.** Nothing is autosaved while a change to any TLP marking is pending, or an edit that would put a part
   into the company-wide edition (a new bullet or screenshot, or a part written for the first time at or under its
-  ceiling). It waits for **Save**, and the bar says so, so a slip of the hand can't widen an audience.
+  ceiling). It waits for **Save**, and the bar says so, so a slip of the hand can't widen an audience. Each bullet is
+  saved as itself, so a bullet's changed marking waits even when it was moved, another bullet was taken out, or two
+  bullets traded markings.
 - **Audit and history.** The audit log keeps every save, each autosave marked `Autosaved`; the article's history shows
   one editing session as one entry.
 - **When it's off.** An article on a sent brief is never autosaved (corrections stay deliberate), and it's off for
@@ -445,7 +447,8 @@ the article again, forgets the pick; once raised, the picker says what it was ra
 The `[1] [3]` citation markers are for the editor only; they never reach the emails. Each suggestion goes into the form
 only when accepted, and at least at the TLP the draft was sent at, so text drafted from AMBER material isn't marked
 lower: a bullet or "why it matters" takes that marking, and the bottom line and recommended actions, which count at the
-article's TLP, raise the article to it (a toast says so). Every draft is an `AiDraft` row: provider (or "Pasted"), model, `DraftPrompt.Version`, a SHA-256 of
+article's TLP, raise the article to it (a toast says so). A bullet added when the article already has 30 doesn't go in: a
+toast says so, and the suggestion stays to add once a bullet is removed, uncounted. Every draft is an `AiDraft` row: provider (or "Pasted"), model, `DraftPrompt.Version`, a SHA-256 of
 what was sent, the input TLP, what it was based on, the suggestions, and counts offered, accepted and rejected. The
 source text itself isn't kept.
 

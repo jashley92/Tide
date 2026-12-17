@@ -428,6 +428,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(8000)
                         .HasColumnType("TEXT");
 
+                    b.Property<long?>("DueAfreshAtUtc")
+                        .HasColumnType("INTEGER");
+
                     b.Property<DateOnly?>("DueDate")
                         .HasColumnType("TEXT");
 
@@ -1516,6 +1519,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("TEXT");
 
+                    b.Property<bool?>("PublicHadNothing")
+                        .HasColumnType("INTEGER");
+
                     b.Property<long?>("SharePointPostedAtUtc")
                         .HasColumnType("INTEGER");
 
@@ -1531,6 +1537,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("Status")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool?>("TeamHadNothing")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("TeamNote")

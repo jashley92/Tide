@@ -266,7 +266,9 @@ their weekly NVD and CVE.org checks. A run's counts say only what it fetched.
 
 An NVD answer for one CVE that can't be read is set aside and marked checked once the next reads fine, so it can't
 block the queue. Two unreadable answers in a row, or one that isn't JSON at all (a proxy's error page), stop the run.
-Pages only read `CveRecord`; nothing else writes it.
+Pages only read `CveRecord`. A KEV source's poll writes a newly listed CVE's listing too; if it stores a record the run
+added meanwhile (a CVE new to both), the run updates that record as it saves, keeping the poll's listing, rather than
+losing what it read.
 
 What triage does with it:
 
@@ -291,7 +293,8 @@ What triage does with it:
 ![The triage inbox with the reading pane open](../screenshots/doc-triage-reading.png)
 
 1. The tabs (New, Shortlisted, Promoted, Dismissed, Duplicates), each with its count.
-2. The filter bar (`FilterBar`): words in titles and CVEs, the pills *Since last brief* (`since=true`), *Names a CVE*
+2. The filter bar (`FilterBar`): words in titles and CVEs (a CVE id alone finds the items naming that id whole, so
+   `CVE-2024-1234` doesn't find `CVE-2024-12345`; `IntakeService.SearchMatch`), the pills *Since last brief* (`since=true`), *Names a CVE*
    (`cve=any`), *KEV* (`cve=kev`) and *We run it* (`named=true`), the source under *+ Filter* (`source=`, a chip
    while chosen), the *Newest* / *Likely used* order, and the count. *Names a CVE* and *KEV* are one filter, so they
    take turns. Over it, the person's own **saved views** (`SavedViewPills`, `SavedViewPage.Triage`), as on Actions:
@@ -336,7 +339,9 @@ Filters: source, words (matched with `LIKE` over title and CVEs, ADR
 meeting held), CVEs (`InboxCves`: `Any` keeps items naming a CVE, `Kev` those naming one that TIDE's CVE records mark
 KEV-listed), and *Names what we run* (`Named`: items naming a product on Our stack). They combine.
 
-**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. Items
+**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. An item
+put back in New (Put back, Missed this week's Put back, its draft deleted or its attached link removed) counts its days
+from then (`StatusAtUtc`, stamped by no one), so it shows in New. Undo of a shortlist or dismissal leaves it as it was. Items
 naming a KEV-listed CVE, a CVE with EPSS ≥ 10%, or a product on Our stack never age. Older is a button under New, not a
 state: the items are still `New`.
 
@@ -705,7 +710,8 @@ to readers. It goes with its item.
 ## Retention and pruning
 
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
-are still New, Dismissed or Duplicate. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
+are still New, Dismissed or Duplicate. A New item put back in New within that time is kept until that long after it
+was put back. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
 shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
 its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.
