@@ -334,13 +334,15 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
 
     // Which editions had nothing in them: as kept when the brief went, so a ceiling raised or a marking changed since
     // doesn't rewrite the day. A brief not gone, or gone before that was kept, is read from today's markings and
-    // ceilings, though an edition that went had something in it.
+    // ceilings, though an edition that went had something in it. So is an edition that hasn't gone yet: one left empty
+    // by a marking raised after the first edition went can't go, and isn't waited for.
     private static IReadOnlyCollection<Edition> NothingIn(BriefRow brief, IEnumerable<(Edition Edition, DateTimeOffset)> went, TlpLevel? lowest,
         TlpLevel teamMax, TlpLevel publicMax)
     {
+        var now = BriefSteps.NothingToSend(lowest, teamMax, publicMax).Except(went.Select(w => w.Edition));
         if (brief is { Status: BriefStatus.Sent, TeamHadNothing: { } team, PublicHadNothing: { } pub })
-            return [.. new[] { (Edition.Team, team), (Edition.Public, pub) }.Where(e => e.Item2).Select(e => e.Item1)];
-        return [.. BriefSteps.NothingToSend(lowest, teamMax, publicMax).Except(went.Select(w => w.Edition))];
+            return [.. new[] { (Edition.Team, team), (Edition.Public, pub) }.Where(e => e.Item2).Select(e => e.Item1).Union(now)];
+        return [.. now];
     }
 
     // What a day is judged on. The SharePoint copy counts where it's required now and was when the brief went (a brief not
