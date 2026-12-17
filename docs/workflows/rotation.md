@@ -171,7 +171,7 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 | Section | What it does | Service |
 |---|---|---|
 | Roster | Add an analyst (from the user directory), take one out (`IsActive` false: past and assigned weeks stay), move up or down | `AddMemberAsync`, `SetMemberActiveAsync`, `MoveMemberAsync` |
-| Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters) | `SaveManagerEmailsAsync` |
+| Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
 | Weekly rota | Set or clear a week's analyst; *fill* the next 1 to 52 empty weeks in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too | `SetWeekAsync`, `GenerateAsync` |
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days
