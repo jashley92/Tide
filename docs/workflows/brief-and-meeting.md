@@ -82,7 +82,8 @@ presenter, and the title slide line, changed in place with *Change presenter* an
 and the brief's **history**. From 1500px wide the rail is docked beside the brief and `]` hides it; below that it's
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
-elsewhere" notice shows beside the form instead.
+elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
+ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does.
 
 ## Starting a brief
 
