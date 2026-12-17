@@ -46,4 +46,19 @@ public class SecurityEventFlushTests
         _sink.Written.Should().HaveCount(2);
         _sink.Written[1].Count.Should().Be(2);
     }
+
+    [Fact]
+    public async Task A_count_held_in_the_current_minute_is_written_as_the_host_stops()
+    {
+        var log = new SecurityEventLog(_clock, NullLoggerFactory.Instance, [_sink]);
+        for (var i = 0; i < 40; i++) log.Record(SecurityEventKind.TokenSignInFailed, "a caller at 10.0.0.9", "A token that isn't valid", burstKey: "abcd");
+        _clock.Now += TimeSpan.FromSeconds(20);
+
+        using var flusher = new SecurityEventFlushHostedService(log, new ManualClock());
+        await flusher.StartAsync(CancellationToken.None);
+        await flusher.StopAsync(CancellationToken.None);
+
+        _sink.Written.Should().HaveCount(2, "the minute isn't over, but the app is stopping");
+        _sink.Written[1].Count.Should().Be(39);
+    }
 }
