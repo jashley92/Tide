@@ -908,7 +908,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     });
 
     // The window triage learns from: TriageLearning.WindowDays, or less when dismissed items aren't kept that long.
-    private int LearningDays => Math.Min(TriageLearning.WindowDays, Math.Max(7, options.CurrentValue.RetentionDays));
+    private int LearningDays => Math.Min(TriageLearning.WindowDays, RetentionDaysInForce(options.CurrentValue));
 
     /// <summary>How long the learned counts are kept, so each keypress in Triage doesn't count the window's decisions again.</summary>
     internal static readonly TimeSpan LearnedFor = TimeSpan.FromMinutes(1);
@@ -1963,7 +1963,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         .Where(i => i.FetchedAtUtc < cutoff && ((i.Status == FeedItemStatus.New && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff))
             || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
-    private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));
+    private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-RetentionDaysInForce(options.CurrentValue));
+
+    /// <summary>The days a feed item is kept, as the prune uses them: <see cref="IntakeOptions.RetentionDays"/>, at least 7.</summary>
+    public static int RetentionDaysInForce(IntakeOptions options) => Math.Max(7, options.RetentionDays);
 
     /// <summary>The latest cutoff any prune has used: an item published before it may have been pruned already.</summary>
     private const string PrunedBeforeKey = "Intake:PrunedBefore";
