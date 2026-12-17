@@ -374,6 +374,26 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ChangingAHookSetToPostNothing_ShowsPostNothing_InAboveThat()
+    {
+        var url = $"https://hooks.example.org/post-nothing-{Guid.NewGuid():N}";
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised],
+                new WebhookSetup(TlpLevel.Green, SkipAboveCeiling: true));
+
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        WebhookRow row;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            row = (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Url == url);
+        (await Drawn(r)).Should().MatchRegex("<option value=\"[^\"]*\" selected[^>]*>Post it without its title or subject<",
+            "a new hook posts without the title by default");
+
+        await r.Click(c => { c.Change(row); return Task.CompletedTask; });
+        (await Drawn(r)).Should().MatchRegex("<option value=\"[^\"]*\" selected[^>]*>Post nothing<",
+            "the select shows how the hook is set, not a blank");
+    }
+
+    [Fact]
     public async Task AHookFilteredToARetiredOrRemovedTeam_SaysSo_AndOffersItToUntick()
     {
         const string url = "https://hooks.example.org/retired-team";
