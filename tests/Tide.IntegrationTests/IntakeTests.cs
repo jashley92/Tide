@@ -773,6 +773,40 @@ public class IntakeServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task KevSource_ARecordTheCveRefreshAddsDuringThePoll_KeepsThePollsListing_ForEveryCve()
+    {
+        var source = await Source(SourceKind.CisaKev, "https://kev.example.gov/kev.json");
+        _db.Http.Set("https://kev.example.gov/kev.json", """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0019","vendorProject":"Acme","product":"Router","vulnerabilityName":"Command injection","dateAdded":"2026-10-25"},
+              {"cveID":"CVE-2026-0017","vendorProject":"Acme","product":"Switch","vulnerabilityName":"Auth bypass","dateAdded":"2026-10-24"}]}
+            """);
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0019" });
+            await ctx.SaveChangesAsync();
+        }
+        // The CVE refresh, from a catalog read before CISA listed CVE-2026-0017, stores its record between the poll's read
+        // of the records and its save.
+        _db.BeforeSave = saving =>
+        {
+            if (!saving.ChangeTracker.Entries<CveRecord>().Any(e => e.State == EntityState.Added)) return;
+            _db.BeforeSave = null;
+            using var refresh = _db.PlainContext();
+            refresh.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0017", Description = "Stored by the refresh.", KevCheckedAtUtc = DateTimeOffset.UtcNow });
+            refresh.SaveChanges();
+        };
+
+        await _db.Intake().PollNowAsync(source);
+
+        await using var db = _db.Context();
+        var records = await db.CveRecords.ToDictionaryAsync(c => c.CveId);
+        (records["CVE-2026-0017"].IsKev, records["CVE-2026-0017"].KevAddedDate).Should().Be((true, new DateOnly(2026, 10, 24)), "the refresh's catalog was older");
+        records["CVE-2026-0017"].Description.Should().Be("Stored by the refresh.");
+        records["CVE-2026-0019"].IsKev.Should().BeTrue("a record that didn't conflict keeps its listing too");
+    }
+
+    [Fact]
     public async Task KevSource_AnEntryListedTheDayOfAMeeting_AndFetchedAfterIt_CountsAsSinceTheLastBrief()
     {
         // The catalog gives only the day an entry was added. The meeting was held at 14:30Z; CISA listed CVE-2026-0021
