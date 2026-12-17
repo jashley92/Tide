@@ -476,6 +476,10 @@ query was copied from the card (or is hand-written). It's refused when:
 - another query on the action found hits, or hasn't been run;
 - the query left values out (`HuntQueryBuilder.LeftOut`) and the analyst hasn't ticked that they checked them another
   way.
+- a colleague changed the action's queries at the same moment: adding one (generated, hand-written or saved), recording
+  a result or removing one moves the action's edit version, so a close that read the queries before that change landed
+  is refused as stale rather than closing with a query nobody ran. The same holds for no hits said any other way
+  (Change status, the board, a team's update, the API), and an add that lands after the close is refused too.
 
 ```mermaid
 sequenceDiagram

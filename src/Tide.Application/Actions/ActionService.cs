@@ -2593,7 +2593,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<HuntQuery> GenerateHuntAsync(Guid actionId, string dialect, bool fromStory = false, int? days = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var a = await HuntActionAsync(db, actionId, tracked: false, ct);
+        var a = await HuntActionAsync(db, actionId, tracked: true, ct);
         await RequireWork(db, user, a, ct);
         RequireOpen(a);
         var inputs = Over(await HuntInputsAsync(db, a, fromStory, ct), days);
@@ -2606,9 +2606,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             ActionId = a.Id, Dialect = dialect, GeneratedText = text, Text = text, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
         };
+        return await AddHuntAsync(db, a, hunt, $"Generated a {HuntQueryBuilder.DialectName(dialect)} hunt query{(fromStory ? $" from the story's {inputs.Articles} articles" : "")}.", ct);
+    }
+
+    // A new query on the action, with its history line. The action's version moves with it (as a recording's does), so a
+    // close as no hits that read the action's queries before this one landed (its "No hits, close", Change status, the
+    // board, the API) is refused as stale rather than closing with this query unrun; and an add on an action closed since
+    // its read is refused the same way.
+    private async Task<HuntQuery> AddHuntAsync(IAppDbContext db, ActionItem a, HuntQuery hunt, string line, CancellationToken ct)
+    {
         db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Generated a {HuntQueryBuilder.DialectName(dialect)} hunt query{(fromStory ? $" from the story's {inputs.Articles} articles" : "")}."));
-        await db.SaveChangesAsync(ct);
+        db.ActionEvents.Add(Event(user, a.Id, line));
+        a.EditVersion = Guid.NewGuid();
+        await SaveEditAsync(db, ct);
         return hunt;
     }
 
@@ -2651,10 +2661,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             ActionId = a.Id, Dialect = d.Key, GeneratedText = "", Text = clean, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
         };
-        db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Added a hand-written {d.Name} hunt query."));
-        await db.SaveChangesAsync(ct);
-        return hunt;
+        return await AddHuntAsync(db, a, hunt, $"Added a hand-written {d.Name} hunt query.", ct);
     }
 
     /// <summary>
@@ -2670,17 +2677,14 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, ct);
+        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, tracked: true, ct);
         if (previewed is not null && (previewed.EditVersion != a.EditVersion || previewed.Text != text)) throw StalePreview();
         var hunt = new HuntQuery
         {
             ActionId = a.Id, Dialect = d.Key, GeneratedText = text, Text = text, CreatedAtUtc = DateTimeOffset.UtcNow, CreatedByName = user.DisplayName,
             SavedQueryId = saved.Id, SavedQueryName = saved.Name,
         };
-        db.HuntQueries.Add(hunt);
-        db.ActionEvents.Add(Event(user, a.Id, $"Added the saved {d.Name} hunt query \"{saved.Name}\"."));
-        await db.SaveChangesAsync(ct);
-        return hunt;
+        return await AddHuntAsync(db, a, hunt, $"Added the saved {d.Name} hunt query \"{saved.Name}\".", ct);
     }
 
     /// <summary>
@@ -2691,7 +2695,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<SavedHuntPreview> PreviewSavedHuntAsync(Guid actionId, Guid savedQueryId, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, ct);
+        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, tracked: false, ct);
         return new SavedHuntPreview(text, a.EditVersion, days);
     }
 
@@ -2699,11 +2703,12 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     private static StaleEditException StalePreview() => new("Someone else changed this action since you opened it. Reload to see their changes.");
 
     // The action, for someone who may work it, and the saved query filled in for it (over days, else the worked-out
-    // window): what Add saves and its preview shows, and the window it was filled over.
+    // window): what Add saves and its preview shows, and the window it was filled over. Tracked for Add, which moves the
+    // action's version.
     private async Task<(ActionItem Action, SavedQuery Saved, IQueryDialect Dialect, string Text, int Days)> SavedHuntAsync(IAppDbContext db, Guid actionId,
-        Guid savedQueryId, int? days, CancellationToken ct)
+        Guid savedQueryId, int? days, bool tracked, CancellationToken ct)
     {
-        var a = await HuntActionAsync(db, actionId, tracked: false, ct);
+        var a = await HuntActionAsync(db, actionId, tracked, ct);
         await RequireWork(db, user, a, ct);
         RequireOpen(a);
         var saved = await db.SavedQueries.AsNoTracking().FirstOrDefaultAsync(q => q.Id == savedQueryId, ct)
