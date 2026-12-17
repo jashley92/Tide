@@ -772,6 +772,14 @@ else
 
     private Task Load() => Load(keepDetails: false, keepNote: false);
 
+    // What's typed and not saved, which a read after this page's own action keeps.
+    [Flags]
+    private enum Typed { None = 0, Note = 1, Details = 2 }
+
+    private Typed TypedNow() => (NoteDirty ? Typed.Note : Typed.None) | (DetailsDirty ? Typed.Details : Typed.None);
+
+    private Task LoadKeeping(Typed keep) => Load(keepDetails: keep.HasFlag(Typed.Details), keepNote: keep.HasFlag(Typed.Note));
+
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
     // opening note, as typed (a colleague's save heard while they're unsaved). A read the page has moved on from (a step
     // to another day, or a newer read, while it was still loading) stops at its next await and keeps nothing more.
@@ -1063,15 +1071,16 @@ else
     {
         var label = Ui.ActionLabel(r.Number);
         _busy = true;
+        var typed = TypedNow();
         try
         {
             await ActionSvc.TakeAsync(r.Id, onlyIfNobodys: true);
-            await Load();
+            await LoadKeeping(typed);
             Toasts.Show($"You took {label} on.");
         }
         catch (StaleEditException ex)
         {
-            await Load();
+            await LoadKeeping(typed);
             var now = (await ActionSvc.RowAsync(r.Id))?.AssigneeName;
             Toasts.Error(now is null ? ex.Message : $"{now} took {label} on a moment ago.");
         }
@@ -1103,7 +1112,7 @@ else
     private Task SaveDetails()
     {
         var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false);
+        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false, Typed.Details);
     }
 
     // Cancel in the meeting's form: back to the presenter and line as saved, and the form closes.
@@ -1128,7 +1137,7 @@ else
     }
 
     private Task SaveTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _teamNote),
-        string.IsNullOrWhiteSpace(_teamNote) ? "Opening note cleared." : "Opening note saved.", () => (_noteOpen, _noteFocus) = (false, NoteFocus.Edit));
+        string.IsNullOrWhiteSpace(_teamNote) ? "Opening note cleared." : "Opening note saved.", () => (_noteOpen, _noteFocus) = (false, NoteFocus.Edit), Typed.Note);
 
     // Cancel in the note's editor: back to the note as saved, and the editor closes.
     private void CancelTeamNote()
@@ -1155,13 +1164,16 @@ else
     internal Task KeepTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _brief.TeamNote), "Opening note kept as it is.",
         () => _noteFocus = NoteFocus.Edit);   // the button goes with the flag: focus to Edit beside it
 
-    private async Task Run(Func<Task> action, string? done, Action? then = null)
+    // The brief is read again after the action. What's typed and not saved in the note or the meeting's form stays as
+    // typed, unless the action saved it (saves).
+    private async Task Run(Func<Task> action, string? done, Action? then = null, Typed saves = Typed.None)
     {
         _busy = true;
         try
         {
+            var typed = TypedNow();
             await action();
-            await Load();
+            await LoadKeeping(typed & ~saves);
             if (done is not null) Toasts.Show(done);
             then?.Invoke();
         }

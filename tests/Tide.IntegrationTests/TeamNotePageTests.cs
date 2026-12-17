@@ -255,6 +255,35 @@ public partial class TeamNotePageTests(TideApp app) : IClassFixture<TideApp>
         (await scope.ServiceProvider.GetRequiredService<BriefService>().GetAsync(day))!.TeamNote.Should().Be("- Typed and not saved");
     }
 
+    [Fact]
+    public async Task TheBriefPage_YourOwnActions_KeepTheNoteAndTheMeetingsLine_AsTypedAndNotSaved()
+    {
+        var (day, _) = await Brief(76, Note);
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        var note = typeof(BriefPage).GetField("_teamNote", Private)!;
+        var line = typeof(BriefPage).GetField("_intro", Private)!;
+        var brief = typeof(BriefPage).GetField("_brief", Private)!;
+        await page.Click(p => p.EditTeamNote());
+        await page.Click(p => { note.SetValue(p, "- Typed and not saved"); line.SetValue(p, "A line typed and not saved"); return Task.CompletedTask; });
+
+        // Taking the article off the brief (and putting it back) reads the brief again: what's typed stays.
+        var item = ((Tide.Domain.Entities.Brief)brief.GetValue(page.Component)!).Items.Single();
+        await page.Click(p => p.Remove(item));
+        note.GetValue(page.Component).Should().Be("- Typed and not saved");
+        line.GetValue(page.Component).Should().Be("A line typed and not saved");
+        page.Component.Unsaved.Should().BeTrue("leaving would still lose them");
+
+        // Saving the note keeps the line as typed, and the note is the one saved.
+        await page.Click(p => (Task)typeof(BriefPage).GetMethod("SaveTeamNote", Private)!.Invoke(p, null)!);
+        note.GetValue(page.Component).Should().Be("- Typed and not saved");
+        line.GetValue(page.Component).Should().Be("A line typed and not saved", "saving the note isn't saving the meeting's line");
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var saved = (await scope.ServiceProvider.GetRequiredService<BriefService>().GetAsync(day))!;
+        saved.TeamNote.Should().Be("- Typed and not saved");
+        saved.Intro.Should().NotBe("A line typed and not saved");
+    }
+
     [GeneratedRegex(@"<li>Invoice lures are up\s*<ul>\s*<li>Most spoof a payroll vendor</li>\s*</ul>\s*</li>")]
     private static partial Regex NestedList();
 
