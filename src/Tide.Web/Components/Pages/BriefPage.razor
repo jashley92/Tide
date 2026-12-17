@@ -632,7 +632,13 @@ else
 
     private async Task OnAroundChanged(IReadOnlyList<Change> changes)
     {
-        if (_busy) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_busy)
+        {
+            // The page's own action reloads the brief when it's done, but not what's around it (a rotation decision, with
+            // its toast): that's heard then (HearWhatWaited).
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         try
         {
             if (AsToday && changes.Any(c => c.Topic == ChangeFeed.Rotation))
@@ -663,6 +669,17 @@ else
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         StateHasChanged();
+    }
+
+    // What was heard around the brief while one of the page's own actions ran, for when it's done.
+    private List<Change> _heardWhileBusy = [];
+
+    private async Task HearWhatWaited()
+    {
+        if (_busy || _heardWhileBusy.Count == 0) return;
+        var heard = _heardWhileBusy;
+        _heardWhileBusy = [];
+        await OnAroundChanged(heard);
     }
 
     private bool NoteDirty => _brief is not null && (_teamNote ?? "").Trim() != (_brief.TeamNote ?? "").Trim();
@@ -1125,6 +1142,7 @@ else
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+        await HearWhatWaited();
         StateHasChanged();   // drawn now, with the list read again, whoever called (a card's button, or a test)
     }
 
@@ -1218,6 +1236,7 @@ else
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
         finally { _busy = false; }
+        await HearWhatWaited();
     }
 
     // The running order (with the steps, the opening note and the numbers; the rail has the rest) or the preview of both
