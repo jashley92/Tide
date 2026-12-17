@@ -1045,4 +1045,33 @@ Briefed Apr 1 2026-04-01; Briefed Mar 31, again Apr 1 2026-03-31; Written 00:10 
         (m.Latest, m.Average, m.Highest, m.Breaches).Should().Be(((decimal?)12m, (decimal?)8m, (decimal?)12m, 1),
             "Monday the 30th's numbers are November's and the latest entered");
     }
+
+    [Fact]
+    public async Task TheReport_CountsNoDaysMissing_BeforeAMetricExisted_OrTodayBeforeItsMeeting()
+    {
+        // Thursday 17 December 2026, 8 AM in New York: the 10:30 meeting hasn't started, so today's numbers aren't due.
+        var time = new TestClock(new DateTimeOffset(2026, 12, 17, 8, 0, 0, TimeSpan.FromHours(-5)));
+        using var db = new TestDb(time: time);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        var group = new MetricGroup { Name = "Alert queue" };
+        var metric = new MetricDefinition { Group = group, Key = "older-24h", Name = "Older than 24 hours" };
+        await using (var ctx = db.Context())
+        {
+            ctx.AddRange(group, metric,
+                new MetricValue { DefinitionId = metric.Id, BriefDate = new(2026, 12, 15), Value = 4, EnteredById = "x", EnteredByName = "X" },
+                new MetricValue { DefinitionId = metric.Id, BriefDate = new(2026, 12, 16), Value = 5, EnteredById = "x", EnteredByName = "X" });
+            await ctx.SaveChangesAsync();
+        }
+        var added = new DateTimeOffset(2026, 12, 15, 9, 0, 0, TimeSpan.FromHours(-5));
+        await using (var ctx = db.Context())
+            await ctx.MetricDefinitions.Where(d => d.Id == metric.Id).ExecuteUpdateAsync(s => s.SetProperty(d => d.CreatedAtUtc, added));
+        var reports = new ReportService(new TrendsService(db, db.User, db.Clock), db.Metrics(), db.Clock, db, db.User);
+        var dec = new Period(PeriodKind.Month, 2026, 12);
+
+        (await reports.BuildAsync(dec)).Metrics.Single().Missing.Should().Be(0,
+            "it was added on the 15th and entered every day since; today's numbers aren't due until the meeting");
+
+        time.Now = new DateTimeOffset(2026, 12, 17, 11, 0, 0, TimeSpan.FromHours(-5));
+        (await reports.BuildAsync(dec)).Metrics.Single().Missing.Should().Be(1, "once the meeting has started, today's numbers are missing");
+    }
 }
