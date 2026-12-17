@@ -139,6 +139,22 @@ public class BriefTimelinessTests : IDisposable
         days[Wed].LateBy.Should().Be(TimeSpan.FromMinutes(15));
     }
 
+    // The team edition went with a CLEAR article, which was then raised past the company-wide ceiling: that edition now
+    // has nothing in it and can't go, so the day was "not sent" for good.
+    [Fact]
+    public async Task AnEditionLeftEmpty_ByAMarkingRaisedAfterTheOtherWent_IsntWaitedFor()
+    {
+        As(Me, "Test Analyst", AppRole.Analyst);
+        var mon = await Brief(Mon, Me, "Test Analyst", TlpLevel.Clear, sends: [Sent(Edition.Team, At(Mon, 9, 40))]);
+
+        await using (var c = _db.Context())
+            await c.Articles.Where(a => a.Id == mon.Items[0].ArticleId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Tlp, TlpLevel.Amber));
+        var days = (await Report()).Days.ToDictionary(d => d.Date);
+
+        days[Mon].Verdict.Should().Be(DayVerdict.OnTime);
+        days[Mon].SentAtUtc.Should().Be(At(Mon, 9, 40));
+    }
+
     [Fact]
     public async Task WhereSharePointIsRequired_ThePostedTimeCountsToo()
     {
