@@ -1,6 +1,8 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Tide.Application.Briefs;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Application.Trends;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -33,16 +35,22 @@ public class BriefTimelinessTests : IDisposable
     private void As(string id, string name, params AppRole[] roles) =>
         (_db.User.UserId, _db.User.DisplayName, _db.User.Roles) = (id, name, roles.ToHashSet());
 
-    // A brief for the day, presented by `analyst`, with one article at `tlp`, and its real and test sends.
+    // A brief for the day, presented by `analyst`, with one article at `tlp`, and its real and test sends. One that went
+    // keeps which editions had nothing in it under the default ceilings, as sending does, unless it went before that was
+    // kept (`kept` false).
     private async Task<Brief> Brief(DateOnly day, string analyst, string name, TlpLevel tlp = TlpLevel.Clear, bool sharePointRequired = false,
-        DateTimeOffset? postedAt = null, params (Edition Edition, DateTimeOffset At, bool Test)[] sends)
+        DateTimeOffset? postedAt = null, bool kept = true, params (Edition Edition, DateTimeOffset At, bool Test)[] sends)
     {
         await using var c = _db.Context();
         var article = new Article { Title = "Article for " + day, Tlp = tlp, AuthorId = Me, AuthorName = "Test Analyst" };
+        var gone = sends.Any(s => !s.Test);
+        var defaults = new DistributionOptions();
+        var nothingIn = BriefSteps.NothingToSend(tlp, defaults.TeamMaxTlp, defaults.PublicMaxTlp);
         var brief = new Brief
         {
-            BriefDate = day, AnalystId = analyst, AnalystName = name, Status = sends.Any(s => !s.Test) ? BriefStatus.Sent : BriefStatus.Ready,
+            BriefDate = day, AnalystId = analyst, AnalystName = name, Status = gone ? BriefStatus.Sent : BriefStatus.Ready,
             SharePointRequired = sharePointRequired, SharePointPostedAtUtc = postedAt,
+            TeamHadNothing = gone && kept ? nothingIn.Contains(Edition.Team) : null, PublicHadNothing = gone && kept ? nothingIn.Contains(Edition.Public) : null,
         };
         brief.Items.Add(new BriefItem { ArticleId = article.Id, Article = article });
         c.AddRange(article, brief);
@@ -101,6 +109,34 @@ public class BriefTimelinessTests : IDisposable
         days[Mon].Verdict.Should().Be(DayVerdict.OnTime);
         days[Tue].Verdict.Should().Be(DayVerdict.Missed);
         BriefTimelinessService.Verdict(days[Tue]).Should().Be("not sent");
+    }
+
+    // Raising the company-wide ceiling, or lowering an article's marking, rewrote a team-only day as "not sent"; raising a
+    // marking past the ceiling turned a day whose company-wide edition went late into one on time.
+    [Fact]
+    public async Task APastDay_IsJudgedOnWhatWasDueWhenItsBriefWent_NotOnTodaysCeilingAndMarkings()
+    {
+        As(Me, "Test Analyst", AppRole.Analyst);
+        // Under a GREEN company-wide ceiling: AMBER and AMBER+STRICT briefs had nothing for it, a GREEN one had.
+        await Brief(Mon, Me, "Test Analyst", TlpLevel.Amber, sends: [Sent(Edition.Team, At(Mon, 11, 0))]);
+        var tue = await Brief(Tue, Me, "Test Analyst", TlpLevel.AmberStrict, sends: [Sent(Edition.Team, At(Tue, 11, 0))]);
+        // Gone before which editions had nothing was kept: an edition that went had something in it.
+        var wed = await Brief(Wed, Me, "Test Analyst", TlpLevel.Green, kept: false,
+            sends: [Sent(Edition.Team, At(Wed, 11, 0)), Sent(Edition.Public, At(Wed, 11, 45))]);
+
+        await using (var c = _db.Context())
+        {
+            c.Settings.Add(new AppSetting { Key = DistributionSettings.PublicMaxTlpKey, Value = nameof(TlpLevel.Amber), UpdatedAtUtc = Now, UpdatedBy = "admin" });
+            await c.Articles.Where(a => a.Id == tue.Items[0].ArticleId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Tlp, TlpLevel.Green));
+            await c.Articles.Where(a => a.Id == wed.Items[0].ArticleId).ExecuteUpdateAsync(u => u.SetProperty(a => a.Tlp, TlpLevel.AmberStrict));
+            await c.SaveChangesAsync();
+        }
+        var days = (await Report()).Days.ToDictionary(d => d.Date);
+
+        days[Mon].Verdict.Should().Be(DayVerdict.OnTime, "the ceiling was raised after it went");
+        days[Tue].Verdict.Should().Be(DayVerdict.OnTime, "its article was lowered after it went");
+        days[Wed].Verdict.Should().Be(DayVerdict.Late, "its company-wide edition went, and late");
+        days[Wed].LateBy.Should().Be(TimeSpan.FromMinutes(15));
     }
 
     [Fact]

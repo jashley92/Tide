@@ -449,10 +449,17 @@ public sealed partial class DistributionService(
     // it would have (nothing is carried over, and no meeting is recorded), or they'd be offered on every later brief.
     // After a meeting, so is an article added since it ended: it went out with the brief, but no meeting marked it. One
     // the meeting carried to a later brief not yet sent is that brief's to present, and keeps its status.
-    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does.
+    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does. Which
+    // editions had nothing in them is kept as it went, for brief timeliness.
     private async Task FinishAsync(IAppDbContext db, Brief brief, CancellationToken ct)
     {
-        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null) brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null)
+        {
+            brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+            var (publicMax, teamMax) = await settings.ReadAsync(ct);
+            var nothingIn = BriefSteps.NothingToSend(brief, teamMax, publicMax);
+            (brief.TeamHadNothing, brief.PublicHadNothing) = (nothingIn.Contains(Edition.Team), nothingIn.Contains(Edition.Public));
+        }
         var open = brief.Items.Select(i => i.Article).OfType<Article>().Where(a => a.Status is ArticleStatus.Draft or ArticleStatus.Ready).ToList();
         if (open.Count > 0 && (brief.MeetingHeldAtUtc is not null || brief.PresentedAtUtc is not null))
         {

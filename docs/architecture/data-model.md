@@ -913,6 +913,7 @@ note, presented, reopen) and `DistributionService` (sent, not sent, distributed 
 | `NotSentAtUtc`, `NotSentById`, `NotSentByName`, `NotSentReason` | …, nvarchar(500) | yes | Finished without sending while email was on ("Not sent"). |
 | `SharePointPostedAtUtc`, `SharePointPostedById`, `SharePointPostedByName` | | yes | Someone confirmed the company-wide copy was posted to SharePoint. |
 | `SharePointRequired` | bit | no | Whether the SharePoint copy was required when the brief went out (`Distribution:RequireSharePoint`). |
+| `TeamHadNothing`, `PublicHadNothing` | bit | yes | Whether each edition had nothing in it (every article above its ceiling) when the brief went out, so brief timeliness judges the day on what was due then. Null before it went, or for a brief that went before this was kept (judged from today's markings and ceilings, an edition that went counting as having something). |
 | `EditVersion` | uniqueidentifier | no | Concurrency token. |
 | stamps | | | **S** columns. |
 

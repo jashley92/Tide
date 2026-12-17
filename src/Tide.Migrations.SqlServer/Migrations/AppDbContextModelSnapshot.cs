@@ -1521,6 +1521,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(512)
                         .HasColumnType("nvarchar(512)");
 
+                    b.Property<bool?>("PublicHadNothing")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset?>("SharePointPostedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -1537,6 +1540,9 @@ namespace Tide.Migrations.SqlServer.Migrations
 
                     b.Property<int>("Status")
                         .HasColumnType("int");
+
+                    b.Property<bool?>("TeamHadNothing")
+                        .HasColumnType("bit");
 
                     b.Property<string>("TeamNote")
                         .HasMaxLength(4000)
