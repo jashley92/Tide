@@ -446,6 +446,26 @@ public class EscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task Today_CountsEveryEscalatedActionOfTheirs_ThoughItListsEight_AndTheEscalatedFilterListsThemAll()
+    {
+        var today = _db.Clock.Today;
+        var network = await Internal();
+        await _db.Teams().AddMemberAsync(network, "S-1-5-21-NET", "Nat");
+        var flagged = new List<ActionItem>();
+        for (var i = 1; i <= 12; i++) flagged.Add(await Due(network, $"Escalated {i}", today.AddDays(i % 2 == 0 ? -i : i)));
+        await Due(network, "Overdue, not escalated", today.AddDays(-5));
+        foreach (var a in flagged) await Flag(a);
+
+        As("S-1-5-21-NET", "Nat", AppRole.ActionOwner);
+        var queue = await _db.Actions().TeamQueueAsync(ladderOn: true);
+        queue.Escalated.Should().HaveCount(ActionService.EscalatedSize, "Today lists the soonest due");
+        queue.EscalatedTotal.Should().Be(12, "and counts them all, as the team queue does");
+        var all = await _db.Actions().PageAsync(new ActionFilter(ActionView.Open) { Due = ActionDue.Escalated });
+        all.Rows.Select(r => r.Title).Should().BeEquivalentTo(flagged.Select(a => a.Title),
+            "the card's link lists every escalated action, those not yet due too, and no overdue one the ladder hasn't flagged");
+    }
+
+    [Fact]
     public async Task TheMeeting_ListsTheEscalatedFirst_MarkedSo_EvenBeforeTheyreDue()
     {
         var today = _db.Clock.Today;

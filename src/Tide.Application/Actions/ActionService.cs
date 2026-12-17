@@ -332,6 +332,10 @@ public enum ActionDue
 
     /// <summary>Open and due today or the next working day: the SLA's Due soon (<see cref="SlaState.DueSoon"/>), as Workload counts it.</summary>
     Soon = 3,
+
+    /// <summary>Open and flagged by the escalation ladder for the due date it has (<see cref="ActionQueries.WhereEscalated"/>),
+    /// overdue or not: the Escalated card's whole list.</summary>
+    Escalated = 4,
 }
 
 /// <summary>What the actions list is sorted by. <see cref="Closed"/> is most recently closed first, the closed view's own.</summary>
@@ -496,6 +500,9 @@ public sealed record TeamQueue(IReadOnlyList<ActionRow> Rows, int Mine, int Unas
     /// <summary>The escalated actions that are theirs to chase, soonest due first, at most <see cref="ActionService.EscalatedSize"/>: read
     /// with the queue by <see cref="ActionService.TeamQueueAsync"/>, when the ladder is on or anything is still flagged.</summary>
     public IReadOnlyList<ActionRow> Escalated { get; init; } = [];
+
+    /// <summary>How many escalated actions are theirs to chase in all, shown in <see cref="Escalated"/> or not.</summary>
+    public int EscalatedTotal { get; init; }
 }
 
 /// <summary>
@@ -982,6 +989,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                 var nextDay = clock.Days.Next(today);
                 q = q.WhereOpen().Where(a => a.DueDate != null && a.DueDate >= today && a.DueDate <= nextDay);
                 break;
+            case ActionDue.Escalated:
+                q = q.WhereEscalated();
+                break;
         }
         return q;
 
@@ -1218,11 +1228,12 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         RequireRead(user);
         await using var db = await dbs.CreateAsync(ct);
         IReadOnlyList<ActionRow> mineEscalated = ladderOn || await db.Actions.WhereEscalated().AnyAsync(ct) ? await EscalatedRowsAsync(db, ct) : [];
+        var (escalated, escalatedTotal) = (mineEscalated.Take(EscalatedSize).ToList(), mineEscalated.Count);
         var onATeam = await db.TeamMembers.AsNoTracking().AnyAsync(m => m.UserId == user.UserId, ct);
-        if (!onATeam) return new([], 0, 0, false) { Escalated = mineEscalated };
+        if (!onATeam) return new([], 0, 0, false) { Escalated = escalated, EscalatedTotal = escalatedTotal };
         var q = Narrow(db, db.Actions.AsNoTracking(), new ActionFilter(ActionView.MyTeams)).WhereOpen()
             .Where(a => a.AssigneeId == null || a.AssigneeId == user.UserId);
-        return TeamQueue.From(await RowsAsync(db, q, ct), user.UserId, true, TeamQueueSize) with { Escalated = mineEscalated };
+        return TeamQueue.From(await RowsAsync(db, q, ct), user.UserId, true, TeamQueueSize) with { Escalated = escalated, EscalatedTotal = escalatedTotal };
     }
 
     /// <summary>How many escalated actions Today lists.</summary>
@@ -1230,8 +1241,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>
     /// Today's Escalated list: the open actions the escalation ladder flagged that are the current user's to chase: assigned
-    /// to them, on a team of theirs, or a part of an action assigned to them. Soonest due first, at most
-    /// <see cref="EscalatedSize"/>.
+    /// to them, on a team of theirs, or a part of an action assigned to them. Soonest due first, all of them (Today lists
+    /// the first <see cref="EscalatedSize"/> and counts the rest).
     /// </summary>
     private async Task<IReadOnlyList<ActionRow>> EscalatedRowsAsync(IAppDbContext db, CancellationToken ct)
     {
@@ -1239,8 +1250,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         var q = db.Actions.AsNoTracking().WhereEscalated().Where(a => a.AssigneeId == me
             || db.TeamMembers.Any(m => m.TeamId == a.TeamId && m.UserId == me)
             || db.Actions.Any(p => p.Id == a.ParentId && p.AssigneeId == me));
-        return (await RowsAsync(db, q, ct)).OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.Priority).ThenBy(r => r.Number)
-            .Take(EscalatedSize).ToList();
+        return (await RowsAsync(db, q, ct)).OrderBy(r => r.DueDate ?? DateOnly.MaxValue).ThenBy(r => r.Priority).ThenBy(r => r.Number).ToList();
     }
 
     /// <summary>One action's list row, or null.</summary>

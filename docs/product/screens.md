@@ -140,7 +140,8 @@ Beside the brief, in the context rail:
   first, up to 8, with *Take it* on those nobody has (a colleague who took one meanwhile is named, and yours isn't
   taken);
 - **Escalated**, when the escalation ladder has flagged any of their actions (theirs, their teams', or a part of one of
-  theirs): each one's priority, team, holder and how late it is;
+  theirs): each one's priority, team, holder and how late it is, the soonest due 8 under a count of them all, with
+  *All escalated* (the Actions list's Escalated filter) for the rest;
 - **reviews asked of you**;
 - **the meeting**: its time and who presents, with *Change presenter* and *Title slide line*, edited in place (the
   line's form offers *Suggest a title slide line*, or *Copy a prompt* without an AI provider); then,
