@@ -316,7 +316,8 @@ retired). Analysts keep it; the team edition reads it.
   product's names, `StackEntry`). An article is tagged with products through the We run picker (`ArticleProduct`).
 - **A product's page** (`GetAsync`) lists the articles tagged with it and the actions raised from them, but names only
   articles at or below the team edition's ceiling and counts the rest ("2 articles above TLP:AMBER"). Present mode's
-  product card (`CardAsync`) follows the same rule. The list's counts name no titles, so they count every article.
+  product card (`CardAsync`) follows the same rule, and leaves out the notes (AMBER) when the team edition's ceiling is
+  below AMBER ("Left out: above the meeting's TLP."). The list's counts name no titles, so they count every article.
 - **The list** (`OverviewAsync`) puts the products that need a look first, the most pressing at the top
   (`StackService.MostPressingFirst`, by `StackRow.Urgency`: a CVE on KEV, any other CVE named or counted, new triage
   items, then housekeeping; within those the worst CVSS score, then the more triage items, then the name). `StackRow.NeedsLook` is the one
