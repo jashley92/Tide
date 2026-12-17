@@ -336,7 +336,9 @@ Filters: source, words (matched with `LIKE` over title and CVEs, ADR
 meeting held), CVEs (`InboxCves`: `Any` keeps items naming a CVE, `Kev` those naming one that TIDE's CVE records mark
 KEV-listed), and *Names what we run* (`Named`: items naming a product on Our stack). They combine.
 
-**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. Items
+**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. An item
+put back in New (Put back, Missed this week's Put back, its draft deleted or its attached link removed) counts its days
+from then (`StatusAtUtc`, stamped by no one), so it shows in New. Undo of a shortlist or dismissal leaves it as it was. Items
 naming a KEV-listed CVE, a CVE with EPSS ≥ 10%, or a product on Our stack never age. Older is a button under New, not a
 state: the items are still `New`.
 
@@ -705,7 +707,8 @@ to readers. It goes with its item.
 ## Retention and pruning
 
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
-are still New, Dismissed or Duplicate. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
+are still New, Dismissed or Duplicate. A New item put back in New within that time is kept until that long after it
+was put back. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
 shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
 its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.

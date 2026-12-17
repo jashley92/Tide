@@ -120,6 +120,9 @@ public class FeedItem : Entity
     public Guid? ArticleId { get; set; }
 
     public string? StatusByName { get; set; }
+
+    /// <summary>When it was decided; on a new item, when it was put back in New (null if it never left), which restarts
+    /// its days before it ages into Older and before it's pruned.</summary>
     public DateTimeOffset? StatusAtUtc { get; set; }
 
     /// <summary>The longest name kept for who decided (<see cref="StatusByName"/>, <see cref="DismissKeptByName"/>).</summary>
