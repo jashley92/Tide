@@ -361,6 +361,24 @@ public class FlashTests : IDisposable
     }
 
     [Fact]
+    public async Task AFlashAfterTodaysMeetingEnded_GoesOnTheNextWorkingDaysBrief_NotTodaysFinishedOne()
+    {
+        var id = await ReadyArticle();
+        var today = _db.Clock.Today;
+        var held = await _db.Briefs().GetOrStartAsync(today);
+        await using (var ctx = _db.Context())
+            await ctx.Briefs.Where(b => b.Id == held.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.Status, BriefStatus.Presented).SetProperty(b => b.MeetingHeldAtUtc, DateTimeOffset.UtcNow));
+
+        var sent = await Flash(id, Edition.Team);
+
+        var next = _db.Clock.Days.Next(today);
+        sent.CarriedTo.Should().Be(next, "today's meeting is over, so it wouldn't discuss the article");
+        (await _db.Briefs().GetAsync(today))!.Items.Should().NotContain(i => i.ArticleId == id);
+        (await _db.Briefs().GetAsync(next))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+    }
+
+    [Fact]
     public async Task TheNextBrief_CarriesTheFlashedArticleOnce_WithAFirstSentAsAFlashLine()
     {
         var id = await ReadyArticle();
