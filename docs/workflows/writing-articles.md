@@ -221,7 +221,9 @@ seconds. It keeps the same safety properties as an explicit save:
   typing stays in the form. A repeated save from the same copy is refused as stale.
 - **Markings.** Nothing is autosaved while a change to any TLP marking is pending, or an edit that would put a part
   into the company-wide edition (a new bullet or screenshot, or a part written for the first time at or under its
-  ceiling). It waits for **Save**, and the bar says so, so a slip of the hand can't widen an audience.
+  ceiling). It waits for **Save**, and the bar says so, so a slip of the hand can't widen an audience. Each bullet is
+  saved as itself, so a bullet's changed marking waits even when it was moved, another bullet was taken out, or two
+  bullets traded markings.
 - **Audit and history.** The audit log keeps every save, each autosave marked `Autosaved`; the article's history shows
   one editing session as one entry.
 - **When it's off.** An article on a sent brief is never autosaved (corrections stay deliberate), and it's off for
