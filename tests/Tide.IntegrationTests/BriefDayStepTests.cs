@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
 using Tide.Application.Org;
@@ -25,6 +26,9 @@ public sealed class HeldMeetingReadApp : TideApp
         base.ConfigureWebHost(builder);
         builder.ConfigureTestServices(s => s.ConfigureDbContext<AppDbContext>(o => o.AddInterceptors(Held)));
     }
+
+    // The hosted services start with the host, so their reads carry the mark that keeps them from taking a test's hold.
+    protected override IHost CreateHost(IHostBuilder builder) => HeldReads.StartingBackgroundJobs(() => base.CreateHost(builder));
 
 }
 

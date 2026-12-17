@@ -147,7 +147,7 @@ public partial class PresentActionsReviewTests
             html.Should().Contain("Reviewed, no change: A-" + number).And.Contain("quiet 1 business day");
             (await ToRoll(owner)).Should().Contain("Roll reviewed item").And.NotContain("Reviewed, no change", "the presenter records it, for the room");
 
-            await pat.Click(p => p.RollReviewed(p.Roll.Single(o => o.Row.Number == number)));
+            await Do(pat, p => p.RollReviewed(p.Roll.Single(o => o.Row.Number == number)));
             await using (var scope = SignedIn(app, SignIn.Analyst))
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
@@ -158,7 +158,7 @@ public partial class PresentActionsReviewTests
             (after.QuietDays, after.LastUpdate).Should().Be((0, "reviewed in the meeting by Tester"), "a review is an update");
 
             // A click by mistake: Reviewed again takes it back, line and all.
-            await pat.Click(p => p.RollReviewed(p.Roll.Single(o => o.Row.Number == number)));
+            await Do(pat, p => p.RollReviewed(p.Roll.Single(o => o.Row.Number == number)));
             await using (var scope = SignedIn(app, SignIn.Analyst))
             {
                 var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
