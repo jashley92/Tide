@@ -98,7 +98,7 @@ public class RelatedServiceTests : IDisposable
             rows.Single(a => a.Number == started).DueDate = today.AddDays(3);
             rows.Single(a => a.Number == done).Status = ActionStatus.Done;
             rows.Single(a => a.Number == cancelled).Status = ActionStatus.Cancelled;
-            var brief = new Brief { BriefDate = new DateOnly(2026, 10, 22), AnalystName = "Robin" };
+            var brief = new Brief { BriefDate = new DateOnly(2026, 10, 22), AnalystName = "Robin", Status = BriefStatus.Presented };
             brief.Items.Add(new BriefItem { ArticleId = earlier });
             ctx.Briefs.Add(brief);
             await ctx.SaveChangesAsync();
@@ -112,6 +112,31 @@ public class RelatedServiceTests : IDisposable
         (late.TeamName, late.AssigneeName, late.DaysLate).Should().Be(("Vulnerability Management", "Sam", 8));
         related.OpenActions.Single(a => a.Number == started).DaysLate.Should().Be(0);
         RelatedService.MentionText(late).Should().Be($"A-{open} (open)", "never how late: that would go stale in a sent brief");
+    }
+
+    [Theory]
+    [InlineData(BriefStatus.Draft, null)]
+    [InlineData(BriefStatus.Ready, null)]
+    [InlineData(BriefStatus.Presented, 22)]
+    [InlineData(BriefStatus.Sent, 22)]
+    public async Task Briefed_CountsOnlyABriefThatWasPresentedOrSent_NotOneItIsOnlyPlannedFor(BriefStatus later, int? lastDay)
+    {
+        var me = await Article("Citrix follow-up", cves: ["CVE-2026-0203"]);
+        var earlier = await Article("Citrix bleed", cves: ["CVE-2026-0203"], daysAgo: 10);
+        await using (var ctx = _db.Context())
+        {
+            foreach (var (day, status) in new[] { (15, BriefStatus.Sent), (22, later) })
+            {
+                var brief = new Brief { BriefDate = new DateOnly(2026, 10, day), AnalystName = "Robin", Status = status };
+                brief.Items.Add(new BriefItem { ArticleId = earlier });
+                ctx.Briefs.Add(brief);
+            }
+            await ctx.SaveChangesAsync();
+        }
+
+        var related = (await _db.Related().ForArticleAsync(me)).Articles.Single();
+
+        related.LastBriefed.Should().Be(new DateOnly(2026, 10, lastDay ?? 15), "a brief it's only planned for hasn't briefed it");
     }
 
     // The link's articles and reports, as FindsTheSameCve_TheSameLink_AndTheSameStory_NewestFirst makes them.

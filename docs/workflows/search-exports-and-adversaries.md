@@ -141,8 +141,11 @@ page links them (`PaletteEntries.FromSearch`). It also runs the page's own comma
 
 The article editor's Similar articles (folded under the threat story, `RelatedPanel.razor`) asks
 `RelatedService.ForArticleAsync`. It lists other articles that share a CVE, a link (the source or another report,
-compared as stored and canonical) or the story, newest first and at most five, with a search for the rest. Each shows
-why it's related, the briefs it was on, its story, and its open actions with how late they are. It reuses Search's
+compared as stored and canonical) or the story, newest first and at most five. With more, it says how many in all
+and links a search for one shared CVE (or the story's name), worded as what it searches for ("Search for
+CVE-2026-0101"), since that search needn't find every related article. Each shows why it's related, when it was last
+briefed (as Search's lookup says it: only a brief that was presented or sent; one it's only planned for reads "Not
+briefed yet"), its story, and its open actions with how late they are. It reuses Search's
 queries (`Search/Lookups`). "Mention" puts an action's number and "(open)" into "why it matters", and only when that
 part is TLP:AMBER or higher, since action status is internal. Open to the team edition, like Search.
 
