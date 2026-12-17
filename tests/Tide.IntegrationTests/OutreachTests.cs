@@ -26,6 +26,7 @@ namespace Tide.IntegrationTests;
 /// held to the template's TLP ceiling; marking it sent, waiting, the follow-up reminder and recording the reply; and the
 /// rename from Vendor inquiry keeping old actions, settings, bundles and links working.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class OutreachServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -605,6 +606,7 @@ public class OutreachServiceTests : IDisposable
 }
 
 /// <summary>The Outreach templates page, the action's Outreach card and the product's contact, as they render.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class OutreachPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:viewer-val", "Val Viewer", "Viewer");

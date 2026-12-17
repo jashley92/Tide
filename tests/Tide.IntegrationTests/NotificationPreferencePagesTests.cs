@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// are, until a test turns one on): a kind that's off shows so, disabled; a switch saves at once; an administrator sees
 /// how many chose, and who, but changes nothing.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public partial class NotificationPreferencePagesTests(TideApp app) : IClassFixture<TideApp>
 {
     private static SignIn Person(string role = "Analyst") => new($"dev:notify-{Guid.NewGuid():N}", "Notify tester", role);

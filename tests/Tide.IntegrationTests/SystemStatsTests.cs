@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// The daily snapshot of how big TIDE is (<see cref="SystemStats"/>), the Data &amp; retention panel's report, and the disk
 /// and backup checks <c>/health/jobs</c> makes: a stale backup only when <c>Backup:StaleAfterHours</c> is set.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class SystemStatsTests : IDisposable
 {
     private readonly string _root = Path.Combine(Path.GetTempPath(), "tide-stats-" + Guid.NewGuid().ToString("N"));

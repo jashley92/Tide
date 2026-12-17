@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// ("Keep reminders off", ticked), only while they're off; unticked, the hand-off turns them back on and its history
 /// line says so. The service takes the choice explicitly; the editor's team change keeps them as they are by default.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class HandoffKeepsRemindersOffTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -88,6 +89,7 @@ public class HandoffKeepsRemindersOffTests : IDisposable
 }
 
 /// <summary>The hand-off dialog's "Keep reminders off": shown, ticked, only while the action's reminders are off.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class HandoffKeepsRemindersOffPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<T> As<T>(Func<IServiceProvider, Task<T>> what)

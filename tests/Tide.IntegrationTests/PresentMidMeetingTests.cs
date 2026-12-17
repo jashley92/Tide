@@ -45,6 +45,7 @@ public sealed class MeetingClockApp : TideApp
 /// reloaded, a follower's page reading the brief again, the brief put back to ready as the meeting ends, and a product
 /// edited on Our stack while its card is open.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentMidMeetingTests(MeetingClockApp app) : IClassFixture<MeetingClockApp>
 {
     private static readonly SignIn Robin = new("dev:midmeeting-robin", "Robin Analyst", "Analyst");

@@ -20,7 +20,9 @@ public sealed record EditionAction(int Number, string Title, string TeamName, Da
 
 /// <summary>
 /// An article as an edition shows it: the parts the edition's ceiling lets through. <see cref="ShowWhy"/> is false when
-/// "why it matters" is above the ceiling (or empty). Indicators and actions are on the team edition only.
+/// "why it matters" is above the ceiling (or empty), <see cref="ShowBasis"/> when the confidence's "based on" line is.
+/// The confidence itself counts at the article's TLP, so it shows wherever the article does. Indicators and actions are
+/// on the team edition only.
 /// </summary>
 public sealed record EditionArticle(
     Article Article,
@@ -29,13 +31,21 @@ public sealed record EditionArticle(
     int WithheldParts,
     bool ShowWhy = false,
     IReadOnlyList<ArticleIndicator>? Indicators = null,
-    IReadOnlyList<EditionAction>? Actions = null)
+    IReadOnlyList<EditionAction>? Actions = null,
+    bool ShowBasis = false)
 {
     public IReadOnlyList<ArticleIndicator> Indicators { get; init; } = Indicators ?? [];
     public IReadOnlyList<EditionAction> Actions { get; init; } = Actions ?? [];
 
+    /// <summary>The "based on" line when the edition carries it, otherwise null: every rendering reads it through this.</summary>
+    public string? Basis => ShowBasis ? Article.ConfidenceBasis : null;
+
     /// <summary>The highest marking of what this edition shows of the article.</summary>
-    public TlpLevel Marking => new[] { Article.Tlp, ShowWhy ? Article.Effective(Article.WhyItMattersTlp) : Article.Tlp }
+    public TlpLevel Marking => new[]
+        {
+            Article.Tlp, ShowWhy ? Article.Effective(Article.WhyItMattersTlp) : Article.Tlp,
+            ShowBasis ? Article.Effective(Article.ConfidenceBasisTlp) : Article.Tlp,
+        }
         .Concat(Bullets.Select(b => Article.Effective(b.Tlp)))
         .Concat(Screenshots.Select(s => Article.Effective(s.Tlp)))
         .Max();
@@ -57,6 +67,17 @@ public sealed record BriefEdition(
     /// "Actions that need review"), when the cut carries them:
     /// each at its article's TLP, so they count in <see cref="Marking"/>.</summary>
     public Actions.OpenActionsReview? Open { get; init; }
+
+    /// <summary>A flash (ADR 0032): one article cut as an edition would cut it, on a brief made for the send alone
+    /// (<see cref="BriefEditions.Flash"/>), never the day's. Rendered as a flash, not as the daily brief.</summary>
+    public bool IsFlash { get; init; }
+
+    /// <summary>A flash's reason (why it couldn't wait for the next brief) when this edition carries it, otherwise null:
+    /// set by <see cref="BriefEditions.WithFlashReason"/>, and every rendering reads it through this.</summary>
+    public string? FlashReason { get; internal init; }
+
+    /// <summary>Whether the flash was given a reason this edition leaves out (<see cref="BriefEditions.WithFlashReason"/>).</summary>
+    public bool FlashReasonLeftOut { get; internal init; }
 
     /// <summary>Whether this edition carries the team's opening note (<see cref="Brief.TeamNote"/>): the team edition,
     /// when the note isn't blank. The company-wide edition never does, whatever its ceiling. Everything that shows the
@@ -108,8 +129,49 @@ public static class BriefEditions
             if (BuildArticle(article, edition, ceiling, actions?[article.Id].ToList()) is { } cut) shown.Add(cut);
             else withheld++;
         }
-        var showIntro = !string.IsNullOrWhiteSpace(brief.Intro) && brief.IntroTlp <= ceiling;
+        var showIntro = !string.IsNullOrWhiteSpace(brief.Intro) && Tlp.Within(brief.IntroTlp, ceiling);
         return new BriefEdition(edition, ceiling, brief, shown, withheld, showIntro);
+    }
+
+    /// <summary>
+    /// A flash of <paramref name="article"/> (ADR 0032): <see cref="Build"/> run over a brief that holds that article alone,
+    /// dated <paramref name="day"/> and sent by <paramref name="sender"/>, so a flash is cut by the same code as a brief and
+    /// can't carry more than the edition would. It has no title slide line, team note or overdue list.
+    /// </summary>
+    public static BriefEdition Flash(Article article, DateOnly day, string sender, Edition edition, TlpLevel ceiling,
+        ILookup<Guid, EditionAction>? actions = null)
+    {
+        var brief = new Brief
+        {
+            Id = Guid.Empty, BriefDate = day, AnalystName = sender,
+            Items = [new BriefItem { ArticleId = article.Id, Article = article }],
+        };
+        return Build(brief, edition, ceiling, actions) with { IsFlash = true };
+    }
+
+    /// <summary>
+    /// <paramref name="flash"/> with the analyst's <paramref name="reason"/> for it, trimmed and cut as analyst text is,
+    /// where the edition may carry it. The reason is free text with no marking of its own, so it counts as text given to the
+    /// assistant does (<see cref="Assist.TlpMarkings"/>): at the article's TLP or the highest marking written in it,
+    /// whichever is higher. It's shown only when that's within the edition's marking, which is within its ceiling: never
+    /// above the ceiling, and never raising the marking the sender confirmed. Otherwise it's left out
+    /// (<see cref="BriefEdition.FlashReasonLeftOut"/>). A brief (not a flash) carries none.
+    /// </summary>
+    public static BriefEdition WithFlashReason(BriefEdition flash, string? reason)
+    {
+        var text = Articles.ArticleService.TidyOrNull(reason, multiline: true) is { } t ? Content.Words.Ellipsis(t, BriefSend.MaxFlashReason) : null;
+        if (!flash.IsFlash || text is null || flash.Articles.Count == 0) return flash with { FlashReason = null, FlashReasonLeftOut = false };
+        return ReasonTlp(flash.Articles[0].Article.Tlp, text) is { } level && Tlp.Within(level, flash.Marking)
+            ? flash with { FlashReason = text, FlashReasonLeftOut = false }
+            : flash with { FlashReason = null, FlashReasonLeftOut = true };
+    }
+
+    // The TLP free text counts at: its article's, or the highest marking written in it. Null when it can't be read in time,
+    // so it's never passed as unmarked.
+    private static TlpLevel? ReasonTlp(TlpLevel article, string text)
+    {
+        try { return Assist.TlpMarkings.Highest(text) is { } m ? Tlp.Higher(article, m.Level) : article; }
+        catch (InvalidOperationException) { return null; }
     }
 
     /// <summary>
@@ -121,17 +183,19 @@ public static class BriefEditions
     /// </summary>
     public static EditionArticle? BuildArticle(Article article, Edition edition, TlpLevel ceiling, IReadOnlyList<EditionAction>? actions = null)
     {
-        if (article.Tlp > ceiling) return null;
+        if (Tlp.Above(article.Tlp, ceiling)) return null;
         var team = edition == Edition.Team;
         var bullets = article.Bullets.OrderBy(b => b.SortOrder).ToList();
         var shots = article.Screenshots.OrderBy(s => s.SortOrder).ToList();
-        var keptBullets = bullets.Where(b => article.Effective(b.Tlp) <= ceiling).ToList();
-        var keptShots = shots.Where(s => article.Effective(s.Tlp) <= ceiling).ToList();
+        var keptBullets = bullets.Where(b => article.Effective(b.Tlp).Within(ceiling)).ToList();
+        var keptShots = shots.Where(s => article.Effective(s.Tlp).Within(ceiling)).ToList();
         var hasWhy = !string.IsNullOrWhiteSpace(article.WhyItMatters);
-        var showWhy = hasWhy && article.Effective(article.WhyItMattersTlp) <= ceiling;
+        var showWhy = hasWhy && article.Effective(article.WhyItMattersTlp).Within(ceiling);
+        var hasBasis = !string.IsNullOrWhiteSpace(article.ConfidenceBasis);
+        var showBasis = hasBasis && article.Effective(article.ConfidenceBasisTlp).Within(ceiling);
         return new EditionArticle(article, keptBullets, keptShots,
-            bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0), showWhy,
+            bullets.Count - keptBullets.Count + shots.Count - keptShots.Count + (hasWhy && !showWhy ? 1 : 0) + (hasBasis && !showBasis ? 1 : 0), showWhy,
             team ? article.Indicators.OrderBy(i => i.Type).ThenBy(i => i.Value, StringComparer.OrdinalIgnoreCase).ToList() : null,
-            team ? actions : null);
+            team ? actions : null, showBasis);
     }
 }

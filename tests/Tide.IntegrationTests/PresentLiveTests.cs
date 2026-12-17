@@ -16,6 +16,7 @@ using static Tide.IntegrationTests.PresentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Present mode as a meeting several people join: start, join, follow, hands, notes, ending.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentLiveTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:live-owner", "Olive Owner", "ActionOwner");

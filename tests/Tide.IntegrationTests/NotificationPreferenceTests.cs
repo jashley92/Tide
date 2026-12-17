@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// the brief-not-ready fallback are never left out, the personal digest goes daily or weekly with their own actions,
 /// and only an administrator sees who chose what.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class NotificationPreferenceTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// while TIDE runs, with a value that won't bind, makes that read throw: each service takes it as off (or skips the write)
 /// and asks again, rather than letting the exception out of its loop, which would stop the app.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class HostedServiceSettingsTests
 {
     private sealed class Unreadable<T> : IOptionsMonitor<T>

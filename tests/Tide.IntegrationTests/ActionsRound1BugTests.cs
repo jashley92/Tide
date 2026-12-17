@@ -8,6 +8,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 1, actions: an old due date no longer blocks every edit, a team named by a card rule is retired
 /// rather than failing to delete, a hunt's result is recorded once, and an action's row carries the day it was raised for.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound1BugTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -9,6 +9,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>Playbooks and checklists, card rules, and files on actions' comments. Who keeps the playbooks is PlaybookLibraryTests.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class PlaybookTests : IDisposable
 {
     private readonly TestDb _db = new();

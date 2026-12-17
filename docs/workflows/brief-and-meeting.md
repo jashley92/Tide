@@ -111,6 +111,7 @@ with removal you can undo.
 | Remove | `RemoveItemAsync` | Undo puts it back at its old position as it came off (`PutBackAsync(…, removed, at)`: its discussed tick, where it was carried from, and its status before the meeting), on the brief it came off even if the page has since moved to another day. |
 | Move, reorder | `MoveItemAsync`, `ReorderAsync` | Positions are renumbered from 0. |
 | Add to today's brief from the editor | `ArticleEditorPanel.AddToTodaysBrief` | Saves the article first if it has unsaved edits, then `GetOrStartAsync` and `AddArticleAsync`. |
+| A flash went | `DistributionService.CarryFlashedAsync` | Once the relay takes a [flash](distribution.md#flashes), the article goes on the earliest brief dated today or later that hasn't gone, or the next working day's (started if need be), unless it's on one already. Once, at the send: taken off, it isn't put back. The row says "Flashed Tue 15:04" (`DistributionService.FlashedAsync`). |
 
 Every change to the brief or its items moves `Brief.EditVersion` (`BriefService.Touch`), which is how a send confirmed
 before the change is refused. Once the brief is Sent, its running order, presenter and title slide line are fixed
@@ -129,6 +130,11 @@ edition, and stores the marking kept, a hash of that marking and the text, who a
 history reads "Kept “Why it matters” at TLP:CLEAR". Both are for people with `WriteArticles`, on a brief that isn't
 Sent, refuse a stale edit version or an article not on that brief, and are audited and heard like any save of the
 article.
+
+A P1 or P2 threat with no confidence shows *No confidence set* with **Low**, **Moderate** and **High** buttons
+(`ArticleService.SetConfidenceAsync`): one click saves that level, with the same rules (`WriteArticles`, a brief that
+isn't Sent, the edit version the page showed), and only ever fills an empty value. See
+[writing-articles.md](writing-articles.md#confidence).
 
 The **edition check**, in the context rail, counts the articles each edition will carry and lists only the
 exceptions (`EditionChecks.Exceptions`): what is partly included, left out, or goes out with a warning. How the
@@ -159,7 +165,9 @@ edition whether to show the note (`BriefEdition.ShowTeamNote`), so there's one p
 the brief's articles in the team edition cut at the lower of `Ai:MaxTlp` and that edition's ceiling. With no AI provider,
 *Copy a prompt* copies the instructions, the JSON schema and that material for an approved tool, and the answer is pasted
 back. The answer is checked as a report assessment's is (any number the articles don't state is named), and *Use it*
-puts it in the box, unsaved, with its TLP set to the highest of the articles it read. Not once the brief is sent.
+puts it in the box, unsaved, with its TLP set to the highest of the articles it read. A TLP marking written in an
+article's title or bottom line counts as it does in the editor: above the cut nothing is sent or copied, and the message
+quotes it; within it, it raises the line's TLP. Not once the brief is sent.
 
 ## Brief status
 
@@ -206,7 +214,7 @@ lands on the same one however many slides their page has loaded:
 | Title | `title` | The date, the presenter, the title slide line if the edition carries it, the articles in order (number, kind, priority, KEV where an article names a KEV-listed CVE), what comes first ("First: the opening note and the numbers.") and what comes after the articles ("After the articles: 4 actions that need review.") |
 | Opening note | `note` | The team's opening note. Team edition only, and only when it isn't blank. |
 | Metrics | `metrics:{group key}` | One slide per metric group: tiles and the group's chart. Team edition only. |
-| One per article | `article:{id}` | The article as the edition carries it. Screenshots zoom. Its indicators as defanged chips (the first 10, then "+N more"; a chip opens the larger card), on the team edition only, and its CVEs. Each recommended line shows the action it became ("✓ A-2 · In progress · holder"); the article's other actions are listed below. |
+| One per article | `article:{id}` | The article as the edition carries it, with "Confidence: High" and its "based on" line (where the edition's ceiling allows) under the bottom line. Screenshots zoom. Its indicators as defanged chips (the first 10, then "+N more"; a chip opens the larger card), on the team edition only, and its CVEs. Each recommended line shows the action it became ("✓ A-2 · In progress · holder"); the article's other actions are listed below. |
 | Actions that need review | `open` | The open actions the room should look at, from any brief (below), after the articles and just before the wrap-up. Team edition only, and only when there are any. |
 | Wrap-up | `wrap` | Three lists, side by side from 1400px: the recommended lines no action has been raised from yet; who has what, the brief's actions by team and holder, with each team's unheld ones ("nobody yet") last; and the articles not marked discussed. Built from the edition, so nothing above its ceiling is named. |
 

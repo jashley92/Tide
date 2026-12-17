@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Who is in a live meeting and whose hand is up show in the present page's top bar, for the presenter and for
 /// everyone following alike; the footer keeps the slides, the time and the presenter's other controls.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentTopBarPresenceTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:topbar-owner", "Olive Owner", "ActionOwner");

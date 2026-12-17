@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// opened and saved them back whole, so a colleague's change made since (an address taken off the team list, the team
 /// ceiling lowered) was silently put back by a save of the other list or ceiling.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class AccessAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
 {
     private static void SetField<T>(T target, string name, object? value) =>

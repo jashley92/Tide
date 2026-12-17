@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Administration › Email templates: saving, resetting and previewing the notification emails' wording, and
 /// the reminders and rotation emails using it.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailTemplateServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -179,6 +180,7 @@ public class EmailTemplateServiceTests : IDisposable
 }
 
 /// <summary>The Email templates page, drawn for an administrator.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailTemplatesPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

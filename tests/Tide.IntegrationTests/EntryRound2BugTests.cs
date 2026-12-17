@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// that answers a moment later (as SQL Server does): the box's note, a chip's jump, a colleague's change, the next box
 /// being typed in, and the brief being sent.
 /// </summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDatabaseTideApp>
 {
     private static readonly ComponentHarness.SignIn AnalystOnly = new("dev:analyst2", "Ana", "Analyst");

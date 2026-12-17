@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// joined or added.
 /// Every page in the meeting sees the list change at once.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentAttendanceTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:attend-val", "Val Viewer", "Viewer");

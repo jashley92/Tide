@@ -506,7 +506,7 @@ public sealed partial class StackService(IAppDbContextFactory dbs, ICurrentUser 
         await using var db = await dbs.CreateAsync(ct);
         var p = await db.StackProducts.AsNoTracking().Include(x => x.Team).FirstOrDefaultAsync(x => x.Id == id, ct);
         if (p is null) return null;
-        var others = (await HistoryAsync(db, p, await ArticlesAsync(db, ct), ct)).Where(h => h.Article.Id != exceptArticleId && h.Tlp <= ceiling)
+        var others = (await HistoryAsync(db, p, await ArticlesAsync(db, ct), ct)).Where(h => h.Article.Id != exceptArticleId && Tlp.Within(h.Tlp, ceiling))
             .Select(h => h.Article).Take(CardArticles).ToList();
         return new StackCard(p, p.Team?.Name, others);
     }

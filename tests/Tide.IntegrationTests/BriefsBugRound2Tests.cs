@@ -7,6 +7,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 2, the briefs slice: a screenshot whose file is gone, and a meeting ended twice.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefsBugRound2Tests : IDisposable
 {
     private readonly TestDb _db = new();

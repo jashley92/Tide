@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// The owner's decisions on briefs: no "Not sent" while a send is going, the API saying how a brief was finished, no raw
 /// user ids in History, no Back to ready mid-meeting, and a held meeting's presenter kept when the rota moves.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class OwnerDecisionsBriefsTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -222,6 +223,7 @@ public class OwnerDecisionsBriefsTests : IDisposable
 }
 
 /// <summary>The rota moving a day keeps the presenter of a brief whose meeting was held, though it was reopened.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class OwnerDecisionsRotationTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -279,6 +281,7 @@ public class OwnerDecisionsRotationTests : IDisposable
 
 /// <summary>The pages: the Send dialog holding "Finish as not sent" while a send is going, and the brief page holding Back
 /// to ready while its meeting runs, redrawn as it starts and ends.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class OwnerDecisionsBriefPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<Tide.Application.Org.OrgClock>().CurrentBriefDate;

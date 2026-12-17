@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// Which protocol a Windows sign-in used, for Diagnostics: Kerberos, or NTLM where Negotiate fell back without saying so
 /// (no SPN for the host name, an IP address, a machine outside the domain, the server itself).
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public sealed class SignInProtocolTests
 {
     // A Negotiate (SPNEGO) token as a browser sends it with a Kerberos ticket: the GSS-API header, SPNEGO's OID, then

@@ -20,6 +20,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 3 (SQL Server): Triage's sources in the same order on both providers.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SourceOrderRound3Tests
 {
     [Theory]
@@ -95,6 +96,7 @@ public class GatedDatabaseTideApp : TideApp
 /// Bug round 3 (SQL Server): the presenter's page mirroring what another of their tabs opened, while its read of that is
 /// still out, doesn't close the card the presenter has opened for the room since.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentMirrorRound3Tests(GatedDatabaseTideApp app) : IClassFixture<GatedDatabaseTideApp>
 {
     private LiveMeetings Meetings => app.Services.GetRequiredService<LiveMeetings>();

@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Final bug pass, the pages: a cleared meeting time is refused rather than said to be saved; an action's header
 /// carries its article's marking; a closed hunt's card offers nothing new and says why.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsAdminFinalPassPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static string Unique(string name) => $"{name} {Guid.NewGuid().ToString("N")[..6]}";

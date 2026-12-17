@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 3, actions: a refused hunt recording leaves no evidence file behind, and two recordings at once
 /// can't both land; a period still to come has no backlog; and a swap or cover approved after its days began is refused.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound3BugTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -296,8 +296,8 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
             .ToDictionaryAsync(b => b.BriefDate, ct);
         var ids = briefs.Values.Select(b => b.Id).ToList();
         var went = (await db.BriefSends.AsNoTracking()
-                .Where(s => ids.Contains(s.BriefId) && !s.IsTest && s.Status == SendStatus.Sent)
-                .Select(s => new { s.BriefId, s.Edition, s.SentAtUtc }).ToListAsync(ct))
+                .Where(s => s.BriefId != null && ids.Contains(s.BriefId.Value) && !s.IsTest && s.Status == SendStatus.Sent)
+                .Select(s => new { BriefId = s.BriefId!.Value, s.Edition, s.SentAtUtc }).ToListAsync(ct))
             .ToLookup(s => s.BriefId, s => (s.Edition, s.SentAtUtc));
         // Each brief's lowest article marking, which says which edition has nothing in it (BriefSteps.NothingToSend).
         var lowest = await db.BriefItems.AsNoTracking().Where(i => ids.Contains(i.BriefId))

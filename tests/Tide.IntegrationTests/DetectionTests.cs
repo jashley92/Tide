@@ -1,4 +1,4 @@
-using System.IO.Compression;
+﻿using System.IO.Compression;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
@@ -11,6 +11,7 @@ using Tide.Application.Adversaries;
 using Tide.Application.Api;
 using Tide.Application.Articles;
 using Tide.Application.Detections;
+using Tide.Application.Mitre;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -113,8 +114,8 @@ public class DetectionParserTests
         const string fullwidth = "T１０５９";            // T１０５９
         const string arabicIndic = "T١٠٥٩.٠٠١"; // T١٠٥٩.٠٠١
 
-        DetectionParsers.Technique(fullwidth).Should().BeNull();
-        DetectionParsers.Technique(arabicIndic).Should().BeNull();
+        AttackCatalog.ParseId(fullwidth).Should().BeNull();
+        AttackCatalog.ParseId(arabicIndic).Should().BeNull();
         var rule = DetectionParsers.Rule("f1", "Fullwidth", [fullwidth, arabicIndic, "T1059"], null, true, problems);
 
         rule.Techniques.Should().Equal("T1059");
@@ -138,8 +139,8 @@ public class DetectionParserTests
         files.Select(f => f.Name).Should().Equal("rules/a.yml", "rules/b.yaml");
         FluentActions.Invoking(() => DetectionParsers.Files("big.json", new byte[DetectionParsers.MaxUploadBytes + 1], [".json"], problems)).Should().Throw<ArgumentException>();
         FluentActions.Invoking(() => DetectionParsers.Files("bad.zip", "not a zip"u8.ToArray(), [".json"], problems)).Should().Throw<ArgumentException>().WithMessage("*can't be read*");
-        DetectionParsers.Technique(" t1059.001 ").Should().Be("T1059.001");
-        DetectionParsers.Technique("T10").Should().BeNull();
+        AttackCatalog.ParseId(" t1059.001 ").Should().Be("T1059.001");
+        AttackCatalog.ParseId("T10").Should().BeNull();
     }
 
     [Theory]

@@ -11,6 +11,9 @@ public enum ArticleAssessment
     Threat,
     P1P2,
     Informational,
+
+    /// <summary>Sent as a flash (ADR 0032): the trends line of how often the team warned out of cycle.</summary>
+    Flashed,
 }
 
 /// <summary>A filter chip: what it says, the filter without it, and which filter it is (its address name; the dates are "from").</summary>
@@ -115,6 +118,7 @@ public sealed record ArticleFilter
             ArticleAssessment.Threat => "threat",
             ArticleAssessment.P1P2 => "p1-p2",
             ArticleAssessment.Informational => "informational",
+            ArticleAssessment.Flashed => "flashed",
             _ => null,
         },
         ["tag"] = Tag,
@@ -144,6 +148,7 @@ public sealed record ArticleFilter
                 "threat" => ArticleAssessment.Threat,
                 "p1-p2" => ArticleAssessment.P1P2,
                 "informational" => ArticleAssessment.Informational,
+                "flashed" => ArticleAssessment.Flashed,
                 _ => null,
             },
             Tag = Text(get("tag"))?.ToLowerInvariant(),
@@ -161,16 +166,9 @@ public sealed record ArticleFilter
     /// <summary>A technique id in the catalogue's spelling ("t1566" is T1566), <see cref="None"/>, or null for anything else.</summary>
     public static string? ParseTechnique(string? text)
     {
-        var id = text?.Trim() ?? "";
-        if (id.Equals(None, StringComparison.OrdinalIgnoreCase)) return None;
-        if (AttackCatalog.Find(id) is { } known) return known.Id;
-        return TechniqueId(id) ? id.ToUpperInvariant() : null;
+        // A retired id the catalogue doesn't know still filters: old articles keep it.
+        return text?.Trim().Equals(None, StringComparison.OrdinalIgnoreCase) == true ? None : AttackCatalog.ParseId(text);
     }
-
-    // A technique id the catalogue may have retired: T and four digits, then maybe a dot and three.
-    private static bool TechniqueId(string id) =>
-        id.Length is 5 or 9 && (id[0] is 'T' or 't') && id[1..5].All(char.IsAsciiDigit)
-        && (id.Length == 5 || (id[5] == '.' && id[6..].All(char.IsAsciiDigit)));
 
     /// <summary>
     /// The dates as people read them: a whole month or quarter by its name ("Oct 2026", "Q3 2026"), whole months as a
@@ -199,6 +197,7 @@ public sealed record ArticleFilter
     {
         ArticleAssessment.Threat => "Threats",
         ArticleAssessment.P1P2 => "P1 and P2 threats",
+        ArticleAssessment.Flashed => "Sent as a flash",
         _ => "Informational",
     };
 

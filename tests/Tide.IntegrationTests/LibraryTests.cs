@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// page, each tab an address of its own. The pages' old addresses go to their tabs; each tab counts its entries; a
 /// library tab lists its entries by name and shows the selected one in full, the selection in the address.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public partial class LibraryTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
@@ -235,6 +236,7 @@ public partial class LibraryTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>A Visitor (no ReadActions) over HTTP: the Library and each address that led to one of its pages are refused, and the sidebar has no link.</summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class LibraryVisitorTests(VisitorApp app) : IClassFixture<VisitorApp>
 {
     [Theory]

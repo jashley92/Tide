@@ -29,6 +29,7 @@ internal static class Drawing
 /// EP-84's "Not the same": a split is kept for the whole team, as a row per report of the group, so it holds on the
 /// next visit and in a colleague's inbox, notes who split it, and Undo (on the toast or the note) groups them again.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageSplitPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:robin", "Robin", "Analyst");
@@ -171,6 +172,7 @@ public class TriageSplitPageTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Splits as the service keeps them: who may, what's audited and heard, and what goes with pruned items.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageSplitServiceTests : IDisposable
 {
     private TestDb _db = new();
@@ -297,6 +299,7 @@ public class TriageSplitServiceTests : IDisposable
 }
 
 /// <summary>EP-84's grouping settings: kept like the other intake settings, checked, audited and carried in the bundle.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageGroupingSettingsTests
 {
     [Fact]
@@ -360,6 +363,7 @@ public class TriageGroupingSettingsTests
 }
 
 /// <summary>Administration › Sources' Triage grouping section, rendered in the real app.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageGroupingAdminTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<string?> Saved(string key)

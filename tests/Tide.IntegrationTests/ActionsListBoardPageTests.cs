@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// says when the person's teams have work nobody owns. The board: its closed statuses in one Closed column, each still
 /// a place to drop a card, and its cards' article, KEV flag and time in column.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public partial class ActionsListBoardPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static SignIn Owner() => new($"dev:al-owner-{Guid.NewGuid():N}", "Ola Owner", "ActionOwner");

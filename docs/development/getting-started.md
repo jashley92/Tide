@@ -259,8 +259,8 @@ in [testing.md](testing.md#the-upgrade-test).
   page's preview frame (`/briefs/{day}/email/{edition}`) renders the same HTML without sending.
 - **Health.** `/health` answers `Healthy` when the database answers; `/health/live` when the process does. Neither
   needs sign-in.
-- **A script change doesn't show.** Browsers cache scripts by URL: bump the script's `?v=` in
-  `Components/App.razor` (see Conventions).
+- **A script change doesn't show.** The page links each script by a fingerprinted address the build makes: rebuild
+  (or restart `dotnet watch`) and reload. A tab left open from before still runs the old copy until it reloads.
 - **A circuit error in the browser console.** The server keeps details to itself by default. Read the server's
   console output, which has the exception. **Needs verification:** whether `DetailedErrors` is on by default in
   Development for this app; setting `DetailedErrors=true` for a run would confirm it.
@@ -272,7 +272,8 @@ in [testing.md](testing.md#the-upgrade-test).
   the exception (mail clients can't read CSS variables): its colours are in `EmailComposer.Palette`, mirroring the
   light tokens. Change both together.
 - **Scripts.** The CSP allows only `script-src 'self'`, so scripts are external files under `wwwroot/js`, wired by
-  delegated listeners. Bump the `?v=` on a script's tag in `Components/App.razor` when you change it.
+  delegated listeners. `Components/App.razor` links each through `@Assets["js/…"]`, so a changed file gets a new
+  address from the build: nothing to bump.
 - **Permissions.** Services check them; pages also hide what a person can't do. A new capability gets a
   `Permission`, a policy (registered from `Policies.Required`) and grants in `RoleDefinitions`: see
   [recipes.md](recipes.md#add-a-permission-or-a-role-capability).

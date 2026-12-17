@@ -39,6 +39,7 @@ public sealed class NoUsers : IUserDirectory
     public Task<IReadOnlyList<AppUser>> ListAsync(CancellationToken ct = default) => Task.FromResult<IReadOnlyList<AppUser>>(Users);
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public sealed class ConfigSourceTests : IDisposable
 {
     private readonly string _dir = Path.Combine(Path.GetTempPath(), "tide-config-" + Guid.NewGuid().ToString("N"));
@@ -170,6 +171,7 @@ public sealed class ConfigSourceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class ConfigBundleServiceTests
 {
     private static (TestDb Db, ConfigBundleService Service, CountingRoleDirectory Roles) Admin()
@@ -391,6 +393,7 @@ public class ConfigBundleServiceTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class UpdateCheckHostedServiceTests
 {
     private const string Api = "https://api.github.com/repos/jashley92/Tide/releases";
@@ -475,6 +478,7 @@ public class UpdateCheckHostedServiceTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class SystemPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     [Theory]
@@ -532,6 +536,7 @@ public class SystemPagesTests(TideApp app) : IClassFixture<TideApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class SystemReaderTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     [Theory]
@@ -554,6 +559,7 @@ public class SystemReaderTests(ReaderApp app) : IClassFixture<ReaderApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class SystemSubPathTests(SubPathApp app) : IClassFixture<SubPathApp>
 {
     [Fact]
@@ -585,6 +591,7 @@ public class UpdateAvailableApp : TideApp
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class UpdatesUpgradeCommandTests(UpdateAvailableApp app) : IClassFixture<UpdateAvailableApp>
 {
     [Fact]
@@ -640,6 +647,7 @@ public sealed class UnmakeableFilesFolderApp : NoJobsApp
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class ScreenshotFolderAtStartTests(NoJobsApp app) : IClassFixture<NoJobsApp>
 {
     [Fact]
@@ -653,6 +661,7 @@ public class ScreenshotFolderAtStartTests(NoJobsApp app) : IClassFixture<NoJobsA
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class UnmakeableScreenshotFolderTests(UnmakeableFilesFolderApp app) : IClassFixture<UnmakeableFilesFolderApp>
 {
     [Fact]

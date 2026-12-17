@@ -21,6 +21,8 @@ public class BugRound2PlatformTests : IDisposable
 
     // The Access page saved the team list, then failed on a bad company-wide address with an error that read as if
     // nothing was saved; the team list had been.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Distribution)]
     [Fact]
     public async Task ABadCompanyWideAddress_SavesNeitherList()
     {
@@ -35,6 +37,7 @@ public class BugRound2PlatformTests : IDisposable
 
     // Two administrators removing the last two Admin mappings at once each counted two, and both went. On SQL Server one
     // of the two is chosen as a deadlock victim and retried by the execution strategy, as production's is.
+    [Trait(Areas.Trait, Areas.Administration)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task TwoAdminsRemovingTheLastTwoAdminMappingsAtOnce_LeaveOne(string provider)
@@ -66,6 +69,7 @@ public class BugRound2PlatformTests : IDisposable
     // A hand-edited key in another case ("org:teamname") was matched to the catalogue ignoring case but stored as typed:
     // a second row SQL Server's key refused, and SQLite kept unread, while the preview said it was added. Its checks by
     // key were missed too, so "distribution:publicmaxtlp" was refused as "not an email address".
+    [Trait(Areas.Trait, Areas.Administration)]
     [Fact]
     public async Task ABundleSettingKeyInAnotherCase_IsStoredUnderTheAppsKey_AndTakesEffect()
     {
@@ -98,12 +102,15 @@ public class BugRound2PlatformTests : IDisposable
 
     // The bundle took any text MailAddress could parse ("<a@x.org>"); the list read back dropped it, so the preview said
     // it was added while no mail went to it. Held to the page's check now.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Distribution)]
     [Fact]
     public void ABundleRecipient_IsCheckedAsThePageChecksIt() =>
         ConfigBundleService.SettingProblem(new BundleSetting(DistributionSettings.TeamRecipientsKey, "<cti@contoso.com>")).Should().NotBeNull();
 }
 
 /// <summary>The API's description names its server under the app's path base.</summary>
+[Trait(Areas.Trait, Areas.Api)]
 public class OpenApiUnderThePathBaseTests(SubPathApp app) : IClassFixture<SubPathApp>
 {
     [Fact]

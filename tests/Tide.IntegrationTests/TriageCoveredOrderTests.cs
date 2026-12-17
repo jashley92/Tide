@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// Triage's "Already covered" rail, read while the analyst moves on: a slow read of the item they left never lands on
 /// the item they're on, so its class, open actions and story are always the shown article's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageCoveredOrderTests(TideApp app) : IClassFixture<TideApp>
 {
     /// <summary>The rail, with each article's read held until the test lets it go.</summary>

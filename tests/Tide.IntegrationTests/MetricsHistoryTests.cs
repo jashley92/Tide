@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// a line between groups, the group filter kept in the address, and a day's note marked on its value. The chart: the
 /// metrics picked in the address, on one chart or a chart each, with each one's latest change and its threshold bands.
 /// Its own app, so the columns are only this class's metrics.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricsHistoryTests(TideApp app) : IClassFixture<TideApp>
 {
     private sealed record Made(Guid Group, string Key, Guid[] Metrics);

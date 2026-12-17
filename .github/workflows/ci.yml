@@ -59,13 +59,16 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
           restore-keys: nuget-${{ runner.os }}-
 
+      # Locked: the exact versions in each project's packages.lock.json, failing if one doesn't match the projects (CI=true
+      # locks the build's own restores too: Directory.Build.props). docs/development/testing.md, "Package versions and lock
+      # files".
       - name: Restore
         id: restore
         run: |
-          dotnet restore
+          dotnet restore --locked-mode
           dotnet tool restore
 
       # EF migrations are generated: analysed for issues, but left out of coverage (CI proves them by applying them) and
@@ -120,11 +123,6 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tools/ci/check-removed-css.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
 
-      # tools/ci/check-asset-versions.sh, against the same base: a changed script or stylesheet ships with a new ?v=.
-      - name: Every changed script and stylesheet has a new ?v=
-        if: ${{ !cancelled() }}
-        run: bash tools/ci/check-asset-versions.sh "${{ github.event.pull_request.base.sha || github.event.before || 'origin/main' }}"
-
       # tools/ci/check-axe-baseline.sh, against the same base: the accessibility gate's allow-list only grows with a reason.
       - name: The axe baseline only grows with a reason
         if: ${{ !cancelled() }}
@@ -176,7 +174,7 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.nuget/packages
-          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', '**/Directory.Build.props') }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json') }}
           restore-keys: nuget-${{ runner.os }}-
 
       # The Debug build layout.mjs builds for itself, published: the folder carries every static asset itself, where a
@@ -311,7 +309,7 @@ jobs:
           TIDE_MIGRATIONS_PROVIDER: SqlServer
           CONN: Server=localhost,1433;Database=TideCi;User Id=sa;Password=${{ env.SA_PASSWORD }};TrustServerCertificate=True;Encrypt=False
         run: |
-          dotnet restore
+          dotnet restore --locked-mode
           dotnet tool restore
           for i in 1 2; do
             dotnet ef database update --project src/Tide.Migrations.SqlServer --startup-project src/Tide.Web \

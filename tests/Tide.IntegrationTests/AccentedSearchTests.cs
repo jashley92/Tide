@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// Search ignores case for accented letters as SQL Server's collation does, on SQLite too. SQLite's own LIKE folds A to Z
 /// only, so "éclair" missed "Éclair". Its wildcards and escapes behave exactly as before.
 /// </summary>
+[Trait(Areas.Trait, Areas.Search)]
 public class AccentedSearchTests : IDisposable
 {
     private TestDb _db = new();

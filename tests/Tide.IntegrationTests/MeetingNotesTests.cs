@@ -10,6 +10,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>A meeting's record read back after the meeting, on the brief's own page: who attended, and the notes.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class MeetingNotesTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;

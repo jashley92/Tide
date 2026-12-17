@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// Triage filtered to nothing: the list says the filters hide the tab's items and offers to clear them, rather than
 /// calling the tab empty ("Inbox zero") while its count says otherwise.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageFilteredEmptyTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<string> SeedDismissed()

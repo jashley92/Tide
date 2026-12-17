@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// page, the reason asked when a team that warns goes over its limit, the count against a limit, and the External teams
 /// page.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class HandoffPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:ep86-owner", "Owner", "ActionOwner");

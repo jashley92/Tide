@@ -59,7 +59,7 @@ Each source carries what triage and drafting need from it:
 | Field | Used for |
 |---|---|
 | `DefaultTlp` | The marking an article promoted from it starts with. |
-| `Reliability` | The Admiralty grade (A to F), shown in triage. |
+| `Reliability` | The Admiralty grade (A to F), shown in triage. The best grade among an article's sources suggests its confidence, through the table on Sources (`Intake:ConfidenceByGrade`; see [writing-articles.md](writing-articles.md#confidence)). |
 | `LicenseNote` | What its terms allow, shown to the analyst. |
 | `PollMinutes` | Its interval (never under `Intake:MinPollMinutes`, itself never under 5). |
 | `Enabled`, `IsRetired` | Paused sources aren't polled. A retired source's New items leave the inbox; a source with items is retired, never deleted. |

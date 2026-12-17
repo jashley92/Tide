@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// (<see cref="ArticleService.MarkWhyItMattersAmberAsync"/>): by people who write articles, from the copy the page showed,
 /// on a brief that hasn't gone out, raising that one marking and never lowering it, recorded and heard like any save.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class WhyItMattersAmberTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:amber-robin", "Robin Analyst", "Analyst");

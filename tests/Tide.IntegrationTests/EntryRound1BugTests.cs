@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 1 on the day's numbers form (MetricEntry): another day's form doesn't carry the last day's typing,
 /// and a group being typed in doesn't fold on its own save. Its own app, so the groups are only this class's.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class EntryRound1BugTests(TideApp app) : IClassFixture<TideApp>
 {
     private sealed record Made(Guid Group, Guid[] Metrics);
@@ -106,6 +107,7 @@ public class SlowDatabaseTideApp : TideApp
 }
 
 /// <summary>Bug round 1: a group finished as focus moves on to another group still folds.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class EntryRound1FoldTests(SlowDatabaseTideApp app) : IClassFixture<SlowDatabaseTideApp>
 {
     private static string Panel(string html, Guid group)

@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// repeat under every sort (ties broken by the number), the filters with the pages, and a page's read cut in the database
 /// rather than after reading every action.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsListPagingTests : IDisposable
 {
     private TestDb _db = new();

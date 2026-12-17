@@ -208,6 +208,7 @@ public class BriefProgressTests
         var a = Ready("threat", tlp);
         a.Classification = Classification.Threat;
         a.Priority = Priority.P2;
+        a.Confidence = Confidence.Moderate;
         a.RecommendedActions = "Patch.";
         a.SourceName = "Vendor";
         a.Tags.Add(new ArticleTag { TagId = Guid.NewGuid() });

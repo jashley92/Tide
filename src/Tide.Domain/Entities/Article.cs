@@ -108,6 +108,17 @@ public class Article : AuditableEntity
         WhyItMattersKeptAtUtc = null;
     }
 
+    /// <summary>How sure we are of the assessment (ICD 203's Low, Moderate or High); null until the analyst sets one. It
+    /// counts at the article's own TLP, so it goes wherever the article goes.</summary>
+    public Confidence? Confidence { get; set; }
+
+    /// <summary>What the confidence is based on, in a line ("Vendor advisory plus two reports of exploitation"). It can name
+    /// a sensitive source, so it carries its own TLP, as "why it matters" does.</summary>
+    public string? ConfidenceBasis { get; set; }
+
+    /// <summary>The TLP of <see cref="ConfidenceBasis"/>: it counts at this or the article's, whichever is higher.</summary>
+    public TlpLevel ConfidenceBasisTlp { get; set; } = TlpLevel.Clear;
+
     /// <summary>What the analyst recommends be done (Markdown). Becomes action items once those ship.</summary>
     public string? RecommendedActions { get; set; }
 
@@ -179,11 +190,15 @@ public class Article : AuditableEntity
     public ArticleSearchRow? SearchRow { get; set; }
 
     /// <summary>The TLP a part of this article actually carries: its own, or the article's when that's higher.</summary>
-    public TlpLevel Effective(TlpLevel partTlp) => partTlp > Tlp ? partTlp : Tlp;
+    public TlpLevel Effective(TlpLevel partTlp) => partTlp.Higher(Tlp);
 
     /// <summary>The highest TLP anything in the article carries: the article's own, or a raised bullet, screenshot or
-    /// "why it matters".</summary>
-    public TlpLevel HighestTlp => new[] { Tlp, string.IsNullOrWhiteSpace(WhyItMatters) ? Tlp : Effective(WhyItMattersTlp) }
+    /// "why it matters" or "based on" line.</summary>
+    public TlpLevel HighestTlp => new[]
+        {
+            Tlp, string.IsNullOrWhiteSpace(WhyItMatters) ? Tlp : Effective(WhyItMattersTlp),
+            string.IsNullOrWhiteSpace(ConfidenceBasis) ? Tlp : Effective(ConfidenceBasisTlp),
+        }
         .Concat(Bullets.Select(b => Effective(b.Tlp))).Concat(Screenshots.Select(s => Effective(s.Tlp))).Max();
 
     /// <summary>The lowest TLP a threat's "why it matters" starts at: on a threat it usually names our own systems and
@@ -197,7 +212,7 @@ public class Article : AuditableEntity
     /// </summary>
     public static TlpLevel DefaultWhyItMattersTlp(Classification classification, TlpLevel articleTlp) =>
         classification != Classification.Threat ? TlpLevel.Clear
-        : articleTlp > ThreatWhyItMattersFloor ? articleTlp : ThreatWhyItMattersFloor;
+        : articleTlp.Higher(ThreatWhyItMattersFloor);
 
     /// <summary>
     /// The TLP "why it matters" moves to when an article turns from <paramref name="from"/> to <paramref name="to"/>:
@@ -211,7 +226,7 @@ public class Article : AuditableEntity
         if (from != Classification.Informational || to != Classification.Threat) return null;
         if (!string.IsNullOrWhiteSpace(whyItMatters)) return null;
         var start = DefaultWhyItMattersTlp(to, articleTlp);
-        return whyItMattersTlp < start ? start : null;
+        return whyItMattersTlp.Below(start) ? start : null;
     }
 
     /// <summary>Sets the classification, starting an empty "why it matters" at the threat default when it turns

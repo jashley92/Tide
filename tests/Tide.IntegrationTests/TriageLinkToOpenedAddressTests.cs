@@ -69,6 +69,7 @@ public sealed class RoutedTriage : ComponentBase
 
 /// <summary>Triage writes its own address as its tab, filters and page change in place. A link to the address it was
 /// opened at (the sidebar's Triage) then shows what that address names.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageLinkToOpenedAddressTests(FollowLinkApp app) : IClassFixture<FollowLinkApp>
 {
     private static string ActiveTab(string html)

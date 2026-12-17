@@ -64,6 +64,12 @@
             }
         </fieldset>
 
+        @if (_slip && _start.AlsoPublishedOn is { Count: > 0 } alsoOn)
+        {
+            <p class="small text-danger mb-2" role="note" data-testid="slip-also-published"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
+                This article also went out in the company-wide edition of @string.Join(", ", alsoOn.Select(d => Ui.ShortDay(d))), which a slip of
+                this flash leaves published. If what slipped is there too, send a slip of that edition as well.</p>
+        }
         @if (_slip)
         {
             <div class="form-check mb-2">

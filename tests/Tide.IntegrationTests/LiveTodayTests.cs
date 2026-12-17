@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Today hearing a colleague: an action they raise for you shows in My actions without a reload. Its own app, so
 /// the action it adds doesn't reach other tests' Today.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class LiveTodayTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:robin", "Robin", "Analyst", "Admin");

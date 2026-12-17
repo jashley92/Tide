@@ -560,6 +560,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // source is tried again next time), not thrown into the loop. Written without the audit trail, as a poll is.
     private async Task<bool> RecordFailureAsync(Guid sourceId, string error, CancellationToken ct)
     {
+        Operations.TideMeters.FeedPollFailures.Add(1);
         try
         {
             await using var db = await dbs.CreateAsync(ct);
@@ -636,6 +637,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         }
         else source.LastError = StoredError(SecretMask.Scrub(result.Error));
         var ok = result.Error is null;
+        if (!ok) Operations.TideMeters.FeedPollFailures.Add(1);
         var fetched = ok && fetch.Status != FetchStatus.NotModified;
         await db.Sources.Where(s => s.Id == source.Id).ExecuteUpdateAsync(u =>
         {

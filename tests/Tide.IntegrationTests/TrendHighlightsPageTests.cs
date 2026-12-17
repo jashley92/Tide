@@ -8,6 +8,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>The "What moved" strip at the top of Trends and Reports (P13), and where its lines open.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TrendHighlightsPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

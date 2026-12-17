@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// between its neighbors, until the lane needs numbering again; a move to another lane takes it out of the order, so it
 /// goes to the end of the new lane's, unless the drop gave it a place.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionLaneOrderTests : IDisposable
 {
     private TestDb _db = new();

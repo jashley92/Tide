@@ -23,6 +23,7 @@ namespace Tide.IntegrationTests;
 /// compared with Golden/today-side.txt. To accept a deliberate change, run the tests with TIDE_UPDATE_GOLDEN=1 and
 /// review the diff.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public partial class TodaySideColumnTests(CountingApp app) : IClassFixture<CountingApp>
 {
     private static readonly SignIn Analyst = new("dev:side-analyst", "Side Analyst", "Analyst");

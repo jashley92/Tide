@@ -4,6 +4,7 @@ using Tide.Web.Services;
 namespace Tide.IntegrationTests;
 
 /// <summary>Bug pass 10: presence that outlived a closed browser.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class BugPass10PresenceTests
 {
     private const string Brief = "brief:2026-10-22";
@@ -47,6 +48,7 @@ public class BugPass10PresenceTests
 }
 
 /// <summary>Bug pass 10: a presenter's page that comes back after someone took over.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class BugPass10MeetingTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

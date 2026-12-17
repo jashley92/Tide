@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Options;
 using Tide.Application.Distribution;
+using Tide.Application.Security;
 
 namespace Tide.Web.Security;
 
@@ -20,12 +21,14 @@ public sealed class CircuitOriginMiddleware
     private readonly RequestDelegate _next;
     private readonly string? _baseAuthority;
     private readonly ILogger _log;
+    private readonly SecurityEventLog _events;
 
-    public CircuitOriginMiddleware(RequestDelegate next, IOptions<AppOptions> app, ILoggerFactory loggers)
+    public CircuitOriginMiddleware(RequestDelegate next, IOptions<AppOptions> app, ILoggerFactory loggers, SecurityEventLog events)
     {
         _next = next;
         _baseAuthority = Uri.TryCreate(app.Value.BaseUrl, UriKind.Absolute, out var u) ? u.Authority : null;
         _log = loggers.CreateLogger(AmbientUser.AccessLogCategory);
+        _events = events;
     }
 
     public Task Invoke(HttpContext context)
@@ -36,6 +39,8 @@ public sealed class CircuitOriginMiddleware
 
         // Before authentication, so there's no user to name; the request scope carries the request id.
         _log.LogWarning("Refused a circuit request to {Path} from origin {Origin}", context.Request.Path.Value, origin);
+        _events.Record(SecurityEventKind.CircuitOriginRefused, $"a browser at {context.Connection.RemoteIpAddress?.ToString() ?? "an unknown address"}",
+            $"Refused a circuit request to {context.Request.Path.Value} from a page of another site, origin {origin}.", burstKey: origin);
         context.Response.StatusCode = StatusCodes.Status403Forbidden;
         return Task.CompletedTask;
     }

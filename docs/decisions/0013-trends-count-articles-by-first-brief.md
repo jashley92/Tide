@@ -42,3 +42,7 @@ and the number has to match that list exactly, or the report can't be checked.
   articles first briefed or written in it (each article's first brief worked out in the database), and the actions
   raised, closed or open in it, so a long history doesn't slow a six-month report. A snapshot table can come later if
   a team's volume outgrows that.
+- **Amended 2026-12-10 (ADR [0032](0032-a-flash-is-a-one-article-send.md)): a flash counts as a first send.** An
+  article counts once, on the earlier of its first brief and its first flash the relay took (`ArticleDates.SentDays`);
+  the article list's date filter goes by the same days. A "Sent as a flash" line counts flashed
+  articles.

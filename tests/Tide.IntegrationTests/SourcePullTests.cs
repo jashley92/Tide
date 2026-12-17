@@ -12,6 +12,7 @@ using Tide.Web.Components.Pages;
 namespace Tide.IntegrationTests;
 
 /// <summary>Triage's Sources tab: the polled sources, and Pull now held to the analyst pull-now window.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SourcePullTests : IDisposable
 {
     private readonly TestDb _db = new(connectionPerContext: true);

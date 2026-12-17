@@ -27,20 +27,21 @@ jobs:
     permissions:
       contents: read
 
-  release:
-    needs: gates
+  # vX.Y.Z, or vX.Y.Z-alpha.N / -beta.N / -rc.N for a pre-release, on a commit that's on main. Its own job, which
+  # sign-scripts and release both need, so no signing secret reaches a tag on a commit that isn't on main (an unreviewed
+  # branch commit's scripts mustn't get TIDE's signature, nor its signing script the certificate).
+  version:
     runs-on: ubuntu-latest
     permissions:
-      contents: write   # create the GitHub Release and upload assets
+      contents: read
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0   # main and the earlier release tags
-          # The job's token can write releases; it isn't left in .git/config for the restore and build that follow
-          # (package build targets run there). gh gets it from GH_TOKEN for the one step that needs it.
+          fetch-depth: 0   # main, for the on-main check
           persist-credentials: false
 
-      # vX.Y.Z, or vX.Y.Z-alpha.N / -beta.N / -rc.N for a pre-release, on a commit that's on main.
       - name: Version tag on main
         id: version
         run: |
@@ -55,6 +56,56 @@ jobs:
             exit 1
           fi
           if [[ "$tag" == *-* ]]; then echo "prerelease=true" >> "$GITHUB_OUTPUT"; else echo "prerelease=false" >> "$GITHUB_OUTPUT"; fi
+
+  # Authenticode-signs every deploy script (deploy/**/*.ps1) on Windows, where Set-AuthenticodeSignature is, for operators
+  # whose execution policy is AllSigned. Needs the CODE_SIGNING_CERTIFICATE secret (a base64 PFX), CODE_SIGNING_PASSWORD,
+  # and the CODE_SIGNING_TIMESTAMP_URL variable. Without the certificate it signs nothing, says so, and the release ships
+  # the scripts unsigned as before (tools/signing/Set-DeployScriptSignatures.ps1, docs/development/releasing.md).
+  sign-scripts:
+    needs: [version, gates]
+    runs-on: windows-latest
+    permissions:
+      contents: read
+    outputs:
+      signed: ${{ steps.sign.outputs.signed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Authenticode-sign the deploy scripts
+        id: sign
+        shell: pwsh
+        env:
+          CODE_SIGNING_CERTIFICATE: ${{ secrets.CODE_SIGNING_CERTIFICATE }}
+          CODE_SIGNING_PASSWORD: ${{ secrets.CODE_SIGNING_PASSWORD }}
+          CODE_SIGNING_TIMESTAMP_URL: ${{ vars.CODE_SIGNING_TIMESTAMP_URL }}
+        run: >-
+          ./tools/signing/Set-DeployScriptSignatures.ps1 -CertificateBase64 $env:CODE_SIGNING_CERTIFICATE
+          -CertificatePassword $env:CODE_SIGNING_PASSWORD -TimestampServer $env:CODE_SIGNING_TIMESTAMP_URL
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.sign.outputs.signed == 'true'
+        with:
+          name: deploy-signed
+          path: deploy/**/*.ps1
+          retention-days: 1
+          if-no-files-found: error
+
+  release:
+    needs: [version, gates, sign-scripts]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write       # create the GitHub Release and upload assets
+      id-token: write       # the build-provenance attestation's Sigstore certificate
+      attestations: write   # store the attestation with the repository
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # main and the earlier release tags
+          # The job's token can write releases; it isn't left in .git/config for the restore and build that follow
+          # (package build targets run there). gh gets it from GH_TOKEN for the one step that needs it.
+          persist-credentials: false
 
       # The gates job skips Sonar (analysis is for main and PRs, not tags), so ask SonarQube Cloud for the quality gate of
       # the analysis CI on main made of this commit, and refuse to release unless it passed. It waits up to 15 minutes for
@@ -72,7 +123,7 @@ jobs:
       - name: Release notes from docs/UPGRADE.md
         id: notes
         env:
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
         run: |
           set -euo pipefail
           if bash tools/ci/extract-release-notes.sh "${GITHUB_REF_NAME}" > release-notes.md; then
@@ -93,9 +144,10 @@ jobs:
         with:
           dotnet-version: '10.0.x'
 
+      # Locked, as CI restores: the versions the gates job tested, from the committed lock files.
       - name: Restore
         run: |
-          dotnet restore
+          dotnet restore --locked-mode
           dotnet tool restore
 
       # Stamp the tag's version into the assemblies (they'd otherwise all read 1.0.0); the SDK appends the commit (+sha).
@@ -117,6 +169,13 @@ jobs:
       - name: Publish web app
         run: dotnet publish src/Tide.Web -c Release -o publish/app --nologo -p:Version="${GITHUB_REF_NAME#v}" -p:TideReleaseBuild=true
 
+      # The signed scripts, over the checkout's, when sign-scripts had a certificate: the bundle below carries them.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: needs.sign-scripts.outputs.signed == 'true'
+        with:
+          name: deploy-signed
+          path: deploy
+
       - name: Assemble release bundle
         run: |
           set -euo pipefail
@@ -136,7 +195,16 @@ jobs:
           ( cd bundle && zip -qr "tide-${version}.zip" "tide-${version}" \
             && sha256sum "tide-${version}.zip" > "tide-${version}.zip.sha256" )
 
-      # Sign the bundle with TIDE's release key: RSA-PSS, SHA-256, a 32-byte salt, as lib\TideUpgrade.ps1
+      # The CycloneDX SBOM: every NuGet package the published app carries, with its version, licence and hash, as the restore
+      # above resolved them from the lock files. Development-only packages (EF Core Design) are listed as excluded. It's
+      # published beside the zip and signed with it below.
+      - name: SBOM
+        run: >-
+          dotnet CycloneDX src/Tide.Web/Tide.Web.csproj --recursive --disable-package-restore
+          --output-format Json --output bundle --filename "tide-${GITHUB_REF_NAME}.sbom.cdx.json"
+          --set-name Tide --set-version "${GITHUB_REF_NAME#v}"
+
+      # Sign the bundle and the SBOM with TIDE's release key: RSA-PSS, SHA-256, a 32-byte salt, as lib\TideUpgrade.ps1
       # (Test-TideReleaseSignature) verifies it. The key is the RELEASE_SIGNING_KEY secret (PEM), made by
       # tools/signing/New-ReleaseSigningKey.ps1 (docs/development/releasing.md). No release is published unsigned: the
       # job fails without the secret, and when the secret's public key isn't one deploy/lib/TideReleaseKeys.ps1 pins
@@ -164,19 +232,31 @@ jobs:
             echo "::error::RELEASE_SIGNING_KEY is key ${id}, which deploy/lib/TideReleaseKeys.ps1 doesn't pin, so installs would refuse its signature. Set the secret to the pinned key, or merge the pinning of this one (docs/development/releasing.md)."
             exit 1
           fi
-          openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$key" \
-            -out "bundle/tide-${version}.zip.sig" "bundle/tide-${version}.zip"
-          echo "Signed with release key ${id}."
+          for file in "bundle/tide-${version}.zip" "bundle/tide-${version}.sbom.cdx.json"; do
+            openssl dgst -sha256 -sigopt rsa_padding_mode:pss -sigopt rsa_pss_saltlen:32 -sign "$key" -out "${file}.sig" "$file"
+          done
+          echo "Signed the bundle and the SBOM with release key ${id}."
 
-      # The signature and the .sha256 verify as an install checks them, with the pinned keys, before anything is published.
+      # The signatures (the bundle's and the SBOM's) and the .sha256 verify as an install checks them, with the pinned keys,
+      # before anything is published.
       - name: The bundle verifies as Upgrade-Tide.ps1 checks it
         shell: pwsh
         run: ./deploy/Test-TideBundle.ps1 "bundle/tide-$env:GITHUB_REF_NAME.zip" -Offline
 
+      # A SLSA build-provenance attestation for the zip and the SBOM, signed through Sigstore with this workflow run's
+      # identity and kept with the repository: `gh attestation verify tide-<v>.zip -R jashley92/Tide` shows the commit and
+      # the workflow that built them. Attestations need a public repository (or GitHub Enterprise Cloud); this one is.
+      - name: Build provenance
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: |
+            bundle/tide-${{ github.ref_name }}.zip
+            bundle/tide-${{ github.ref_name }}.sbom.cdx.json
+
       - name: Create GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          PRERELEASE: ${{ needs.version.outputs.prerelease }}
           NOTES_FILE: ${{ steps.notes.outputs.file }}
         run: |
           set -euo pipefail
@@ -185,4 +265,5 @@ jobs:
           if [[ -n "$NOTES_FILE" ]]; then args+=(--notes-file "$NOTES_FILE"); else args+=(--generate-notes); fi
           if [[ "$PRERELEASE" == true ]]; then args+=(--prerelease --latest=false); fi
           gh release create "$version" "bundle/tide-${version}.zip" "bundle/tide-${version}.zip.sha256" \
-            "bundle/tide-${version}.zip.sig" "${args[@]}"
+            "bundle/tide-${version}.zip.sig" "bundle/tide-${version}.sbom.cdx.json" \
+            "bundle/tide-${version}.sbom.cdx.json.sig" "${args[@]}"

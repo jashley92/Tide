@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// new triage items, read for 20 products and for 200. The list is read in the same number of SQL commands either way,
 /// so a longer list costs no more round trips; the wall time of the larger read is written to the test's output.
 /// </summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class StackListScaleTests(ITestOutputHelper output)
 {
     private const int Articles = 2000, Items = 500;

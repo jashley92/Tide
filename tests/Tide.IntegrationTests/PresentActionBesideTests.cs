@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// until an administrator turns it on after a rehearsal. Everyone following sees it there as the presenter does, and it
 /// shows no more than the card over the slide would.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentActionBesideTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:beside-owner", "Bea Owner", "ActionOwner");

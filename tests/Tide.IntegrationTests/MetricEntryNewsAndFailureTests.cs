@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// few seconds (ColleagueNews), naming everyone; and a save that fails for a reason other than the brief going out is
 /// marked on its box, rather than the box going on showing what was typed as though it were kept.
 /// </summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricEntryNewsAndFailureTests(TideApp app) : IClassFixture<TideApp>
 {
     private static Change By(string name) => new(ChangeFeed.Metrics, "dev:" + name.ToLowerInvariant(), name, Guid.NewGuid());

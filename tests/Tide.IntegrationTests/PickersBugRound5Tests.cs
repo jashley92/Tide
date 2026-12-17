@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// acted on the list for what was typed before; and an article's history didn't say which threat actors or products
 /// were tagged, now that tagging is the one place to name them.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
 {
     // As Blazor delivers a keystroke: the box's text set, and the card's Typed started, still waiting out its pause.
@@ -60,6 +61,7 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
         return (await check.ServiceProvider.GetRequiredService<AdversaryService>().ForArticleAsync(article)).Tagged.Select(a => a.Name).ToList();
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task EnterWhileTheSearchWaits_DoesNotTagWhatTheEarlierWordsFound()
     {
@@ -82,6 +84,7 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
         r.Component.Listed.Select(p => p.Id).Should().NotContain(ids["r5pick APT28"]);
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AMitreIdPastedAndEntered_AtOnce_TagsItsProfile_RatherThanAddingAProfileCalledThat()
     {
@@ -104,6 +107,7 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
         r.Component.CanAdd.Should().BeFalse();
     }
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task AStoryNameTypedAndEntered_AtOnce_DoesNotLinkTheStoryOfferedBeforeTyping()
     {
@@ -130,6 +134,8 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
         r.Component.CanStart.Should().BeTrue("the list now shows what was typed: no story by that name, so one can be started");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
+    [Trait(Areas.Trait, Areas.Stack)]
     [Fact]
     public async Task AnArticlesHistory_SaysWhichThreatActorsAndProductsWereTaggedAndUntagged()
     {
@@ -153,6 +159,7 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
             .And.Contain(e => e.What == "Added a product we run" && e.Changes.Single().After == "r5hist Edge Gateway");
     }
 
+    [Trait(Areas.Trait, Areas.Administration)]
     [Fact]
     public async Task TheAuditLog_NamesThreatActorAndProductTags_AndTheArticleTheyreOn()
     {
@@ -179,6 +186,7 @@ public class PickersBugRound5Tests(TideApp app) : IClassFixture<TideApp>
         AuditKinds.All.Should().Contain((nameof(Domain.Entities.ArticleAdversary), "Article threat actor"), "the kind filter offers it");
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task Add_WhileAnAddIsUnderWay_DoesNothing_SoADoubleClickAddsOne()
     {

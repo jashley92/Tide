@@ -54,6 +54,7 @@ public class ConcurrencyRound3BugTests : IDisposable
             .SetProperty(m => m.ReplyNotes, "Sam's notes: not affected.").SetProperty(m => m.EditVersion, Guid.NewGuid()));
     };
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task TwoPeopleRecordingTheSameReply_TheSecondIsRefused_AndTheFirstsNotesKept()
     {
@@ -67,6 +68,7 @@ public class ConcurrencyRound3BugTests : IDisposable
         (kept.ReplyRecordedByName, kept.ReplyNotes).Should().Be(("Sam", "Sam's notes: not affected."));
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task TakingAnEmailBack_AsAColleagueRecordsItsReply_IsRefused_AndTheReplyKept()
     {
@@ -80,6 +82,7 @@ public class ConcurrencyRound3BugTests : IDisposable
     }
 
     // A tag added to the old profile after the merge read its tags, and before it saved, stayed on the retired profile.
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task ATagAddedToAProfileAsItMerges_EndsOnTheProfileItMergedInto(string provider)
@@ -111,6 +114,7 @@ public class ConcurrencyRound3BugTests : IDisposable
         (await ctx.ArticleAdversaries.Where(t => t.AdversaryId == spider).Select(t => t.ArticleId).ToListAsync()).Should().BeEquivalentTo([first, second]);
     }
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AProfilesForm_OpenedBeforeAMergeIntoIt_CantSaveTheMergedNamesAway()
     {
@@ -132,6 +136,7 @@ public class ConcurrencyRound3BugTests : IDisposable
         (await adv.GetAsync(spider))!.Adversary.Notes.Should().Be("Calls the help desk.");
     }
 
+    [Trait(Areas.Trait, Areas.Stack)]
     [Fact]
     public async Task AProductsForm_SavedAfterAColleaguesSave_IsRefused_AndTheirsKept()
     {
@@ -150,6 +155,7 @@ public class ConcurrencyRound3BugTests : IDisposable
 }
 
 /// <summary>Our stack's page, with a colleague saving the product someone has typed into.</summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class ConcurrencyRound3PageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Colleague = new("dev:r3c-robin", "Robin", "Analyst", "Admin");

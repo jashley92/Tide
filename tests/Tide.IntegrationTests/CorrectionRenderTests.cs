@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The correction path as an analyst gets it: from the send log and the sent brief, through the form and its
 /// confirmation, to the correction under its send in the log.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => TestDb.SendDayFor(app.Services.GetRequiredService<OrgClock>());
@@ -172,6 +173,7 @@ public class CorrectionRenderTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>The send log says plainly which sends a TLP slip withdrew, and how the corrected edition is published.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class WithdrawnSendLogTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -211,6 +213,7 @@ public class WithdrawnSendLogTests(TideApp app) : IClassFixture<TideApp>
 /// The published briefs as a Reader gets them once a day was corrected and another withdrawn by a TLP slip: the
 /// correction above the edition, the slip's notice in place of the withdrawn one, and nothing of it in the list or filter.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class CorrectedPublishedTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     private const string Slipped = "Harbour pilots share an amber-only tide table";

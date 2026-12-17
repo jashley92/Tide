@@ -23,6 +23,7 @@ namespace Tide.IntegrationTests;
 /// own, never in the audit trail, used where the server's configuration leaves one blank (which always wins), in force at
 /// once, and said to be unreadable when the database comes back without its keys.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public sealed class StoredSecretsTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -72,6 +73,20 @@ public sealed class StoredSecretsTests : IDisposable
         var status = Service.List().Single(s => s.Definition == StoredSecretDefinition.NvdApiKey);
         (status.Saved, status.SavedBy, status.Unreadable, status.ServerSets).Should().Be((true, _db.User.DisplayName, false, false));
         status.Definition.Label.Should().Be("CVE enrichment · NVD API key");
+    }
+
+    [Fact]
+    public async Task ARedAiLimit_BoundFromTheServersConfiguration_IsReadAsAmberStrict_WithASavedKeyToo()
+    {
+        using var sp = Rig(new() { ["Ai:MaxTlp"] = "Red" });
+        var ai = sp.GetRequiredService<IOptionsMonitor<AiOptions>>();
+        (ai.CurrentValue.MaxTlp, ai.CurrentValue.MaxTlpProblem).Should().Be((TlpLevel.AmberStrict, "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT."));
+
+        await sp.CreateScope().ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Ai:ApiKey", "ai-key-456");
+        (ai.CurrentValue.ApiKey, ai.CurrentValue.MaxTlp).Should().Be(("ai-key-456", TlpLevel.AmberStrict), "the saved key's overlay keeps the clamp");
+
+        await sp.CreateScope().ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Ai:Providers:Local:ApiKey", "local-key-7");
+        (ai.CurrentValue.AzureApiKey, ai.CurrentValue.Providers.Local.ApiKey).Should().Be(("ai-key-456", "local-key-7"), "both AI keys are filled in");
     }
 
     [Fact]
@@ -138,6 +153,7 @@ public sealed class StoredSecretsTests : IDisposable
 }
 
 /// <summary>The Secrets page, and Server configuration and Setting sources naming a secret saved there.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class StoredSecretsPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

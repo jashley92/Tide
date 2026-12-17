@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>A meeting everyone left without ending it: the attendance record still says when each person left, as far
 /// as the meeting saw, written by the app itself with no one signed in.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public sealed class SweptMeetingAttendanceTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

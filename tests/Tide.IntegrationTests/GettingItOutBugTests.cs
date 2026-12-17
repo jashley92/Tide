@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// Bug round (the brief and getting it out): a pickup folder that exists but can't be written to says so, and isn't
 /// backed off as a relay that doesn't answer.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class GettingItOutBugTests
 {
     // Makes the folder one this process can't write a file into; false where that can't be done (running as root).
@@ -85,6 +86,7 @@ public class GettingItOutBugTests
 /// Bug round (the brief and getting it out), the rotation: a day whose meeting has been held is past for a late approval
 /// and for an undo, as the brief already says who presented it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Rotation)]
 public class RotationHeldTodayBugTests : IDisposable
 {
     private readonly TestDb _db = new();

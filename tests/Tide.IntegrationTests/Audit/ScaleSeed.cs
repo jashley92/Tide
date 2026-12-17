@@ -177,6 +177,23 @@ public static class ScaleSeed
                 ctx.RotationWeeks.Add(new RotationWeek { WeekStart = monday.AddDays(7 * w), AnalystId = roster[w % 3].Item1, AnalystName = roster[w % 3].Item2, UpdatedAtUtc = now, UpdatedBy = "x" });
             await ctx.SaveChangesAsync();
         }
+
+        // AI drafts (AI quality): two a day going back, so most are older than its 90 days. Drawn from no random numbers,
+        // so the data seeded before is as it was.
+        await using (var ctx = db.PlainContext())
+        {
+            ctx.ChangeTracker.AutoDetectChangesEnabled = false;
+            for (var n = 0; n < N(4_000); n++)
+                ctx.AiDrafts.Add(new AiDraft
+                {
+                    Kind = (AiDraftKind)(n % 3), ArticleId = n % 3 == 0 ? articleIds[n % articleIds.Count] : null, Subject = n % 3 == 0 ? null : "2026-05/headlines",
+                    Provider = n % 5 == 0 ? "Pasted" : "AzureOpenAI", Model = n % 5 == 0 ? "" : "gpt-5-mini", PromptVersion = n < N(4_000) / 2 ? 2 : 1,
+                    InputHash = new string('0', 64), InputTlp = TlpLevel.Clear, Offered = 6, Accepted = n % 4, Rejected = n % 3,
+                    Bullets = n % 3 == 0 ? 5 : null, UnsupportedBullets = n % 3 == 0 ? n % 2 : null, Dropped = n % 3 == 0 ? n % 2 : null,
+                    UnknownNumbers = n % 3 == 0 ? null : n % 2, CreatedAtUtc = now.AddHours(-12 * n), CreatedBy = "x",
+                });
+            await ctx.SaveChangesAsync();
+        }
         return new ScaleData(storyId, teamA, teamB);
     }
 }

@@ -29,6 +29,7 @@ public class FinalRound4BugTests : IDisposable
 
     // Two people saving the first value for a metric and day at the same moment both found no row and both added one: the
     // second hit the unique (metric, day) index and saw an error. Now it updates the row the first made.
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task TwoFirstSavesAtOnce_TheSecondUpdatesTheFirstsRow_AndTheHistorySaysSo(string provider)
@@ -55,6 +56,7 @@ public class FinalRound4BugTests : IDisposable
         history.Should().BeEquivalentTo(["Added", "Modified"], "the colleague's add, then this save's change of it; the failed add was never saved");
     }
 
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Fact]
     public async Task ClearingAValueAColleagueNeverSaved_StillDoesNothing()
     {
@@ -69,6 +71,7 @@ public class FinalRound4BugTests : IDisposable
 
     // SQLite's own order is case-sensitive: a plain OrderBy(Name) put "citrix NetScaler" after "Zscaler". Every list of
     // names sorts ignoring case, as on SQL Server; the editor's card and present mode's chips the same way.
+    [Trait(Areas.Trait, Areas.Stack)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task OurStack_TheEditorsCard_AndThePresentChips_ListNamesIgnoringCase_OnEitherProvider(string provider)
@@ -85,6 +88,8 @@ public class FinalRound4BugTests : IDisposable
         (await stack.ForArticlesAsync([article]))[article].Select(p => p.Name).Should().Equal(expected, "present mode's chips");
     }
 
+    [Trait(Areas.Trait, Areas.Stack)]
+    [Trait(Areas.Trait, Areas.Articles)]
     [Fact]
     public async Task TheEditorsCard_PutsRetiredProductsLast_AsThePresentChipsDo()
     {
@@ -101,6 +106,7 @@ public class FinalRound4BugTests : IDisposable
 
     // AD slow to answer: CurrentUser.DisplayName fell back to the bare username, and "jdoe" was stored as a comment's
     // author or an assignee's name. The user mirror's real name for them is used instead; with none, the username.
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public void AStandInName_GivesWayToTheMirrorsName_AndIsKeptWithoutOne()
     {
@@ -121,6 +127,7 @@ public class FinalRound4BugTests : IDisposable
         Signed("Dev Analyst", "dev:analyst", mirror).DisplayName.Should().Be("Dev Analyst", "a name that isn't DOMAIN\\sam is the name");
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Fact]
     public async Task TheMirrorsName_IsReadOnce_AndFollowsAChangeOfName()
     {

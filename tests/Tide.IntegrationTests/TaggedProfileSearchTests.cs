@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// each term was matched against the tagged profiles inside the article query: the profiles are matched first now, and
 /// the articles by their ids.
 /// </summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class TaggedProfileSearchTests : IDisposable
 {
     private TestDb _db = new();

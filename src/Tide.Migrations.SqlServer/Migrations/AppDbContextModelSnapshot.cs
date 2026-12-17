@@ -686,6 +686,12 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
 
+                    b.Property<int?>("Bullets")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Ceiling")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -693,6 +699,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<int?>("Dropped")
+                        .HasColumnType("int");
 
                     b.Property<string>("InputHash")
                         .IsRequired()
@@ -720,6 +729,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<int>("Offered")
                         .HasColumnType("int");
 
+                    b.Property<bool?>("OnOurNetwork")
+                        .HasColumnType("bit");
+
                     b.Property<int>("PromptVersion")
                         .HasColumnType("int");
 
@@ -740,6 +752,12 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(60000)
                         .HasColumnType("nvarchar(max)");
 
+                    b.Property<int?>("UnknownNumbers")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("UnsupportedBullets")
+                        .HasColumnType("int");
+
                     b.HasKey("Id");
 
                     b.HasIndex("ArticleId");
@@ -751,6 +769,10 @@ namespace Tide.Migrations.SqlServer.Migrations
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("AllowedAddresses")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
 
                     b.Property<long>("Calls")
                         .HasColumnType("bigint");
@@ -801,6 +823,10 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(400)
                         .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("TeamIds")
+                        .HasMaxLength(1000)
+                        .HasColumnType("nvarchar(1000)");
 
                     b.HasKey("Id");
 
@@ -899,6 +925,16 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(600)");
 
                     b.Property<int>("Classification")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("Confidence")
+                        .HasColumnType("int");
+
+                    b.Property<string>("ConfidenceBasis")
+                        .HasMaxLength(300)
+                        .HasColumnType("nvarchar(300)");
+
+                    b.Property<int>("ConfidenceBasisTlp")
                         .HasColumnType("int");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
@@ -1530,7 +1566,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Ceiling")
@@ -1712,7 +1748,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<DateOnly>("BriefDate")
                         .HasColumnType("date");
 
-                    b.Property<Guid>("BriefId")
+                    b.Property<Guid?>("BriefId")
                         .HasColumnType("uniqueidentifier");
 
                     b.Property<int>("Ceiling")
@@ -1727,6 +1763,13 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<string>("Error")
                         .HasMaxLength(1000)
                         .HasColumnType("nvarchar(1000)");
+
+                    b.Property<Guid?>("FlashArticleId")
+                        .HasColumnType("uniqueidentifier");
+
+                    b.Property<string>("FlashReason")
+                        .HasMaxLength(500)
+                        .HasColumnType("nvarchar(500)");
 
                     b.Property<bool>("IsTest")
                         .HasColumnType("bit");
@@ -1770,6 +1813,8 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(max)");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("FlashArticleId");
 
                     b.HasIndex("BriefId", "SentAtUtc");
 
@@ -3900,6 +3945,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<Guid>("Id")
                         .HasColumnType("uniqueidentifier");
 
+                    b.Property<bool>("CeilingCarriedOver")
+                        .HasColumnType("bit");
+
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -3916,6 +3964,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
 
+                    b.Property<int>("Format")
+                        .HasColumnType("int");
+
                     b.Property<DateTimeOffset?>("LastAtUtc")
                         .HasColumnType("datetimeoffset");
 
@@ -3924,6 +3975,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasColumnType("nvarchar(500)");
 
                     b.Property<int?>("LastStatus")
+                        .HasColumnType("int");
+
+                    b.Property<int>("MaxTlp")
                         .HasColumnType("int");
 
                     b.Property<DateTimeOffset?>("ModifiedAtUtc")
@@ -3951,6 +4005,13 @@ namespace Tide.Migrations.SqlServer.Migrations
 
                     b.Property<DateTimeOffset>("SentUpToUtc")
                         .HasColumnType("datetimeoffset");
+
+                    b.Property<bool>("SkipAboveCeiling")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Teams")
+                        .HasMaxLength(1110)
+                        .HasColumnType("nvarchar(1110)");
 
                     b.Property<string>("Url")
                         .IsRequired()
@@ -4216,8 +4277,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
 
                     b.HasOne("Tide.Domain.Entities.BriefSend", "CorrectsSend")
                         .WithMany()
@@ -4250,8 +4310,7 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.HasOne("Tide.Domain.Entities.Brief", null)
                         .WithMany()
                         .HasForeignKey("BriefId")
-                        .OnDelete(DeleteBehavior.Restrict)
-                        .IsRequired();
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Tide.Domain.Entities.BriefSendImage", b =>

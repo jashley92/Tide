@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Triage's single Dismiss and Shortlist (X, S): the row leaves the list at one keypress, so a toast offers to
 /// put it back.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageUndoTests(TideApp app) : IClassFixture<TideApp>
 {
     // A new item, and a newer one of its own that leads the inbox (so "selected again" means this one, not the first

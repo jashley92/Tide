@@ -6,6 +6,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Search)]
 public class ExportServiceTests : IDisposable
 {
     private readonly TestDb _db = new();

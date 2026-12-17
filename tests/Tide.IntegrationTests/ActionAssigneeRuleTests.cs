@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// assign and a meeting's quick add. A holder from before the rule, who isn't on the team, keeps the action until it
 /// changes hands; an external team has no members, so its actions are nobody's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionAssigneeRuleTests : IDisposable
 {
     private readonly TestDb _db = new();

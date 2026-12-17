@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// An article's ATT&amp;CK techniques and scorecard tags edited from its slide in present mode: by analysts only, through
 /// the article editor's own save, so the article page's rules (stale saves, reviews, sent briefs) hold alike.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentTagEditTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:tagedit-owner", "Olive Owner", "ActionOwner");

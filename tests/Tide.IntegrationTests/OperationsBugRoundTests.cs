@@ -30,6 +30,8 @@ public class OperationsBugRoundTests : IDisposable
 
     // A reminder scan that failed (the relay down) left the job's run a success on Diagnostics, "No failures since the
     // app started": the scans catch their own failures so the others still run, and the poller never heard of it.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task AReminderScanThatFails_MakesTheJobsRunAFailure_OnDiagnostics()
     {
@@ -62,6 +64,8 @@ public class OperationsBugRoundTests : IDisposable
 
     // A webhook whose receiver answered 500 (or whose secret couldn't be read) was counted as sent: the run was recorded
     // as a success, "1 sent", every minute, so Diagnostics and /health/jobs stayed green while nothing was delivered.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Api)]
     [Fact]
     public async Task AWebhookPostThatFails_MakesTheJobsRunAFailure_AndIsntCountedAsSent()
     {
@@ -91,6 +95,7 @@ public class OperationsBugRoundTests : IDisposable
     // A mistyped provider ("SQL Server", "MSSQL") was taken for SQLite: start-up then failed reading the SQL Server
     // connection string as a SQLite one ("Connection string keyword 'server' is not supported"), which names neither the
     // setting nor the fix; with no connection string it ran on a new, empty SQLite file instead of the install's database.
+    [Trait(Areas.Trait, Areas.Platform)]
     [Theory]
     [InlineData("SQL Server")]
     [InlineData("MSSQL")]
@@ -108,6 +113,7 @@ public class OperationsBugRoundTests : IDisposable
         start.Should().Throw<InvalidOperationException>().WithMessage($"*Database:Provider*'{typed}'*SqlServer*Sqlite*");
     }
 
+    [Trait(Areas.Trait, Areas.Platform)]
     [Theory]
     [InlineData(null)]
     [InlineData("")]
@@ -124,6 +130,7 @@ public class OperationsBugRoundTests : IDisposable
 
     // A team retired while it still had open actions (they stay on it) dropped off Workload with them: its overdue
     // actions were on no team's card, though Team commitments still listed it. Once its actions are closed, it goes.
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task ARetiredTeam_StaysOnWorkload_WhileItHasOpenActions()
     {

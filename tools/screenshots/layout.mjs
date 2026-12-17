@@ -440,6 +440,33 @@ const take = (which, expect) => async page => {
   await page.waitForFunction(el => !el.isConnected, button, { timeout: 5000 }).catch(() => { });
 };
 
+/**
+ * Setup: `n` new actions nobody has, raised from the form on Fraud Operations (not the first team, which the live
+ * meeting's last page leaves at its limit) under one mark of this page's own, then `route` opened searched for the mark.
+ * A Take it page takes on only the actions it raised: it needs none of the demo's, and takes none a chain needs (the
+ * board's closes, the Open cards).
+ */
+const ownActions = (n, route) => async page => {
+  const mark = `tk${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+  for (let i = 1; i <= n; i++) {
+    await page.goto(new URL('/actions/new', page.url()).href, { waitUntil: 'load' });
+    await settle(page);
+    await page.locator('#a-title').fill(`Take it check ${mark} ${i}`);
+    await page.locator('#a-team').selectOption({ label: 'Fraud Operations' });
+    await idle(page);
+    await page.getByRole('button', { name: 'Create action' }).click();
+    await page.waitForURL(/actions\/\d+/);
+  }
+  await page.goto(new URL(`${route}&q=${mark}`, page.url()).href, { waitUntil: 'load' });
+  await settle(page);
+};
+
+/** Setup: `n` actions of the page's own in `route` (ownActions), then `take(which, expect)` on them. */
+const takeOwn = (n, route, which, expect) => async page => {
+  await ownActions(n, route)(page);
+  await take(which, expect)(page);
+};
+
 /** The first visible child of the row `selector` matching `which` (in the page): whether it's wholly inside the row's
  * visible box, within a pixel, as a row that scrolls sideways inside itself must bring it there. */
 const inRow = (page, selector, which) => page.$eval(selector, (row, which) => {
@@ -3303,8 +3330,8 @@ const clickSelectsCard = {
   },
 };
 
-/** Setup: a new action nobody has, raised from the form, and the board opened on it (the demo's own unowned actions are
- *  taken by the list's rules before this one runs). */
+/** Setup: a new action nobody has, raised from the form, and the board opened on it (it takes none of the demo's own
+ *  unowned actions). */
 async function newUnownedCard(page) {
   const title = `Board take check ${Date.now().toString(36)}`;
   await page.goto(new URL('/actions/new', page.url()).href, { waitUntil: 'load' });
@@ -4410,12 +4437,6 @@ const pages = [
   // With wider letters (CI's fonts), the Progress column still leaves the title its line: the Escalated badge stays on it.
   { name: 'actions-list-wide-letters', route: '/actions?view=open&layout=list', setup: wider, widths: [[1920, 1080], [1440, 900]],
     rules: [noSidewaysScroll, visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'), fits('.tide-dt-scroll')] },
-  // Take it from the keyboard keeps the person's place: on a row that stays listed (All open), focus stays on its title;
-  // in No owner the row leaves, and focus goes to the next row's title, or for the last row, the one before.
-  { name: 'actions-take-focus-stays', route: '/actions?view=open&layout=list', setup: take('first', 'same'), widths: [1920],
-    rules: [focusedOnExpectedRow] },
-  { name: 'actions-take-focus', route: '/actions?view=open&layout=list&assignee=none', setup: take('first', 'next'), widths: [1440],
-    rules: [focusedOnExpectedRow] },
   // The view tabs scroll sideways inside their row when they don't fit (a phone, wider fonts): a tab taking focus comes
   // wholly into view, and the current one is in view when the page opens on it.
   { name: 'actions-tabs-focus', route: '/actions?view=open&layout=list', widths: [375, 780],
@@ -4425,12 +4446,9 @@ const pages = [
   // A mouse click on a tab the row's edge cuts or fades still chooses it (the row doesn't scroll away under the pointer).
   { name: 'actions-tabs-click', route: '/actions?view=open&layout=list', widths: [375, 320],
     rules: [clickAtEdgeChooses('[role=group][aria-label="Views"]')] },
-  { name: 'actions-take-focus-last', route: '/actions?view=open&layout=list&assignee=none', setup: take('last', 'previous'), widths: [780],
-    rules: [focusedOnExpectedRow] },
-  // The list's selected row and its keys, the Status menu from the keyboard, and T taking the selected row on.
+  // The list's selected row and its keys, and the Status menu from the keyboard (T taking the row on: actions-list-take-key).
   { name: 'actions-list-keys', route: '/actions?view=open&layout=list', widths: [[1440, 900]],
     rules: [visible('.tide-action-row.selected'), visible('.tide-actions-keys'), oneRow('.tide-actions-keys'), actionKeys, statusMenuByKeyboard] },
-  { name: 'actions-list-take-key', route: '/actions?view=open&layout=list&assignee=none', widths: [[1440, 900]], rules: [takeKey] },
   // The four lanes share the width and fill the window's height, each with room to drop under its cards, and the closed
   // strip (a drop target for each way of closing) sits at the bottom of the first screen: on a laptop's window, a
   // smaller one and a narrow one (the lanes two by two), and with wider letters. Nothing scrolls sideways.
@@ -4965,6 +4983,10 @@ const pages = [
       await page.waitForFunction(() => document.activeElement?.id === 's-name', null, { timeout: 5000 }).catch(() => {});
     }, widths: [1440, 780],
     rules: [focusOn('#s-name'), inWindow('#s-name')] },
+  // AI quality (Administration): the window's choice, the summary and the by-month table, each table scrolling in its
+  // card rather than the page, wider letters too.
+  { name: 'admin-ai-quality', route: '/admin/ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#aq-summary'), visible('#aq-months'), visible('.btn-group[aria-label="Window"]')] },
   // The sources list at a narrow window: the table scrolls in its own box, never the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
@@ -5308,6 +5330,19 @@ const pages = [
   // meeting. Last: it leaves the meeting live.
   { name: 'rehearsal-while-live', route: '/help', setup: rehearsalWhileLive, widths: [1440],
     rules: [visible('h2:text("The meeting is live")'), hidden('.tide-tour'), hidden('#present-rail'), hidden('.tide-slide-body .tide-agenda'), hidden('.tide-rehearsal')] },
+  // Take it from the keyboard keeps the person's place: on a row that stays listed (All open), focus stays on its title;
+  // in No owner the row leaves, and focus goes to the next row's title, or for the last row, the one before. Each page
+  // raises the actions it takes on and lists only those (ownActions), so it holds whatever ran before it; and last of
+  // the chains, so no other chain runs on what it leaves.
+  changesTheDemo('actions taken on'),
+  { name: 'actions-take-focus-stays', route: '/actions?view=open&layout=list', setup: takeOwn(1, '/actions?view=open&layout=list', 'first', 'same'),
+    widths: [1920], rules: [focusedOnExpectedRow] },
+  { name: 'actions-take-focus', route: '/actions?view=open&layout=list', setup: takeOwn(2, '/actions?view=open&layout=list&assignee=none', 'first', 'next'),
+    widths: [1440], rules: [focusedOnExpectedRow] },
+  { name: 'actions-take-focus-last', route: '/actions?view=open&layout=list', setup: takeOwn(2, '/actions?view=open&layout=list&assignee=none', 'last', 'previous'),
+    widths: [780], rules: [focusedOnExpectedRow] },
+  { name: 'actions-list-take-key', route: '/actions?view=open&layout=list', setup: ownActions(1, '/actions?view=open&layout=list&assignee=none'),
+    widths: [[1440, 900]], rules: [takeKey] },
 ];
 
 // --- the run -----------------------------------------------------------------------------------------------------------

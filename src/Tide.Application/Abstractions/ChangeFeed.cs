@@ -82,6 +82,13 @@ public sealed class ChangeFeed
 
     public static string Brief(Guid id) => $"brief:{id}";
 
+    /// <summary>An article's flashes (ADR 0032): one sent, its outcome recorded or settled, or a correction of one. Apart
+    /// from the article's own topic: a flash doesn't change the article, so its editor needn't reload.</summary>
+    public static string Flashes(Guid articleId) => $"flashes:{articleId}";
+
+    /// <summary>A correction of a flash was sent, or its outcome recorded or settled.</summary>
+    public const string FlashCorrections = "flash-corrections";
+
     /// <summary>A brief's meeting: who attended, and the notes taken.</summary>
     public static string Meeting(Guid briefId) => $"meeting:{briefId}";
 

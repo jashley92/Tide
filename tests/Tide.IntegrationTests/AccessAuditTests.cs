@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, every file, the configuration bundle and the
 /// audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<T> As<T>(Func<IServiceProvider, Task<T>> work)
@@ -240,6 +241,7 @@ public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
 
 /// <summary>Reminders go only to people who still have access: roles (as last seen) that show what the email shows, and a
 /// sign-in within Notifications:ActiveWithinDays. A team mailbox is never held to it; the run's note counts who was left out.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class InactiveRecipientTests : IDisposable
 {
     private readonly TestDb _db = new();

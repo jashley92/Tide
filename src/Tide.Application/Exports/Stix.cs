@@ -59,7 +59,7 @@ public static class Stix
         w.WriteStartObject("extensions");
         w.WriteStartObject(TlpExtension);
         w.WriteString("extension_type", "property-extension");
-        w.WriteString("tlp_2_0", name["TLP:".Length..].ToLowerInvariant());
+        w.WriteString("tlp_2_0", Tlp.ShortLabel(tlp).ToLowerInvariant());
         w.WriteEndObject();
         w.WriteEndObject();
         w.WriteEndObject();
@@ -156,6 +156,7 @@ public static class Stix
                 w.WriteString("published", Time(a.PublishedAtUtc ?? a.CreatedAtUtc));
                 Strings(w, "report_types", ["threat-report"]);
                 Strings(w, "labels", a.Priority is { } p ? [a.Classification.ToString().ToLowerInvariant(), p.ToString().ToLowerInvariant()] : [a.Classification.ToString().ToLowerInvariant()]);
+                if (a.Confidence is { } confidence) w.WriteNumber("confidence", Confidences.Stix(confidence));
                 Strings(w, "object_refs", refs.Select(r => r.Id));
                 if (!string.IsNullOrWhiteSpace(a.SourceUrl))
                     ExternalReference(w, string.IsNullOrWhiteSpace(a.SourceName) ? "source" : a.SourceName, url: a.SourceUrl);
@@ -265,7 +266,7 @@ public static class Stix
     private static Shared Note(Dictionary<string, Shared> map, string type, string key, Article a, string value, string? pattern = null, string? note = null)
     {
         if (!map.TryGetValue(key, out var s)) map[key] = s = new Shared(type, key, value, pattern);
-        if (a.Tlp > s.Tlp) s.Tlp = a.Tlp;
+        s.Tlp = Tlp.Higher(s.Tlp, a.Tlp);
         if (a.CreatedAtUtc < s.First) s.First = a.CreatedAtUtc;
         var changed = a.ModifiedAtUtc ?? a.CreatedAtUtc;
         if (changed > s.Last) s.Last = changed;

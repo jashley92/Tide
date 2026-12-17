@@ -1,0 +1,48 @@
+@* What TIDE's record of a CVE says, set out in full: the product it affects, CVSS (and its vector), EPSS (and its
+   percentile), CISA's KEV listing and SSVC exploitation, and when NVD published it. The CVE lookup's facts; only what's
+   stored is read, nothing is looked up. "Not known" where a source hasn't answered. *@
+@using System.Globalization
+
+<dl class="tide-facts tide-cve-facts" id="cve-facts">
+    <div class="tide-fact"><dt>Affects</dt><dd>@(CveChip.Affected(Record) ?? NotKnown)</dd></div>
+    <div class="tide-fact">
+        <dt>CVSS</dt>
+        <dd>@(Record.CvssScore is { } s ? $"{s.ToString("0.0", CultureInfo.InvariantCulture)} {Record.CvssSeverity}".Trim() : NotKnown)</dd>
+        @if (Record.CvssVector is { } vector) { <dd class="small tide-muted tide-data">@vector</dd> }
+    </div>
+    <div class="tide-fact">
+        <dt>EPSS</dt>
+        <dd>@(Record.EpssScore is { } e ? Words.Epss(e) : NotKnown)</dd>
+        @if (Record.EpssPercentile is { } p) { <dd class="small tide-muted">@Words.EpssPercentile(p)</dd> }
+    </div>
+    <div class="tide-fact">
+        <dt>CISA KEV</dt>
+        <dd>@(Record.IsKev ? "Known exploited" : "Not listed")</dd>
+        @if (Record.IsKev && Kev is { Length: > 0 } kev) { <dd class="small tide-muted">@kev</dd> }
+    </div>
+    <div class="tide-fact"><dt>CISA exploitation</dt><dd>@Exploitation(Record.SsvcExploitation)</dd></div>
+    <div class="tide-fact"><dt>NVD published</dt><dd>@(Record.NvdPublishedAtUtc is { } at ? Ui.IsoDay(DateOnly.FromDateTime(at.UtcDateTime)) : NotKnown)</dd></div>
+</dl>
+
+@code {
+    private const string NotKnown = "Not known";
+
+    [Parameter, EditorRequired] public CveRecord Record { get; set; } = default!;
+
+    // "Since 2026-10-28, due 2026-11-18, ransomware use": whichever of them the listing gave.
+    private string Kev => string.Join(", ", new[]
+    {
+        Ui.IsoDay(Record.KevAddedDate) is { } added ? $"Since {added}" : null,
+        Ui.IsoDay(Record.KevDueDate) is { } due ? $"due {due}" : null,
+        Record.KevRansomware ? "ransomware use" : null,
+    }.OfType<string>());
+
+    /// <summary>CISA's SSVC "Exploitation" in words: none, a proof of concept, or active; "Not assessed" when it hasn't.</summary>
+    public static string Exploitation(string? ssvc) => ssvc switch
+    {
+        CveParsers.SsvcActive => "Active",
+        CveParsers.SsvcPoc => "Proof of concept",
+        CveParsers.SsvcNone => "None known",
+        _ => "Not assessed",
+    };
+}

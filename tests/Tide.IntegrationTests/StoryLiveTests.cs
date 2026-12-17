@@ -13,6 +13,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>The owner's decision: a story's page follows its own articles (linked, taken off, or changed), not others.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryTopicTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -59,6 +60,7 @@ public class StoryTopicTests : IDisposable
 }
 
 /// <summary>The story page: re-read when a colleague links, takes off or changes one of its articles; silent for others.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryLivePageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Colleague = new("dev:story-robin", "Robin", "Analyst");

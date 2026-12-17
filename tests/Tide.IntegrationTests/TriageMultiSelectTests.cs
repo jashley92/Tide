@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// P4, the service: several items promoted as one whatever their feeds (held to a group's size), and the KEV round-up
 /// (bigger, every item naming a KEV-listed CVE, the draft with a bullet per CVE from TIDE's records).
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class KevRoundupServiceTests : IDisposable
 {
     private readonly TestDb _db = new(connectionPerContext: true);
@@ -126,6 +127,7 @@ public class KevRoundupServiceTests : IDisposable
 
 /// <summary>P4, the page: Space and Shift+J choose several items on this page, and the selection bar decides them
 /// together; the KEV filter offers the round-up.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageMultiSelectTests(StayApp app) : IClassFixture<StayApp>
 {
     private static string TitleOf(string key, int n) => $"pick-{key} report {n}: a gateway flaw is exploited";

@@ -135,7 +135,8 @@ variable at the next recycle.
 |---|---|
 | `Email__SmtpPassword` | The relay account's password (with `Email:SmtpUsername`). |
 | `Cve__NvdApiKey` | The NVD API key. |
-| `Ai__ApiKey` | The Azure OpenAI key. |
+| `Ai__ApiKey` | The Azure OpenAI key (or `Ai__Providers__Azure__ApiKey`). |
+| `Ai__Providers__Local__ApiKey` | The local model server's key, if it needs one. |
 | `ConnectionStrings__Default` | Only if the connection string needs a SQL password. The installer writes a `Trusted_Connection=True` string, which needs none. |
 
 `SettingsCatalog.IsSecret` marks the first three as secrets, and any key named like one (`SecretMask.LooksSecret`), so
@@ -211,9 +212,11 @@ checks it.
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
 | `Distribution:PublicMaxTlp` | `Green` | `Clear`, `Green`, `Amber`, `AmberStrict`, `Red`. The company-wide edition carries nothing above it. Never above the team ceiling: a higher value is read as the team's. Raising it in the app while the edition's list has an address outside the organization asks first, naming it and the new marking. | In app: **Access & distribution** | At once (server default: start-up) |
-| `Distribution:TeamMaxTlp` | `AmberStrict` | As above. The team edition and the meeting carry nothing above it. Raising it in the app asks first, as above. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:TeamMaxTlp` | `AmberStrict` | As above. The team edition and the meeting carry nothing above it, nor does any API token or webhook. Raising it in the app asks first, as above. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Distribution:TeamRecipients` | `[]` | Email addresses, at most 200, separated by `;`, `,`, spaces or lines. Empty means the edition isn't emailed. An address outside the organization (`Email:OrganizationDomains`) that the list didn't have is asked about before it's saved. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Distribution:PublicRecipients` | `[]` | As above. Usually one distribution list. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:TeamUrgentRecipients` | `[]` | Who else gets the team edition's flashes (ADR 0032), besides its list: addresses as above, each sent once. Never the daily brief. Held to the edition's ceiling, with none of its own. Empty: flashes go to the list alone. | In app: **Access & distribution** | At once (server default: start-up) |
+| `Distribution:PublicUrgentRecipients` | `[]` | As above, for the company-wide edition's flashes. | In app: **Access & distribution** | At once (server default: start-up) |
 | `Email:OrganizationDomains` | `[]` (the domain of `Email:From`) | Domain names, at most 20, separated by `;`, `,`, spaces or lines (a leading `@` is dropped), stored lower case. Each includes its subdomains. An address in none of them is outside the organization: every list that sends mail asks before saving one, and the emails about a team's requests to someone outside are held to the team edition's ceiling. Empty: the domain of `Email:From`. On the server, a JSON array. | In app: **Access & distribution** (server default too) | At once (server default: start-up) |
 | `Distribution:RequireSharePoint` | `false` | `true`: a brief isn't finished until someone confirms its SharePoint copy was posted. | In app: **Access & distribution** | At once |
 
@@ -284,7 +287,7 @@ except the personal digest's offer. What each sends is in [INSTALL.md](../INSTAL
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
 | `Intake:Enabled` | `false` | Polls enabled sources on their own intervals. An administrator can still poll one by hand while off. | In app: **Sources** | At once (next pass, within a minute) |
-| `Intake:Proxy` | blank | An absolute URL (`http://proxy.example.org:8080`). Used with the app pool's own credentials. Blank goes direct (a system proxy still applies). Also used by AI drafting. | Server | Start-up |
+| `Intake:Proxy` | blank | An absolute URL (`http://proxy.example.org:8080`). Used with the app pool's own credentials. Blank goes direct (a system proxy still applies). Also used by Azure OpenAI; never by the local model, which is always reached direct. | Server | Start-up |
 | `Intake:AllowPrivateNetworks` | `false` | `true` allows feeds and CVE mirrors on 10/8, 172.16/12, 192.168/16, 100.64/10 and IPv6 unique-local. Loopback and link-local are never fetched. | Server | Next request |
 | `Intake:TimeoutSeconds` | `20` | Clamped to 5 to 120 per request. | Server | Next request |
 | `Intake:MaxResponseKB` | `8192` | At least 64. A larger response is refused. | Server | Next request |
@@ -303,6 +306,9 @@ except the personal digest's offer. What each sends is in [INSTALL.md](../INSTAL
 | `Intake:UserAgent` | `Tide` | The User-Agent every outbound request sends (not webhooks): `Tide` (`TIDE/<release> (+https://github.com/jashley92/Tide)`, `TIDE/dev+<commit>` for a development build), `Browser` (a current desktop Chrome on Windows, `UserAgents.Browser`) or `Custom`. A source can choose its own for its feed and its articles in triage. | In app: **Sources** | Next request |
 | `Intake:CustomUserAgent` | blank | The string sent when `Intake:UserAgent` is `Custom`: printable ASCII, 1 to 256 characters, no line breaks or other control characters. While blank, TIDE's own is sent. | In app: **Sources** | Next request |
 | `Intake:GroupWindowHours` | `48` | 12 to 96. How far apart two reports can be for triage to group them. | In app: **Sources** | At once |
+| `Intake:ConfidenceByGrade` | `A=High; B=Moderate; C=Moderate; D=Low; E=Low; F=Low` | Every reliability grade, A to F, once, each Low, Moderate or High. The confidence the article editor suggests from the best grade among an article's sources (only ever a suggestion). Saved on Sources, it's checked; set in `appsettings.json` or the environment, a value that wouldn't pass is ignored without a warning and the default table is used, so check the card on Sources after changing it there. | In app: **Sources** (*Suggested confidence*) | At once |
+| `Confidence:Labels` | `Low=Low; Moderate=Moderate; High=High` | Each level's label, as the editor, slide, editions, readiness check and monthly report show it: all three, 1 to 30 characters each on one line, distinct ignoring case, no `;` or `=`. Not in `appsettings.json`. STIX and the API keep the level. "Not set" isn't allowed. | In app: **Organization settings** (*Confidence levels*) | Renderings at once; open pages on reload |
+| `Confidence:LowDescription`, `Confidence:ModerateDescription`, `Confidence:HighDescription` | ICD 203's descriptions (`ConfidenceLabels.Standard`) | What each level means, shown in the editor: 1 to 300 characters on one line. Not in `appsettings.json`. | In app: **Organization settings** (*Confidence levels*) | Open pages on reload |
 | `Intake:GroupIgnoredWords` | none | Words separated by `;` that grouping ignores besides the built-in ones. Mentioned in the `appsettings.json` comment, not set there. | In app: **Sources** | At once |
 
 `appsettings.json` sets `SponsoredExceptions` without `regime-sponsored`, which the code default
@@ -317,6 +323,12 @@ except the personal digest's offer. What each sends is in [INSTALL.md](../INSTAL
 An install upgraded from a release before this setting keeps posting to internal receivers: it defaults to `true`.
 A webhook pointed at a refused address fails with `Refused: <host> is a loopback address, which webhooks aren't sent
 to.` (or link-local, private, reserved) on **Test** and as its last result.
+
+Everything else about a webhook is set per webhook in the app (**Administration › API access**), not in configuration:
+its events, its TLP ceiling (GREEN by default, never above `Distribution:TeamMaxTlp`, never RED), whether an event above
+that is posted without its content or not at all, its format (JSON, Microsoft Teams or Slack) and its owning teams. A
+webhook is held to the lower of its own ceiling and `Distribution:TeamMaxTlp`, so lowering the team edition's ceiling
+lowers every webhook's with it. See [API.md](../API.md#webhooks).
 
 ### CVE enrichment
 
@@ -348,16 +360,45 @@ All server-only, read on each draft through `IOptionsMonitor<AiOptions>`. ADR
 
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
-| `Ai:Provider` | blank | `AzureOpenAI`, or blank for none. | Server | Next draft |
-| `Ai:Endpoint` | blank | An `https` Azure OpenAI resource address. | Server | Next draft |
-| `Ai:Deployment` | blank | The model deployment's name; must support structured outputs. | Server | Next draft |
-| `Ai:ApiKey` | blank | Secret. Set as `Ai__ApiKey`. | Server (environment) | Recycle |
-| `Ai:MaxTlp` | `Green` | A TLP level. Nothing above it is sent. Analysts' "We run" notes count as AMBER. | Server | Next draft |
+| `Ai:Provider` | blank | The preferred provider, `AzureOpenAI` or `Local`; blank for none, and then no model is called. Any other provider set up below answers too, for what the preferred one can't take. | Server | Next draft |
+| `Ai:Providers:Azure:Endpoint` | blank | An `https` Azure OpenAI resource address. | Server | Next draft |
+| `Ai:Providers:Azure:Deployment` | blank | The model deployment's name; must support structured outputs. | Server | Next draft |
+| `Ai:Providers:Azure:MaxTlp` | blank | Azure's own ceiling, `Clear`, `Green` or `Amber`; blank for `Ai:MaxTlp`. It only lowers `Ai:MaxTlp`, and Azure is never sent AMBER+STRICT (it isn't on our network). | Server | Next draft |
+| `Ai:Providers:Azure:ApiKey` | blank | Secret. Set as `Ai__Providers__Azure__ApiKey`, or leave it blank and use `Ai:ApiKey`. | Server (environment) | Recycle |
+| `Ai:Endpoint`, `Ai:Deployment` | blank | Azure's settings before `Ai:Providers:Azure`, still read for one release where the new key is blank. **Diagnostics** says to move them. | Server | Next draft |
+| `Ai:ApiKey` | blank | Secret: Azure's key where `Ai:Providers:Azure:ApiKey` is blank. Save it in **Administration › Secrets**, or set `Ai__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
+| `Ai:Providers:Local:BaseUrl` | blank | An OpenAI-compatible server's API address, the part before `/chat/completions` (`http://gpu01.corp.example:11434/v1`). Plain `http` only to this machine (`localhost`, a loopback address) or a host in `InternalHosts`; anywhere else `https`. | Server | Next draft |
+| `Ai:Providers:Local:Model` | blank | The model's name as the server knows it (`qwen2.5:14b-instruct`). It must support a strict JSON schema (`response_format`). | Server | Next draft |
+| `Ai:Providers:Local:ApiKey` | blank | Secret, sent as a bearer token; most local servers need none. Save it in **Administration › Secrets**, or set `Ai__Providers__Local__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
+| `Ai:Providers:Local:Name` | blank | How drafts name the server ("Sent to gpu01 (on our network) at AMBER"); blank for `Local`. | Server | Next draft |
+| `Ai:Providers:Local:OnOurNetwork` | `false` | The administrator's statement that the server is on our own network. It counts only when `BaseUrl`'s host is this machine or in `InternalHosts` (**Diagnostics** says when it doesn't), and only then may the provider take AMBER+STRICT. Shown on every draft. | Server | Next draft |
+| `Ai:Providers:Local:MaxTlp` | blank | The local model's own ceiling; blank for `Ai:MaxTlp`. It only lowers `Ai:MaxTlp`. | Server | Next draft |
+| `Ai:Providers:Local:InternalHosts` | `[]` | Host names on our own network. The server may be reached at a private address (RFC 1918 and the like) and over plain `http` only for these; loopback only when `BaseUrl` names this machine. Link-local and cloud metadata addresses are refused whatever is listed. | Server | Next draft |
+| `Ai:MaxTlp` | `Green` | `Clear`, `Green`, `Amber` or `AmberStrict`. Nothing above it is sent. Analysts' "We run" notes count as AMBER. `Red` isn't allowed: it's read as `AmberStrict`, and **Diagnostics** says "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT." (`AiOptions.MaxTlp`, so every AI use gets it). | Server | Next draft |
 | `Ai:WebGrounding` | `false` | `true` lets Azure's web search (Grounding with Bing) find an article TIDE couldn't fetch, for sources marked Open and TLP:CLEAR articles only. | Server | Next draft |
 | `Ai:TimeoutSeconds` | `120` | Clamped to 15 to 300. | Server | Next draft |
 
-A provider is "configured" (`AiOptions.Configured`) only with provider `AzureOpenAI`, an `https` endpoint, a
-deployment and a key. Otherwise analysts can still copy a prompt to an approved tool.
+**Which provider answers.** `Ai:MaxTlp` is the ceiling for everything, a copied prompt included. Each provider is
+sent at most the lower of it and its own `MaxTlp`, and AMBER+STRICT only when it's on our network
+(`AiOptions.Ceiling`). A draft goes to the preferred provider (`Ai:Provider`) when its ceiling takes the draft's TLP,
+otherwise to another that's set up and can; when none can, nothing is sent and the analyst is told to copy a prompt.
+So with `Ai:MaxTlp` `Amber`, `Ai:Providers:Azure:MaxTlp` `Green` and a local model set up, GREEN drafts go to the
+preferred provider and AMBER ones to the local model. **Diagnostics** lists each provider's ceiling as used.
+
+Nothing is called while `Ai:Provider` is blank. Then Azure is set up (`AiOptions.AzureConfigured`) with an `https`
+endpoint, a deployment and a key, and the local model (`AiOptions.LocalConfigured`) with a base address and a model that
+pass the address rule above; **Diagnostics** says why a local model that's set isn't used. Otherwise analysts can still
+copy a prompt to an approved tool.
+
+The limit also holds against a TLP marking written in the title or the text: pasted or fetched text marked
+`TLP:AMBER` (or `TLP: AMBER`, `TLP AMBER`, `[TLP-AMBER]`, `TLP_AMBER`, `TLP/AMBER`, `TLP:AMBER+STRICT`,
+`TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
+is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
+
+No setting turns on **AI quality** (Administration): it reads the drafts already recorded, whichever provider made them.
+The offline evaluation set reads the same keys as environment variables (`Ai__Provider`, `Ai__Endpoint`,
+`Ai__Deployment`, `Ai__ApiKey`, `Ai__TimeoutSeconds`) on a developer's machine only, never from a server's
+configuration ([testing.md](../development/testing.md#the-ai-evaluation-set)).
 
 ### Updates
 
@@ -381,11 +422,34 @@ anywhere otherwise.
 
 | Key | Default | Notes |
 |---|---|---|
-| `Telemetry:OtlpEndpoint` | not set (off) | Your collector, such as `http://otel01:4317`. When set, request durations by route, Kestrel's connections and the .NET runtime's metrics (memory, GC, thread pool) are exported, as service `TIDE` with the server's name. No TIDE data is in them. |
+| `Telemetry:OtlpEndpoint` | not set (off) | Your collector, such as `http://otel01:4317`. When set, request durations by route, Kestrel's connections and the .NET runtime's metrics (memory, GC, thread pool) are exported, as service `TIDE` with the server's name, and TIDE's own counters on the meter `Tide` (below). No TIDE data is in them. |
 | `Telemetry:Protocol` | `grpc` | `http` for OTLP over HTTP/protobuf (port 4318 usually). |
 | `Telemetry:Headers` | not set | Headers for the collector, such as `x-api-key=...`. A secret: an environment variable, not the file. |
 | `Telemetry:Traces` | `false` | `true` adds request traces: a sample of requests (below), never the Blazor connection or health probes, with the query string removed (a search's words are in it). No database statements are traced. |
 | `Telemetry:TraceSampleRatio` | `0.05` | The share of requests traced, 0 to 1. |
+
+TIDE's own counters (meter `Tide`, `TideMeters`), exported with the rest when the endpoint is set and nowhere otherwise.
+The only tags are a job's key, a token's name and an outcome.
+
+| Instrument | Kind | What it counts |
+|---|---|---|
+| `tide.email.sent` | counter | Emails the relay took (or may have), one per email. |
+| `tide.email.failed` | counter | Emails the relay refused, or that couldn't reach it. Alert on a rise. |
+| `tide.feed.poll.failures` | counter | Source polls that failed. |
+| `tide.webhook.failures` | counter | Webhook posts the receiver didn't take. |
+| `tide.job.duration` | histogram (s) | Each background job run, tagged `job` (its key, as in Diagnostics) and `outcome` (`ok`, `failed`). |
+| `tide.api.token.use` | counter | API token sign-ins, tagged `outcome` (`ok`, `refused`) and, when ok, `token` (its name). |
+
+### Security events
+
+TIDE writes its security events (access denials, token sign-in failures, tokens issued and revoked, role mapping and
+ceiling changes, exports above GREEN, file downloads, refused circuit origins) with fixed event ids, listed in
+[troubleshooting.md](troubleshooting.md#security-events), for a SOC's usual agent to collect. They always go to the
+app's log under the category `Tide.Security`, at Information.
+
+| Key | Default | Notes |
+|---|---|---|
+| `SecurityEvents:EventLogSource` | `TIDE` | The source they're written under in the Windows **Application** event log, at Information, as well. `Install-Tide.ps1` and `Upgrade-Tide.ps1` register `TIDE` (the app pool's account can't; `Verify-Install.ps1` fails without it). A source that isn't registered, or a blank value, writes nothing there, and Diagnostics says so. Read at start-up. |
 
 ### Logging
 

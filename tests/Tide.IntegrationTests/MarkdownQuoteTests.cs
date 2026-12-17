@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// A quote in rendered Markdown reads as a quote: a team's reply recorded on an action (and any "&gt; " line someone
 /// writes) is a blockquote, and the app's stylesheet sets it apart, as the email templates already do.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public partial class MarkdownQuoteTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

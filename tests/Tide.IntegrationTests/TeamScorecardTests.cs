@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// The team commitments scorecard (EP-88): each team against the due dates on its actions, over a window ending today,
 /// counted in the database on either provider.
 /// </summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TeamScorecardTests
 {
     // Today, for every test here: Tuesday 15 September 2026.
@@ -218,6 +219,7 @@ public class TeamScorecardTests
 }
 
 /// <summary>The scorecard's page, its links and its CSV endpoint, in the running app.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class TeamScorecardPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> Team(string name, bool external)

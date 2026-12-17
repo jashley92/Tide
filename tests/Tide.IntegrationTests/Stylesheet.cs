@@ -7,7 +7,8 @@ namespace Tide.IntegrationTests;
 /// also proves each link resolves, whichever parts the stylesheet is in (wwwroot/css).</summary>
 internal static partial class Stylesheet
 {
-    /// <summary>The paths App.razor loads the app's own stylesheets from, in order, without their ?v=.</summary>
+    /// <summary>The paths App.razor loads the app's own stylesheets from (each through @Assets), in order: the plain
+    /// address, which answers as the fingerprinted one does.</summary>
     internal static IReadOnlyList<string> Paths()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);
@@ -27,6 +28,6 @@ internal static partial class Stylesheet
         return string.Concat(parts);
     }
 
-    [GeneratedRegex("<link rel=\"stylesheet\" href=\"([^\"?]+)\\?v=[^\"]+\"")]
+    [GeneratedRegex("<link rel=\"stylesheet\" href=\"@Assets\\[\"([^\"]+)\"\\]\"")]
     private static partial Regex Link();
 }

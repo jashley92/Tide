@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// actions raised from that article and the Files are drawn in the rail, not in the page, for every kind of action; the
 /// page keeps the header, the tools and what's happened.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:rail-viewer", "Rail Viewer", "Viewer");

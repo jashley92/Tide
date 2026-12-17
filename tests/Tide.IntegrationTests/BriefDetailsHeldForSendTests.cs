@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// The presenter, title slide line and team note go out in the email as the running order does, so they are held
 /// while a real send of the brief is with the relay or its outcome is unknown, as the running order is.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefDetailsHeldForSendTests : IDisposable
 {
     private readonly TestDb _db = new();

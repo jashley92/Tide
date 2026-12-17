@@ -76,11 +76,7 @@ public static class ProsePrompt
 
     /// <summary>The whole prompt as one text for "Copy a prompt": the instructions, the schema and the material, as the
     /// article editor's (<see cref="DraftPrompt.ForCopy"/>). The pasted answer goes through the same checks.</summary>
-    public static string ForCopy(ProseInput input)
-    {
-        var spec = For(input.Kind);
-        return spec.Instructions + "\n" + AnswerJson.Rules + "\n" + spec.Schema + "\n\n" + Material(input);
-    }
+    public static string ForCopy(ProseInput input) => SuggestionPipeline.CopyPrompt(Request(input));
 
     /// <summary>The material, as sent: what the answer's numbers are checked against.</summary>
     public static string Material(ProseInput input)

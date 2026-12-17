@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>A brief finished as "Not sent" while email is on: who, when and why are kept, it's finished as a send would
 /// finish it, and a later real send makes it an ordinary sent brief.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefNotSentTests : IDisposable
 {
     private readonly TestDb _db = new();

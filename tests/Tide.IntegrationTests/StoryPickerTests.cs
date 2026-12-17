@@ -9,6 +9,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>The story picker's search: a few stories at a time however many there are, closed ones only when asked for.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StorySearchTests : IDisposable
 {
     private TestDb _db = new();
@@ -56,6 +57,7 @@ public class StorySearchTests : IDisposable
 }
 
 /// <summary>The picker as an analyst sees it in the editor.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryPickerRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

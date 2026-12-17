@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// someone took it meanwhile), and the rows and cards with their article, its KEV flag, how long each has been in its
 /// column, how its hunts went and when something last happened to it, in a fixed number of queries.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsListBoardServiceTests : IDisposable
 {
     private readonly TestDb _db = new();

@@ -15,6 +15,7 @@ public class BugPass8Tests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
     public async Task AHandMadeProfile_IsMatchedByItsOwnName_NotByAnotherGroupsAlias()
     {
@@ -33,6 +34,7 @@ public class BugPass8Tests : IDisposable
         all.Single(a => a.Name == "Andariel").MitreId.Should().Be("G0138");
     }
 
+    [Trait(Areas.Trait, Areas.Articles)]
     [Theory]
     [InlineData("blocked 10.0.0.0/8 at the edge")]
     [InlineData("the 185.220.101.0/24 range")]
@@ -40,6 +42,7 @@ public class BugPass8Tests : IDisposable
     public void ANetworkRange_IsNotTakenForAnAddress(string text) =>
         IocExtractor.Extract(text).Indicators.Should().BeEmpty();
 
+    [Trait(Areas.Trait, Areas.Rotation)]
     [Fact]
     public async Task ARotaMember_AddedWithAStraySpace_IsTheSamePerson()
     {

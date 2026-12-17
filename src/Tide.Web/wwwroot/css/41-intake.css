@@ -438,6 +438,11 @@
     --bs-btn-hover-color: var(--tide-on-threat); --bs-btn-hover-bg: var(--tide-threat); --bs-btn-hover-border-color: var(--tide-threat);
     --bs-btn-active-color: var(--tide-on-threat); --bs-btn-active-bg: var(--tide-threat); --bs-btn-active-border-color: var(--tide-threat); }
 .btn-danger:hover { filter: brightness(.92); }
+/* The outlined one too (Send as flash, Remove, Revoke): its text is Bootstrap's red otherwise, under 4.5:1 on a grey bar. */
+.btn-outline-danger { --bs-btn-color: var(--tide-threat); --bs-btn-border-color: var(--tide-threat);
+    --bs-btn-hover-color: var(--tide-on-threat); --bs-btn-hover-bg: var(--tide-threat); --bs-btn-hover-border-color: var(--tide-threat);
+    --bs-btn-active-color: var(--tide-on-threat); --bs-btn-active-bg: var(--tide-threat); --bs-btn-active-border-color: var(--tide-threat);
+    --bs-btn-disabled-color: var(--tide-threat); --bs-btn-disabled-border-color: var(--tide-threat); }
 /* Bootstrap's own red is under 4.5:1 on the grey surfaces, and on every dark one: the threat token meets it in both themes. */
 .text-danger { color: var(--tide-threat) !important; }
 

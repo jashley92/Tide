@@ -69,6 +69,9 @@ else
     <section class="tide-card" aria-labelledby="rep-headlines">
         <h2 id="rep-headlines">1 &middot; Headlines <span class="small tide-muted fw-normal ms-auto">vs @r.Period.Previous.Label</span></h2>
         @Figures(r.Headlines, "rep-headlines")
+        @* The articles briefed, by confidence, in the organization's words (ConfidenceLabels): they add up to the first line. *@
+        <h3 class="tide-report-sub" id="rep-confidence">Articles briefed by confidence</h3>
+        @Figures(r.Confidence, "rep-confidence")
         @Assessment("headlines")
     </section>
 
@@ -309,7 +312,7 @@ else
     internal void UseDraft(string section, ProseDraft draft)
     {
         _notes[section] = draft.Text;
-        if (draft.InputTlp > _tlps.GetValueOrDefault(section, ReportService.NumbersTlp)) _tlps[section] = draft.InputTlp;
+        _tlps[section] = Tlp.Higher(draft.InputTlp, _tlps.GetValueOrDefault(section, ReportService.NumbersTlp));
     }
 
     /// <summary>Whether <paramref name="section"/>'s box differs from its saved assessment.</summary>

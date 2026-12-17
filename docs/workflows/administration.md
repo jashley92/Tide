@@ -15,6 +15,7 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 - [The configuration bundle](#the-configuration-bundle)
 - [The audit log page](#the-audit-log-page)
 - [Source health](#source-health)
+- [AI quality](#ai-quality)
 - [Update checks](#update-checks)
 - [Edge cases](#edge-cases)
 - [Where it lives in code](#where-it-lives-in-code)
@@ -42,12 +43,13 @@ role holds it; an administrator also holds every other permission
 | Group › page | Route | What it changes | Service | Kept in |
 |---|---|---|---|---|
 | Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
-| Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
+| Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
 | Organization › Teams & SLA | `/admin/teams` | internal teams, members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
 | Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now | `IntakeService`, `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Source health | `/admin/source-health` | nothing but *Pause polling* | `IntakeService.SourceHealthAsync` | |
+| Intelligence › AI quality | `/admin/ai-quality` | nothing: the AI drafts summed, and their CSV | `AiQualityService` | |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
 | Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
@@ -59,7 +61,7 @@ role holds it; an administrator also holds every other permission
 | System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs | `SystemDiagnostics` | |
 | System › Server configuration | `/admin/system/server` | nothing: what's set on the server, secrets shown only as set or not | `SystemSettings` | |
 | System › Setting sources | `/admin/system/sources` | nothing: where each setting's value comes from now | `SystemSettings` | |
-| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key and the Azure OpenAI key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
+| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
 | System › Configuration bundle | `/admin/system/bundle` | imports another TIDE's setup; downloads this one's and the install answers file | `ConfigBundleService` | many |
 | System › Audit log | `/admin/system/audit` | nothing: every change saved, with a CSV export | `AuditLogService` | `AuditLog` |
 | System › Updates | `/admin/system/updates` | the update check's switch and interval | `UpdateCheckService`, `UpdateSettings` | `Settings` |
@@ -240,6 +242,33 @@ sequenceDiagram
     R->>ST: next overdue scan renders the new wording
 ```
 
+## Confidence levels
+
+Organization settings › Confidence levels renames Low, Moderate and High and says what each means (epic 02,
+`ConfidenceLabels`). Until an administrator saves them, ICD 203's words hold, so nothing changes on an upgrade.
+
+- **Stored** as operational settings, not in `appsettings.json`: `Confidence:Labels` holds the three labels
+  ("Low=Unlikely; Moderate=Roughly even; High=Almost certain"), and `Confidence:LowDescription`,
+  `Confidence:ModerateDescription` and `Confidence:HighDescription` what each means. Saved, imported and read back,
+  each is checked (`OperationalSettings`): every level labelled, 1 to 30 characters on one line, the three labels
+  distinct ignoring case (so readers can tell them apart), no `;` or `=` in a label; a description 1 to 300 characters
+  on one line. A save that fails a check saves nothing. A saved value that no longer passes is ignored, and the default
+  holds.
+- **Where the words show.** The editor's *Confidence* list (and the description of the level chosen, under the row),
+  the reader preview and the article's edition view, the slide, both editions' emails and web copies, the readiness
+  check's picker (editor and running order), the suggested-confidence table on Sources, and the monthly report and
+  its CSV. A rename applies to every rendering from then on (emails and web copies at once) and to each page as it
+  next loads: a page already open, such as Reports or the editor, keeps the words it opened with until it's reloaded.
+  A send already frozen keeps the words it went with.
+- **Known gaps.** An article's history shows the level's name (Low, Moderate, High), not its label. A correction diffs
+  the edition as it is now against the frozen copy as sent, so after a rename the confidence line of an article sent
+  before it is listed as changed even when the level wasn't: check the level itself before sending such a correction.
+- **"Not set"** can't be a label: it's what the monthly report calls an article with no confidence.
+- **What doesn't change.** The level is stored by number and exported by level: STIX keeps `confidence` 15, 50 and 85,
+  and the API's `confidence` stays `Low`, `Moderate` or `High`, so a consumer's mapping doesn't break.
+- **The configuration bundle** carries the four settings like any other operational setting, and an import checks
+  them the same way (a value that fails is listed as skipped).
+
 ## Holidays
 
 Organization settings › Holidays keeps the days off besides weekends
@@ -343,6 +372,26 @@ A source that has been on for 60 days and sent at least 10 items in that time, n
 suggested for pausing. *Pause polling* turns the source off; its items stay. The triage side of this learning is in
 [intake-and-triage.md](intake-and-triage.md).
 
+## AI quality
+
+Intelligence › AI quality (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
+records (`AiDrafts`) and nothing else: no draft's text is read. Over the last 30, 90 (the default), 180 or 365 days, in
+the address as `?days=`, the drafts are summed per kind (article, report assessment, title slide line), provider (or
+*Pasted from an approved tool*), model and prompt version:
+
+- drafts made, and the suggestions offered, accepted and rejected;
+- the acceptance rate: accepted, of the suggestions decided on (one left undecided counts neither way);
+- beside it, what the checks caught, so an easy acceptance of bland suggestions isn't read alone: the article bullets
+  flagged by the quote check (as "2 of 10 (20%)"), the items the checks dropped, and the numbers in a report assessment
+  or title slide line that the material didn't give. These count only the drafts that kept their check results (epic
+  18.2): drafts made before show a dash, a group with some of each says under its drafts how many have checks (the
+  CSV's `checked_drafts`), and *0 bullets* means the checked drafts had none.
+
+*By month* gives the same figures for each month of the window, in the organization's time zone, and *CSV*
+(`/admin/ai-quality/export.csv?days=`) a row per month for each group. Administrators only, by the page's policy, the
+CSV's and the service. A prompt or model change is judged before it ships with the offline evaluation set
+([testing.md](../development/testing.md#the-ai-evaluation-set)).
+
 ## Update checks
 
 System › Updates (`UpdateCheckService`) says whether a newer TIDE release is published, and how to upgrade.
@@ -389,5 +438,6 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Configuration bundle | `src/Tide.Application/Operations/ConfigBundle.cs`, `ConfigBundleService.cs`; endpoints in `src/Tide.Web/Program.cs` |
 | Audit log | `src/Tide.Application/History/AuditLogService.cs`, `HistoryService.cs` (`HistoryFormatter`) |
 | Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`) |
+| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityAdmin.razor`; the CSV in `src/Tide.Web/Program.cs` |
 | Update check | `src/Tide.Application/Operations/UpdateCheckService.cs`, `UpdateSettings.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Diagnostics | `src/Tide.Web/Services/SystemDiagnostics.cs` |

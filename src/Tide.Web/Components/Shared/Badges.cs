@@ -83,7 +83,7 @@ public sealed class SourceTlpBadge : ComponentBase
 
     protected override void BuildRenderTree(RenderTreeBuilder b)
     {
-        if (Level is not { } level || level < TlpLevel.Amber) return;
+        if (Level is not { } level || level.Below(TlpLevel.Amber)) return;
         b.OpenComponent<TlpBadge>(0);
         b.AddComponentParameter(1, nameof(TlpBadge.Level), level);
         b.AddComponentParameter(2, nameof(TlpBadge.Lead), $"Raised from a {Tlp.Label(level)} article.");

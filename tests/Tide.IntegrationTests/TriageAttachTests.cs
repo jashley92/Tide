@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// flags sit at the end of a row's line in one order, the keys are one line with the rest behind "?", and the reading
 /// pane opens by itself on a wide window until the person closes it, which is remembered.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public partial class TriageAttachTests(TideApp app) : IClassFixture<TideApp>
 {
     // An article (a draft unless said) naming the CVE, as earlier coverage of it.

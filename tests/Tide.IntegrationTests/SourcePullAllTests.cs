@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Pull all on Triage's Sources tab: every polled source outside the pull-now window, one at a time, through
 /// Pull now's own checks; and what Today says when the feeds haven't been pulled since the morning.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SourcePullAllTests : IDisposable
 {
     private readonly TestDb _db = new(connectionPerContext: true);

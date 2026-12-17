@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// edition that opens every CVE over the slide, the presenter's for everyone following and anyone else's for themselves;
 /// the company-wide slide, which opens no cards, opens its list in place for whoever asked.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentCvesTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:cves-owner", "Olive Owner", "ActionOwner");

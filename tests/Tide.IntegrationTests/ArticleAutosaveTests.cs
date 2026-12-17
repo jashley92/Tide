@@ -22,6 +22,7 @@ namespace Tide.IntegrationTests;
 /// automatic; the history shows one editing session's autosaves as one entry; an article on a sent brief is never
 /// autosaved. It's off for someone who can't edit.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Colleague = new("dev:autosave-colleague", "Sam Colleague", "Analyst");

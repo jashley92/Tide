@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// or the SLA target's), the editor, Record an update, the meeting, a split's parts and the meeting's quick add. A
 /// hand-off, or an edit that keeps the date, moves nothing.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class OriginalDueDateTests
 {
     private static TestDb Db(string provider = TestDb.Sqlite)

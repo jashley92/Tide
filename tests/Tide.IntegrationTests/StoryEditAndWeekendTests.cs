@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>A story's Edit form, changed and not saved, isn't lost to a stray link: leaving asks first, as the article
 /// editor and the brief do.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryEditGuardTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Rendered<Stories>> Editing()
@@ -96,6 +97,7 @@ public class WeekendApp : TideApp
 }
 
 /// <summary>On a weekend, the lookup and the article editor agree on which brief is today's.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class WeekendTodayTests(WeekendApp app) : IClassFixture<WeekendApp>
 {
     [Fact]

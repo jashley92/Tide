@@ -13,6 +13,7 @@ using Tide.Infrastructure.Storage;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Metrics)]
 public class MetricImportTests : IDisposable
 {
     private readonly TestDb _db = new();

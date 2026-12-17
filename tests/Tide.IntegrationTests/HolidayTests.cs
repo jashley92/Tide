@@ -9,6 +9,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-82: the holidays an administrator keeps, put in force at once, and what they change.</summary>
+[Trait(Areas.Trait, Areas.Rotation)]
 public class HolidayTests : IDisposable
 {
     private TestDb _db = new();

@@ -159,7 +159,18 @@ public class BriefEditionTests
             [("isac", TlpLevel.AmberStrict)], [("partner shot", TlpLevel.Amber)]),
         // RED: only a RED ceiling shows it.
         ["red"] = Fixture(TlpLevel.Red, "Named people only.", TlpLevel.Red, [("red", TlpLevel.Red)], []),
+        // GREEN with High confidence, based on a partner's report marked AMBER: the level goes wherever the article does,
+        // the "based on" line only within an AMBER ceiling.
+        ["confident"] = Confident(Fixture(TlpLevel.Green, null, TlpLevel.Clear, [("one", TlpLevel.Green)], [])),
     };
+
+    private static Article Confident(Article a)
+    {
+        a.Confidence = Confidence.High;
+        a.ConfidenceBasis = "A partner's incident report";
+        a.ConfidenceBasisTlp = TlpLevel.Amber;
+        return a;
+    }
 
     private static readonly ILookup<Guid, EditionAction> SavedActions = Saved.Values
         .SelectMany(a => new[]
@@ -204,14 +215,23 @@ public class BriefEditionTests
         var head = $"{name} {edition} {Tlp.Label(ceiling)}:";
         if (cut is null) return head + " left out";
         var a = cut.Article;
-        return string.Join(" | ",
+        // Only an article with a confidence or a "based on" line says so, so the lines written before they existed stay as they were.
+        string[] confidence = a.Confidence is null && string.IsNullOrWhiteSpace(a.ConfidenceBasis) ? [] :
+        [
+            $"confidence {a.Confidence?.ToString() ?? "none"}, based on " +
+            (cut.Basis is { } basis ? $"{basis} ({Tlp.Label(a.Effective(a.ConfidenceBasisTlp))})" : "none"),
+        ];
+        return string.Join(" | ", (string[])
+        [
             head + " shown, marked " + Tlp.Label(cut.Marking),
             "bullets " + List(cut.Bullets.Select(b => $"{b.Text} ({Tlp.Label(a.Effective(b.Tlp))})")),
             "screenshots " + List(cut.Screenshots.Select(s => $"{s.Caption ?? "(no caption)"} ({Tlp.Label(a.Effective(s.Tlp))})")),
             "why " + (cut.ShowWhy ? a.WhyItMatters : "none"),
+            .. confidence,
             $"withheld {cut.WithheldParts}",
             "indicators " + List(cut.Indicators.Select(i => $"{i.Type} {i.Value} {i.Note}".TrimEnd())),
-            "actions " + List(cut.Actions.Select(x => $"#{x.Number} {x.Status}")));
+            "actions " + List(cut.Actions.Select(x => $"#{x.Number} {x.Status}")),
+        ]);
 
         static string List(IEnumerable<string> items) => string.Join(", ", items) is { Length: > 0 } s ? s : "none";
     }

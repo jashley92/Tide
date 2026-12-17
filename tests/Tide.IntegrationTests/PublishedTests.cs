@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// The published briefs page as a Reader gets it: each sent company-wide edition with its headlines, and a filter on
 /// its words. Both come only from the frozen sends, so an AMBER article, or one never sent company-wide, never shows.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class ReaderPublishedTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     private const string NeverPublished = "Lighthouse keepers rotate their shared passphrase";

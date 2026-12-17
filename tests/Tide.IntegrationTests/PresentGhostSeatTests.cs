@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// for minutes in case it comes back. When the meeting starts it isn't seated, recorded as attending or shown as here:
 /// only pages connected at the time are. One whose connection comes back joins then, as anyone does.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentGhostSeatTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Xavier = new("dev:ghost-xavier", "Xavier Ghost", "Viewer");

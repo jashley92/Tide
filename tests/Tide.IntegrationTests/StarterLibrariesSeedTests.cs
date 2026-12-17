@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// by TIDE; never again once the team has emptied it; and not at all to one the team had already filled, which is marked
 /// done all the same. Each test starts an app of its own, as each changes what startup finds.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class StarterLibrariesSeedTests
 {
     private static readonly string[] Markers =

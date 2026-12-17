@@ -61,6 +61,10 @@ public static partial class EmailComposer
     /// <summary>HTML-encodes text for an email body or attribute.</summary>
     public static string Esc(string? text) => WebUtility.HtmlEncode(text ?? "");
 
+    /// <summary>Plain text as HTML: trimmed, encoded, each line break kept as a <c>&lt;br&gt;</c>. Never read as Markdown.</summary>
+    public static string Lines(string? text) =>
+        string.Join("<br>", (text ?? "").Trim().Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(Esc));
+
     /// <summary>
     /// Styles rendered Markdown (the safe HTML from the Markdown service) for email: the few tags it produces get their
     /// styles inline. Links keep their address and lose the new-tab attributes, which mail clients ignore anyway.

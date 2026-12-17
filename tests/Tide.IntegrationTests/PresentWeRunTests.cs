@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// The Our stack products an article is tagged with, in present mode: a "We run" chip on the team edition's slide (none
 /// on the company-wide one), and the product's card over the slide, which the presenter opens for everyone following.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentWeRunTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:werun-owner", "Olive Owner", "ActionOwner");

@@ -6,23 +6,23 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     @* The app's root: "/" for a site of its own, "/tide/" when installed as an application within another site. *@
     <base href="@BaseHref" />
-    <script src="js/theme-init.js?v=20261121-theme-system"></script>
-    <link rel="stylesheet" href="bootstrap/bootstrap.min.css?v=5.3.3" />
-    <link rel="stylesheet" href="lib/bootstrap-icons/bootstrap-icons.min.css?v=1.11.3" />
+    <script src="@Assets["js/theme-init.js"]"></script>
+    <link rel="stylesheet" href="@Assets["bootstrap/bootstrap.min.css"]" />
+    <link rel="stylesheet" href="@Assets["lib/bootstrap-icons/bootstrap-icons.min.css"]" />
     @* The app's stylesheet, in parts by area (wwwroot/css). They load in file-name order, which is the cascade's: never reorder them. *@
-    <link rel="stylesheet" href="css/00-tokens.css?v=20261127-cycle26" />
-    <link rel="stylesheet" href="css/10-shell.css?v=20261127-cycle17" />
-    <link rel="stylesheet" href="css/20-editor.css?v=20261202-answermark" />
-    <link rel="stylesheet" href="css/25-feedback.css?v=20261127-cycle13" />
-    <link rel="stylesheet" href="css/30-present.css?v=20261203-turn-scrolled" />
-    <link rel="stylesheet" href="css/31-metrics.css?v=20261130-roll" />
-    <link rel="stylesheet" href="css/32-distribution.css?v=20261121-sendboth" />
-    <link rel="stylesheet" href="css/40-actions.css?v=20261129-overnight" />
-    <link rel="stylesheet" href="css/41-intake.css?v=20261130-bracket-grow" />
-    <link rel="stylesheet" href="css/50-today.css?v=20261129-overnight" />
-    <link rel="stylesheet" href="css/60-rail-and-pages.css?v=20261130-rail-dock-motion" />
-    <link rel="stylesheet" href="css/90-option-e.css?v=20261129-overnight" />
-    <link rel="stylesheet" href="palette.css?v=20261129-overnight" />
+    <link rel="stylesheet" href="@Assets["css/00-tokens.css"]" />
+    <link rel="stylesheet" href="@Assets["css/10-shell.css"]" />
+    <link rel="stylesheet" href="@Assets["css/20-editor.css"]" />
+    <link rel="stylesheet" href="@Assets["css/25-feedback.css"]" />
+    <link rel="stylesheet" href="@Assets["css/30-present.css"]" />
+    <link rel="stylesheet" href="@Assets["css/31-metrics.css"]" />
+    <link rel="stylesheet" href="@Assets["css/32-distribution.css"]" />
+    <link rel="stylesheet" href="@Assets["css/40-actions.css"]" />
+    <link rel="stylesheet" href="@Assets["css/41-intake.css"]" />
+    <link rel="stylesheet" href="@Assets["css/50-today.css"]" />
+    <link rel="stylesheet" href="@Assets["css/60-rail-and-pages.css"]" />
+    <link rel="stylesheet" href="@Assets["css/90-option-e.css"]" />
+    <link rel="stylesheet" href="@Assets["palette.css"]" />
     <link rel="icon" type="image/svg+xml" href="favicon.svg" />
     <HeadOutlet @rendermode="InteractiveServer" />
 </head>
@@ -53,32 +53,33 @@
         </div>
     </div>
 
-    @* Self-hosted scripts carry ?v= so a change ships: browsers cache them by URL. Bump it when a file changes. *@
-    <script src="_framework/blazor.web.js"></script>
-    <script src="js/theme.js?v=20261130-rail-dock-motion"></script>
-    <script src="js/flip.js?v=20261127-cycle41"></script>
-    <script src="js/paste-drop.js?v=20261127-page-paste"></script>
-    <script src="js/present.js?v=20261204-held-d-once"></script>
-    <script src="js/clipboard.js?v=20261127-busy"></script>
-    <script src="js/rows.js?v=20261129-r6-open"></script>
-    <script src="js/triage.js?v=20261127-cycle41"></script>
-    <script src="js/dialog.js?v=20261127-top-modal"></script>
-    <script src="js/chart.js?v=20261127-simplify"></script>
-    <script src="js/board.js?v=20261127-cycle33"></script>
-    <script src="js/brief-order.js?v=20261110-focus-title"></script>
-    <script src="js/tabs.js?v=20261127-cycle19"></script>
-    <script src="js/pager.js?v=20261106-links"></script>
-    <script src="js/autogrow.js?v=20261107-refit"></script>
-    <script src="js/markdown-toolbar.js?v=20261113-linear"></script>
-    <script src="js/placeholder-editor.js?v=20261202-cveblock"></script>
-    <script src="js/palette.js?v=20261129-overnight"></script>
-    <script src="js/editor.js?v=20261129-overnight"></script>
-    <script src="js/combo.js?v=20261201-simplify"></script>
-    <script src="js/popout.js?v=20261121-landmarks"></script>
-    <script src="js/filters.js?v=20261121-theme-system"></script>
-    <script src="js/submitkeys.js?v=20261121-editor-keys"></script>
-    <script src="js/toasts.js?v=20261109-undo-key"></script>
-    <script src="js/tips.js?v=20261114-ring-follows-size"></script>
+    @* @Assets["…"] is the file's fingerprinted address (the build hashes its content into the name; app.MapStaticAssets
+       serves it, cached for good): a changed file gets a new address, so a change ships with no edit here. *@
+    <script src="@Assets["_framework/blazor.web.js"]"></script>
+    <script src="@Assets["js/theme.js"]"></script>
+    <script src="@Assets["js/flip.js"]"></script>
+    <script src="@Assets["js/paste-drop.js"]"></script>
+    <script src="@Assets["js/present.js"]"></script>
+    <script src="@Assets["js/clipboard.js"]"></script>
+    <script src="@Assets["js/rows.js"]"></script>
+    <script src="@Assets["js/triage.js"]"></script>
+    <script src="@Assets["js/dialog.js"]"></script>
+    <script src="@Assets["js/chart.js"]"></script>
+    <script src="@Assets["js/board.js"]"></script>
+    <script src="@Assets["js/brief-order.js"]"></script>
+    <script src="@Assets["js/tabs.js"]"></script>
+    <script src="@Assets["js/pager.js"]"></script>
+    <script src="@Assets["js/autogrow.js"]"></script>
+    <script src="@Assets["js/markdown-toolbar.js"]"></script>
+    <script src="@Assets["js/placeholder-editor.js"]"></script>
+    <script src="@Assets["js/palette.js"]"></script>
+    <script src="@Assets["js/editor.js"]"></script>
+    <script src="@Assets["js/combo.js"]"></script>
+    <script src="@Assets["js/popout.js"]"></script>
+    <script src="@Assets["js/filters.js"]"></script>
+    <script src="@Assets["js/submitkeys.js"]"></script>
+    <script src="@Assets["js/toasts.js"]"></script>
+    <script src="@Assets["js/tips.js"]"></script>
 </body>
 
 </html>

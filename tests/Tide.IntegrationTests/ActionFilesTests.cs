@@ -39,6 +39,7 @@ internal static class Samples
 
 /// <summary>Owner decisions on files added to actions, through the services: hash and real-type checks, descriptions,
 /// removing with a reason and restoring, who may do what, the paperclip counts, the API's listing and the live feed.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFileServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -464,6 +465,7 @@ public class ActionFileServiceTests : IDisposable
 }
 
 /// <summary>What makes a file risky, the type notes, the zip's choice and entry name, and the setting's checks.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class FileRiskTests
 {
     [Theory]
@@ -565,6 +567,7 @@ public class FileRiskTests
 
 /// <summary>The downloads over HTTP: per-file permission, the plain file's headers, the zip opening with its password,
 /// and the API's listing and download held to the token's scope.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Outsider = new("dev:files-elsewhere", "Elsa Elsewhere", "ActionOwner");
@@ -622,6 +625,27 @@ public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task A_file_downloaded_from_the_page_or_the_API_is_a_security_event_naming_the_route_and_size_never_the_content()
+    {
+        // Roadmap 22.3: event 7308, written by the download filter on a route under files/.
+        var bytes = Samples.Text("secevent-content-" + Guid.NewGuid().ToString("N"));
+        var (number, _, fileId) = await ActionWithFile("secevent.log", bytes);
+        (await app.CreateClient().GetAsync($"/files/{fileId}/download")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var page = app.SecurityEvents.Of(SecurityEventKind.FileDownloaded).Should().ContainSingle(e => e.What.Contains(fileId.ToString()) && !e.What.Contains("/actions/")).Which;
+        page.What.Should().Contain("/files/{id:guid}/download").And.Contain($"{bytes.Length} bytes").And.NotContain("secevent-content");
+
+        string token;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            token = (await scope.ServiceProvider.GetRequiredService<ApiTokenService>().IssueAsync("secevent reader", [ApiScopes.ActionsRead], TlpLevel.Green, 1)).Token;
+        var client = app.CreateClient();
+        client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        (await client.GetAsync($"/api/v1/actions/{number}/files/{fileId}")).StatusCode.Should().Be(HttpStatusCode.OK);
+        var api = app.SecurityEvents.Of(SecurityEventKind.FileDownloaded).Should().ContainSingle(e => e.What.Contains(fileId.ToString()) && e.What.Contains("/actions/")).Which;
+        api.Who.Should().Be("secevent reader");
+        api.What.Should().Contain("/actions/{number:int}/files/{fileId:guid}").And.Contain($"{bytes.Length} bytes").And.NotContain("secevent-content");
+    }
+
+    [Fact]
     public async Task ADownload_IsCheckedPerFile()
     {
         var (_, _, fileId) = await ActionWithFile("checked.txt", Samples.Text("x"));
@@ -676,6 +700,7 @@ public class ActionFileHttpTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>The Files section on the action page and the setting on the admin page.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionFilePageTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<(int Number, Guid Id)> NewAction(string title)

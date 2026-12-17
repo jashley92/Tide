@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// mail asks before an address outside the organization is saved; a standing copy is checked again as each email goes;
 /// and the boundary itself, <c>Email:OrganizationDomains</c>, falling back to the domain of <c>Email:From</c>.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class EmailBoundaryTests : IDisposable
 {
     private readonly TestDb _db = new();

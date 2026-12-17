@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// Present mode for an address that isn't a day offers "Go to today's brief". Today's brief is the current brief day's,
 /// as the archive's Today's brief button has it: on a weekend that's Monday's, not the calendar day's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentNotADayTests(SaturdayApp app) : IClassFixture<SaturdayApp>
 {
     [Fact]

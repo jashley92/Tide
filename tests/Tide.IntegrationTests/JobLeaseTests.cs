@@ -46,6 +46,7 @@ public sealed class FlakyDbs(IAppDbContextFactory inner) : IAppDbContextFactory
         Down ? throw new InvalidOperationException("A network-related error occurred; Password=hunter2") : inner.CreateAsync(ct);
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class JobLeaseTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 9, 9, 0, 0, TimeSpan.Zero);
@@ -219,6 +220,7 @@ public class JobLeaseTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class JobRunLogTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 9, 9, 0, 0, TimeSpan.Zero);
@@ -295,6 +297,7 @@ public class JobRunLogTests
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class JobHealthEndpointTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -339,6 +342,7 @@ public class JobHealthEndpointTests(TideApp app) : IClassFixture<TideApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class JobChecksTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 9, 9, 0, 0, TimeSpan.Zero);
@@ -394,6 +398,7 @@ public sealed class StandbyApp : TideApp
 
 // A job run by hand on a standby ran beside the holder's scheduled run: the reminder scans' lock is the process's own,
 // so the same emails could go from both. Each Run now asks for the lease, as the scheduled passes do.
+[Trait(Areas.Trait, Areas.Administration)]
 public class RunNowOnAStandbyTests(StandbyApp app) : IClassFixture<StandbyApp>
 {
     private const string Refusal = "This server is standing by: OTHER, process 2 runs the background jobs. Run it there.";
@@ -440,6 +445,7 @@ public class RunNowOnAStandbyTests(StandbyApp app) : IClassFixture<StandbyApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class RunNowOnTheHolderTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

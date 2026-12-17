@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// Present mode's metric slides: one per group, its numbers over the chart an administrator chose, an all-0 group said
 /// in a line on the first; and a meeting's followers landing on the same group. Its own app, since metrics are global.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentMetricsTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:metrics-owner", "Olive Owner", "ActionOwner");

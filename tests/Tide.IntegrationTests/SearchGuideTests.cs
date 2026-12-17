@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// CVE or an indicator on the newest article the person can read, within the team edition's ceiling, read through the
 /// services' own checks, never a made-up value. The lookup reads TIDE's own data only: nothing goes out.
 /// </summary>
+[Trait(Areas.Trait, Areas.Search)]
 public class SearchGuideTests(RecordingHttpApp app) : IClassFixture<RecordingHttpApp>
 {
     private static SignIn Person(string role) => new($"dev:searchguide-{Guid.NewGuid():N}", "Search tester", role);

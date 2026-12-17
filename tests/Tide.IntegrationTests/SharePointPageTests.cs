@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The SharePoint copy's images zip is held for review as the copy is, and the page says so rather than offering a
 /// download that fails without a reason.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SharePointPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

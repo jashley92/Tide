@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// The team's saved hunt queries: who keeps them, one name per language, the stale edit, retiring and deleting, and
 /// adding one to an action with its window filled in.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class SavedQueryServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -367,6 +368,7 @@ public class SavedQueryServiceTests : IDisposable
 }
 
 /// <summary>The saved queries on an action's Hunt queries card, and their own page.</summary>
+[Trait(Areas.Trait, Areas.Library)]
 public class SavedQueryPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:viewer-val", "Val Viewer", "Viewer");

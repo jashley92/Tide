@@ -20,6 +20,11 @@ public class ListsBugRoundTests(TideApp app) : IClassFixture<TideApp>
 {
     // An address a person typed, or a link an email client cut short: a value that isn't one is ignored, as an unknown
     // ?status= or ?page= already is, and the list opens. Read as a Guid, number or flag, it failed the whole page.
+    [Trait(Areas.Trait, Areas.Platform)]
+    [Trait(Areas.Trait, Areas.Intake)]
+    [Trait(Areas.Trait, Areas.Actions)]
+    [Trait(Areas.Trait, Areas.Articles)]
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Theory]
     [InlineData("/triage?named=1", "<h1>Triage</h1>")]
     [InlineData("/triage?source=not-a-source&since=yes&older=on", "<h1>Triage</h1>")]
@@ -66,6 +71,7 @@ public class ListsBugRoundTests(TideApp app) : IClassFixture<TideApp>
     // A colleague's new query pushed the entry being edited (the one shown) onto the next page: the page goes with it, so
     // the form stays where the entry is shown, rather than standing above a page it isn't on (LibraryPage.EditingAway,
     // for one that's gone).
+    [Trait(Areas.Trait, Areas.Library)]
     [Fact]
     public async Task ALibraryCardPushedToTheNextPageWhileEdited_IsFollowed()
     {
@@ -101,6 +107,7 @@ public class ListsBugRoundTests(TideApp app) : IClassFixture<TideApp>
 
     // Triage stays open when a link changes only its query. It read only the page from a new address, so the sidebar's
     // Triage (or Back to an earlier tab) changed the address and left the list on the tab and filters it had.
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task Triage_ALinkToAnotherTabOrFilter_ShowsWhatTheAddressSays()
     {
@@ -126,6 +133,7 @@ public class ListsBugRoundTests(TideApp app) : IClassFixture<TideApp>
 
     // A page past the end (an old link, or the list shrank) shows the last page; the address said the old page all the
     // same, so a reload or a copied link carried it, and the page's own record of its address disagreed with what it showed.
+    [Trait(Areas.Trait, Areas.Intake)]
     [Fact]
     public async Task Triage_APagePastTheEnd_ShowsTheLast_AndTheAddressSaysSo()
     {
@@ -135,6 +143,7 @@ public class ListsBugRoundTests(TideApp app) : IClassFixture<TideApp>
         ((int)typeof(Triage).GetField("_addressPage", Private)!.GetValue(r.Component)!).Should().Be(2, "the address is written with the page shown");
     }
 
+    [Trait(Areas.Trait, Areas.Actions)]
     [Fact]
     public async Task Actions_APagePastTheEnd_ShowsTheLast_AndTheAddressSaysSo()
     {

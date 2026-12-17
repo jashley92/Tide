@@ -66,8 +66,9 @@ state beyond what's on screen.
   `btn-primary` button (a `ConfirmDialog` with `Form`) and a real `<form>` need nothing. A box with no single action
   (a filter, the article editor) gets no scope, and the keys do nothing there. A single-line box takes part only inside
   a scope. `SubmitKeysTests` checks every scope has its one button.
-- **Every script is an external file**, versioned with `?v=` in `App.razor` because browsers cache by URL. Bump the
-  version when a file changes.
+- **Every script is an external file**, linked in `App.razor` through `@Assets["js/…"]`: the build fingerprints each
+  `wwwroot` file (its content's hash in the name) and `app.MapStaticAssets()` serves that address cached for good, so a
+  changed file ships under a new address with no edit to `App.razor`.
 
 ```mermaid
 sequenceDiagram
@@ -441,6 +442,7 @@ All use `AdminLayout` and the `Administer` policy.
 | `/admin/card-rules` | `CardRulesAdmin` | Card colours and labels, and the rules offered as filters. |
 | `/admin/sources` | `SourcesAdmin` | Sources, intake switches, sponsored filter, grouping words, CVE enrichment. |
 | `/admin/source-health` | `SourceHealthAdmin` | Each source's yield, with feeds worth pausing. |
+| `/admin/ai-quality` | `AiQualityAdmin` | AI drafts summed per kind, provider, model and prompt version, by month, with a CSV. |
 | `/admin/scorecard` | `ScorecardAdmin` | Scorecard categories and tags. |
 | `/admin/detections` | `DetectionsAdmin` | Detection rule imports for Coverage. |
 | `/admin/queries` | `QueryTemplatesAdmin` | Hunt query templates per dialect and indicator kind. |
@@ -511,7 +513,8 @@ In `src/Tide.Web/Components/Shared`. Use these rather than drawing a new version
 | `EscalationContactFields` | A team's escalation contact, name and email, on Teams & SLA and External teams. |
 | `Badge`, `TlpBadge`, `StatusBadge` | Badges, the TLP 2.0 label (black ground, as FIRST specifies), and status chips (`Badges.cs`). |
 | `EscalatedBadge` | "Escalated", filled red, given when it was escalated while it still is (`ActionItem.EscalatedSince`, `ActionRow.EscalatedSince`); nothing otherwise. On the list row (`ActionTable`), the board card (`ActionKanban`), the action's page, the meeting's open-actions slide and the edition's list (`Badges.cs`). |
-| `EditionView`, `EditionArticleView`, `ReaderPreview` | A brief or an article as one edition carries it, built from the same cut as the email, so the preview is what readers get. |
+| `ReadersCopy` | A brief or a flash as readers get it: `BriefRenderer.WebCopy` of an `EditionCopy` (the cut and the context a send renders it with, images read from TIDE), in a `.tide-published` region labelled for a screen reader. It's the send dialog's, the flash dialog's and the brief page's preview, so the preview is the renderer's output, the copy a send freezes and the published page shows ([ADR 0033](../decisions/0033-a-preview-is-the-renderers-copy.md)). An edition with nothing in it, which is never sent, gets the empty state instead. |
+| `EditionArticleView`, `ReaderPreview` | An article as one edition carries it, from the same cut as the email, for the article's own pages: the editor's reader preview (with what's left out and missing shown to the writer only) and the review page. |
 | `FilePicker` | Files waiting to be added to an action: picked, dropped or pasted (`paste-drop.js`). |
 | `AccessDenied` | The no-access card, drawn for `NotAuthorized` and on `/access-denied`. |
 | `ActionLineageFlow` | A split action's lineage (EP-88): article → parent → parts, left to right, each a link, each part tinted by its state (`LineageNode.State`, worked out once by `LineageRules.StateOf` when the lineage is read) in the SLA badge's tones (`LineageTones.Of` → `BadgeTone`; the node takes `Badge.ToneClass` for its colours and shows the state on a `Badge`), with a legend of the same badges. Its `ChildContent` goes under the legend: the parent page's controls for its parts. HTML and CSS, no chart library. The picture is a nested list (`ol.tide-lin-flow` › `ul.tide-lin-parts`) with short visually hidden lead-ins ("Raised from the article:", "Split into 3 parts:"), so a screen reader hears the same steps in order and each state in words; the arrows are CSS borders, not text. On a part's page that part is `aria-current="page"` and says "(this action)". Stacks at 640px or narrower. |
@@ -734,7 +737,7 @@ example `.btn-primary` maps Bootstrap's `--bs-btn-*` variables to `--tide-action
 palette and the shortcuts overlay with the same tokens only.
 
 **Where the styles live.** The app's stylesheet is in parts by area under `src/Tide.Web/wwwroot/css/`. `App.razor`
-links each part with its own `?v=`, after Bootstrap and before `palette.css`, in the order of their names, and that
+links each part through `@Assets["css/…"]`, after Bootstrap and before `palette.css`, in the order of their names, and that
 order is the cascade's: the parts load exactly as one file would. A part's number leaves room for a new one between
 two others.
 
@@ -742,7 +745,7 @@ two others.
 |---|---|
 | `00-tokens.css` | `:root` and the dark theme's tokens, the Bootstrap retint, base elements. Everything depends on it: edit with care |
 | `10-shell.css` | The shell (sidebar, top bar), page parts, badges and chips |
-| `20-editor.css` | The article editor, the brief builder, the edition preview |
+| `20-editor.css` | The article editor, the brief builder, an article as an edition carries it |
 | `25-feedback.css` | Toasts, the reconnect dialog, the lightbox |
 | `30-present.css` | Present mode |
 | `31-metrics.css` | Opening metrics, sparklines, charts |
@@ -754,7 +757,7 @@ two others.
 | `90-option-e.css` | The Option E layers, each appended as its own section. They move into the parts above page by page, and the file goes when it's empty |
 
 **Adding a rule.** Put it in the part for its area, beside the rules for the same component, not at the end of a
-file, and bump that part's `?v=` in `App.razor` (`tools/ci/check-asset-versions.sh` fails a change that doesn't). A
+file. Its address in the page changes by itself (the build fingerprints it), so `App.razor` needs no edit. A
 rule meant to override another must come after it in the cascade: later in the same part, or in a later part. Never
 reorder the parts or move a rule between them in a change that means to change nothing: a rule that moves past
 another of the same specificity can change which one wins. A new area that needs a part of its own gets a number

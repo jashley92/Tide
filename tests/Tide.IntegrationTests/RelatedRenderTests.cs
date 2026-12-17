@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// Related work, drawn: the editor's Similar articles (with Mention and Same story), folded under the story picker, which is out of Details, "Add a
 /// report link", and Triage's "Attach to…" picker and follow-up line.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class RelatedRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     // Two articles about one CVE: the earlier one has an open action and a closed one.

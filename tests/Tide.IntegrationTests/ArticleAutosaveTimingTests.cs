@@ -35,6 +35,7 @@ public sealed class AutosaveClockApp : TideApp
 /// is open, so what the answer drops isn't saved first, and starts again when the answer keeps the edits; and what's typed
 /// during an upload is saved once the upload is over, not left unsaved until the next keystroke.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleAutosaveTimingTests(AutosaveClockApp app) : IClassFixture<AutosaveClockApp>
 {
     private const string Typed = "We run it.";

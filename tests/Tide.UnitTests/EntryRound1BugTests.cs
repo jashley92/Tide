@@ -5,6 +5,7 @@ using Tide.Domain.Entities;
 namespace Tide.UnitTests;
 
 /// <summary>Bug round 1 on the numbers form and the metric history: the history's columns keep a group together.</summary>
+[Trait(Areas.Trait, Areas.Metrics)]
 public class EntryRound1BugTests
 {
     private static MetricGroup Group(string name, string key) => new() { Id = Guid.NewGuid(), Name = name, Key = key };

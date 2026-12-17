@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// Company-wide edition tabs, and the old links: ?tab=team and ?tab=company open it, ?tab=distribute opens the Send
 /// dialog. The sample data has today's brief with three articles, one of them TLP:AMBER.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefPreviewTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;
@@ -47,10 +48,10 @@ public class BriefPreviewTests(TideApp app) : IClassFixture<TideApp>
 
         // Each edition headed by its name, marking and who it's for, then drawn as readers get it.
         var (team, company) = Sections(html);
-        team.Should().Contain("id=\"proof-team-h\">Security team edition").And.Contain("What the security teams see").And.Contain("tide-edition-banner");
-        company.Should().Contain("id=\"proof-company-h\">Company-wide edition").And.Contain("What the company sees").And.Contain("tide-edition-banner");
-        Count(team, "<article class=\"tide-edition-article\">").Should().Be(3);
-        Count(company, "<article class=\"tide-edition-article\">").Should().Be(2, "the TLP:AMBER article is above the company-wide ceiling");
+        team.Should().Contain("id=\"proof-team-h\">Security team edition").And.Contain("What the security teams see").And.Contain("tide-readers-copy");
+        company.Should().Contain("id=\"proof-company-h\">Company-wide edition").And.Contain("What the company sees").And.Contain("tide-readers-copy");
+        Count(team, "<h2 data-article=").Should().Be(3);
+        Count(company, "<h2 data-article=").Should().Be(2, "the TLP:AMBER article is above the company-wide ceiling");
         company.Should().Contain("1 restricted item was briefed to the security team and left out of this edition.");
 
         // The switch for a narrow screen: the team edition shown first.
@@ -122,6 +123,7 @@ public class BriefPreviewTests(TideApp app) : IClassFixture<TideApp>
 }
 
 /// <summary>Sending from a day that isn't today, in its own app: a draft for the next business day.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class SendFromAnotherDayTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<DateOnly> ADraftForTheNextDay()
@@ -161,6 +163,7 @@ public class SendFromAnotherDayTests(TideApp app) : IClassFixture<TideApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ActionOwnerBriefPreviewTests(ActionOwnerApp app) : IClassFixture<ActionOwnerApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;
@@ -173,8 +176,8 @@ public class ActionOwnerBriefPreviewTests(ActionOwnerApp app) : IClassFixture<Ac
         var html = await res.Content.ReadAsStringAsync();
         html.Should().Contain("role=\"tablist\" aria-label=\"Brief\"").And.Contain("<span>Preview both editions</span>");
         var (team, company) = BriefPreviewTests.Sections(html);
-        team.Should().Contain("tide-edition-banner");
-        company.Should().Contain("tide-edition-banner");
+        team.Should().Contain("tide-readers-copy");
+        company.Should().Contain("tide-readers-copy");
         html.Should().NotContain("Mark ready").And.NotContain("Back to draft").And.NotContain("Present</a>");
     }
 
@@ -189,6 +192,7 @@ public class ActionOwnerBriefPreviewTests(ActionOwnerApp app) : IClassFixture<Ac
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class ReaderBriefPreviewTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     [Fact]

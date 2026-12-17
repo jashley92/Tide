@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
 using Tide.Application.Actions;
 using Tide.Application.Content;
+using Tide.Application.Mitre;
 using Tide.Application.Org;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
@@ -354,7 +355,7 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
     public async Task<int> RaiseAsync(string techniqueId, Guid teamId, string? overLimitReason = null, CancellationToken ct = default)
     {
         RequireRead();
-        var id = DetectionParsers.Technique(techniqueId) ?? throw new ArgumentException("That isn't a technique id.");
+        var id = AttackCatalog.ParseId(techniqueId) ?? throw new ArgumentException("That isn't a technique id.");
         var report = await CoverageAsync(ct);
         var row = report.Rows.FirstOrDefault(r => string.Equals(r.TechniqueId, id, StringComparison.OrdinalIgnoreCase))
                   ?? throw new KeyNotFoundException($"{id} wasn't briefed in the last {CoverageDays} days.");

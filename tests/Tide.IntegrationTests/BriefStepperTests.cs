@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// Walking today's brief from the article page (BriefStepper), the unsaved-changes guard every move goes through
 /// (LeaveDialog: Save and leave, Discard and leave, Stay), and the Edit | Preview switch that narrow screens get.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefStepperTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<Guid> NewArticle(string title, Action<Article>? fill = null)

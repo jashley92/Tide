@@ -11,6 +11,7 @@ using Tide.Domain.Enums;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Rotation)]
 public class RotationServiceTests : IDisposable
 {
     private readonly TestDb _db = new(connectionPerContext: true);   // some tests race two approvals

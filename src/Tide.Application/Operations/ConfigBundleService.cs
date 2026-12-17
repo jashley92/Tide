@@ -31,6 +31,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     private static readonly HashSet<string> AddressLists = new(StringComparer.OrdinalIgnoreCase)
     {
         Settings.DistributionSettings.TeamRecipientsKey, Settings.DistributionSettings.PublicRecipientsKey,
+        Settings.DistributionSettings.TeamUrgentRecipientsKey, Settings.DistributionSettings.PublicUrgentRecipientsKey,
         Rotation.RotationService.ManagerEmailsKey, OperationalSettings.BriefNotReadyRecipients,
     };
 
@@ -179,6 +180,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             DistributionSettings.PublicMaxTlpKey => d.PublicMaxTlp.ToString(),
             DistributionSettings.TeamRecipientsKey => string.Join("; ", d.TeamRecipients ?? []),
             DistributionSettings.PublicRecipientsKey => string.Join("; ", d.PublicRecipients ?? []),
+            DistributionSettings.TeamUrgentRecipientsKey => string.Join("; ", d.TeamUrgentRecipients ?? []),
+            DistributionSettings.PublicUrgentRecipientsKey => string.Join("; ", d.PublicUrgentRecipients ?? []),
             OperationalSettings.BriefNotReadyRecipients => string.Join("; ", r.BriefNotReady.Recipients ?? []),
             OperationalSettings.ExternalReminders => r.ExternalReminders.Enabled ? "true" : "false",
             OperationalSettings.Escalation => r.Escalation.Enabled ? "true" : "false",
@@ -192,6 +195,8 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     {
         [DistributionSettings.TeamRecipientsKey] = "the team edition",
         [DistributionSettings.PublicRecipientsKey] = "the company-wide edition",
+        [DistributionSettings.TeamUrgentRecipientsKey] = "the team edition's flashes",
+        [DistributionSettings.PublicUrgentRecipientsKey] = "the company-wide edition's flashes",
         [OperationalSettings.BriefNotReadyRecipients] = "those told when there's no brief",
         [Rotation.RotationService.ManagerEmailsKey] = "the managers told about rotation swaps",
     };
@@ -388,7 +393,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 : "keeps its own address (the bundle hides a key in it)";
             // A lower default TLP lets the source's items into a wider edition, and to the AI provider (its limit is checked
             // against the source's TLP).
-            var risk = row is not null && tlp < row.DefaultTlp
+            var risk = row is not null && Tlp.Below(tlp, row.DefaultTlp)
                 ? $"Lowers its default TLP from {Tlp.Label(row.DefaultTlp)} to {Tlp.Label(tlp)}: its items can go in a wider edition, and to the AI provider."
                 : null;
             changes.Add(new(SourcesArea, name, row is null ? BundleChangeKind.Add : BundleChangeKind.Update,

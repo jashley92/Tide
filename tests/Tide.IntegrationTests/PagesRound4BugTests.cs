@@ -25,6 +25,7 @@ public class PagesRound4BugTests(TideApp app) : IClassFixture<TideApp>
         return day;
     }
 
+    [Trait(Areas.Trait, Areas.Briefs)]
     [Fact]
     public async Task UndoingATakeOff_AfterSteppingToTheNextDay_PutsTheArticleBackOnTheBriefItCameOff()
     {
@@ -59,6 +60,7 @@ public class PagesRound4BugTests(TideApp app) : IClassFixture<TideApp>
         (await Briefs(r).GetAsync(next))!.Items.Should().BeEmpty("not onto the brief the page moved on to");
     }
 
+    [Trait(Areas.Trait, Areas.Search)]
     [Fact]
     public async Task ASearchOfOnlyOneLetterWords_SaysWhy_RatherThanShowingNothing()
     {

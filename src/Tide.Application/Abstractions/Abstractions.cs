@@ -156,6 +156,10 @@ public interface ICurrentUser
     IReadOnlySet<AppRole> Roles { get; }
     IReadOnlySet<Permission> Permissions { get; }
     bool Has(Permission permission);
+
+    /// <summary>The teams an API token is held to (roadmap 22.6), whose actions it works as a member would; empty for a
+    /// person, and for a token held to no team.</summary>
+    IReadOnlyCollection<Guid> TokenTeams => [];
 }
 
 /// <summary>

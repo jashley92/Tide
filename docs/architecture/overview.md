@@ -82,7 +82,7 @@ flowchart TB
     SQL[("SQL Server<br/>(SQLite in dev)")]
     Disk[("Files:RootPath")]
     AD["Active Directory"]
-    Ext["SMTP relay · feeds · NVD / FIRST / CISA ·<br/>MITRE TAXII · Azure OpenAI · webhook receivers"]
+    Ext["SMTP relay · feeds · NVD / FIRST / CISA ·<br/>MITRE TAXII · Azure OpenAI · a local model · webhook receivers"]
 
     UI <-- "SignalR circuit (WebSocket)" --> Pages
     UI -- "HTTP GET" --> Endpoints
@@ -138,7 +138,7 @@ flowchart LR
     AD["Active Directory"]
     SMTP["SMTP relay"]
     Web["Feeds · NVD · FIRST EPSS · CISA KEV ·<br/>MITRE TAXII · GitHub releases<br/>(via optional proxy)"]
-    AI["Azure OpenAI (optional)"]
+    AI["Azure OpenAI or a local model (optional)"]
     Tools["SOAR · Power BI · SIEM ·<br/>detection pipeline"]
     Hooks["Webhook receivers"]
 
@@ -278,11 +278,14 @@ switches and failure handling are in [backend](backend.md#background-jobs).
 
 1. **Nothing above a ceiling leaves the app.** If you add a new way out (an export, an email, an endpoint, a
    webhook field), it goes through `BriefEditions` or an equivalent ceiling check, and gets a leak test. See
-   [editions and TLP](editions-and-tlp.md) and [business rules](../reference/business-rules.md).
+   [editions and TLP](editions-and-tlp.md) and [business rules](../reference/business-rules.md). Compare markings
+   with `Tlp.Within` and its siblings, never a raw operator; a scan test enforces it.
 2. **Inside the app, the team sees every marking.** Ceilings govern what leaves, not what signed-in team members
    read. Map the Action owner role only to teams trusted with RED.
 3. **Every write is a service call with a permission check and an audit row.** Don't write through a `DbContext`
-   from a page.
+   from a page; a page never injects a context at all. The dependency rule (Domain ← Application ← Infrastructure ←
+   Web) and these rules are tested; see [codebase map](codebase-map.md#rules-the-tests-hold), which also lists the
+   deliberate non-goals.
 4. **Day counting goes through `WorkingDays`.** Never count days with `DateTime` arithmetic alone.
 5. **One process.** Anything that coordinates people (locks, live state) is in memory and assumes one instance.
 6. **Migrations are immutable once released**, and every schema change ships for both providers.

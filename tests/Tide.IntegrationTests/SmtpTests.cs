@@ -104,6 +104,7 @@ public sealed class FakeSmtpServer : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Distribution)]
 public class SmtpTests : IDisposable
 {
     private readonly TestDb _db = new();

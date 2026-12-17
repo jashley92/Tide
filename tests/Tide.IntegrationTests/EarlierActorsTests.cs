@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// until cleared, the editor never writes it again, and where the text used to show (a story's actors, search) the tagged
 /// profiles stand in for it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class EarlierActorsTests : IDisposable
 {
     private TestDb _db = new();
@@ -191,6 +192,7 @@ public class EarlierActorsTests : IDisposable
 }
 
 /// <summary>The ranking the adversary and "We run" pickers share.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class NameRankTests
 {
     [Fact]

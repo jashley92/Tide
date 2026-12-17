@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>Bug round 4, actions: a meeting's new due date leaves whoever holds the action now; removing a query can't
 /// take one a colleague just recorded; and a metrics file copied with an old time stamp isn't pruned the pass it's read.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound4BugTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -105,6 +106,7 @@ public class ActionsRound4BugTests : IDisposable
 
 /// <summary>Bug round 4, actions, as the pages do it: the meeting's assignee and due-date boxes change only what they
 /// say, and an approved swap whose taken days are still to come can be undone.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsRound4RenderTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

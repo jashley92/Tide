@@ -10,6 +10,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>The editor's Related tab (RelatedService): other articles sharing a CVE, a link or the story, and their open actions.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class RelatedServiceTests : IDisposable
 {
     private readonly TestDb _db = new();

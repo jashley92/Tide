@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// The pages for reopening a meeting ("Back to ready" on the brief page, and present mode hearing it) and for finishing a
 /// brief as "Not sent" from the Send dialog, read in the archive and on the brief page.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefReopenPageTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;

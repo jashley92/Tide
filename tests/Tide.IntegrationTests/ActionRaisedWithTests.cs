@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// The action rail's "Also raised from it": its link to all the article's actions goes to the article, so it's there only
 /// for someone who may open the article (who reads the team edition), as the article card beside it is.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionRaisedWithTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Reader = new("dev:raised-reader", "Rae Reader", "Reader");

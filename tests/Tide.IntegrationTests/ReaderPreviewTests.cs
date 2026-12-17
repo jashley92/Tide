@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// "What readers get" beside the article editor (ReaderPreview): the article as each edition carries it, with what's left
 /// out and what's missing shown to the writer only, never to readers.
 /// </summary>
+[Trait(Areas.Trait, Areas.Distribution)]
 public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
 {
     private static Article NewArticle(TlpLevel tlp = TlpLevel.Clear, Action<Article>? fill = null)
@@ -53,6 +54,14 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
         return html[at..html.IndexOf("for=\"story-pick\"", at, StringComparison.Ordinal)];
     }
 
+    // An edition as the send and flash dialogs and the brief page preview it (ReadersCopy): the renderer's web copy.
+    private async Task<string> Previewed(BriefEdition edition, MetricDay? metrics = null)
+    {
+        var context = new BriefRenderContext("CTI", metrics, "https://tide.example.org", img => Ui.ImageUrl(img.Shot.FileId));
+        await using var r = await ComponentHarness.RenderAsync<ReadersCopy>(app, "/", new() { ["Copy"] = new EditionCopy(edition, context, BriefRenderer.ImagesOf(edition)) });
+        return await r.Html();
+    }
+
     [Fact]
     public async Task EveryRendering_NamesWhoPresentedTheLiveMeeting_ElseThePresenterItWasGiven()
     {
@@ -61,15 +70,29 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
         foreach (var (presentedBy, said) in new[] { ((string?)"Robin and Sam", "Robin and Sam"), (null, "Dev Analyst") })
         {
             var brief = new Brief { BriefDate = new DateOnly(2026, 10, 29), AnalystName = "Dev Analyst", PresentedByName = presentedBy };
+            var article = NewArticle();
+            brief.Items.Add(new BriefItem { Article = article, ArticleId = article.Id });   // an empty edition has no copy to preview
             foreach (var edition in new[] { BriefEditions.Build(brief, Edition.Public, TlpLevel.Green), BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict) })
             {
                 var sent = renderer.Render(edition, context);
                 sent.EmailHtml.Should().Contain("presented by " + said);
                 sent.WebHtml.Should().Contain("Presented by " + said);
-                await using var r = await ComponentHarness.RenderAsync<EditionView>(app, "/", new() { ["Edition"] = edition });
-                (await r.Html()).Should().Contain("presented by " + said, "the send dialog's preview says what goes out");
+                (await Previewed(edition)).Should().Contain("Presented by " + said, "the send dialog's preview says what goes out");
             }
         }
+    }
+
+    [Fact]
+    public async Task AFlashPreview_SaysItsAFlash_AndWhoSentIt_AsItsEmailDoes()
+    {
+        var renderer = app.Services.GetRequiredService<BriefRenderer>();
+        var context = new BriefRenderContext("CTI", null, "https://tide.example.org", img => "cid:" + img.ContentId);
+        var flash = BriefEditions.Flash(NewArticle(), new DateOnly(2026, 12, 16), "Robin Analyst", Edition.Team, TlpLevel.AmberStrict);
+
+        renderer.Render(flash, context).EmailHtml.Should().Contain(" flash").And.Contain("sent by Robin Analyst");
+        (await Previewed(flash)).Should().Contain("<h1>CTI flash: ").And.Contain("Sent by Robin Analyst")
+            .And.NotContain("daily brief", "the flash dialog's preview is what readers get, and they get a flash")
+            .And.NotContainEquivalentOf("presented by");
     }
 
     [Fact]
@@ -119,7 +142,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task WhetherItsReady_IsAboveTheTabs_SeenFromAny_AndShowGoesToTheGaps()
     {
-        var gaps = await Save(NewArticle(fill: a => { a.Bluf = ""; a.Classification = Classification.Threat; a.Priority = Priority.P2; }));
+        var gaps = await Save(NewArticle(fill: a => { a.Bluf = ""; a.Classification = Classification.Threat; a.Priority = Priority.P2; a.Confidence = Confidence.Moderate; }));
         var (html, at, line) = await Readiness(gaps, "?side=actions");
         at.Should().BeLessThan(html.IndexOf("role=\"tablist\" aria-label=\"Beside the article\"", StringComparison.Ordinal), "above the tabs, so it's seen on Actions too");
         line.Should().Contain("2 things missing").And.Contain(">Show</button>", "Show goes to the first gap");
@@ -137,6 +160,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
             a.Bluf = "";
             a.Classification = Classification.Threat;
             a.Priority = Priority.P2;
+            a.Confidence = Confidence.Moderate;   // not what these tests are about
         })));
 
         body.Should().Contain("2 things missing")
@@ -190,9 +214,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
                 copy.Should().NotContain(ReaderPreview.LeftOutMarker).And.NotContain(ReaderPreview.OnlyYou);
 
             // The brief's own edition preview draws the same articles, without the editor's markers.
-            await using var r = await ComponentHarness.RenderAsync<EditionView>(app, "/", new() { ["Edition"] = edition });
-            var shown = await r.Html();
-            shown.Should().Contain("Reader check").And.NotContain(ReaderPreview.LeftOutMarker).And.NotContain("tide-placeholder");
+            (await Previewed(edition)).Should().Contain("Reader check").And.NotContain(ReaderPreview.LeftOutMarker).And.NotContain("tide-placeholder");
         }
     }
 
@@ -201,6 +223,7 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
     {
         a.Classification = Classification.Threat;
         a.Priority = Priority.P2;
+        a.Confidence = Confidence.Moderate;   // not what these tests are about
         a.RecommendedActions = "Patch the gateway.";
         a.WhyItMattersTlp = TlpLevel.Clear;
     });
@@ -254,24 +277,13 @@ public class ReaderPreviewTests(TideApp app) : IClassFixture<TideApp>
         var article = NewArticle();
         brief.Items.Add(new BriefItem { Article = article, ArticleId = article.Id, SortOrder = 0 });
 
-        await using (var r = await ComponentHarness.RenderAsync<EditionView>(app, "/", new()
-                     {
-                         ["Edition"] = BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict), ["Metrics"] = day,
-                     }))
-        {
-            var team = await r.Html();
-            team.Should().Contain("The day&#x27;s numbers").And.Contain("<caption>Alert queue</caption>")
-                .And.Contain("<th scope=\"row\">Older than 24 hours</th>").And.Contain("tide-level-warn")
-                .And.Contain("class=\"tide-trend-worse\"").And.Contain(" vs Fri").And.Contain("tide-spark");
-            team.IndexOf("The day&#x27;s numbers", StringComparison.Ordinal).Should()
-                .BeLessThan(team.IndexOf("Reader check", StringComparison.Ordinal), "the numbers open the edition");
-        }
+        var team = await Previewed(BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict), day);
+        team.Should().Contain($"<h3>{BriefRenderer.NumbersHeading}</h3>").And.Contain("<p><strong>Alert queue</strong></p>")
+            .And.Contain("<li>Older than 24 hours: <strong>7</strong> (&#9888; warning) · ").And.Contain(" vs Fri");
+        team.IndexOf(BriefRenderer.NumbersHeading, StringComparison.Ordinal).Should()
+            .BeLessThan(team.IndexOf("Reader check", StringComparison.Ordinal), "the numbers open the edition");
 
-        await using var company = await ComponentHarness.RenderAsync<EditionView>(app, "/", new()
-        {
-            ["Edition"] = BriefEditions.Build(brief, Edition.Public, TlpLevel.Green), ["Metrics"] = day,
-        });
-        (await company.Html()).Should().NotContain("numbers").And.NotContain("Older than 24 hours");
+        (await Previewed(BriefEditions.Build(brief, Edition.Public, TlpLevel.Green), day)).Should().NotContain("numbers").And.NotContain("Older than 24 hours");
     }
 
     [Fact]

@@ -53,6 +53,10 @@ public enum Permission
     /// <summary>See every analyst's brief timeliness and each person's commitments, and excuse a late brief day (or undo
     /// that). Without it, an analyst sees only their own.</summary>
     ManagePeople = 10,
+
+    /// <summary>Read the audit log's rows (who, when, what kind of change to which record), never their values: for a
+    /// SOC's SIEM, through an API token's audit:read scope (roadmap 22.4). Administrators hold it too.</summary>
+    ReadAuditLog = 11,
 }
 
 /// <summary>Whether an article asks something of the organization.</summary>
@@ -482,4 +486,17 @@ public enum NoticeKind
 
     /// <summary>Their cover or swap request was approved or declined.</summary>
     RotationDecided = 5,
+}
+
+/// <summary>The body a webhook is posted as. Stored as its number.</summary>
+public enum WebhookFormat
+{
+    /// <summary>TIDE's own JSON: the event, its id and its data, for a SOAR or a ticket queue.</summary>
+    Json = 0,
+
+    /// <summary>An Adaptive Card, as a Teams Workflows "post to a channel" trigger takes it.</summary>
+    Teams = 1,
+
+    /// <summary>Slack blocks, as a Slack incoming webhook takes them.</summary>
+    Slack = 2,
 }

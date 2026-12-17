@@ -48,3 +48,6 @@ any screenshot at or under the public ceiling, whether or not it had ever been p
   twice (screenshots are small).
 - A Reader's access to images follows publication, not markings, so a mis-set ceiling after the fact can't widen it.
 - The email palette must be kept in step with the light theme by hand.
+- **Amended 2026-12-10 (ADR [0032](0032-a-flash-is-a-one-article-send.md)): a flash is a frozen send too.** A
+  `BriefSend` with `FlashArticleId` set and no `BriefId` is frozen, confirmed by fingerprint, delivered and settled as a
+  brief's send is. It finishes no brief, and the in-flight rule holds per article and edition.

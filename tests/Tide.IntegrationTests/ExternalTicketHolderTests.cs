@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// reads as before, and counting and filtering still go by the assignee. Its own app, so the open actions slide holds only
 /// this class's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ExternalTicketHolderTests(TideApp app) : IClassFixture<TideApp>
 {
     private const string Url = "https://itsm.example.org/INC-4411";

@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 
 /// <summary>The escalation ladder's settings: each checked as it's saved, laid over the server's at once, audited, and
 /// carried in the configuration bundle.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class EscalationSettingsTests
 {
     [Fact]
@@ -89,6 +90,7 @@ public sealed class UnreadableLadderApp : TideApp
 
 /// <summary>Teams &amp; SLA over steps that don't read: it warns, and saving the switch or scope doesn't write an empty
 /// ladder over them.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class UnreadableLadderPageTests(UnreadableLadderApp app) : IClassFixture<UnreadableLadderApp>
 {
     private async Task<string?> Saved(string key)
@@ -129,6 +131,7 @@ public class UnreadableLadderPageTests(UnreadableLadderApp app) : IClassFixture<
 
 /// <summary>The ladder in the real app: its section on Teams &amp; SLA, the escalation contact on both team forms, and the
 /// flag on Today, an action's page and the lists.</summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class EscalationPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:esc-owner", "Escalation Owner", "ActionOwner");

@@ -13,6 +13,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>EP-73: adversary profiles, their timelines, merging, MITRE's import and triage's mark.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AdversaryServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -178,6 +179,7 @@ public class AdversaryServiceTests : IDisposable
 }
 
 /// <summary>The Adversaries page and the editor's card.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
 public class AdversaryPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

@@ -215,12 +215,13 @@ window.tideTips = (function () {
     function sideTop(r, high) { return clamp(r.top, high, innerHeight - size.height - EDGE); }
 
     // Where the card goes for a control at `r`: below it, else above it (across, centred on it but inside the page), else
-    // beside it (right, then left), from the top of what shows of it. Null when none fits.
+    // beside it (right, then left), from the top of what shows of it. Null when none fits. Each lies wholly in the
+    // window: over a control below the window's foot, the card would hang past it.
     function beside(r, w, high) {
-        var h = size.height, cw = size.width, below = Math.max(high, r.bottom + GAP);
+        var h = size.height, cw = size.width, below = Math.max(high, r.bottom + GAP), above = r.top - GAP - h;
         var across = clamp(r.left + r.width / 2 - cw / 2, EDGE, w - cw - EDGE);
         if (below + h <= innerHeight - EDGE) return { side: 'below', top: below, left: across };
-        if (r.top - GAP - h >= high) return { side: 'above', top: r.top - GAP - h, left: across };
+        if (above >= high && above + h <= innerHeight - EDGE) return { side: 'above', top: above, left: across };
         var top = sideTop(r, high);
         if (r.right + GAP + cw <= w - EDGE) return { side: 'right', top: top, left: r.right + GAP };
         if (r.left - GAP - cw >= EDGE) return { side: 'left', top: top, left: r.left - GAP - cw };

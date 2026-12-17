@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// one operation, through the same save as attaching one (its link and CVEs on the article, the article's edit version
 /// bumped, the links audited), or none does, and the analyst is told which report stopped it and why.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class AttachGroupTests : IDisposable
 {
     private readonly TestDb _db = new(connectionPerContext: true);

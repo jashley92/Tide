@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// The "Tags and ATT&amp;CK" section of an article's slide: its scorecard tags by category and its ATT&amp;CK techniques by tactic in kill-chain order, each
 /// edition showing only what that edition's email and web copy show.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public partial class PresentSlideTagsTests(TideApp app) : IClassFixture<TideApp>
 {
     // Read once: a test that straddles midnight mustn't see two days.
@@ -133,7 +134,7 @@ public partial class PresentSlideTagsTests(TideApp app) : IClassFixture<TideApp>
             foreach (var edition in new[] { BriefEditions.Build(brief, Edition.Public, TlpLevel.Green), BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict) })
             {
                 var sent = renderer.Render(edition, context);
-                await using var preview = await RenderAsync<EditionView>(app, "/", new() { ["Edition"] = edition });
+                await using var preview = await RenderAsync<ReadersCopy>(app, "/", new() { ["Copy"] = new EditionCopy(edition, context, BriefRenderer.ImagesOf(edition)) });
                 foreach (var copy in new[] { sent.EmailHtml, sent.WebHtml, await preview.Html() })
                 {
                     copy.Should().Contain("T1566.001", $"the {edition.Edition} copy lists the ATT&CK techniques: so does its slide");

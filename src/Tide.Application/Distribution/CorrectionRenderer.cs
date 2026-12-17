@@ -31,7 +31,11 @@ public sealed record ArticleDiff(int Number, Guid ArticleId, string? Headline, C
 
 /// <summary>What a correction says: everything in it is already cut to its ceiling.</summary>
 public sealed record CorrectionContent(string TeamName, string? AppUrl, Edition Edition, DateOnly BriefDate, TlpLevel Marking, bool IsTlpSlip,
-    string? Note, IReadOnlyList<ArticleDiff> Articles);
+    string? Note, IReadOnlyList<ArticleDiff> Articles)
+{
+    /// <summary>Whether it corrects a flash (ADR 0032) rather than a brief's edition.</summary>
+    public bool IsFlash { get; init; }
+}
 
 /// <summary>A correction rendered for sending: the email (HTML and text) and the plain web copy for the published page.</summary>
 public sealed record RenderedCorrection(string EmailHtml, string Text, string WebHtml);
@@ -64,8 +68,9 @@ public static class CorrectionRenderer
         return new RenderedCorrection(html, ToText(html), Web(c));
     }
 
-    /// <summary>"the company-wide edition of Monday, October 26, 2026".</summary>
-    private static string Which(CorrectionContent c) => $"the {BriefRenderer.EditionName(c.Edition).ToLowerInvariant()} of {BriefRenderer.DayText(c.BriefDate)}";
+    /// <summary>"the company-wide edition of Monday, October 26, 2026", or "the company-wide edition's flash of …".</summary>
+    private static string Which(CorrectionContent c) =>
+        $"the {BriefRenderer.EditionName(c.Edition).ToLowerInvariant()}{(c.IsFlash ? "'s flash" : "")} of {BriefRenderer.DayText(c.BriefDate)}";
 
     /// <summary>The slip's first lines: what went wrong, and where, by number (and headline when the writer says it's safe).</summary>
     public static string SlipText(CorrectionContent c)
@@ -98,7 +103,7 @@ public static class CorrectionRenderer
             <tr><td style="background:{Palette.Header};padding:18px 24px;">
               <table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr>
                 <td valign="top" style="color:{Palette.HeaderText};font-family:{FontStack};">
-                  <div style="font-size:19px;font-weight:700;">{Esc(c.TeamName)} daily brief: {Esc(title.ToLowerInvariant())}</div>
+                  <div style="font-size:19px;font-weight:700;">{Esc(c.TeamName)} {(c.IsFlash ? "flash" : "daily brief")}: {Esc(title.ToLowerInvariant())}</div>
                   <div style="font-size:13px;color:{Palette.HeaderMuted};margin-top:3px;">{Esc(BriefRenderer.DayText(c.BriefDate))} &middot; {Esc(BriefRenderer.EditionName(c.Edition))}</div>
                 </td>
                 <td valign="top" align="right" style="font-family:{FontStack};">{TlpLabel(c.Marking, 13)}</td>
@@ -184,9 +189,6 @@ public static class CorrectionRenderer
         $"{n} {(n == 1 ? "line that went is" : "lines that went are")} restricted now, so {(n == 1 ? "it isn't" : "they aren't")} repeated here.";
 
     // A note is plain text: escaped, its line breaks kept.
-    private static string Lines(string? text) =>
-        string.Join("<br>", (text ?? "").Trim().Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n').Select(Esc));
-
     // --- web copy ------------------------------------------------------------------------------------------------
 
     private static string Web(CorrectionContent c)

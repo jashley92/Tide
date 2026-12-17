@@ -17,6 +17,7 @@ namespace Tide.IntegrationTests;
 /// filter on the action and on what's only its), that its number isn't reused, the administrator's list and restore,
 /// the audit trail, and the actions feed.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class DeleteActionTests : IDisposable
 {
     private readonly TestDb _db = new();

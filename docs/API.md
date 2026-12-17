@@ -78,7 +78,7 @@ sequenceDiagram
 
 1. The callers: each token's name and last four characters, its scopes, expiry and last use.
 2. Each token's own TLP ceiling (*Reads up to*).
-3. *Revoke* stops a token at once.
+3. *Renew* issues a new token like it (the old one keeps working until it expires); *Revoke* stops a token at once.
 4. *Issue a token*: name the caller, choose the ceiling, the days it lasts, and only the scopes it needs.
 5. The token is shown once, when issued. Only its hash is kept.
 
@@ -95,8 +95,11 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Caller | A name of 1 to 100 characters, such as "XSOAR playbooks". It's the name the audit log, triage sources and detection sets show. |
 | Scopes | At least one, from [the scopes table](#scopes). Unknown names are dropped. |
 | TLP ceiling | "Reads up to": the highest TLP the token reads. **GREEN by default.** |
-| Expiry | 1 to 366 days from issue; the page proposes 90. There's no renewal: issue a new token under the same name and revoke the old one. |
+| Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**. |
+| Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
+| Addresses | Optional, *Only from*: IPs or CIDR ranges (`10.20.0.0/16 192.0.2.7`). A call from anywhere else is refused with 401 and is a security event (7301). Renewal keeps them. |
+| Teams | Optional, for `actions:write`: the teams whose actions it may change. A token held to teams works their actions as a member of them would, with `WorkActions` and without `WriteArticles`. `PATCH /actions/{number}` on another team's action is refused with 403 (and is a security event). None ticked: every team's, as an analyst would (`WriteArticles` too). Renewal keeps them. |
 | Use counts | Each successful sign-in adds one to `Calls` and sets `LastUsedAtUtc`, without touching the audit columns. The page shows both. |
 
 A token never has a role. The AD-group claims transformer never runs for it. The handler gives the principal:
@@ -146,19 +149,21 @@ other on every call.
 
 Each scope opens its endpoints and grants the permissions their services check. `actions:write`, for example, works
 an action as an analyst would (it grants `WriteArticles` as well as `WorkActions`), but only through
-`PATCH /actions/{number}`, which changes nothing but the status, outcome and note. The catalog is
-`ApiScopes.All` in `src/Tide.Application/Api/ApiTokens.cs`.
+`PATCH /actions/{number}`, which changes nothing but the status, outcome and note. A token held to
+[teams](#tokens) is granted `WorkActions` without `WriteArticles` by `actions:write`, and works only those teams'
+actions, as their members do. The catalog is `ApiScopes.All` in `src/Tide.Application/Api/ApiTokens.cs`.
 
 | Scope | Endpoints | What the admin page says it allows | Permissions granted |
 |---|---|---|---|
 | `briefs:read` | `GET /briefs/{day}` | Read briefs as the team edition shows them, cut to the token's TLP | ReadTeamEdition |
 | `actions:read` | `GET /actions`, `GET /actions/{number}`, `GET /actions/{number}/files/{fileId}` | Read actions | ReadTeamEdition |
-| `actions:write` | `PATCH /actions/{number}` | Change an action's status and add a note (never delete or reassign) | ReadTeamEdition, WorkActions, WriteArticles |
+| `actions:write` | `PATCH /actions/{number}` | Change an action's status and add a note (never delete or reassign) | ReadTeamEdition, WorkActions, WriteArticles (held to teams: ReadTeamEdition, WorkActions) |
 | `metrics:read` | `GET /metrics` | Read the opening metrics | ReadTeamEdition |
 | `metrics:write` | `POST /metrics` | Enter a day's metric value | ReadTeamEdition, EnterMetrics |
 | `stack:read` | `GET /stack` | Read Our stack | ReadTeamEdition |
 | `triage:propose` | `POST /triage` | Propose an item for triage (an analyst still decides it) | WriteArticles |
 | `detections:write` | `POST /detections` | Push the SOC's detection rules (names and ATT&CK tags) for Coverage | WriteArticles |
+| `audit:read` | `GET /audit` | Read the audit log since a point in time: who, when, what kind of change to which record, never the values | ReadAuditLog |
 
 `GET /openapi.json` needs no scope. Give each token only what its job needs: a Power BI refresh needs `metrics:read`
 alone.
@@ -241,6 +246,7 @@ Paths below are relative to `/api/v1`. All are in `src/Tide.Web/Api/ApiEndpoints
 | POST | `/metrics` | `metrics:write` | Enter a day's value for one metric |
 | POST | `/triage` | `triage:propose` | Propose an item for the triage inbox |
 | POST | `/detections` | `detections:write` | Replace the caller's detection rules |
+| GET | `/audit` | `audit:read` | The audit log after a point in time, oldest first, paged (`AuditFeedService`) |
 | GET | `/openapi.json` | none | The OpenAPI 3.1 description |
 
 ### GET /briefs/{day}
@@ -282,7 +288,9 @@ A brief as the team edition shows it, cut at the lower of the team edition's cei
         { "number": 21, "title": "Sweep DNS logs for the loader's domains", "team": "Cyber Defense", "dueDate": "2026-11-07", "status": "Open" }
       ],
       "sourceUrl": "https://news.example.org/loader-campaign",
-      "withheldParts": 1
+      "withheldParts": 1,
+      "confidence": "Moderate",
+      "confidenceBasis": null
     }
   ],
   "withheldArticles": 1,
@@ -303,7 +311,9 @@ A brief as the team edition shows it, cut at the lower of the team edition's cei
 | `articles[].whyItMatters` | Null when it's blank or above the ceiling. |
 | `articles[].indicators[].type` | `Account`, `Host`, `IpAddress`, `Domain`, `Url`, `FileHash`, `FileName`, `EmailAddress`, `Process`, `RegistryKey`, `Other`, `CommandLine` or `CryptoWallet`. |
 | `articles[].actions` | The actions raised from the article, cancelled ones left out. |
-| `articles[].withheldParts` | Bullets, screenshots and "why it matters" left out for the ceiling. |
+| `articles[].withheldParts` | Bullets, screenshots, "why it matters" and the confidence's "based on" line left out for the ceiling. |
+| `articles[].confidence` | `Low`, `Moderate` or `High`: how sure the team is of the assessment. Null when none is set. |
+| `articles[].confidenceBasis` | What the confidence is based on. Null when it's blank or above the ceiling (it has its own TLP). |
 | `withheldArticles` | Articles left out whole. |
 | `finishedAs` | For a Sent brief: `emailed`, `distributed` (marked distributed with email off) or `notSent` (finished as not sent). One emailed after either reads `emailed`. Null until it's Sent. |
 
@@ -631,6 +641,39 @@ the same name. A push is one audit entry with its counts.
 
 **Status codes:** 200; 400 when no rule has a name; 403.
 
+### GET /audit
+
+The audit log after a point in time, oldest first, for a SIEM to keep (`AuditFeedService`, roadmap 22.4). Each row
+says who, when, the action, the kind and record changed and the **names** of the fields it changed. Never their
+values: the log holds every field at every TLP, so the values stay on the audit log page (decided for 22.4: no
+content in the feed).
+
+| Parameter | Rules |
+|---|---|
+| `since` | ISO 8601, such as `2026-12-01T00:00:00Z` (no offset means UTC). Rows written after it. Required on the first page. |
+| `limit` | Rows a page: 500 by default, 1 to 1000. |
+| `cursor` | The `next` of the page before. It carries on exactly where that page stopped, rows written in the same instant included; `since` is then ignored. |
+
+**Response 200:**
+
+```json
+{
+  "rows": [
+    { "id": "6f1c…", "atUtc": "2026-12-01T08:14:03.512+00:00", "userId": "S-1-5-21-…-1107", "userName": "Ann Analyst",
+      "action": "Modified", "kind": "Article", "recordType": "Article", "recordKey": "3b0e…", "fields": ["Tlp", "Title"] }
+  ],
+  "next": "639003812435120000.1"
+}
+```
+
+`next` is null when the page reached the end: keep the last page's `next`, or the last row's `atUtc`, and ask again
+later. **Status codes:** 200; 400 without `since`, or with a cursor this API didn't give; 403 without `audit:read`
+(a security event, 7301).
+
+Rows are read in the order they were stamped, not committed. A change saved in a transaction that commits after a page
+was read, but stamped at or before that page's last row, isn't on a later page; in the rarer case of two rows stamped
+in the very same instant, one of them can come twice. Key on `id` to drop a repeat.
+
 ### GET /openapi.json
 
 The OpenAPI 3.1 description, as `application/json`. Any signed-in caller may fetch it.
@@ -646,14 +689,27 @@ webhook's last successful run. Nothing in the services changed for them, and a f
 
 In **Administration › API access › Webhooks** (administrators only):
 
-1. **Add a webhook.** Give an `https` address (at most 2,000 characters) and choose one or more events. TIDE shows the
-   **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with the server's
-   data protection keys (`DataProtection:KeyPath`) and can't show it again.
-2. **Send a test.** Posts a `ping` event now and shows the status the address answered.
-3. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
+1. **Add a webhook.** Give an `https` address (at most 2,000 characters) and choose one or more events, then:
+   - **Carries up to**: the highest TLP whose content it carries. GREEN by default; never above the team edition's
+     ceiling, and never RED. See [TLP](#tlp) below.
+   - **Above that**: post the event without its title or subject (the default), or post nothing.
+   - **Format**: TIDE's JSON (for a SOAR or a ticket queue), Microsoft Teams, or Slack. See
+     [Teams and Slack](#teams-and-slack).
+   - **Actions for**: the owning teams whose actions it's sent (at most 30). With none chosen it gets every team's.
+     A `brief.sent` isn't any one team's, so it isn't filtered. A team a webhook is filtered to is retired, not deleted,
+     when an administrator removes it, and the page lists it as "(retired)" so it can be unticked; a filter that names
+     a team gone some other way shows it as "a removed team" to untick. Neither is dropped unseen, which would widen
+     the filter to every team.
+
+   TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
+   the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
+2. **Change** fills the form with the webhook's ceiling, format and teams; **Save the webhook** saves them. The address
+   and events can't be changed: add another webhook instead.
+3. **Send a test.** Posts a `ping` event now, in the webhook's format, and shows the status the address answered.
+4. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
    in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
    nothing, so what it hasn't sent yet is still sent.
-4. **Remove** deletes it.
+5. **Remove** deletes it.
 
 If another administrator removed a webhook after the page listed it, any of these says so in a message and the list
 is read again; a token or secret still on show stays.
@@ -671,23 +727,47 @@ still open, if it takes `action.overdue`.
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
 | `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; one changed again while overdue is posted again, with the same `id` | `action.overdue:<action id>:<due date>` | An action |
-| `brief.sent` | One edition of a brief has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
+| `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
-**TLP.** A webhook is held to the team edition's ceiling: its receiver (a SOAR, a ticket queue) is at least as wide as
-that edition's list. An action raised from an article above the ceiling is never posted, raised or overdue. Each
-action posted carries `marking`, its article's TLP, or null when it has no article. A brief's `marking` is the send's
-own marking.
+### TLP
+
+No receiver gets more than the team edition's readers: an action raised from an article above the team edition's
+ceiling is never posted, raised or overdue. Each webhook then has **its own ceiling**, as its receiver (a Teams
+channel, a partner's ticket queue, a cloud SOAR) may be wider than that edition's list. It's GREEN for a new webhook,
+can be set no higher than the team edition's ceiling, and can never be RED. Should the team edition's ceiling be
+lowered below a webhook's, the webhook is held to the team edition's (the page shows the lower one).
+
+An event above the webhook's ceiling is posted **without its content**, or not at all, as the webhook is set:
+
+| Event | Above the ceiling, the post carries | Left out |
+|---|---|---|
+| `action.raised`, `action.overdue` | `number`, `label`, `status`, `team`, `dueDate`, `url`, `marking`, `redacted: true` | `title`, `priority` |
+| `brief.sent` | `briefDate`, `edition`, `marking`, `sentAtUtc`, `url`, `flash`, `articleId`, `redacted: true` | `subject` |
+
+Its `summary` says which team, which number and where to look: `A-123 raised for Network, marked AMBER: open TIDE`.
+A webhook set to post nothing above its ceiling passes such an event as if it were sent; it isn't posted later.
+
+Each action posted carries `marking`, its article's TLP, or null when it has no article (an unmarked action is never
+above a ceiling). A brief's `marking` is the send's own marking.
+
+**On upgrade** (the `WebhookCeiling` migration), a webhook made before webhooks had their own ceiling is given the
+team edition's ceiling at that moment (the saved one, or AMBER+STRICT), and posts as before. The one exception: where
+the team edition's ceiling is RED, the webhook gets AMBER+STRICT (a webhook never carries RED), so an action raised from
+a RED article, posted whole before, is now posted redacted. The page marks it
+"Ceiling carried over from the team edition: review" until an administrator saves it with **Change**.
 
 ### Payloads
 
-Every body has the same envelope. `sentAtUtc` is when this post was made; a repeat has a later one.
+A webhook in TIDE's JSON format posts the same envelope for every event. `sentAtUtc` is when this post was made; a
+repeat has a later one. `summary` is the event in one line, as a Teams or Slack post shows it.
 
 ```json
 {
   "id": "action.raised:0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
   "event": "action.raised",
   "sentAtUtc": "2026-11-05T09:41:30.2219876+00:00",
+  "summary": "A-21 raised for Cyber Defense: Sweep DNS logs for the loader's domains",
   "data": {
     "number": 21,
     "label": "A-21",
@@ -697,30 +777,76 @@ Every body has the same envelope. `sentAtUtc` is when this post was made; a repe
     "team": "Cyber Defense",
     "dueDate": "2026-11-07",
     "url": "https://tide.example.org/actions/21",
-    "marking": "TLP:GREEN"
+    "marking": "TLP:GREEN",
+    "redacted": false
   }
 }
 ```
 
 `action.overdue` has the same `data`. `url` is built from `App:BaseUrl`; with that setting blank it's a bare path
-(`/actions/21`). `team` and `dueDate` can be null.
+(`/actions/21`). `team` and `dueDate` can be null. Above the webhook's ceiling, `data` is the redacted one in
+[TLP](#tlp):
+
+```json
+{
+  "id": "action.raised:0b1c2d3e-4f50-4617-8293-a4b5c6d7e8f9",
+  "event": "action.raised",
+  "sentAtUtc": "2026-11-05T09:41:30.2219876+00:00",
+  "summary": "A-21 raised for Cyber Defense, marked AMBER: open TIDE",
+  "data": {
+    "number": 21,
+    "label": "A-21",
+    "status": "Open",
+    "team": "Cyber Defense",
+    "dueDate": "2026-11-07",
+    "url": "https://tide.example.org/actions/21",
+    "marking": "TLP:AMBER",
+    "redacted": true
+  }
+}
+```
 
 ```json
 {
   "id": "brief.sent:9a8b7c6d-5e4f-4a3b-2c1d-0e9f8a7b6c5d",
   "event": "brief.sent",
   "sentAtUtc": "2026-11-05T11:05:12.0084512+00:00",
+  "summary": "The security team edition of the 2026-11-05 brief was sent: TIDE brief, Thursday 5 November 2026",
   "data": {
     "briefDate": "2026-11-05",
     "edition": "Team",
     "subject": "TIDE brief, Thursday 5 November 2026",
     "marking": "TLP:AMBER",
-    "sentAtUtc": "2026-11-05T11:04:31.5531004+00:00"
+    "sentAtUtc": "2026-11-05T11:04:31.5531004+00:00",
+    "url": "https://tide.example.org/briefs/2026-11-05",
+    "flash": false,
+    "articleId": null,
+    "redacted": false
   }
 }
 ```
 
-`edition` is `Team` or `Public` (the company-wide edition). `data.sentAtUtc` is when the send began.
+`edition` is `Team` or `Public` (the company-wide edition). `data.sentAtUtc` is when the send began. A flash (one
+article sent out of cycle, ADR 0032) is a `brief.sent` too, with `flash` true and `articleId` the article's id (a GUID);
+its `briefDate` is the day it was flashed, its `subject` names the article, its `url` is the article's
+(`/articles/<id>`), and its `summary` reads `A flash in the security team edition was sent on 2026-11-05: ...`. For a
+brief, `flash` is false and `articleId` null. A `ping` carries `summary` and `data: { "message": "A test from TIDE." }`.
+
+### Teams and Slack
+
+A webhook can post in a channel's own format instead, so a Teams or Slack channel shows "brief sent" and "action raised
+for your team" without a flow to transform TIDE's JSON. Each post is the `summary` line, the marking under it (when
+there is one) and an **Open in TIDE** button. The same ceiling and redaction apply, and the button's link names only
+the record (`/actions/21`, `/briefs/2026-11-05`, a flash's `/articles/<id>`), never its content.
+
+| Format | Receiver | Body |
+|---|---|---|
+| Microsoft Teams | A Teams Workflows flow started by "When a Teams webhook request is received", posting a card to a channel | `{ "type": "message", "attachments": [ { "contentType": "application/vnd.microsoft.card.adaptive", "content": <an Adaptive Card 1.4> } ] }` |
+| Slack | A Slack app's incoming webhook | `{ "text": <the summary>, "blocks": [ section, context (the marking), actions (the button) ] }`, with `&`, `<` and `>` escaped as Slack asks |
+
+Teams and Slack don't check TIDE's signature (it's still sent, with the other headers). Treat the address as a secret,
+since anyone holding it can post to the channel, and use the channel's own controls on who can read it. Those posts are
+notifications about TIDE's own records, in a channel the organization runs.
 
 ### Headers and signing
 

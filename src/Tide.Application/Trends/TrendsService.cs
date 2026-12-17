@@ -52,6 +52,14 @@ public sealed record TrendReport(
     /// <summary>The median days to close P1 and P2 actions, this period and the last.</summary>
     public IReadOnlyList<TrendOutcome> Outcomes { get; init; } = [];
 
+    /// <summary>
+    /// The counted articles by confidence (epic 02), one line per level in <see cref="Confidences.All"/>'s order and one
+    /// for none ("confidence:low", …, "confidence:none"), so together they count each article once. Counted from the
+    /// articles the report already reads, so they cost no query. Not among <see cref="AllRows"/>: the monthly report
+    /// shows them, not the Trends page.
+    /// </summary>
+    public IReadOnlyList<(Confidence? Level, TrendRow Row)> Confidence { get; init; } = [];
+
     public Period Current => Periods[^1];
 
     public IEnumerable<TrendRow> AllRows => Articles.Concat(Tags).Concat(Attack).Concat(TacticTechniques).Concat(Actions);
@@ -171,6 +179,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
                 "threat" => new ArticleFilter { Assessment = ArticleAssessment.Threat },
                 "p1-p2" => new ArticleFilter { Assessment = ArticleAssessment.P1P2 },
                 "informational" => new ArticleFilter { Assessment = ArticleAssessment.Informational },
+                "flashed" => new ArticleFilter { Assessment = ArticleAssessment.Flashed },
                 _ => null,
             },
             ("tag", 2) => new ArticleFilter { Tag = parts[1] },
@@ -237,12 +246,21 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
             return split.Select(p => (IReadOnlyList<Guid>)p.OrderBy(id => countedOn[id]).ToList()).ToList();
         }
 
+        // Articles sent as a flash (ADR 0032), so how often the team warned out of cycle shows with its own label. Each is in
+        // the period every article line counts it in, its first send's: the flash's when it went first (almost always),
+        // otherwise its first brief's, so the line stays a part of "Articles" and opens to what it counted. The list's
+        // "Sent as a flash" matches.
+        // Read from the flashes themselves (few, indexed by article) rather than running the counted query again.
+        var flashed = (await ArticleDates.SentFlashes(db).Select(s => s.FlashArticleId!.Value).Distinct().ToListAsync(ct))
+            .Where(countedOn.ContainsKey).ToList();
+
         var articleRows = new List<TrendRow>
         {
             new("articles:all", "Articles", "Articles", Split(counted), IsRollup: true),
             new("articles:threat", "Threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Threat).Select(a => a.Id))),
             new("articles:p1-p2", "P1 and P2 threats", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Priority is Priority.P1 or Priority.P2).Select(a => a.Id))),
             new("articles:informational", "Informational", "Articles", Split(articles.Where(a => countedOn.ContainsKey(a.Id) && a.Classification == Classification.Informational).Select(a => a.Id))),
+            new("articles:flashed", "Sent as a flash", "Articles", Split(flashed)),
         };
 
         // Tags under their category, the category line first. Retired ones only when something counted carries them.
@@ -282,8 +300,15 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
                 .Select(g => new TrendRow($"{TacticKey(tactic)}:{g.Key}", TechniqueName(g.Key, tactic), AttackMatrix.TacticName(tactic), Split(g.Select(x => x.ArticleId))))))
             .ToList();
 
+        // By confidence: each counted article on its level's line, or on "none".
+        var byConfidence = articles.Where(a => countedOn.ContainsKey(a.Id)).ToLookup(a => a.Confidence, a => a.Id);
+        var confidence = Confidences.All.Select(c => (Confidence?)c).Append(null)
+            .Select(c => (c, new TrendRow("confidence:" + (c?.ToString().ToLowerInvariant() ?? "none"), c?.ToString() ?? ConfidenceLabels.NotSet, "Confidence", Split(byConfidence[c]))))
+            .ToList();
+
         var (actionRows, outcomes) = await ActionRowsAsync(db, periods, startUtc, endUtc, ct);
-        return new TrendReport(periods, rollUpSubtechniques, articleRows, tagRows, attackRows, tacticTechniqueRows, actionRows, countedOn) { Outcomes = outcomes };
+        return new TrendReport(periods, rollUpSubtechniques, articleRows, tagRows, attackRows, tacticTechniqueRows, actionRows, countedOn)
+            { Outcomes = outcomes, Confidence = confidence };
     }
 
     private static string TacticKey(MitreTactic t) => "tactic:" + AttackMatrix.TacticId(t);
@@ -295,6 +320,7 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
         public DateTimeOffset CreatedAtUtc { get; init; }
         public Classification Classification { get; init; }
         public Priority? Priority { get; init; }
+        public Confidence? Confidence { get; init; }
         public DateOnly? FirstBriefed { get; init; }
     }
 
@@ -307,18 +333,21 @@ public sealed class TrendsService(IAppDbContextFactory dbs, ICurrentUser user, O
     /// </summary>
     private static IQueryable<CountedArticle> CountedIn(IAppDbContext db, DateOnly first, DateOnly last, DateTimeOffset start, DateTimeOffset end)
     {
+        // Briefed means on a brief, or flashed (ADR 0032): a flash is when the organization first heard of it.
+        var sent = ArticleDates.SentDays(db);
         var onABrief = db.Briefs.Where(b => b.BriefDate >= first && b.BriefDate <= last)
-            .Join(db.BriefItems, b => b.Id, i => i.BriefId, (b, i) => i.ArticleId);
-        var firstBriefs = db.BriefItems.Where(i => onABrief.Contains(i.ArticleId))
-            .Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => new { i.ArticleId, b.BriefDate })
-            .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.BriefDate) })
+            .Join(db.BriefItems, b => b.Id, i => i.BriefId, (b, i) => i.ArticleId)
+            .Concat(ArticleDates.FlashedDays(db).Where(d => d.Day >= first && d.Day <= last).Select(d => d.ArticleId));
+        var firstBriefs = sent.Where(d => onABrief.Contains(d.ArticleId))
+            .GroupBy(x => x.ArticleId).Select(g => new { ArticleId = g.Key, Day = g.Min(x => x.Day) })
             .Where(f => f.Day >= first);
         var briefed = db.Articles.AsNoTracking().Join(firstBriefs, a => a.Id, f => f.ArticleId, (a, f) => new CountedArticle
-            { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = f.Day });
+            { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, Confidence = a.Confidence, FirstBriefed = f.Day });
         var written = db.Articles.AsNoTracking()
-            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft && !db.BriefItems.Any(i => i.ArticleId == a.Id))
+            .Where(a => a.CreatedAtUtc >= start && a.CreatedAtUtc < end && a.Status != ArticleStatus.Draft
+                        && !db.BriefItems.Any(i => i.ArticleId == a.Id) && !ArticleDates.SentFlashes(db).Any(s => s.FlashArticleId == a.Id))
             .Select(a => new CountedArticle
-                { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, FirstBriefed = null });
+                { Id = a.Id, CreatedAtUtc = a.CreatedAtUtc, Classification = a.Classification, Priority = a.Priority, Confidence = a.Confidence, FirstBriefed = null });
         return briefed.Concat(written);
     }
 

@@ -156,7 +156,7 @@ All of these run in the one TIDE process ([known-issues.md](known-issues.md#scal
 | SMTP | `Email:SmtpTimeoutSeconds` (30, held to 5 to 300). After 3 failures within 2 minutes the relay is backed off for 1 minute, doubling up to 10, and sends fail fast. | `EmailOptions.Timeout`, `OutboundCircuit` |
 | A send's outcome | The email goes once; saving its outcome is tried up to 4 times. A send still "sending" after 15 minutes is treated as stuck. | `SendOutcome.RecordAsync`, `InFlight` |
 | Webhook posts | 15 s each; no redirects followed | `Program.cs` (`HttpWebhookPoster` client) |
-| Azure OpenAI | `Ai:TimeoutSeconds` (120, held to 15 to 300) | `AzureOpenAiAssistant` |
+| Azure OpenAI, a local model | `Ai:TimeoutSeconds` (120, held to 15 to 300) | `AzureOpenAiAssistant`, `LocalModelAssistant` |
 | AD name lookups | 5 s for SID names (16 at once), 2 s for Windows names (8 at once); a hung call written off | `SidNames`, `WindowsNames`, `BoundedDirectoryCalls` |
 
 ## Rate limits

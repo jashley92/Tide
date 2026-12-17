@@ -54,6 +54,7 @@
         "threat",
         "p1"
       ],
+      "confidence": 85,
       "object_refs": [
         "indicator--e3a5f840-90e9-5bb8-945d-0ce2d2dbc799",
         "indicator--717a2c38-3c9b-5e19-87a3-9cb8218a0059",

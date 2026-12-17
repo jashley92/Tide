@@ -8,6 +8,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>A meeting's notes becoming follow-ups (raised as an action, or marked done), and the recap of an ended meeting.</summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class MeetingNoteFollowUpTests : IDisposable
 {
     private static readonly DateOnly Day = new(2026, 9, 1);

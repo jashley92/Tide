@@ -10,6 +10,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>The November review's small fixes, as the pages render them.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ReviewFixesRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     private static MetricTile Tile(MetricDirection direction, decimal value, decimal previous, MetricTrend trend) =>

@@ -51,7 +51,7 @@ snapshot is right.
 | **Human numbers** | Actions also carry `Number` (`A-42`), which is unique and never reused. `ActionService` assigns it as the highest number plus one. When two creates take the same number, the unique index refuses one of them and the service retries, up to three attempts. |
 | **People are strings** | A row stores a person as their stable user id plus the display name they had at the time, as a pair of columns: `AuthorId`/`AuthorName`, `AssigneeId`/`AssigneeName`, `SentById`/`SentByName` and so on. `AppDbContext.Person` maps each pair as `nvarchar(256)`. The id is whatever `CurrentUser.IdOf` returns for the principal: the `NameIdentifier` claim (the dev sign-in's id, or `api:<token id>` for an API token), otherwise the UPN, otherwise the account name. `CreatedBy` and `ModifiedBy` hold that id, or `system` for unattended work. There are **no foreign keys to `Users`**. That table is a mirror for display names and pickers. **Needs verification:** which claim a production Windows (Negotiate) sign-in supplies first. `CurrentUser.IdOf`'s comment says the SID, but nothing in `src/Tide.Web/Security` adds a `NameIdentifier` claim for Windows principals. Signing in on IIS and reading `Users.Sid` would confirm it. |
 | **Enums are integers** | EF has no value conversions for enums, so every enum column is `int`. Each enum's comment says "Stored; append, never renumber." Add new members at the end, and never renumber or remove one. Two things are stored **by name** instead: `AppRole` names in `RoleMappings.RoleName` and `Users.RolesCsv`. Never rename an `AppRole` member. |
-| **TLP** | `TlpLevel` is stored as `int`: 0 CLEAR, 1 GREEN, 2 AMBER, 3 AMBER+STRICT, 4 RED. The order matters because editions compare markings numerically (`part > ceiling`). `Tlp.Checked` (`src/Tide.Domain/Enums/TlpLevel.cs`) refuses an undefined value before it's stored, because one would compare below every ceiling. TLP columns: `Articles.Tlp` and `WhyItMattersTlp`, `ArticleBullets.Tlp`, `ArticleScreenshots.Tlp`, `Briefs.IntroTlp`, `Sources.DefaultTlp`, `BriefSends.Ceiling`/`Marking`, `BriefCorrections.Ceiling`/`Marking`, `AiDrafts.InputTlp`, `ApiTokens.MaxTlp`, `OutreachTemplates.Ceiling` and `OutreachMessages.Tlp`. [editions-and-tlp.md](editions-and-tlp.md) explains how editions are cut. |
+| **TLP** | `TlpLevel` is stored as `int`: 0 CLEAR, 1 GREEN, 2 AMBER, 3 AMBER+STRICT, 4 RED. The order matters because editions compare markings numerically (`part > ceiling`). `Tlp.Checked` (`src/Tide.Domain/Enums/TlpLevel.cs`) refuses an undefined value before it's stored, because one would compare below every ceiling. TLP columns: `Articles.Tlp`, `WhyItMattersTlp` and `ConfidenceBasisTlp`, `ArticleBullets.Tlp`, `ArticleScreenshots.Tlp`, `Briefs.IntroTlp`, `Sources.DefaultTlp`, `BriefSends.Ceiling`/`Marking`, `BriefCorrections.Ceiling`/`Marking`, `AiDrafts.InputTlp` and `Ceiling`, `ApiTokens.MaxTlp`, `OutreachTemplates.Ceiling` and `OutreachMessages.Tlp`. [editions-and-tlp.md](editions-and-tlp.md) explains how editions are cut. |
 | **Times are UTC** | Every moment is a `DateTimeOffset` named `…AtUtc`. It's `datetimeoffset` on SQL Server. SQLite can't order or compare `DateTimeOffset`, so on SQLite `OnModelCreating` stores UTC ticks (`long`) and the offset is lost. Code writes UTC from `TimeProvider` or `DateTimeOffset.UtcNow`. |
 | **Text sorts as SQL Server's does** | Case-insensitive sorts write `.ToLower()` (or `NameOrder`), which is `LOWER()` under SQL Server's collation. SQLite's own `lower()` folds A to Z only and orders by bytes, so "Égout" sorted apart from "éclair" and after "Zebra". On SQLite, `SqliteText` (`src/Tide.Infrastructure/Persistence/SqliteText.cs`, from `AppDbContext.OnConfiguring`) gives every connection a `lower()` that folds every letter and a `unicode_ci` collation (`NameOrder.Compare`), and translates `ToLower()` to `lower(x) COLLATE unicode_ci`. Nothing in the schema uses them. `EF.Functions.Like` (search, and the name checks) ignores case for every letter too: SQLite's own LIKE folds A to Z only, so on SQLite it translates to `x LIKE p ESCAPE e OR (needs_unicode(p) AND ulike(p, x, e))` (`SqliteLike.cs`). SQLite's LIKE does the work for a pattern with no letter beyond ASCII; `ulike`, the same matching with every letter's case ignored but accents counted, runs only for a pattern with one, and `needs_unicode(p)` runs once a query. SQLite's `like()` itself is unchanged. |
 | **Org dates are `date`** | Business days are `DateOnly` (`date`) in the organization's time zone, never UTC: `Briefs.BriefDate`, `MetricValues.BriefDate`, `Actions.DueDate`/`RaisedOn`/`ClosedDate`, `Holidays.Date`, `RotationWeeks.WeekStart`, `RotationOverrides.Date`, `RotationChanges.GiveFrom`/`GiveTo`/`TakeFrom`/`TakeTo`, `StackProducts.CheckedOn`, `Webhooks.OverdueSentFor`, and the KEV dates on `CveRecords`. `OrgClock` (`src/Tide.Application/Org/OrgClock.cs`) works out "today" from `Org:TimeZone`, so the brief for "today" doesn't change at UTC midnight. |
@@ -279,7 +279,8 @@ erDiagram
 
     BriefSends {
         uuid Id PK
-        uuid BriefId FK
+        uuid BriefId FK "null for a flash"
+        uuid FlashArticleId "a flash's article, no FK"
         date BriefDate
         int Edition
         bool IsTest
@@ -299,7 +300,7 @@ erDiagram
     BriefCorrections {
         uuid Id PK
         uuid CorrectsSendId FK
-        uuid BriefId FK
+        uuid BriefId FK "null for a flash"
         bool IsTlpSlip
         int Status "SendStatus"
     }
@@ -573,6 +574,8 @@ erDiagram
         string Url
         string Events
         string Secret "data-protected"
+        int MaxTlp
+        int Format
         datetimeoffset SentUpToUtc
     }
     NotificationMarks {
@@ -779,6 +782,9 @@ Written by `ArticleService` (editor saves, status, delete). `ArticleForm` applie
 | `Tlp` | int | no | The article's TLP. No part of the article counts lower than this. |
 | `Classification` | int | no | `Classification`: 0 Informational, 1 Threat. |
 | `Priority` | int | yes | `Priority` 1–4. Set for a Threat, null for an Informational article. |
+| `Confidence` | int | yes | `Confidence` 1–3: how sure we are of the assessment. Optional. Added by `ArticleConfidence` (null for every earlier article). |
+| `ConfidenceBasis` | nvarchar(300) | yes | What the confidence is based on (`Confidences.MaxBasis`). |
+| `ConfidenceBasisTlp` | int | no | The "based on" line's own marking, default 0 (CLEAR); it counts at the article's TLP when that's higher. |
 | `Bluf` | nvarchar(600) | no | The bottom line up front. |
 | `WhyItMatters` | nvarchar(max) | yes | Markdown. No length in the model. **Needs verification:** whether the service bounds it; the editor sets no `maxlength`. |
 | `WhyItMattersTlp` | int | no | Can be raised above `Tlp`. On a Threat it starts at AMBER at least (`Article.DefaultWhyItMattersTlp`). |
@@ -855,8 +861,10 @@ A comment on one part of an article under review. The author resolves it. Cascad
 
 One AI draft ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)): of an article, a report section's
 assessment or a brief's title slide line. It records who asked, which provider and model answered, a hash of the prompt
-and its TLP, and the suggestions that passed the checks. The source text itself is never kept. Written by
-`AssistService` (articles) and `ProseAssistService` (the other kinds).
+and its TLP, the suggestions that passed the checks, and how the checks went, as counts. The source text itself is never
+kept. Written by `SuggestionPipeline` for `AssistService` (articles) and `ProseAssistService` (the other kinds), with
+the check counts each feature's check returns (`DraftCheckCounts`). Read, as counts only, by `AiQualityService`
+(Administration › AI quality).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -864,14 +872,20 @@ and its TLP, and the suggestions that passed the checks. The source text itself 
 | `Kind` | int | no | `AiDraftKind`: 0 Article, 1 ReportAssessment, 2 TitleLine. |
 | `ArticleId` | uniqueidentifier | yes | The article drafted; FK → `Articles`, **cascade**. Indexed. Null for the other kinds. |
 | `Subject` | nvarchar(64) | yes | For the other kinds: the report section (`2026-10/headlines`) or the brief's id. |
-| `Provider` | nvarchar(40) | no | `AzureOpenAI`, or `Pasted` for an answer from an approved tool pasted back. |
+| `Provider` | nvarchar(40) | no | `AzureOpenAI`, `Local` (an OpenAI-compatible server of our own), or `Pasted` for an answer from an approved tool pasted back. |
 | `Model` | nvarchar(100) | no | Empty for a pasted answer. |
 | `PromptVersion` | int | no | |
 | `InputHash` | nvarchar(64) | no | SHA-256 of the prompt as sent. |
 | `InputTlp` | int | no | The highest TLP of what was sent. |
+| `OnOurNetwork` | bit | yes | Whether the provider counted as on our network when it answered. Null for a pasted answer and for drafts made before epic 17. |
+| `Ceiling` | int | yes | The highest TLP that provider was allowed then (`AiOptions.Ceiling`). Null as `OnOurNetwork` is. |
 | `BasedOn` | nvarchar(1000) | no | What the draft was based on, as the editor showed it. |
 | `Suggestions` | nvarchar(max) | no | JSON, at most 60,000 characters. |
 | `Offered`, `Accepted`, `Rejected` | int | no | Counted as the analyst decides. |
+| `Bullets` | int | yes | An article draft's bullets, as checked. Null for the other kinds, and for drafts made before epic 18.2. |
+| `UnsupportedBullets` | int | yes | Of those, the ones flagged: citing no source, or quoting a phrase the cited source doesn't have. |
+| `Dropped` | int | yes | An article draft's suggestions the checks left out: techniques not in the ATT&CK catalog, tags not configured, indicators that couldn't be read. |
+| `UnknownNumbers` | int | yes | A report assessment's or title slide line's numbers the material didn't give. Null for article drafts. |
 | stamps | | | **S** columns. |
 
 ## Briefs and meetings
@@ -950,14 +964,18 @@ One person's note at a meeting, made against the article on screen as its author
 
 ### `BriefSends` (A)
 
-One email send of an edition of a brief, with a frozen copy of exactly what went. The published archive shows this
+One email send of an edition of a brief, or of one article as a flash (ADR 0032), with a frozen copy of exactly what
+went. The published archive shows this
 copy, never a fresh rendering. A test send to oneself is logged without the copy. Written by `DistributionService`.
 Rows are never deleted. The FK to `Briefs` is **restrict**, so a brief with sends can't be deleted.
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
-| `Id`, `BriefId` | uniqueidentifier | no | `BriefId` FK → `Briefs`, **restrict**. Indexed with `SentAtUtc`. |
-| `BriefDate` | date | no | Copied from the brief, for the archive's index. |
+| `Id` | uniqueidentifier | no | |
+| `BriefId` | uniqueidentifier | yes | FK → `Briefs`, **restrict**. Indexed with `SentAtUtc`. Null for a flash. |
+| `FlashArticleId` | uniqueidentifier | yes | The article a flash sent (ADR 0032); null for a brief's send. Indexed. **No FK**, so deleting the article leaves the frozen send. |
+| `FlashReason` | nvarchar(500) | yes | Why the flash couldn't wait for the next brief, as the analyst wrote it. Kept for the team's log; the email and web copy carry it only where the edition's marking covers it (ADR 0032). |
+| `BriefDate` | date | no | Copied from the brief (a flash: the day it was sent), for the archive's index. |
 | `Edition` | int | no | `Edition`: 0 Team, 1 Public. |
 | `IsTest` | bit | no | A test copy to the sender only. It isn't archived and doesn't mark the brief sent. |
 | `Ceiling`, `Marking` | int | no | The ceiling the edition was cut at, and the highest marking it carried. |
@@ -997,7 +1015,7 @@ row itself is kept. Written by `CorrectionService`; `DistributionService` reads 
 |---|---|---|---|
 | `Id` | uniqueidentifier | no | |
 | `CorrectsSendId` | uniqueidentifier | no | FK → `BriefSends`, **restrict**. Indexed with `Status`. |
-| `BriefId` | uniqueidentifier | no | FK → `Briefs`, **restrict**. |
+| `BriefId` | uniqueidentifier | yes | FK → `Briefs`, **restrict**. Null when it corrects a flash. |
 | `BriefDate`, `Edition` | date, int | no | Indexed together. |
 | `IsTlpSlip` | bit | no | |
 | `Note` | nvarchar(4000) | yes | What changed. Required for a correction, optional for a slip. |
@@ -1018,7 +1036,7 @@ row itself is kept. Written by `CorrectionService`; `DistributionService` reads 
 ### `Teams` (S, A, V) and `TeamMembers` (A)
 
 A team owns follow-up actions. `Key` is stable and **unique**. A team that has never owned an action and isn't named by
-a card rule is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
+a card rule, a stack product or a webhook's team filter is deleted; otherwise it's retired (`TeamService.SetRetiredAsync`). `Email` is the team's shared mailbox,
 used for its digest and for reminders about unassigned actions. Columns: `Name` nvarchar(100), `Description`
 nvarchar(500), `Email` nvarchar(256), `SortOrder`, `IsRetired`, `EditVersion`, and the stamps. A team that handed an
 action on (`Actions.HandedFromTeamId`) counts as having owned one, so it's retired too.
@@ -1493,12 +1511,15 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 | `ExpiresAtUtc` | datetimeoffset | no | |
 | `RevokedAtUtc`, `LastUsedAtUtc` | datetimeoffset | yes | |
 | `Calls` | bigint | no | Incremented with `ExecuteUpdateAsync`, so not audited. |
+| `AllowedAddresses` | nvarchar(400) | yes | Space-separated IPs and CIDR ranges it may call from (roadmap 22.6); null for anywhere. |
+| `TeamIds` | nvarchar(1000) | yes | Space-separated team ids whose actions it may change (roadmap 22.6); null for every team's. |
 | stamps | | | **S** columns. |
 
 ### `StoredSecrets` (S, A)
 
 A secret an administrator saved in Administration › Secrets in place of the server's configuration: the mail relay
-password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`) or the Azure OpenAI key (`Ai:ApiKey`). Written by
+password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`), the Azure OpenAI key (`Ai:ApiKey`) or the local model
+server's key (`Ai:Providers:Local:ApiKey`). Written by
 `StoredSecretService`; read into memory by `StoredSecrets` at start-up and after each change, and laid into the options
 only where the server's configuration leaves the secret blank (the server's always wins).
 
@@ -1522,6 +1543,11 @@ An address TIDE posts to when something happens, signed with HMAC-SHA256. Writte
 | `Events` | nvarchar(200) | no | Space-separated, for example `action.raised brief.sent`. |
 | `Secret` | nvarchar(1000) | no | The signing secret, encrypted with ASP.NET Core data protection (`DataProtectionSecrets`). The audit log records it only as set. |
 | `Enabled` | bit | no | |
+| `MaxTlp` | int | no | The highest TLP whose content it carries (`TlpLevel`): GREEN for a new one, never RED, held to the lower of it and the team edition's ceiling. Above it an event is posted without its title or subject. A webhook from before this column got the team edition's ceiling at upgrade (`WebhookCeiling` migration). |
+| `SkipAboveCeiling` | bit | no | Nothing is posted for an event above `MaxTlp`, rather than a redacted post. |
+| `CeilingCarriedOver` | bit | no | `MaxTlp` was carried over from the team edition on upgrade and no administrator has saved the webhook since: the page asks for a review. |
+| `Format` | int | no | The body it's posted as (`WebhookFormat`): 0 TIDE's JSON, 1 a Microsoft Teams Adaptive Card, 2 Slack blocks. |
+| `Teams` | nvarchar(1110) | yes | The owning teams whose actions it's sent, space-separated ids (at most 30); null for every team. |
 | `SentUpToUtc` | datetimeoffset | no | Everything up to this moment has been sent or tried. |
 | `OverdueSentFor` | date | yes | The last day whose newly overdue actions were sent. |
 | `MomentCursor` | nvarchar(64) | yes | How far into the moment just after `SentUpToUtc` a run that stopped inside it got: the moment's ticks and the last event posted (`{ticks}\|A0000000012` for an action, `\|B{send}` for a brief). |
@@ -1739,6 +1765,7 @@ the stored values.
 | `TlpLevel` | 0 **Clear**: disclosure isn't limited. 1 **Green**: the community, not publicly. 2 **Amber**: the recipient's organization and its clients, need to know. 3 **AmberStrict**: the recipient's organization only. 4 **Red**: named recipients only. Helpers are in `Tlp` (`Label`, `Key`, `Parse`, `Checked`). |
 | `Classification` | 0 **Informational**: no action expected. 1 **Threat**: something should be done. |
 | `Priority` | 1 **P1** (most urgent), 2 **P2**, 3 **P3**, 4 **P4**. There is no 0. |
+| `Confidence` | 1 **Low**, 2 **Moderate**, 3 **High** (ICD 203's words). There is no 0; an article without one stores null. STIX gives them 15, 50 and 85 (`Confidences.Stix`). |
 | `Edition` | 0 **Team**: the security teams, up to the team ceiling. 1 **Public**: the whole company (company-wide email and SharePoint copy), at or under the public ceiling. |
 | `SourceReliability` | Admiralty scale. 0 **A** completely reliable, 1 **B** usually, 2 **C** fairly, 3 **D** not usually, 4 **E** unreliable, 5 **F** can't be judged (the default). |
 
@@ -1792,7 +1819,7 @@ the stored values.
 | **Cascade** (a child goes with its parent) | Article → bullets, screenshots, tags, techniques, indicators, CVEs, links, products, adversaries, reviews, AI drafts. Review → comments. Brief → items, attendees, notes. Send → images. Team → members. Action → comments, events, hunts, checklist, indicators, outreach messages, files, detection gap. Comment → comment files. Playbook → steps. Rotation change → overrides. Feed item → kept text, splits. |
 | **Set null** (the reference is dropped) | Article → story. Feed item → article. Hunt → saved query. Outreach message → template. Stack product → team. |
 | **Restrict** (the parent can't be deleted while referenced) | Everything → `Files`. Brief item → article. Action → team, article, parent action, playbook. Send and correction → brief. Correction → send. Feed item → source. Tag → category. Article tag → tag. Article product → product. Article adversary → adversary. Metric definition → group. Metric value → definition, import. Card rule → team. |
-| **No FK** (an id only) | `FeedItems.DuplicateOfId`/`SimilarToId`, `BriefItems.CarriedFromBriefId`, `MeetingNotes.ArticleId`, `BriefSendImages.SourceFileId`, `BriefCorrections.ArticleIds`, `OutreachMessages.ReplyFileId`, `Adversaries.MergedIntoId`, every user id, and every ATT&CK and CVE id. |
+| **No FK** (an id only) | `FeedItems.DuplicateOfId`/`SimilarToId`, `BriefItems.CarriedFromBriefId`, `BriefSends.FlashArticleId`, `MeetingNotes.ArticleId`, `BriefSendImages.SourceFileId`, `BriefCorrections.ArticleIds`, `OutreachMessages.ReplyFileId`, `Adversaries.MergedIntoId`, every user id, and every ATT&CK and CVE id. |
 
 On SQL Server, EF's `Restrict` is created as `ON DELETE NO ACTION`.
 
@@ -1803,8 +1830,8 @@ On SQL Server, EF's `Restrict` is created as `ON DELETE NO ACTION`.
 - Change the entity in `src/Tide.Domain/Entities` and its mapping in `AppDbContext.OnModelCreating`. Give every new
   string a `HasMaxLength`.
 - Add the migration to **both** sets, with the same name: SQLite in `src/Tide.Infrastructure/Persistence/Migrations`
-  and SQL Server in `src/Tide.Migrations.SqlServer/Migrations` (`TIDE_MIGRATIONS_PROVIDER=SqlServer`). The commands
-  are in the comment on `AppDbContextFactory`.
+  and SQL Server in `src/Tide.Migrations.SqlServer/Migrations` (`TIDE_MIGRATIONS_PROVIDER=SqlServer`). One command
+  does both: `tools/new-migration.ps1 -Name <Name>` (or `tools/new-migration.sh <Name>`).
 - Never edit, remove or regenerate a migration that has shipped in a release tag. CI enforces this
   (`tools/ci/check-migrations-immutable.sh`). CI also fails if the model has changes no migration covers (`dotnet ef
   migrations has-pending-model-changes`, for both providers).

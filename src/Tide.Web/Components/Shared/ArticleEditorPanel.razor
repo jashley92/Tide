@@ -37,6 +37,7 @@
 @inject PrerenderHandoff Handoff
 @inject TimeProvider Time
 @inject PaletteCommands PaletteVerbs
+@inject ConfidenceLabels ConfidenceWords
 @implements IDisposable
 
 <PageTitle>@(_form?.Title ?? "Article") · TIDE</PageTitle>
@@ -100,8 +101,14 @@ else
         {
             <ExportIndicators Scope="ExportScope.Article" Key="@_article.Id.ToString()" />
         }
+        @if (_article.Status != ArticleStatus.Draft && !_dirty)
+        {
+            @* A ready article that can't wait for the next brief (ADR 0032): saved first, as a send reads what's saved. *@
+            <FlashDialog ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
+        }
     </div>
     <HandToDialog @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
+    <FlashLog @ref="_flashLog" ArticleId="Id" />
 
     var (checks, why) = Checks();
     @if (Aside is not null && _canWrite)
@@ -146,12 +153,47 @@ else
                             </select>
                         </div>
                     }
+                    @* How sure we are, in ICD 203's words. While none is set, the sources' grades suggest one: named in the list, with
+                       why, and never chosen for the analyst. *@
+                    <div>
+                        <label class="tide-field-label" for="conf">Confidence</label>
+                        @{ var suggested = _canWrite && _form.Confidence is null ? _suggestion : null; }
+                        <select id="conf" class="form-select form-select-sm" disabled="@(!_canWrite)" value="@(_form.Confidence?.ToString() ?? "")" @onchange="SetConfidence"
+                                title="@(suggested is { } confTip ? $"Suggested: {ConfidenceWords.Label(confTip.Value)} ({confTip.Reason})" : null)"
+                                aria-describedby="@(_form.Confidence is null ? null : "conf-means")">
+                            <option value="">@(suggested is { } confHint ? $"Not set (suggested: {ConfidenceWords.Label(confHint.Value)})" : "Not set")</option>
+                            @foreach (var c in Confidences.All)
+                            {
+                                <option value="@c" title="@ConfidenceWords.Description(c)">@(suggested?.Value == c ? $"{ConfidenceWords.Label(c)}: suggested, {suggested.Reason}" : ConfidenceWords.Label(c))</option>
+                            }
+                        </select>
+                    </div>
                     <div>
                         <label class="tide-field-label" for="f-tlp">Article TLP</label>
                         <TlpSelect Id="f-tlp" Value="_form.Tlp" ValueChanged="SetTlp" Label="The article's TLP" Disabled="@(!_canWrite)" />
                     </div>
                 </div>
                 <div class="form-text mt-0 mb-2">Threat: something should be done. Informational: worth knowing, no action expected. Bullets and screenshots can be marked higher than the article, never lower.</div>
+                @* What the chosen confidence means, in the organization's words (ConfidenceLabels). *@
+                @if (_form.Confidence is { } chosen)
+                {
+                    <div class="form-text mt-0 mb-2" id="conf-means"><strong>@ConfidenceWords.Label(chosen) confidence:</strong> @ConfidenceWords.Description(chosen)</div>
+                }
+                @* What the confidence rests on, once there's a confidence (or a line kept from before): its own TLP, so a sensitive
+                   source can stay out of the company-wide edition. *@
+                @if (_form.Confidence is not null || !string.IsNullOrWhiteSpace(_form.ConfidenceBasis))
+                {
+                    <div class="tide-assess-row">
+                        <div class="tide-assess-url">
+                            <label class="tide-field-label" for="conf-basis">Confidence based on</label>
+                            <div class="d-flex gap-2 align-items-center">
+                                <input id="conf-basis" class="form-control form-control-sm" maxlength="@Confidences.MaxBasis" readonly="@(!_canWrite)"
+                                       placeholder="Vendor advisory plus two reports of exploitation" @bind="_form.ConfidenceBasis" @bind:event="oninput" @bind:after="Touch" />
+                                <TlpSelect Value="_form.ConfidenceBasisTlp" ValueChanged="SetBasisTlp" Floor="_form.Tlp" Label="The TLP of what the confidence is based on" Class="w-auto" Disabled="@(!_canWrite)" />
+                            </div>
+                        </div>
+                    </div>
+                }
                 <div class="tide-assess-row">
                     <div>
                         <label class="tide-field-label" for="src">Source</label>
@@ -629,6 +671,7 @@ else
         ArticlePart.Bullets when _form!.Bullets.FindIndex(b => string.IsNullOrWhiteSpace(b.Text)) is var i and >= 0 => $"f-bullet-{i}",
         ArticlePart.Screenshots when _form!.Screenshots.FindIndex(s => string.IsNullOrWhiteSpace(s.Caption)) is var i and >= 0 => $"f-caption-{i}",
         ArticlePart.Assessment when _form!.Classification == Classification.Threat && _form.Priority is null => "prio",
+        ArticlePart.Assessment when ArticleChecks.NeedsConfidence(_form!.Classification, _form.Priority, _form.Confidence) => "conf",
         ArticlePart.Assessment => "src",
         _ => null,
     };
@@ -689,6 +732,14 @@ else
     // "Hand to…": whoever may edit the article may hand it on, while it's still being written (ADR 0031).
     private HandToDialog _handTo = default!;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
+
+    // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed.
+    private FlashLog? _flashLog;
+    private async Task Flashed(Tide.Application.Distribution.FlashSent sent)
+    {
+        if (_flashLog is not null) await _flashLog.Load();
+        if (sent.CarriedTo is not null) await Reload(keepEdits: true);
+    }
     private string? _pasteBullets;
     // The screenshot open in the dialog; it steps through the article's others, captioned if they have one.
     private ScreenshotDialog.Shot? _shot;
@@ -873,7 +924,7 @@ else
     private bool Adopt(ArticleEditorPanel p)
     {
         (_article, _form, _categories, _briefDates, _whyHint) = (p._article, p._form, p._categories, p._briefDates, p._whyHint);
-        (_excerpt, _links, _rules, _notFound, _publicMax) = (p._excerpt, p._links, p._rules, p._notFound, p._publicMax);
+        (_excerpt, _links, _rules, _notFound, _publicMax, _suggestion) = (p._excerpt, p._links, p._rules, p._notFound, p._publicMax, p._suggestion);
         return _form is not null;
     }
 
@@ -905,11 +956,13 @@ else
             _changedBy = null;
             (_autosaveNote, _autosavedAt) = (null, null);
         }
-        // Each read has its own context, so the three go together.
-        var (briefDates, excerpt, links) = (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id));
-        await Task.WhenAll(briefDates, excerpt, links);
+        // Each read has its own context, so they go together. Only a writer sees a suggestion (while none is set on screen).
+        var (briefDates, excerpt, links, suggestion) =
+            (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id),
+             _canWrite ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null));
+        await Task.WhenAll(briefDates, excerpt, links, suggestion);
         if (gone()) return;
-        (_briefDates, _excerpt, _links) = ((await briefDates).ToList(), await excerpt, await links);
+        (_briefDates, _excerpt, _links, _suggestion) = ((await briefDates).ToList(), await excerpt, await links, await suggestion);
         await LoadRules();
         if (gone()) return;
         await OnFormChanged.InvokeAsync(_form);
@@ -1144,7 +1197,7 @@ else
             Title = _form!.Title, Bluf = _form.Bluf, Classification = _form.Classification, Priority = _form.Priority,
             RecommendedActions = _form.RecommendedActions, SourceName = _form.SourceName, SourceUrl = _form.SourceUrl,
             Tlp = _form.Tlp, WhyItMatters = _form.WhyItMatters?.Trim() is { Length: > 0 } why ? why : null, WhyItMattersTlp = _form.WhyItMattersTlp,
-            WhyItMattersKeptHash = _form.WhyItMattersKeptHash,
+            WhyItMattersKeptHash = _form.WhyItMattersKeptHash, Confidence = _form.Confidence,
         };
         a.Bullets.AddRange(_form.Bullets.Select(b => new ArticleBullet { Text = b.Text }));
         a.Tags.AddRange(_form.TagIds.Select(t => new ArticleTag { TagId = t }));
@@ -1173,6 +1226,30 @@ else
 
     private Task SetWhyTlp(TlpLevel t) { _form!.WhyItMattersTlp = t; _whyHint = false; return Touch(); }
 
+    private Task SetConfidence(ChangeEventArgs e)
+    {
+        _form!.Confidence = Tide.Domain.Common.EnumNames.OrNull<Confidence>(e.Value?.ToString());
+        return Touch();
+    }
+
+    private Task SetBasisTlp(TlpLevel t) { _form!.ConfidenceBasisTlp = t; return Touch(); }
+
+    /// <summary>
+    /// Sets the confidence to <paramref name="level"/>: the suggestion's "Use" button, and the readiness check's one-click
+    /// picker ("No confidence set"). Only while none is set, so neither ever overwrites the analyst's own choice. Focus goes
+    /// to the field, where the value shows. Unsaved, like any other edit.
+    /// </summary>
+    public async Task PickConfidenceAsync(Confidence level)
+    {
+        if (_form is null || !_canWrite || _form.Confidence is not null) return;
+        _form.Confidence = level;
+        await Touch();
+        await Jump(ArticlePart.Assessment, "conf");
+    }
+
+    // The confidence the article's sources suggest (ArticleService.SuggestConfidenceAsync), read with the article.
+    private ConfidenceSuggestion? _suggestion;
+
     /// <summary>
     /// A readiness check's one-click fix, from a button in the preview: for "Why it matters" reaching the company-wide
     /// edition, marks it TLP:AMBER (never lower than the article). Focus goes to the section, where the new marking shows,
@@ -1181,7 +1258,7 @@ else
     public async Task FixAsync(ArticleFix fix)
     {
         if (_form is null || !_canWrite || fix != ArticleFix.WhyItMattersAmber) return;
-        _form.WhyItMattersTlp = _form.Tlp > TlpLevel.Amber ? _form.Tlp : TlpLevel.Amber;
+        _form.WhyItMattersTlp = Article.DefaultWhyItMattersTlp(Classification.Threat, _form.Tlp);
         await Touch();
         Toasts.Show($"Why it matters is marked {Tlp.Label(_form.WhyItMattersTlp)}. Save to keep it.");
         await Jump(ArticlePart.WhyItMatters, null);

@@ -14,6 +14,7 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace Tide.IntegrationTests;
 
+[Trait(Areas.Trait, Areas.Stack)]
 public class StackServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -361,6 +362,7 @@ public class StackServiceTests : IDisposable
     }
 }
 
+[Trait(Areas.Trait, Areas.Stack)]
 public partial class StackPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

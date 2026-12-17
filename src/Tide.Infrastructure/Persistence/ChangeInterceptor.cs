@@ -90,8 +90,11 @@ public sealed class ChangeInterceptor(ChangeFeed feed, ICurrentUser user, Change
         ArticleReview or ReviewComment => [ChangeFeed.Reviews],
         Brief b => [ChangeFeed.Brief(b.Id), ChangeFeed.BriefDay(b.BriefDate)],
         BriefItem x => [ChangeFeed.Brief(x.BriefId)],
-        BriefSend x => [ChangeFeed.Brief(x.BriefId)],
-        BriefCorrection x => [ChangeFeed.Brief(x.BriefId)],
+        BriefSend { BriefId: { } brief } => [ChangeFeed.Brief(brief)],
+        BriefSend { FlashArticleId: { } flashed } => [ChangeFeed.Flashes(flashed)],
+        BriefCorrection { BriefId: { } brief } => [ChangeFeed.Brief(brief)],
+        // A flash's correction: its send's article isn't on the row, so every flash log hears it.
+        BriefCorrection => [ChangeFeed.FlashCorrections],
         MeetingAttendee x => [ChangeFeed.Meeting(x.BriefId)],   // not the brief's own topic: a join or a note isn't an edit to it
         MeetingNote x => [ChangeFeed.Meeting(x.BriefId)],
         ActionItem a => [ChangeFeed.Action(a.Id), ChangeFeed.Actions],

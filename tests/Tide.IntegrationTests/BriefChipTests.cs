@@ -88,6 +88,7 @@ internal static partial class BriefChipPage
 /// The brief chip in the top bar: when today's brief meets and which of the five steps it's on, read off the same steps
 /// as Today's strip, as a link to Today. The sample data has today's brief as a draft with three articles.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public partial class BriefChipTests(WeekdayApp app) : IClassFixture<WeekdayApp>
 {
     private string Meets => BriefChipPage.Meets(app);
@@ -287,6 +288,7 @@ public partial class BriefChipTests(WeekdayApp app) : IClassFixture<WeekdayApp>
     private static partial Regex CurrentStep();
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefChipReaderTests(ReaderApp app) : IClassFixture<ReaderApp>
 {
     [Fact]
@@ -297,6 +299,7 @@ public class BriefChipReaderTests(ReaderApp app) : IClassFixture<ReaderApp>
     }
 }
 
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefChipNotStartedTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
@@ -316,6 +319,7 @@ public class BriefChipNotStartedTests(TideApp app) : IClassFixture<TideApp>
 
 /// <summary>The chip costs nothing on a navigation: the top bar is drawn on every page, and what the chip says is read
 /// once per circuit and kept until the change feed says the brief changed.</summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefChipCostTests(CountingApp app) : IClassFixture<CountingApp>
 {
     private static async Task<string> Draw<T>(IServiceProvider circuit) where T : IComponent

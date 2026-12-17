@@ -41,10 +41,18 @@ public sealed record PeriodReport(Period Period, bool Partial, IReadOnlyList<Rep
     /// <summary>The articles counted in the period ("Articles briefed"), by id: what a drafted assessment may read the
     /// titles and bottom lines of, under the AI limit.</summary>
     public IReadOnlyList<Guid> Counted { get; init; } = [];
+
+    /// <summary>How many of those were Low, Moderate or High confidence, or had none ("Not set"), named in the labels in
+    /// force (<see cref="ConfidenceLabels"/>), this period and the one before. They add up to "Articles briefed".</summary>
+    public IReadOnlyList<ReportFigure> Confidence { get; init; } = [];
 }
 
-public sealed class ReportService(TrendsService trends, MetricsService metrics, OrgClock clock, IAppDbContextFactory dbs, ICurrentUser user)
+public sealed class ReportService(TrendsService trends, MetricsService metrics, OrgClock clock, IAppDbContextFactory dbs, ICurrentUser user,
+    ConfidenceLabels? labels = null)
 {
+    /// <summary>The name of the confidence line for articles with none.</summary>
+    public const string NoConfidence = ConfidenceLabels.NotSet;
+
     /// <summary>How many topics and techniques a report lists.</summary>
     public const int TopCount = 5;
 
@@ -111,9 +119,13 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
                 numbers.Count(n => MetricMath.LevelOf(m, n) != MetricLevel.Normal));
         }).ToList();
 
+        var words = labels ?? ConfidenceLabels.Standard;
+        var confidence = report.Confidence
+            .Select(c => new ReportFigure(c.Level is { } level ? words.Label(level) : NoConfidence, c.Row.Current, c.Row.Previous)).ToList();
+
         var partial = trends.IsPartial(period);
         return new PeriodReport(period, partial, headlines, outcomes, reportMetrics, topics, techniques, byTeam)
-            { Highlights = TrendHighlights.From(report, partial), Counted = report.Find("articles:all")?.Ids[^1] ?? [] };
+            { Highlights = TrendHighlights.From(report, partial), Counted = report.Find("articles:all")?.Ids[^1] ?? [], Confidence = confidence };
     }
 
     // --- assessments ------------------------------------------------------------------------------------------------
@@ -220,6 +232,7 @@ public sealed class ReportService(TrendsService trends, MetricsService metrics, 
                 .Append(Csv.Cell(a.Text)).Append('\n');
         }
         foreach (var f in r.Headlines) Row("Headlines", f.Name, f.Current, f.Previous);
+        foreach (var f in r.Confidence) Row("Confidence", f.Name, f.Current, f.Previous);
         Assessment("headlines");
         foreach (var f in r.Outcomes) Row("Outcomes", f.Name, f.Current, f.Previous);
         Assessment("outcomes");

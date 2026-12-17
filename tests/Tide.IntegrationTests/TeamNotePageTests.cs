@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// team edition only and only when it isn't blank; a meeting's followers landing on it by its key; a colleague's edit
 /// showing on the slides and the brief page as it lands. Its own app, since metrics are global.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public partial class TeamNotePageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:note-owner", "Olive Owner", "ActionOwner");

@@ -39,6 +39,19 @@ public static class AttackCatalog
     /// <summary>Every live (non-revoked, non-deprecated) technique and sub-technique, ordered by id.</summary>
     public static ImmutableArray<AttackTechnique> All => _all.Value;
 
+    /// <summary>
+    /// A technique id in its canonical form (" t1059.001 " is T1059.001) when it has an id's shape (T and four digits,
+    /// then maybe a dot and three), whether or not the catalog knows it; null for anything else. ASCII digits only:
+    /// other scripts' digits (T１０５９) never equal an ATT&amp;CK id.
+    /// </summary>
+    public static string? ParseId(string? text)
+    {
+        var id = text?.Trim() ?? "";
+        return id.Length is 5 or 9 && id[0] is 'T' or 't' && id[1..5].All(char.IsAsciiDigit)
+            && (id.Length == 5 || (id[5] == '.' && id[6..].All(char.IsAsciiDigit)))
+            ? id.ToUpperInvariant() : null;
+    }
+
     /// <summary>Exact technique-id lookup (case-insensitive), e.g. <c>t1566.001</c>. Null if not in the catalog.</summary>
     public static AttackTechnique? Find(string? techniqueId)
     {

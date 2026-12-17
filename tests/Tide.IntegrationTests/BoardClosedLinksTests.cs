@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// days) and the reader's teams lists exactly what each chip counts, whichever of the board's views and filters it was
 /// counted under.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ClosedListReachServiceTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -98,6 +99,7 @@ public class ClosedListReachServiceTests : IDisposable
 /// the strip's reach, with the board's filters. A closed action's rail on the list offers Reopen, through the same
 /// checked, recorded move the board makes, to whoever may move it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public partial class BoardClosedLinksTests(TideApp app) : IClassFixture<TideApp>
 {
     private static SignIn Owner() => new($"dev:bcl-owner-{Guid.NewGuid():N}", "Cal Owner", "ActionOwner");

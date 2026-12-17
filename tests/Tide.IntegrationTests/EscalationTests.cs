@@ -18,6 +18,7 @@ namespace Tide.IntegrationTests;
 /// date, by the organization's calendar; what each step does (the emails and who gets them, the priority, the flag); the
 /// flag on Today and in the meeting's list, and when it clears; the scope; and the teams' escalation contacts.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class EscalationTests : IDisposable
 {
     private readonly TestDb _db = new();

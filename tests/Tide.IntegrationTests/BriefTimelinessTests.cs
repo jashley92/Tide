@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// and the SharePoint records already stored (so the past is there from the first), with what each reader may see: an
 /// analyst their own days, a manager or administrator everyone's, nobody else any.
 /// </summary>
+[Trait(Areas.Trait, Areas.Briefs)]
 public class BriefTimelinessTests : IDisposable
 {
     // Thursday 17 September 2026, 10:00 in New York (EDT, UTC-4): before today's 11:30 sent-by time.

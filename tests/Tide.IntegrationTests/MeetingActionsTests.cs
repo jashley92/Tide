@@ -19,6 +19,7 @@ namespace Tide.IntegrationTests;
 /// The meeting's actions: each recommended line raised in one click from the article's slide, the wrap-up's gap, the
 /// brief header's one primary button, how late an overdue action is, and closing a clean sweep from its hunt panel.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class MeetingActionsTests(TideApp app) : IClassFixture<TideApp>
 {
     private DateOnly Today => app.Services.GetRequiredService<OrgClock>().CurrentBriefDate;

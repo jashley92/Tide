@@ -20,6 +20,7 @@ namespace Tide.IntegrationTests;
 /// it names of Our stack and the watched adversaries, or that it names neither, with Add to what we run. Each section
 /// is there only for an item it applies to, and its buttons take the page's own paths.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private const string RailStart = "<aside id=\"tide-rail\"";

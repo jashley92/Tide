@@ -10,6 +10,7 @@ using Tide.Web.Services;
 namespace Tide.IntegrationTests;
 
 /// <summary>A dead holder on this machine is taken over at once, rather than when its lease lapses.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class DeadHolderTakeoverTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
@@ -110,6 +111,7 @@ public class DeadHolderTakeoverTests
 }
 
 /// <summary>Each process's heartbeat: every process, the holder too, sees whether another is running on the database.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class SecondProcessTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
@@ -263,6 +265,7 @@ public sealed class SecondProcessApp : TideApp
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class SecondProcessAlarmTests(SecondProcessApp app) : IClassFixture<SecondProcessApp>
 {
     [Fact]
@@ -301,6 +304,7 @@ public class SecondProcessAlarmTests(SecondProcessApp app) : IClassFixture<Secon
     }
 }
 
+[Trait(Areas.Trait, Areas.Administration)]
 public class SecondProcessCheckTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);
@@ -340,6 +344,7 @@ public sealed class GoneLogger<T>(Exception thrown) : Microsoft.Extensions.Loggi
 
 /// <summary>A host torn down around the lease's release at shutdown (as WebApplicationFactory's tests do): the release
 /// never throws, and the lease is left to lapse.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class ReleaseAtShutdownTests
 {
     private static readonly DateTimeOffset Start = new(2026, 11, 12, 9, 0, 0, TimeSpan.Zero);

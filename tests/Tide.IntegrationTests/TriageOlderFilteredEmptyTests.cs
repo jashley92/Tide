@@ -13,6 +13,7 @@ namespace Tide.IntegrationTests;
 /// Triage's Older view filtered to nothing: the list says how many of Older's items the filters hide, not New's count
 /// (and never "Inbox zero" while Older has items).
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class TriageOlderFilteredEmptyTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

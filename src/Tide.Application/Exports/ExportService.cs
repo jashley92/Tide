@@ -79,7 +79,7 @@ public sealed class ExportService(IAppDbContextFactory dbs, ICurrentUser user)
                 return null;
         }
 
-        var kept = rows.Where(a => a.Tlp <= ceiling).ToList();
+        var kept = rows.Where(a => Tlp.Within(a.Tlp, ceiling)).ToList();
         return new ExportSet(stem, kept, await Search.Lookups.BriefDatesAsync(db, kept.Select(a => a.Id).ToList(), ct));
     }
 

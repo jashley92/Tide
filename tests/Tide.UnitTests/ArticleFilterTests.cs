@@ -113,6 +113,7 @@ public class ArticleFilterTests
     [InlineData("articles:threat", true, "assess=threat")]
     [InlineData("articles:p1-p2", true, "assess=p1-p2")]
     [InlineData("articles:informational", true, "assess=informational")]
+    [InlineData("articles:flashed", true, "assess=flashed")]
     [InlineData("tag:ransomware", true, "tag=ransomware")]
     [InlineData("tag:none", true, "tag=none")]
     [InlineData("category:fraud", true, "category=fraud")]

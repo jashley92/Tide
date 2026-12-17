@@ -9,6 +9,7 @@ namespace Tide.IntegrationTests;
 /// The weekly check of stored files (<see cref="FileSweep"/>) reports rows without bytes, bytes without a row (not a
 /// fresh upload) and bytes that no longer match their hash, and changes nothing.
 /// </summary>
+[Trait(Areas.Trait, Areas.Administration)]
 public class FileSweepTests
 {
     [Theory]

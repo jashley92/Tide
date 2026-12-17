@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// The Library's search, typed on while an earlier search is still reading: the search it moved on from is dropped, so
 /// the tabs count what matches the words in the box, and an emptied box counts everything again.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public partial class LibrarySearchOvertakenTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     // Two playbooks with the tag in their names, only one of them "alpha".

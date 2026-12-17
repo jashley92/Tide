@@ -10,6 +10,7 @@ namespace Tide.IntegrationTests;
 /// triage offers them as one event, and that event is covered by the briefed VPN article, so the whole group can be
 /// attached to it in one step.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class SampleTriageGroupTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

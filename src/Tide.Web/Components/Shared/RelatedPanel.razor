@@ -93,7 +93,7 @@
 
     internal const string MentionOff = "Why it matters is below TLP:AMBER, so actions (internal status) aren't mentioned in it. Raise its TLP to mention one.";
 
-    private bool CanMention => WhyTlp >= TlpLevel.Amber;
+    private bool CanMention => Tlp.AtLeast(WhyTlp, TlpLevel.Amber);
 
     private static string SameStoryLabel(RelatedArticle a) => a.StoryName is { } s
         ? $"Put this article in the story “{s}”"

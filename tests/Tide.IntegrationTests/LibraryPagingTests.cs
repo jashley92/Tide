@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// with "1–20 of 34", the page in the address, a filter starting again from the first page, and a delete that takes a
 /// page away showing the last.
 /// </summary>
+[Trait(Areas.Trait, Areas.Library)]
 public partial class LibraryPagingTests(TideApp app) : IClassFixture<TideApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

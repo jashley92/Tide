@@ -21,6 +21,8 @@ public class BugPass5Tests : IDisposable
 
     private HolidayService Holidays() => new(_db, _db.User, _db.Clock);
 
+    [Trait(Areas.Trait, Areas.Adversaries)]
+    [Trait(Areas.Trait, Areas.Stack)]
     [Fact]
     public async Task TheAdversaryAndStackLists_ListLiveNamesOnly()
     {
@@ -36,6 +38,7 @@ public class BugPass5Tests : IDisposable
             .Should().BeTrue("each name's match words are worked out once and still match");
     }
 
+    [Trait(Areas.Trait, Areas.Rotation)]
     [Fact]
     public async Task ADayWithABrief_CantBecomeAHoliday_ByHandOrByImport()
     {
@@ -49,6 +52,7 @@ public class BugPass5Tests : IDisposable
         result.Skipped.Should().ContainSingle().Which.Should().Contain("has a brief already");
     }
 
+    [Trait(Areas.Trait, Areas.Rotation)]
     [Fact]
     public async Task AnImportsSkippedReasons_AreCapped()
     {
@@ -62,6 +66,7 @@ public class BugPass5Tests : IDisposable
         result.Skipped[^1].Should().Be("…and 50 more.");
     }
 
+    [Trait(Areas.Trait, Areas.Rotation)]
     [Fact]
     public async Task ARotaRequestWhoseDaysAllBecameHolidays_IsRefusedOnApproval_NotCrashed()
     {

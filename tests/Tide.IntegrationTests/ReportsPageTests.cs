@@ -19,6 +19,8 @@ public class ReportsPageTests(TideApp app) : IClassFixture<TideApp>
             .And.Contain("1 · Headlines").And.Contain("2 · Outcomes").And.Contain("3 · Opening metrics").And.Contain("4 · Topics and techniques")
             .And.Contain("5 · Actions raised by team").And.Contain("id=\"assess-headlines\"").And.Contain("id=\"assess-teams\"")
             .And.Contain("href=\"trends?p=2026-10&view=tags&line=articles%3Aall&at=2026-10\"").And.Contain("href=\"reports/export.csv?p=2026-10\"");
+        html.Should().Contain("id=\"rep-confidence\"").And.Contain("Articles briefed by confidence").And.Contain(">Moderate</th>")
+            .And.Contain($">{Tide.Application.Trends.ReportService.NoConfidence}</th>");
     }
 
     [Fact]

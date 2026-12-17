@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// The Actions list moved on (another tab, a filter pill, a link) while it's still reading the last address: the read it
 /// moved on from is dropped, so the rows, the total and the pager are the ones for the address the tabs and pills show.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsListOvertakenReadTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
 {
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

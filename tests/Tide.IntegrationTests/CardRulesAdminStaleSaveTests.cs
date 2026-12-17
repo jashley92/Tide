@@ -12,6 +12,7 @@ namespace Tide.IntegrationTests;
 /// Two administrators on Administration > Card rules at once. The editor saved every field of the rule from the form, so a
 /// colleague's change made since (the rule turned off) was put back, and a rule they deleted came back as a new one.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class CardRulesAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
 {
     // Admin B, in a request of their own.

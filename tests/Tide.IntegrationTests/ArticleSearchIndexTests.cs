@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// part where it isn't: the same articles in the same order whether no row is built yet, every one is, every one is
 /// out of date; an edit is found at once; and the background rebuild brings rows back to current.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticleSearchIndexTests
 {
     private static readonly DateTimeOffset Now = new(2026, 11, 21, 9, 0, 0, TimeSpan.Zero);

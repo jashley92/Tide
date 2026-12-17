@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// what the edition shows; the open actions slide says how long each has waited and one thing to do about it. Its own
 /// app, so the open actions slide holds only this class's.
 /// </summary>
+[Trait(Areas.Trait, Areas.Present)]
 public class PresentWrapUpTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:wrap-owner", "Olive Owner", "ActionOwner");

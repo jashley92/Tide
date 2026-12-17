@@ -22,7 +22,7 @@ public sealed record SlideTagGroup(string Category, IReadOnlyList<string> Tags);
 
 /// <summary>
 /// The "Tags and ATT&amp;CK" section of an article's slide in present mode: its board-scorecard tags by category, and its
-/// ATT&amp;CK techniques by tactic in kill-chain order. What each edition shows follows the brief's own copies (BriefRenderer, EditionArticleView): both
+/// ATT&amp;CK techniques by tactic in kill-chain order. What each edition shows follows the brief's own copies (BriefRenderer, and EditionArticleView in the editor): both
 /// editions list the ATT&amp;CK techniques, so both slides show the tactics; neither copy carries scorecard tags, which
 /// are the team's own bookkeeping, so only the team edition's slide shows them (see <see cref="ShowsScorecard"/>).
 /// </summary>
@@ -83,7 +83,7 @@ public static class SlideTags
     private static string Content(Article a) => System.Text.Json.JsonSerializer.Serialize(new object?[]
     {
         a.Title, a.SourceName, a.SourceUrl, a.Tlp, a.Classification, a.Priority, a.Status, a.Bluf,
-        a.WhyItMatters, a.WhyItMattersTlp, a.RecommendedActions,
+        a.WhyItMatters, a.WhyItMattersTlp, a.Confidence, a.ConfidenceBasis, a.ConfidenceBasisTlp, a.RecommendedActions,
         a.Bullets.OrderBy(b => b.SortOrder).Select(b => new object[] { b.Text, b.Tlp }),
         a.Screenshots.OrderBy(s => s.SortOrder).Select(s => new object?[] { s.FileId, s.Caption, s.Tlp }),
         a.Indicators.Select(i => $"{i.Type}:{i.Value}").Order(StringComparer.Ordinal),

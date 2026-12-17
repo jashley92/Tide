@@ -17,8 +17,9 @@ public static class Telemetry
 {
     public const string EndpointKey = "Telemetry:OtlpEndpoint";
 
-    /// <summary>The meters exported: requests, connections and the runtime; nothing of TIDE's own data.</summary>
-    public static readonly string[] Meters = ["Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel", "System.Runtime"];
+    /// <summary>The meters exported: requests, connections, the runtime and TIDE's own counters (TideMeters: sends, failures,
+    /// job durations, token use); nothing of TIDE's own data.</summary>
+    public static readonly string[] Meters = ["Microsoft.AspNetCore.Hosting", "Microsoft.AspNetCore.Server.Kestrel", "System.Runtime", Tide.Application.Operations.TideMeters.Name];
 
     /// <summary>Adds the exporter when an endpoint is set; returns whether it did.</summary>
     public static bool AddTideTelemetry(this IServiceCollection services, IConfiguration config)

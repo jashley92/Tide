@@ -9,7 +9,6 @@
 @using Tide.Application.Distribution
 @inject DistributionService Distribution
 @inject CorrectionService Corrections
-@inject Tide.Application.Metrics.MetricsService MetricsSvc
 @inject ICurrentUser CurrentUser
 @inject ToastService Toasts
 @inject OrgClock Clock
@@ -135,12 +134,13 @@ else if (_canSend)
                 {
                     <div class="small mt-1"><a href="admin/access">Set the list</a></div>
                 }
-                @if (_cuts.GetValueOrDefault(edition) is { } cut)
+                @if (_copies.GetValueOrDefault(edition) is { } copy)
                 {
-                    @* The edition as readers get it, cut with the plan above. Step 3.3 swaps EditionView for the reader renderer. *@
+                    @* The edition as readers get it, cut with the plan above and rendered as the send renders it. *@
+                    var what = BriefRenderer.EditionName(edition).ToLowerInvariant();
                     <details class="tide-send-preview">
-                        <summary>Preview the @BriefRenderer.EditionName(edition).ToLowerInvariant() as readers get it</summary>
-                        <EditionView Edition="cut" Metrics="_metrics" Open="_open" />
+                        <summary>Preview the @what as readers get it</summary>
+                        <ReadersCopy Copy="copy" Label="@($"The {what} as readers get it")" />
                     </details>
                 }
                 var held = HeldAsSent(plan);
@@ -335,7 +335,6 @@ else if (_canSend)
     }
 
     private bool _withoutMeeting;
-    private Tide.Application.Actions.OpenActionsReview? _open;
     private TimeOnly _heldAt;
     private bool BeforeItsDay => Clock.Today < Date;
     private bool MaySend => MaySendOn(Clock, Date, MeetingHeld || WithoutMeeting);
@@ -373,10 +372,9 @@ else if (_canSend)
 
     private static readonly Edition[] Editions = [Edition.Team, Edition.Public];
     private readonly Dictionary<Edition, SendPlan> _plans = [];
-    private readonly Dictionary<Edition, BriefEdition> _cuts = [];
+    private readonly Dictionary<Edition, EditionCopy> _copies = [];
     private readonly Dictionary<Edition, string> _notes = [];
     private string? _testNote;
-    private Tide.Application.Metrics.MetricDay? _metrics;   // the day's numbers, which the team edition's preview opens with
 
     // The dialog's deliberate step: an edition's send waits for its tick, which goes whenever its plan is read again.
     private readonly HashSet<Edition> _checked = [];
@@ -462,12 +460,12 @@ else if (_canSend)
 
     // What an email the relay took says: who it went to, and how many addresses the relay refused, if any (the error a
     // sent email keeps, SendOutcome.Error), so a partly refused send never reads as wholly delivered.
-    private static string WentTo(string lead, int recipients, string? refused) =>
+    internal static string WentTo(string lead, int recipients, string? refused) =>
         $"{lead} {Ui.Plural(recipients, "recipient")}." + (refused is null ? "" : $" {refused}");
 
     // What an email's send or correction says (WentTo once the relay took it), and whether it's clean: taken, with no
     // address refused. Anything else is shown as an error, so a partly refused send never toasts as a success.
-    private static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
+    internal static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
         status == SendStatus.Sent ? (WentTo(lead, recipients, error), error is null) : (error ?? "The relay didn't take the message.", false);
 
     private void Toast(string text, bool clean)
@@ -676,10 +674,8 @@ else if (_canSend)
                     _plans[e] = await Distribution.PlanAsync(Date, e);
                     _checked.Remove(e);
                     _bothChecked.Remove(e);
-                    _cuts[e] = await Distribution.EditionToSendAsync(Date, e);
+                    _copies[e] = await Distribution.EditionToSendAsync(Date, e, Ui.ImageUrl);
                 }
-                _metrics = await MetricsSvc.GetDayAsync(Date);
-                _open = _cuts.TryGetValue(Edition.Team, out var team) ? team.Open : null;   // read with the cut, under its ceiling
                 _reviewGaps = await Reviews.GapsAsync(Date);
             }
             await LoadLog();
@@ -690,7 +686,7 @@ else if (_canSend)
     // EP-80: the brief's articles without a current approval, and whether an edition holds a required one.
     private IReadOnlyList<Tide.Application.Reviews.ReviewGap> _reviewGaps = [];
 
-    private bool HeldForReview(Edition e) => _cuts.TryGetValue(e, out var cut) && Held(cut, _reviewGaps);
+    private bool HeldForReview(Edition e) => _copies.TryGetValue(e, out var copy) && Held(copy.Edition, _reviewGaps);
 
     private static bool Held(BriefEdition cut, IReadOnlyList<Tide.Application.Reviews.ReviewGap> gaps) =>
         gaps.Any(g => g.Required && cut.Articles.Any(a => a.Article.Id == g.ArticleId));
@@ -707,7 +703,7 @@ else if (_canSend)
         _plans[e] = await Distribution.PlanAsync(Date, e);
         _checked.Remove(e);
         _bothChecked.Remove(e);
-        _cuts[e] = await Distribution.EditionToSendAsync(Date, e);
+        _copies[e] = await Distribution.EditionToSendAsync(Date, e, Ui.ImageUrl);
     }
 
     // The dialog's test copy: both editions, to oneself, so they can be checked in an inbox before either goes.

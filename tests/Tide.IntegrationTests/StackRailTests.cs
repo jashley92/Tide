@@ -24,6 +24,7 @@ namespace Tide.IntegrationTests;
 /// triage now, its articles, its open actions and its notes, and Mark checked. Triage only for those who triage, articles
 /// held to the team edition's ceiling, and the changes only for those who keep the list, through the checked, audited path.
 /// </summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class StackRailTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Owner = new("dev:sr-owner", "Rae Owner", "ActionOwner");

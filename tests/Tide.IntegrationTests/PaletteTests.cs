@@ -264,7 +264,9 @@ public class PaletteRenderTests(TideApp app) : IClassFixture<TideApp>
         html.Should().Contain("class=\"tide-palette-btn\"").And.Contain("aria-keyshortcuts=\"Control&#x2B;K Meta&#x2B;K\"")
             .And.Contain("class=\"tide-shortcuts-btn\"").And.Contain("aria-keyshortcuts=\"Shift&#x2B;?\"")
             .And.Contain("Ctrl K")
-            .And.Contain("<script src=\"js/palette.js?v=").And.Contain("href=\"palette.css?v=");
+            .And.MatchRegex(@"<script src=""js/palette\.[a-z0-9]+\.js""", "the script by its fingerprinted, relative address")
+            .And.MatchRegex(@"href=""palette\.[a-z0-9]+\.css""")
+            .And.NotContain("src=\"/js/palette").And.NotContain("href=\"/palette");
         html.Should().NotContain("data-palette-input", "the dialog isn't drawn until it opens");
     }
 
@@ -313,7 +315,7 @@ public class PaletteRenderTests(TideApp app) : IClassFixture<TideApp>
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         var html = await res.Content.ReadAsStringAsync();
         html.Should().NotContain("tide-palette-btn").And.NotContain("tide-shortcuts-btn");
-        html.Should().Contain("js/palette.js?v=");
+        html.Should().MatchRegex(@"src=""js/palette\.[a-z0-9]+\.js""");
     }
 }
 

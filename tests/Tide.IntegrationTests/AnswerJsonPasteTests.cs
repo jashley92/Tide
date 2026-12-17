@@ -15,6 +15,7 @@ namespace Tide.IntegrationTests;
 /// under the box, marks the line, offers "Show where" in the box, and, for quote marks written raw inside a text, "Fix
 /// the quotes", after which the answer checks.
 /// </summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class AnswerJsonPasteTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

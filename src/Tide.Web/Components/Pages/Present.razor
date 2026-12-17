@@ -27,6 +27,7 @@
 @inject Tide.Application.Stack.StackService StackSvc
 @inject PrerenderHandoff Handoff
 @inject ILogger<Present> Log
+@inject ConfidenceLabels ConfidenceWords
 @implements IAsyncDisposable
 
 <PageTitle>Presenting @Ui.ShortDay(_date) · TIDE</PageTitle>
@@ -468,7 +469,7 @@ else
                             <span>@(_slide - LeadSlides) of @count</span>
                             <ClassBadge Classification="a.Classification" Priority="a.Priority" />
                             <TlpBadge Level="a.Tlp" />
-                            @if (ea.Marking > a.Tlp) { <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="ea.Marking" /></span> }
+                            @if (Tlp.Above(ea.Marking, a.Tlp)) { <span title="Some of this article is marked higher than the article itself">holds <TlpBadge Level="ea.Marking" /></span> }
                             @if (!string.IsNullOrWhiteSpace(a.SourceUrl))
                             {
                                 @* The original report, for a question the slide doesn't answer: a new tab, so the meeting stays put. *@
@@ -504,6 +505,17 @@ else
                             </div>
                         }
                         <div class="tide-slide-bluf">@a.Bluf</div>
+                        @* How sure we are, beside the bottom line; the "based on" line only where this edition's ceiling allows. *@
+                        @if (a.Confidence is not null || ea.Basis is not null)
+                        {
+                            <div class="tide-slide-confidence">
+                                @if (a.Confidence is { } confidence) { <strong>@ConfidenceWords.Line(confidence)</strong> }
+                                @if (ea.Basis is { } basis)
+                                {
+                                    <span>Based on: @basis</span>@if (Tlp.Above(a.ConfidenceBasisTlp, a.Tlp)) { <text> </text><TlpBadge Level="a.ConfidenceBasisTlp" /> }
+                                }
+                            </div>
+                        }
                         <div class="tide-slide-cols @(ea.Screenshots.Count == 0 ? "no-shots" : "")">
                             <div>
                                 @if (ea.Bullets.Count > 0)
@@ -511,13 +523,13 @@ else
                                     <ul class="tide-slide-bullets">
                                         @foreach (var b in ea.Bullets)
                                         {
-                                            <li><Md Text="@b.Text" Inline="true" />@if (a.Effective(b.Tlp) > a.Tlp) { <text> </text><TlpBadge Level="a.Effective(b.Tlp)" /> }</li>
+                                            <li><Md Text="@b.Text" Inline="true" />@if (Tlp.Above(b.Tlp, a.Tlp)) { <text> </text><TlpBadge Level="b.Tlp" /> }</li>
                                         }
                                     </ul>
                                 }
                                 @if (ea.ShowWhy)
                                 {
-                                    <div class="tide-slide-section">Why it matters to us @if (a.Effective(a.WhyItMattersTlp) > a.Tlp) { <TlpBadge Level="a.Effective(a.WhyItMattersTlp)" /> }</div>
+                                    <div class="tide-slide-section">Why it matters to us @if (Tlp.Above(a.WhyItMattersTlp, a.Tlp)) { <TlpBadge Level="a.WhyItMattersTlp" /> }</div>
                                     <Md Text="@a.WhyItMatters" />
                                 }
                                 @* The recommended lines, each with the action it became (by the line the action stored as it was raised,

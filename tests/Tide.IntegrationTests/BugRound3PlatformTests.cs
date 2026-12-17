@@ -39,6 +39,8 @@ public class BugRound3PlatformTests : IDisposable
     // A hand-edited "KQL" was found as a dialect ignoring case but matched to the saved rows and stored as typed: beside the
     // app's "kql" row SQL Server's key refused it (the whole import failed), and SQLite kept a row the hunts never read,
     // while the preview said it was added.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Library)]
     [Fact]
     public async Task ABundleQueryTemplateInAnotherCase_UpdatesTheAppsRow()
     {
@@ -57,6 +59,8 @@ public class BugRound3PlatformTests : IDisposable
     }
 
     // The same for a scorecard key: "Threats" for the app's "threats" was a second category on SQLite, refused on SQL Server.
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Metrics)]
     [Fact]
     public async Task ABundleScorecardKeyInAnotherCase_UpdatesTheAppsCategoryAndTag()
     {
@@ -85,6 +89,8 @@ public class BugRound3PlatformTests : IDisposable
 
     // A prune that failed (the database busy a moment) was put off a day, though every other part is tried again at the
     // next pass; Diagnostics showed it due tomorrow.
+    [Trait(Areas.Trait, Areas.Intake)]
+    [Trait(Areas.Trait, Areas.Administration)]
     [Fact]
     public async Task AFailedPrune_IsTriedAgainAtTheNextPass()
     {
@@ -106,6 +112,7 @@ public class BugRound3PlatformTests : IDisposable
 
     // A token's caller is named as issued: "SOAR\Prod" was taken for a Windows account and looked up in AD on every call,
     // then named "Prod" (or whoever AD said), so its detection push no longer matched its revocation.
+    [Trait(Areas.Trait, Areas.Api)]
     [Fact]
     public void ATokenCallersName_IsTheNameItWasIssuedUnder()
     {

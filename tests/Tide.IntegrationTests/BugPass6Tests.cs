@@ -17,6 +17,7 @@ public class BugPass6Tests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Trait(Areas.Trait, Areas.Intake)]
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task AGroupsShortlist_TakesOnlyItemsStillNew_AndCountsThem(string provider)
@@ -43,6 +44,8 @@ public class BugPass6Tests : IDisposable
         status[items[2].Id].Should().Be(FeedItemStatus.Shortlisted);
     }
 
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Trait(Areas.Trait, Areas.Rotation)]
     [Fact]
     public async Task ABundlesHolidays_SkipABriefDay_AndAYearOutOfRange()
     {

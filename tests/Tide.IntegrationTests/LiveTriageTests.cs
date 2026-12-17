@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// left where), the selection moves on from a row taken away, one toast names the colleague, and nothing moves under an
 /// open promote form until the "Updates waiting" pill is chosen. Its own app, so its items lead its inbox.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class LiveTriageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Robin = new("dev:robin", "Robin", "Analyst", "Admin");

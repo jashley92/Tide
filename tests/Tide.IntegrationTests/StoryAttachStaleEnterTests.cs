@@ -16,6 +16,7 @@ namespace Tide.IntegrationTests;
 /// A story's Add an existing article: Enter pressed right after typing, while the search for the words typed is still
 /// waiting out its pause, must not add the first article the earlier words found.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryAttachStaleEnterTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;

@@ -11,6 +11,7 @@ namespace Tide.IntegrationTests;
 /// Saved views on the Actions page: Save view keeps what's shown (never the list's page) under a name, each view is a
 /// pill beside the tabs that opens it, the one shown is marked, and its menu renames, moves or deletes it.
 /// </summary>
+[Trait(Areas.Trait, Areas.Actions)]
 public class ActionsSavedViewTests(TideApp app) : IClassFixture<TideApp>
 {
     // Each test signs in as its own person, so what one saves can't reach another (or the rest of the suite's tester).

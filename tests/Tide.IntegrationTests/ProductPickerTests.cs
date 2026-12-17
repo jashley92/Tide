@@ -12,6 +12,7 @@ using Tide.Web.Components.Shared;
 namespace Tide.IntegrationTests;
 
 /// <summary>The article editor's "We run" picker, as StackService searches for it: a few at a time, best first.</summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class ProductPickSearchTests : IDisposable
 {
     private TestDb _db = new();
@@ -171,6 +172,7 @@ public class ProductPickSearchTests : IDisposable
 }
 
 /// <summary>The "We run" picker on the article, as an analyst (and someone who can't edit) sees it.</summary>
+[Trait(Areas.Trait, Areas.Stack)]
 public class ProductPickerRenderTests(TideApp app) : IClassFixture<TideApp>
 {
     private async Task<(Guid Article, Dictionary<string, Guid> Ids)> Setup(string title, params (string Name, string? Others, bool Retired)[] products)

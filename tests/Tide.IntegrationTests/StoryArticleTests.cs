@@ -21,6 +21,7 @@ namespace Tide.IntegrationTests;
 /// A story's page adds an article: a new one on the story, prefilled with the CVEs, scorecard tags and products its
 /// articles name (never above the new article's marking, never actors or techniques), or an existing one. Analysts only.
 /// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryArticleTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -266,6 +267,7 @@ public class StoryArticleTests : IDisposable
 }
 
 /// <summary>The story page's two actions: shown to analysts, hidden from Viewers; each adds through the story's services.</summary>
+[Trait(Areas.Trait, Areas.Intake)]
 public class StoryArticlePageTests(TideApp app) : IClassFixture<TideApp>
 {
     private static readonly SignIn Viewer = new("dev:story-viewer", "Vera Viewer", "Viewer");

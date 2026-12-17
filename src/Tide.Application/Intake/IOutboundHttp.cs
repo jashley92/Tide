@@ -65,6 +65,10 @@ public sealed class IntakeOptions
     /// null for <see cref="Assist.ArticleCleanup.DefaultLabels"/>.</summary>
     public string? AdLabels { get; set; }
 
+    /// <summary>The confidence each source reliability grade suggests for an article (<see cref="Articles.ConfidenceTable"/>):
+    /// "A=High; B=Moderate; …". Null for <see cref="Articles.ConfidenceTable.Default"/>.</summary>
+    public string? ConfidenceByGrade { get; set; }
+
     /// <summary>Days a new item waits untouched before it folds into "Older" (it's kept and searchable). KEV-listed items,
     /// items with an EPSS score of <see cref="IntakeService.AgeExemptEpss"/> or more, and items naming a product on Our
     /// stack never age.</summary>

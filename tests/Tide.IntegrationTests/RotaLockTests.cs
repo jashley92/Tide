@@ -14,6 +14,7 @@ namespace Tide.IntegrationTests;
 /// The owner's decision on the weekly rota: giving a week to someone else keeps the presenter of its days already
 /// presented (presented, sent, or held and put back to ready); "Correct past days" changes them too, audited as a correction.
 /// </summary>
+[Trait(Areas.Trait, Areas.Rotation)]
 public class RotaLockTests : IDisposable
 {
     private readonly TestDb _db = new();
@@ -180,6 +181,7 @@ public class RotaLockTests : IDisposable
 }
 
 /// <summary>The admin rotation page saying which days a week change kept and why, and the one-step correction.</summary>
+[Trait(Areas.Trait, Areas.Rotation)]
 public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]

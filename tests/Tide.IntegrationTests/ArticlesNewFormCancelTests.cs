@@ -44,6 +44,7 @@ public sealed class RoutedArticles : ComponentBase
 
 /// <summary>A New article form opened by <c>articles?new=1</c> (the command palette, Triage's Write one by hand) and then
 /// cancelled stays closed when the person pages through the list.</summary>
+[Trait(Areas.Trait, Areas.Articles)]
 public class ArticlesNewFormCancelTests(FollowLinkApp app) : IClassFixture<FollowLinkApp>
 {
     private const string Form = "<h2>New article</h2>";

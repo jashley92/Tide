@@ -3,6 +3,7 @@ using System.Text;
 using AwesomeAssertions;
 using Tide.Application.Assist;
 using Tide.Application.Content;
+using Tide.Application.Mitre;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -377,6 +378,16 @@ public class DraftChecksTests
     }
 
     [Fact]
+    public void Techniques_AnIdWithItsNameAttached_IsReadByItsId_ATacticIsDropped()
+    {
+        var s = DraftChecks.Check("""{ "techniques": [ { "id": "T1059.001 (PowerShell)", "reason": "r" }, { "id": "t1566 - Phishing", "reason": "r" }, "T1486 Data Encrypted for Impact", { "id": "TA0001", "reason": "r" } ] }""",
+            Context());
+
+        s.Techniques.Select(t => t.Id).Should().Equal(["T1059.001", "T1566", "T1486"]);
+        s.DroppedTechniques.Should().Be(1);
+    }
+
+    [Fact]
     public void Tags_MustBeConfigured_ByNameInAnyCase()
     {
         var s = DraftChecks.Check("""{ "tags": ["edge devices", "Supply chain", "Ransomware", "RANSOMWARE"] }""", Context());
@@ -530,6 +541,16 @@ public class DraftPromptTests
     }
 
     [Fact]
+    public void TheTechniqueWalk_NamesEveryTactic_InMatrixOrder()
+    {
+        // A tactic missing from the walk is a tactic the model never maps (reconnaissance and resource development were).
+        var walk = DraftPrompt.Instructions.Split("tactics in order (")[1].Split(')')[0].ReplaceLineEndings(" ");
+        var names = AttackMatrix.Tactics.Select(t => AttackMatrix.TacticName(t).ToLowerInvariant()).ToList();
+
+        string.Join(", ", walk.Split(',', StringSplitOptions.TrimEntries)).Should().Be(string.Join(", ", names));
+    }
+
+    [Fact]
     public void WithNoText_TheSectionIsLeftOut_AndTheCopyCarriesTheSchema()
     {
         DraftPrompt.Material(Input(null)).Should().NotContain("SecurityWeek").And.Contain("SOURCE 1 (feed summary)");
@@ -542,12 +563,30 @@ public class DraftPromptTests
 public class AiOptionsTests
 {
     [Fact]
-    public void Configured_NeedsAzureAnHttpsEndpointADeploymentAndAKey()
+    public void AzureConfigured_NeedsAProviderAnHttpsEndpointADeploymentAndAKey()
     {
-        new AiOptions().Configured.Should().BeFalse();
-        new AiOptions { Provider = "azureopenai", Endpoint = "https://x.openai.azure.com", Deployment = "gpt-5-mini", ApiKey = "k" }.Configured.Should().BeTrue();
-        new AiOptions { Provider = "AzureOpenAI", Endpoint = "http://x.openai.azure.com", Deployment = "d", ApiKey = "k" }.Configured.Should().BeFalse();
-        new AiOptions { Provider = "AzureOpenAI", Endpoint = "https://x", Deployment = "d", ApiKey = " " }.Configured.Should().BeFalse();
+        new AiOptions().AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "azureopenai", Endpoint = "https://x.openai.azure.com", Deployment = "gpt-5-mini", ApiKey = "k" }.AzureConfigured.Should().BeTrue();
+        new AiOptions { Provider = "AzureOpenAI", Endpoint = "http://x.openai.azure.com", Deployment = "d", ApiKey = "k" }.AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "AzureOpenAI", Endpoint = "https://x", Deployment = "d", ApiKey = " " }.AzureConfigured.Should().BeFalse();
+        new AiOptions { Provider = "Local", Providers = { Azure = { Endpoint = "https://x", Deployment = "d", ApiKey = "k" } } }.AzureConfigured
+            .Should().BeTrue("Azure answers too when another provider is preferred");
+        new AiOptions { Providers = { Azure = { Endpoint = "https://x", Deployment = "d", ApiKey = "k" } } }.AzureConfigured
+            .Should().BeFalse("nothing is called with Ai:Provider blank");
         new AiOptions().MaxTlp.Should().Be(TlpLevel.Green);
+    }
+
+    [Fact]
+    public void Red_IsNeverTheLimit_ItsReadAsAmberStrict_AndSaidSo()
+    {
+        var red = new AiOptions { MaxTlp = TlpLevel.Red };
+        red.MaxTlp.Should().Be(TlpLevel.AmberStrict);
+        red.MaxTlpProblem.Should().Be("Ai:MaxTlp RED isn't allowed; using AMBER+STRICT.");
+
+        foreach (var allowed in new[] { TlpLevel.Clear, TlpLevel.Green, TlpLevel.Amber, TlpLevel.AmberStrict })
+        {
+            var o = new AiOptions { MaxTlp = allowed };
+            (o.MaxTlp, o.MaxTlpProblem).Should().Be((allowed, (string?)null));
+        }
     }
 }

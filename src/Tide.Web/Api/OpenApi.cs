@@ -141,6 +141,13 @@ public static class OpenApi
                 "responses": { "200": { "description": "The products" } }
               }
             },
+            "/audit": {
+              "get": {
+                "summary": "The audit log after a point in time, oldest first, a page at a time: who, when, the action, the kind and record changed and the names of the fields, never their values. Pass the page's next as cursor for the page after it. Scope: audit:read.",
+                "parameters": [ { "name": "since", "in": "query", "schema": { "type": "string", "format": "date-time" } }, { "name": "cursor", "in": "query", "schema": { "type": "string" } }, { "name": "limit", "in": "query", "schema": { "type": "integer", "minimum": 1, "maximum": 1000, "default": 500 } } ],
+                "responses": { "200": { "description": "A page of rows and the next cursor (null at the end)" }, "400": { "description": "No since, or a cursor this API didn't give" } }
+              }
+            },
             "/metrics": {
               "get": {
                 "summary": "The opening metrics and their values between two days (the last 30 by default). Scope: metrics:read.",
@@ -175,7 +182,7 @@ public static class OpenApi
           "webhooks": {
             "event": {
               "post": {
-                "summary": "action.raised, action.overdue or brief.sent. Signed: X-Tide-Signature is sha256= and the HMAC-SHA256, with the webhook's secret, of the X-Tide-Timestamp value, a dot and the body. The body's id (also X-Tide-Event-Id) is the same each time an event is posted again, so a repeat can be dropped. An action's data carries marking, the TLP of the article it was raised from (null when none); an action raised from an article above the team edition's ceiling is never posted.",
+                "summary": "action.raised, action.overdue or brief.sent. Signed: X-Tide-Signature is sha256= and the HMAC-SHA256, with the webhook's secret, of the X-Tide-Timestamp value, a dot and the body. The body's id (also X-Tide-Event-Id) is the same each time an event is posted again, so a repeat can be dropped. An action's data carries marking, the TLP of the article it was raised from (null when none); an action raised from an article above the team edition's ceiling is never posted. Each webhook has its own ceiling (GREEN by default, never RED, never above the team edition's): an event above it is posted with redacted true and without its title, priority or subject (which team, which number and a link), or not at all, as the webhook is set. summary is the event in one line. A webhook can be filtered to owning teams, and can post as a Microsoft Teams Adaptive Card or Slack blocks instead of this JSON; those receivers don't check the signature, though it's sent.",
                 "responses": { "200": { "description": "Received" } }
               }
             }
