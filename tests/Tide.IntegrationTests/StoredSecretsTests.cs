@@ -19,7 +19,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>
-/// The secrets an administrator may save in the app (Administration › Secrets): stored encrypted under a purpose of their
+/// The secrets an administrator may save in the app (Administration › Server & secrets): stored encrypted under a purpose of their
 /// own, never in the audit trail, used where the server's configuration leaves one blank (which always wins), in force at
 /// once, and said to be unreadable when the database comes back without its keys.
 /// </summary>
@@ -152,14 +152,14 @@ public sealed class StoredSecretsTests : IDisposable
     }
 }
 
-/// <summary>The Secrets page, and Server configuration and Setting sources naming a secret saved there.</summary>
+/// <summary>Server and secrets: its Secrets, and its Server configuration and Setting sources naming a secret saved there.</summary>
 [Trait(Areas.Trait, Areas.Administration)]
 public class StoredSecretsPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
     public async Task ThePage_ListsEachSecret_NeverItsValue_AndTheServerPagesSayWhereItsSaved()
     {
-        await using (var page = await RenderAsync<SecretsAdmin>(app, "/admin/system/secrets"))
+        await using (var page = await RenderAsync<SecretsPanel>(app, "/admin/system/server"))
         {
             var html = System.Net.WebUtility.HtmlDecode(await page.Html());
             html.Should().Contain("Email · Relay password").And.Contain("CVE enrichment · NVD API key").And.Contain("AI drafting · API key")
@@ -170,7 +170,7 @@ public class StoredSecretsPageTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<StoredSecretService>().SaveAsync("Cve:NvdApiKey", "page-test-key-123");
         try
         {
-            await using (var page = await RenderAsync<SecretsAdmin>(app, "/admin/system/secrets"))
+            await using (var page = await RenderAsync<SecretsPanel>(app, "/admin/system/server"))
             {
                 var html = await page.Html();
                 html.Should().Contain("bi-lock-fill").And.Contain("by Tester").And.Contain("Replace it").And.Contain(">Remove<span class=\"visually-hidden\"> the saved CVE enrichment")
@@ -182,7 +182,7 @@ public class StoredSecretsPageTests(TideApp app) : IClassFixture<TideApp>
                 (row.Shown, row.Source).Should().Be((Tide.Application.Operations.SecretMask.SetSecret, Tide.Web.Services.SystemSettings.SavedSecretInApp),
                     "the server leaves it blank, so the saved one is in force");
             }
-            await using (var sources = await RenderAsync<SettingSourcesAdmin>(app, "/admin/system/sources"))
+            await using (var sources = await RenderAsync<SettingSourcesPanel>(app, "/admin/system/server"))
                 (await sources.Html()).Should().Contain("Saved in Administration, encrypted").And.NotContain("page-test-key-123");
         }
         finally

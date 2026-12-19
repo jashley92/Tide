@@ -4,203 +4,302 @@
 @inject CardRuleService RuleSvc
 @inject TeamService TeamSvc
 @inject ToastService Toasts
+@inject NavigationManager Nav
 
+@* Card rules: the rules as a list beside an inspector (ListInspector), in the order they're tried, the first matching
+   rule giving a card its color. Nothing applies to every rule, so there's no pinned row: with none chosen the inspector
+   says how the rules work and shows their labels in order. A rule's inspector has its fields, saved from its own Save,
+   and moving it up or down and deleting it; a new one is added from the new-rule inspector. *@
 <PageTitle>Card rules · TIDE</PageTitle>
-
-<ConfirmDialog @ref="_confirm" />
 
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Card rules</h1>
         <div class="tide-sub">An action matching all of a rule's conditions gets its label; the first matching rule sets its color. Rules shown as filters are offered under + Filter on the Actions page, with their counts.</div>
     </div>
-    @if (_editing is null)
-    {
-        <button class="btn btn-primary" @onclick="New"><span class="bi bi-plus-lg" aria-hidden="true"></span> New rule</button>
-    }
 </div>
 
-@if (_editing is not null)
-{
-    <div class="tide-card-form tide-card">
-        <h2>@(IsNew ? "New rule" : "Edit " + _editing.Name)</h2>
-        <div class="row g-2">
-            <div class="col-md-5">
-                <label class="tide-field-label" for="cr-name">Label</label>
-                <input id="cr-name" class="form-control form-control-sm" maxlength="60" @bind="_editing.Name" placeholder="P1 overdue" />
-            </div>
-            <div class="col-md-3">
-                <label class="tide-field-label" for="cr-colour">Color</label>
-                <select id="cr-colour" class="form-select form-select-sm" @bind="_editing.Colour">
-                    @foreach (var c in Enum.GetValues<CardColour>()) { <option value="@c">@c</option> }
-                </select>
-            </div>
-            <div class="col-md-4 d-flex align-items-end gap-3">
-                <span class="tide-rule-label @Ui.RuleClass(_editing.Colour)">@(string.IsNullOrWhiteSpace(_editing.Name) ? "Preview" : _editing.Name)</span>
-            </div>
+<ListInspector Title="Rules" Selection="_chosen" Chosen="@(_editing is not null)" FilterLabel="Filter rules" List="_list">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> New rule</a>
+    </Actions>
+    <Rows>
+        @foreach (var r in _list.Shown)
+        {
+            <ListInspectorRow @key="r.Id" Href="@_chosen.Href(r.Id)" Current="@(_loaded?.Id == r.Id)" Title="@r.Name"
+                              Status="@(r.IsActive ? null : BadgeTone.Neutral)" Meta="@RowMeta(r)">
+                <span class="tide-rule-label @Ui.RuleClass(r.Colour)">@r.Colour</span>
+            </ListInspectorRow>
+        }
+    </Rows>
+    <Inspector>
+        @if (_editing is { } editing) { @RuleInspector(editing) }
+        else { @Overview }
+    </Inspector>
+</ListInspector>
 
-            <div class="col-12"><div class="tide-field-label mt-2 mb-0">Matches actions that are…</div></div>
-            <div class="col-md-3">
-                <label class="tide-field-label" for="cr-kind">Kind</label>
-                <select id="cr-kind" class="form-select form-select-sm" @bind="_editing.Kind">
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    // With no rule chosen: how the rules are read, and their labels in the order they're tried.
+    private RenderFragment Overview => __builder =>
+    {
+        <ListInspectorHead Title="How card rules work"
+                           Meta="Choose a rule to change it, move it up or down, or delete it. Everyone who reads actions sees the rules turned on in the Library's Board rules." />
+        <section class="tide-card" aria-labelledby="cr-order-title">
+            <h3 id="cr-order-title">Labels, in the order they're tried</h3>
+            @if (!Rules.Any(r => r.IsActive))
+            {
+                <SectionEmpty Icon="bi-palette">No rule is on, so every card shows in its plain color.</SectionEmpty>
+            }
+            else
+            {
+                <p class="small tide-muted">An action gets every label it matches; its color is the first matching rule's.</p>
+                <ol class="tide-cr-order">
+                    @foreach (var r in Rules.Where(r => r.IsActive))
+                    {
+                        <li><a href="@_chosen.Href(r.Id)"><span class="tide-rule-label @Ui.RuleClass(r.Colour)">@r.Name</span></a>@if (r.ShowAsFilter) { <span class="small tide-muted"> offered as a filter</span> }</li>
+                    }
+                </ol>
+            }
+            <p class="small mt-3 mb-0"><a href="library/board-rules"><span class="bi bi-book" aria-hidden="true"></span> Board rules in the Library</a></p>
+        </section>
+    };
+
+    // A rule, or a new one: its place and Delete at the top, then its fields, saved together by the form's Save.
+    private RenderFragment RuleInspector(ActionCardRule e) => __builder =>
+    {
+        var i = _loaded is { } loaded ? Index(loaded.Id) : -1;
+        <ListInspectorHead Title="@(IsNew ? "New rule" : _loaded!.Name)" Meta="@(IsNew ? "Set at least one condition: a rule with none would match every action." : OrderText(i))">
+            <Badges>
+                @if (!IsNew)
+                {
+                    <span class="tide-rule-label @Ui.RuleClass(_loaded!.Colour)">@_loaded.Colour</span>
+                    @if (_loaded.IsActive) { <Badge Tone="BadgeTone.Ok">On</Badge> } else { <Badge>Off</Badge> }
+                    @if (_loaded.ShowAsFilter) { <Badge Tone="BadgeTone.Info">Filter</Badge> }
+                }
+            </Badges>
+            <Actions>
+                @if (_loaded is { } rule && i >= 0)
+                {
+                    <MoveButtons Name="@rule.Name" Index="i" Count="Rules.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => RuleSvc.MoveAsync(rule.Id, by))" />
+                    <button type="button" class="btn btn-outline-danger btn-sm" aria-label="Delete @rule.Name" disabled="@_gate.Busy" @onclick="() => Delete(rule)"><span class="bi bi-trash" aria-hidden="true"></span> Delete</button>
+                }
+            </Actions>
+        </ListInspectorHead>
+        <ListInspectorForm @ref="_form" Title="Rule" Dirty="() => RuleDirty" Busy="_gate.Busy" SaveText="@(IsNew ? "Add rule" : $"Save {_loaded!.Name}")"
+                           Save="async a => a.Saved = await Save(go: !a.Leaving)" Discard="DiscardRule"
+                           LeaveMessage="@(IsNew ? "The new rule isn't added yet." : $"You've changed {_loaded!.Name} and not saved it.")">
+            <SettingField Id="cr-name" Label="Label" Help="Shown on the cards and rows it matches.">
+                <input id="cr-name" class="form-control form-control-sm" maxlength="60" @bind="e.Name" @bind:event="oninput" placeholder="P1 overdue" aria-describedby="cr-name-help" />
+            </SettingField>
+            <SettingField Id="cr-colour" Label="Color">
+                <div class="d-flex flex-wrap align-items-center gap-3">
+                    <select id="cr-colour" class="form-select form-select-sm tide-maxw-xs" @bind="e.Colour" aria-describedby="cr-preview">
+                        @foreach (var c in Enum.GetValues<CardColour>()) { <option value="@c">@c</option> }
+                    </select>
+                    <span id="cr-preview" class="tide-rule-label @Ui.RuleClass(e.Colour)">@(string.IsNullOrWhiteSpace(e.Name) ? "Preview" : e.Name)</span>
+                </div>
+            </SettingField>
+            <h4 class="h6 mt-3">Matches actions that are…</h4>
+            <SettingField Id="cr-kind" Label="Kind">
+                <select id="cr-kind" class="form-select form-select-sm" @bind="e.Kind">
                     <option value="">Any kind</option>
                     @foreach (var k in Enum.GetValues<ActionKind>()) { <option value="@k">@ActionService.KindName(k)</option> }
                 </select>
-            </div>
-            <div class="col-md-2">
-                <label class="tide-field-label" for="cr-prio">Priority</label>
-                <select id="cr-prio" class="form-select form-select-sm" @bind="_editing.PriorityAtLeast">
+            </SettingField>
+            <SettingField Id="cr-prio" Label="Priority">
+                <select id="cr-prio" class="form-select form-select-sm" @bind="e.PriorityAtLeast">
                     <option value="">Any</option>
                     @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@(p == Priority.P1 ? "P1" : $"{p} or higher")</option> }
                 </select>
-            </div>
-            <div class="col-md-3">
-                <label class="tide-field-label" for="cr-team">Team</label>
-                <select id="cr-team" class="form-select form-select-sm" @bind="_editing.TeamId">
+            </SettingField>
+            <SettingField Id="cr-team" Label="Team">
+                <select id="cr-team" class="form-select form-select-sm" @bind="e.TeamId">
                     <option value="">Any team</option>
-                    @foreach (var t in _teams) { <option value="@t.Id">@t.Name</option> }
+                    @foreach (var t in _teams.Where(t => !t.IsRetired || t.Id == e.TeamId)) { <option value="@t.Id">@(t.IsRetired ? $"{t.Name} (retired)" : t.Name)</option> }
                 </select>
-            </div>
-            <div class="col-md-2">
-                <label class="tide-field-label" for="cr-status">Status</label>
-                <select id="cr-status" class="form-select form-select-sm" @bind="_editing.Status">
+            </SettingField>
+            <SettingField Id="cr-status" Label="Status">
+                <select id="cr-status" class="form-select form-select-sm" @bind="e.Status">
                     <option value="">Any</option>
                     @foreach (var s in Enum.GetValues<ActionStatus>()) { <option value="@s">@ActionService.StatusName(s)</option> }
                 </select>
-            </div>
-            <div class="col-md-2">
-                <label class="tide-field-label" for="cr-sla">SLA</label>
-                <select id="cr-sla" class="form-select form-select-sm" @bind="_editing.Sla">
+            </SettingField>
+            <SettingField Id="cr-sla" Label="SLA">
+                <select id="cr-sla" class="form-select form-select-sm" @bind="e.Sla">
                     <option value="@CardRuleSla.Any">Any</option>
                     <option value="@CardRuleSla.Overdue">Overdue</option>
                     <option value="@CardRuleSla.DueSoon">Due soon</option>
                     <option value="@CardRuleSla.OverdueOrDueSoon">Overdue or due soon</option>
                 </select>
-            </div>
-            <div class="col-12 d-flex flex-wrap gap-3">
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="cr-unassigned" @bind="_editing.Unassigned" />
-                    <label class="form-check-label small" for="cr-unassigned">Unassigned</label>
+            </SettingField>
+            <SettingField Id="cr-also" Group Label="And">
+                <div class="d-flex flex-wrap gap-3" role="group" aria-labelledby="cr-also-label">
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cr-unassigned" @bind="e.Unassigned" />
+                        <label class="form-check-label small" for="cr-unassigned">Unassigned</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cr-checklist" @bind="e.HasChecklist" />
+                        <label class="form-check-label small" for="cr-checklist">Have a checklist</label>
+                    </div>
+                    <div class="form-check">
+                        <input class="form-check-input" type="checkbox" id="cr-part" @bind="e.IsPart" />
+                        <label class="form-check-label small" for="cr-part">Part of another action</label>
+                    </div>
                 </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="cr-checklist" @bind="_editing.HasChecklist" />
-                    <label class="form-check-label small" for="cr-checklist">Have a checklist</label>
-                </div>
-                <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="cr-part" @bind="_editing.IsPart" />
-                    <label class="form-check-label small" for="cr-part">Part of another action</label>
-                </div>
-            </div>
-            <div class="col-12 d-flex flex-wrap gap-3 mt-1">
+            </SettingField>
+            <h4 class="h6 mt-3">Where it shows</h4>
+            <SettingField Id="cr-filter" Label="Offer as a filter" Help="Under + Filter on the Actions page, with its count.">
                 <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="cr-filter" @bind="_editing.ShowAsFilter" />
-                    <label class="form-check-label small" for="cr-filter">Offer as a filter</label>
+                    <input class="form-check-input" type="checkbox" role="switch" id="cr-filter" @bind="e.ShowAsFilter" aria-describedby="cr-filter-help" />
                 </div>
+            </SettingField>
+            <SettingField Id="cr-active" Label="On" Help="Off: it labels and colors nothing, and isn't offered as a filter.">
                 <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="cr-active" @bind="_editing.IsActive" />
-                    <label class="form-check-label small" for="cr-active">On</label>
+                    <input class="form-check-input" type="checkbox" role="switch" id="cr-active" @bind="e.IsActive" aria-describedby="cr-active-help" />
                 </div>
-            </div>
-        </div>
-        <div class="d-flex gap-2 mt-3">
-            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Save">Save rule</button>
-            <button class="btn btn-outline-secondary btn-sm" @onclick="() => _editing = null">Cancel</button>
-        </div>
-    </div>
-}
+            </SettingField>
+        </ListInspectorForm>
+    };
 
-@if (_rules.Count == 0)
-{
-    <EmptyState Icon="bi-palette" Title="No card rules yet" />
-}
-else
-{
-    <div class="tide-card">
-        <table class="tide-table">
-            <thead><tr><th>Label</th><th>Matches</th><th>Filter</th><th class="position-relative"><span class="visually-hidden">Actions</span></th></tr></thead>
-            <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
-                @foreach (var (r, i) in _rules.Select((r, i) => (r, i)))
-                {
-                    <tr @key="r.Id" class="@(r.IsActive ? "" : "tide-muted")">
-                        <CardRuleCells Rule="r" Teams="_teams" />
-                        <td class="small">@(r.ShowAsFilter ? "Yes" : "No")</td>
-                        <td class="text-nowrap text-end">
-                            <button class="btn btn-outline-secondary btn-sm" aria-label="Move @r.Name up" disabled="@(i == 0)" @onclick="() => Move(r, -1)"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                            <button class="btn btn-outline-secondary btn-sm" aria-label="Move @r.Name down" disabled="@(i == _rules.Count - 1)" @onclick="() => Move(r, 1)"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                            <button class="btn btn-outline-secondary btn-sm" aria-label="Edit @r.Name" @onclick="() => Edit(r)"><span class="bi bi-pencil" aria-hidden="true"></span></button>
-                            <button class="btn btn-outline-secondary btn-sm" aria-label="Delete @r.Name" @onclick="() => Delete(r)"><span class="bi bi-trash" aria-hidden="true"></span></button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </div>
-}
-
-@code {
     private ConfirmDialog _confirm = default!;
-    private IReadOnlyList<ActionCardRule> _rules = [];
     private IReadOnlyList<Team> _teams = [];
+    private ListInspectorForm? _form;
+
+    // The rule's fields as typed, a detached copy (a new rule's for a new one); null with no rule chosen.
     private ActionCardRule? _editing;
-    // The rule as the list showed it when its editor opened: a save changes only what was changed here, and one someone
-    // else has changed or deleted since is refused rather than put back.
+    // The rule as the list showed it when its inspector opened: a save changes only what was changed here, and one someone
+    // else has changed or deleted since is refused rather than put back. Null for a new rule.
     private ActionCardRule? _loaded;
-    private bool _busy;
-    private bool IsNew => _loaded is null;
-    internal IReadOnlyList<ActionCardRule> Rules => _rules;
+    private BusyGate _gate = default!;
+    private bool IsNew => _editing is not null && _loaded is null;
+    internal IReadOnlyList<ActionCardRule> Rules => _list.All;
     internal ActionCardRule? Editing => _editing;
+
+    /// <summary>The item chosen, by address (ListSelection): a rule's id, "new" for a new rule, none for the overview.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private const string PageHref = "admin/card-rules";
+    private readonly ListSelection _chosen = new(PageHref);
+
+    private const string All = "all", On = "on", Off = "off", Filters = "filters";
+
+    /// <summary>The rules, in the order they're tried, under chips (all, on, off, offered as filters); the filter
+    /// matches every word in their label, colour or what they match.</summary>
+    internal ListView<ActionCardRule> List => _list;
+    private readonly ListView<ActionCardRule> _list;
+
+    public CardRulesAdmin() => _list = new(
+    [
+        new(All, "All", _ => true, "No card rules yet: add one."),
+        new(On, "On", r => r.IsActive, "None here."),
+        new(Off, "Off", r => !r.IsActive, "None here."),
+        new(Filters, "Filters", r => r.ShowAsFilter, "None here."),
+    ], r => string.Join('\n', r.Name, r.Colour, Describe(r)), fallback: All, one: "rule", many: "rules");
+
+    private string Describe(ActionCardRule r) => ActionRules.Describe(r, id => _teams.FirstOrDefault(t => t.Id == id)?.Name);
+
+    // A row's line under the label: what it matches, and that it's off when it is.
+    private string RowMeta(ActionCardRule r) => (r.IsActive ? "" : "Off · ") + Describe(r) + (r.ShowAsFilter ? " · filter" : "");
+
+    private int Index(Guid id)
+    {
+        for (var i = 0; i < Rules.Count; i++) if (Rules[i].Id == id) return i;
+        return -1;
+    }
+
+    // "Tried 3 of 7 · matches P1 · overdue": where it stands, as the first match sets a card's color, and what it matches.
+    private string OrderText(int i) => i < 0 ? "No longer in the list." : $"Tried {i + 1} of {Rules.Count} · matches {Describe(_loaded!)}";
 
     protected override async Task OnInitializedAsync()
     {
+        _gate = new(Toasts, Load);
         _teams = await TeamSvc.ListAsync(includeRetired: true);
         await Load();
     }
 
-    private async Task Load() => _rules = await RuleSvc.ListAsync(includeInactive: true);
-
-    private void New()
+    protected override void OnParametersSet()
     {
-        _editing = new ActionCardRule();
-        _loaded = null;
+        if (!_chosen.Read(ItemParam)) return;
+        if (_chosen.Id is { } id && Rules.FirstOrDefault(r => r.Id == id) is { } rule)
+        {
+            Edit(rule);
+            // Opened by its address, a rule the list's chip leaves out shows under All.
+            _list.Reveal(rule);
+        }
+        else if (_chosen.IsNew) (_editing, _loaded) = (new ActionCardRule(), null);
+        else (_editing, _loaded) = (null, null);
     }
 
-    // A detached copy, so Cancel leaves the list as it was.
+    private async Task Load() => _list.Load(await RuleSvc.ListAsync(includeInactive: true));
+
+    // A detached copy, so Discard (or leaving) puts the rule back as it was.
     internal void Edit(ActionCardRule r)
     {
-        _editing = new ActionCardRule
-        {
-            Id = r.Id, Name = r.Name, Colour = r.Colour, IsActive = r.IsActive, ShowAsFilter = r.ShowAsFilter, Kind = r.Kind,
-            PriorityAtLeast = r.PriorityAtLeast, TeamId = r.TeamId, Status = r.Status, Sla = r.Sla, Unassigned = r.Unassigned,
-            HasChecklist = r.HasChecklist, IsPart = r.IsPart,
-        };
+        _editing = Copy(r);
         _loaded = r;
     }
 
-    internal Task Save() => Run(async () =>
+    private static ActionCardRule Copy(ActionCardRule r) => new()
     {
-        await RuleSvc.SaveAsync(_editing!, _loaded);
-        Toasts.Show($"{_editing!.Name.Trim()} saved.");
-        _editing = null;
+        Id = r.Id, Name = r.Name, Colour = r.Colour, IsActive = r.IsActive, ShowAsFilter = r.ShowAsFilter, Kind = r.Kind,
+        PriorityAtLeast = r.PriorityAtLeast, TeamId = r.TeamId, Status = r.Status, Sla = r.Sla, Unassigned = r.Unassigned,
+        HasChecklist = r.HasChecklist, IsPart = r.IsPart,
+    };
+
+    /// <summary>The inspector holds edits not saved: the rule's fields changed, or a new rule's label or a condition set.</summary>
+    internal bool RuleDirty => _editing is { } e && Fields(e) != Fields(_loaded ?? new ActionCardRule());
+
+    // The fields as one text, the label's spaces aside: what's compared to tell it's changed.
+    private static string Fields(ActionCardRule r) => string.Join('\n', new object?[]
+    {
+        r.Name.Trim(), r.Colour, r.IsActive, r.ShowAsFilter, r.Kind, r.PriorityAtLeast, r.TeamId, r.Status, r.Sla, r.Unassigned, r.HasChecklist, r.IsPart,
     });
 
-    private Task Move(ActionCardRule r, int by) => Run(() => RuleSvc.MoveAsync(r.Id, by));
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? RuleGuard => _form?.Guard;
 
+    // The inspector's Discard, and the leave question's: the rule as saved, or the new rule's form emptied.
+    private void DiscardRule()
+    {
+        if (_loaded is { } r) Edit(r);
+        else if (_editing is not null) _editing = new ActionCardRule();
+    }
+
+    // The inspector's Save. A rule saved stays open, as saved; a new one added from its inspector (go) opens its own, and
+    // added as the leave question's Save and leave, the page goes where it was going. Refused (a colleague changed or
+    // deleted it since), the form stays as typed, to copy from. True if it saved.
+    internal async Task<bool> Save(bool go = false)
+    {
+        if (_editing is not { } form) return false;
+        var loaded = _loaded;
+        Guid? saved = null;
+        if (!await _gate.Run(async () =>
+            {
+                saved = await RuleSvc.SaveAsync(form, loaded);
+                Toasts.Show(loaded is null ? $"{form.Name.Trim()} added." : $"{form.Name.Trim()} saved.");
+                // Added, the form empties at once, so a second Add can't add it again.
+                if (loaded is null) _editing = new ActionCardRule();
+            }) || saved is not { } id) return false;
+        if (loaded is null && go) Nav.NavigateTo(_chosen.Href(id));
+        else if (loaded is not null && Rules.FirstOrDefault(r => r.Id == id) is { } now)
+        {
+            Edit(now);
+            // Saved out of the chip's list (turned off under On), its row shows under All, so it's still there to see.
+            _list.Reveal(now);
+        }
+        return true;
+    }
+
+    // Deleted, the rule's inspector goes for the overview, what was typed with it.
     private async Task Delete(ActionCardRule r)
     {
         if (!await _confirm.Ask($"Delete {r.Name}?", "Cards and rows lose its color and label, and it's no longer offered as a filter.", "Delete rule")) return;
-        await Run(() => RuleSvc.DeleteAsync(r.Id));
-    }
-
-    private async Task Run(Func<Task> change)
-    {
-        if (_busy) return;   // a second click while a save runs: one rule or playbook, not two
-        _busy = true;
-        try
-        {
-            await change();
-            await Load();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        if (!await _gate.Run(() => RuleSvc.DeleteAsync(r.Id))) return;
+        Toasts.Show($"Deleted {r.Name}.");
+        (_editing, _loaded) = (null, null);
+        Nav.NavigateTo(_chosen.BaseHref);
     }
 }

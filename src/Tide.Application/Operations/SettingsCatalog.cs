@@ -15,8 +15,8 @@ public sealed record SettingInfo(string Group, string Label, string Key, Setting
 }
 
 /// <summary>
-/// The settings Server configuration and Setting sources list: what the server's configuration
-/// sets (appsettings.json, the appsettings.Production.json the installer writes, environment variables), and which of
+/// The settings Server and secrets lists, in its Server configuration and Setting sources: what the server's
+/// configuration sets (appsettings.json, the appsettings.Production.json the installer writes, environment variables), and which of
 /// them an administrator can override in the app. Secrets are marked, so they're only ever shown as set or not.
 /// </summary>
 public static class SettingsCatalog
@@ -26,7 +26,7 @@ public static class SettingsCatalog
     private const string OrganizationPage = "admin/organization";
     private const string TeamsPage = "admin/teams";
     private const string SourcesPage = "admin/sources";
-    private const string MetricImportsPage = "admin/metric-imports";
+    private const string MetricsPage = "admin/metrics";
 
     public static readonly IReadOnlyList<SettingInfo> Server =
     [
@@ -113,9 +113,9 @@ public static class SettingsCatalog
         new("Distribution", "Organization's email domains", OperationalSettings.OrganizationDomains, EditedIn: "admin/access"),
         new("Distribution", "Review required before send", ReviewService.RuleKey, EditedIn: "admin/access"),
         .. Enum.GetValues<Priority>().Select(p =>
-            new SettingInfo("Action SLA", $"{p} target (business days)", "Actions:Sla:Priority:" + p, EditedIn: "admin/teams")),
+            new SettingInfo("Action SLA", $"{p} target (business days)", SlaSettings.PriorityKey(p), EditedIn: "admin/teams")),
         .. Enum.GetValues<ActionKind>().Select(k =>
-            new SettingInfo("Action SLA", $"{ActionService.KindName(k)} target (business days)", "Actions:Sla:Kind:" + k, EditedIn: "admin/teams")),
+            new SettingInfo("Action SLA", $"{ActionService.KindName(k)} target (business days)", SlaSettings.KindKey(k), EditedIn: "admin/teams")),
         new("Brief rotation", "Managers told about swaps", "Rotation:ManagerEmails", EditedIn: "admin/rotation"),
         new("Updates", "Check for new releases", UpdateCheckKey, EditedIn: "admin/system/updates"),
         new("Updates", "Check every (hours)", OperationalSettings.UpdateIntervalHours, EditedIn: "admin/system/updates"),
@@ -179,8 +179,8 @@ public static class SettingsCatalog
         new("CVE enrichment", "Enrichment", OperationalSettings.CveEnabled, EditedIn: SourcesPage),
         new("CVE enrichment", "Refresh (hours)", OperationalSettings.CveRefreshHours, EditedIn: SourcesPage),
 
-        new("Metric imports", "Drop folder", OperationalSettings.DropFolderEnabled, EditedIn: MetricImportsPage),
-        new("Metric imports", "Drop folder read every (minutes)", OperationalSettings.DropFolderPollMinutes, EditedIn: MetricImportsPage),
+        new("Metric imports", "Drop folder", OperationalSettings.DropFolderEnabled, EditedIn: MetricsPage),
+        new("Metric imports", "Drop folder read every (minutes)", OperationalSettings.DropFolderPollMinutes, EditedIn: MetricsPage),
 
         new("Files", "Downloads in a password-protected zip", OperationalSettings.ZipDownloads, EditedIn: TeamsPage),
     ];
@@ -203,11 +203,9 @@ public static class SettingsCatalog
     /// migration moves saved rows; this reads a bundle exported before it.
     /// </summary>
     public static string? Renamed(string key) =>
-        key.StartsWith(SlaKindPrefix, StringComparison.OrdinalIgnoreCase) && ActionService.FormerKind(key[SlaKindPrefix.Length..]) is { } kind
-            ? SlaKindPrefix + kind
+        key.StartsWith(SlaSettings.KindPrefix, StringComparison.OrdinalIgnoreCase) && ActionService.FormerKind(key[SlaSettings.KindPrefix.Length..]) is { } kind
+            ? SlaSettings.KindKey(kind)
             : null;
-
-    private const string SlaKindPrefix = "Actions:Sla:Kind:";
 
     /// <summary>Whether a saved setting row is one an administrator sets (and so travels in a configuration bundle), as
     /// opposed to the app's own bookkeeping (when CVE data was last refreshed).</summary>

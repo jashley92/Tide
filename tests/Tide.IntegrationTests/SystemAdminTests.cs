@@ -483,8 +483,7 @@ public class SystemPagesTests(TideApp app) : IClassFixture<TideApp>
 {
     [Theory]
     [InlineData("/admin/system", "Diagnostics")]
-    [InlineData("/admin/system/server", "Server configuration")]
-    [InlineData("/admin/system/sources", "Setting sources")]
+    [InlineData("/admin/system/server", "Server &amp; secrets")]
     [InlineData("/admin/system/bundle", "Configuration bundle")]
     [InlineData("/admin/system/audit", "Audit log")]
     [InlineData("/admin/system/updates", "Updates")]

@@ -166,7 +166,7 @@ public class PresentMetricsTests(TideApp app) : IClassFixture<TideApp>
             (await svc.ListAsync()).Single(x => x.Id == g).Chart.Should().Be(kind);
         }
 
-        await using var page = await RenderAsync<MetricsAdmin>(app, "/admin/metrics");
+        await using var page = await RenderAsync<MetricsAdmin>(app, $"/admin/metrics?item={g}");
         (await page.Html()).Should().Contain($"id=\"chart-{g}\"").And.Contain("Share of the whole").And.Contain("Side by side")
             .And.Contain("One trend per metric").And.Contain("Mix over time").And.Contain("Against threshold")
             .And.Contain($"id=\"chart-help-{g}\">Against threshold: Suits metrics with warning and critical thresholds");

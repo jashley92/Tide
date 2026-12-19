@@ -227,6 +227,9 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
         var week = RotationService.WeekStart(rotation.Today).AddDays(7 * 14);
         await rotation.SetWeekAsync(week, null);
         await rotation.SetWeekAsync(week.AddDays(7), null);
+        // The page's save bar guards leaving it, which needs the address it's at.
+        if (admin.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>() is Microsoft.AspNetCore.Components.Routing.IHostEnvironmentNavigationManager nav)
+            nav.Initialize("http://localhost/", "http://localhost/admin/rotation");
         using var page = new RecordingRenderer(admin.ServiceProvider);
         var component = await page.Mount<RotationAdmin>();
         page.ValuesSent.Clear();

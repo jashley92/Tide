@@ -40,22 +40,16 @@
         </tbody>
     </table>
 
-    <div class="form-check form-switch">
-        <input @key="_drawn" class="form-check-input" type="checkbox" role="switch" id="upd-enabled" checked="@Updates.Enabled" @onchange="Toggle" disabled="@_saving" />
-        <label class="form-check-label" for="upd-enabled">Check for new releases</label>
-    </div>
-    <div class="d-flex flex-wrap gap-2 align-items-end mt-2">
-        <div>
-            <label class="tide-field-label" for="upd-hours">Check every (hours)</label>
-            <input id="upd-hours" type="number" min="6" max="168" class="tide-maxw-xs form-control form-control-sm" @bind="_hours" aria-describedby="upd-hours-help" />
+    <SettingField Id="upd-enabled" Label="Check for new releases" Key="@SettingsCatalog.UpdateCheckKey" Draft="_draft"
+                  Help="@("One anonymous request to GitHub's public releases list, through the server's proxy (Intake:Proxy) when one is set. Nothing about this install is sent. Off by default. Without internet access, the check reports that it failed, after " + UpdateCheckService.TimeLimit.TotalSeconds + " seconds at most.")">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="upd-enabled" @bind="_enabled" disabled="@_saving" aria-describedby="upd-enabled-help" />
         </div>
-        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_saving" @onclick="SaveInterval">Save interval</button>
-    </div>
-    <div class="form-text" id="upd-hours-help">
-        One anonymous request to GitHub's public releases list, through the server's proxy (<code>Intake:Proxy</code>) when one is set, about every
-        @UpdateCheckHostedService.Interval(Options.CurrentValue).TotalHours hours (6 to 168). Nothing about this install is sent. Off by default. Without internet access, the check reports that it failed, after @UpdateCheckService.TimeLimit.TotalSeconds seconds at most.
-        @(Updates.Running?.IsPrerelease == true ? "This server runs a pre-release, so pre-releases count." : "")
-    </div>
+    </SettingField>
+    <SettingField Id="upd-hours" Label="Check every (hours)" Key="@Tide.Application.Settings.OperationalSettings.UpdateIntervalHours" Draft="_draft"
+                  Help="@($"About every {UpdateCheckHostedService.Interval(Options.CurrentValue).TotalHours} hours now; 6 to 168.{(Updates.Running?.IsPrerelease == true ? " This server runs a pre-release, so pre-releases count." : "")}")">
+        <input id="upd-hours" type="number" min="6" max="168" class="tide-maxw-xs form-control form-control-sm" @bind="_hours" aria-describedby="upd-hours-help" />
+    </SettingField>
     @if (S.State == UpdateState.Failed)
     {
         <p class="small mt-2 mb-0"><span class="bi bi-exclamation-triangle" aria-hidden="true"></span> Couldn't check: @S.Problem. Releases found by an
@@ -119,12 +113,28 @@
     </section>
 }
 
+<PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_saving" />
+
 @code {
     private bool _checking, _saving;
-    // Bumped when a change is refused, so the switch is drawn afresh and shows the setting as it is, not as clicked.
-    private int _drawn;
-
+    // The switch and the interval as shown and typed.
+    private bool _enabled;
     private int _hours;
+
+    // The two settings as loaded beside what's typed: each row's mark, the save bar, and the loaded interval a save sends,
+    // so it's refused when someone else changed it since.
+    private SettingsDraft _draft = default!;
+
+    private Dictionary<string, string?> Values() => new(HoursValue())
+    {
+        [SettingsCatalog.UpdateCheckKey] = _enabled ? "true" : "false",
+    };
+
+    // The interval as typed, keyed as the operational settings save it.
+    private Dictionary<string, string?> HoursValue() => new()
+    {
+        [Tide.Application.Settings.OperationalSettings.UpdateIntervalHours] = _hours.ToString(System.Globalization.CultureInfo.InvariantCulture),
+    };
 
     private UpdateStatus S => Updates.Status;
     private KeptDeployScripts? _kept;
@@ -132,54 +142,59 @@
     protected override async Task OnInitializedAsync()
     {
         _kept = UpgradeCommand.FindKept(Env.ContentRootPath);
-        _hours = (int)UpdateCheckHostedService.Interval(Options.CurrentValue).TotalHours;
-        _loadedHours = Hours();
+        _draft = new(Values);
         Updates.Changed += OnChanged;
         try { Updates.Enabled = await UpdateSetting.GetEnabledAsync(); }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        LoadSettings();
     }
+
+    private void LoadSettings()
+    {
+        _enabled = Updates.Enabled;
+        _hours = (int)UpdateCheckHostedService.Interval(Options.CurrentValue).TotalHours;
+        _draft.Load();
+    }
+
+    // The save bar's Discard: both back as saved.
+    private void DiscardChanges() => LoadSettings();
+
+    // The save bar's Save: the switch, then the interval, each only if changed; true if both saved.
+    internal Task<bool> SaveAll() => _draft.SaveChangedAsync(([SettingsCatalog.UpdateCheckKey], SaveEnabled), (HoursValue().Keys, SaveInterval));
 
     private void OnChanged() => _ = InvokeAsync(StateHasChanged);
 
     public void Dispose() => Updates.Changed -= OnChanged;
 
-    private async Task Toggle(ChangeEventArgs e)
+    // Turns the check on or off. Refused, the switch stays as clicked, and the bar with it, to save again or discard.
+    internal async Task<bool> SaveEnabled()
     {
-        var on = e.Value is true || (e.Value is string s && bool.TryParse(s, out var b) && b);
+        if (_saving) return false;
         _saving = true;
         try
         {
-            await UpdateSetting.SaveEnabledAsync(on);
-            Updates.Enabled = on;
-            Toasts.Show(on ? "The update check is on. Check now, or it checks within a few minutes." : "The update check is off.");
+            await UpdateSetting.SaveEnabledAsync(_enabled);
+            Updates.Enabled = _enabled;
+            _draft.Load([SettingsCatalog.UpdateCheckKey]);
+            Toasts.Show(_enabled ? "The update check is on. Check now, or it checks within a few minutes." : "The update check is off.");
+            return true;
         }
-        catch (Exception ex)
-        {
-            _drawn++;
-            Toasts.Error(UserFacingError.For(ex));
-        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _saving = false; }
     }
 
-    // The interval as the page showed it: saved only when changed here, and refused when someone else changed it since.
-    private Dictionary<string, string?> _loadedHours = [];
-
-    private Dictionary<string, string?> Hours() => new()
+    internal async Task<bool> SaveInterval()
     {
-        [Tide.Application.Settings.OperationalSettings.UpdateIntervalHours] = _hours.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
-
-    internal async Task SaveInterval()
-    {
-        if (_saving) return;
+        if (_saving) return false;
         _saving = true;
         try
         {
-            await Settings.SaveAsync(Hours(), loaded: _loadedHours);
-            _loadedHours = Hours();
+            await Settings.SaveAsync(HoursValue(), loaded: _draft.Loaded);
+            _draft.Load(HoursValue().Keys);
             Toasts.Show("Saved.");
+            return true;
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _saving = false; }
     }
 

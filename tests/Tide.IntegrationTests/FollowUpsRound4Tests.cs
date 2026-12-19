@@ -115,6 +115,33 @@ public class FollowUpsRound4Tests : IDisposable
         Shown().Should().Equal(["Applications", "Gamma", "beta"], "Gamma goes up one place, as shown, not over Applications");
     }
 
+    // Teams & SLA lists the internal teams in service, the external and retired ones under their own chips: moving one
+    // up passes the one shown above it, not a hidden team between them (which took a click that seemed to do nothing).
+    [Trait(Areas.Trait, Areas.Administration)]
+    [Fact]
+    public async Task MovingATeamUp_PassesTheTeamShownAboveIt_NotAHiddenOneBetween()
+    {
+        var teams = _db.Teams();
+        var above = await teams.AddAsync("Move shown above", null, null);
+        var external = await teams.AddExternalAsync("Move hidden external", "ext@example.org");
+        var retired = await teams.AddAsync("Move hidden retired", null, null);
+        var moved = await teams.AddAsync("Move shown below", null, null);
+        await Place<Team>(above, 70);
+        await Place<Team>(external, 71);
+        await Place<Team>(retired, 72);
+        await Place<Team>(moved, 73);
+        await using (var ctx = _db.PlainContext())
+        {
+            (await ctx.Teams.FindAsync(retired))!.IsRetired = true;
+            await ctx.SaveChangesAsync();
+        }
+        Guid[] Order() => teams.ListAsync(includeRetired: true).Result.Select(t => t.Id).Where(id => id == above || id == external || id == retired || id == moved).ToArray();
+
+        await teams.MoveAsync(moved, -1);
+
+        Order().Should().Equal([moved, external, retired, above], "it swaps with the one shown above it; the hidden ones keep their places");
+    }
+
     // Two of one name in one place, the later-added one with the lower id, after one placed before them: the page shows
     // the twins in one order, and moving the second twin up must swap the twins, not jump it over the one before.
     private static readonly Guid Before = Guid.NewGuid(), TwinAddedFirst = Guid.Parse("ffffffff-0000-0000-0000-00000000000a"),

@@ -127,8 +127,8 @@ public class OwnerDecisionsTeamsPageTests(TideApp app) : IClassFixture<TideApp>
         Guid id;
         await using (var scope = SignedIn(app, SignIn.Analyst))
             id = await scope.ServiceProvider.GetRequiredService<TeamService>().AddAsync(name, null, null);
-        await using var page = await RenderAsync<TeamsAdmin>(app, "/admin/teams");
-        await page.Click(p => { p.Edit(p.Shown.Single(t => t.Id == id)); p.EditForm.Name = name + " (typed)"; return Task.CompletedTask; });
+        await using var page = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={id}");
+        await page.Click(p => { p.EditForm.Name = name + " (typed)"; return Task.CompletedTask; });
 
         await using (var robin = SignedIn(app, Colleague))
             await Unheard(robin, page).UpdateAsync(id, name, "Robin's description", null);

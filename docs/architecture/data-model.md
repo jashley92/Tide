@@ -864,7 +864,7 @@ assessment or a brief's title slide line. It records who asked, which provider a
 and its TLP, the suggestions that passed the checks, and how the checks went, as counts. The source text itself is never
 kept. Written by `SuggestionPipeline` for `AssistService` (articles) and `ProseAssistService` (the other kinds), with
 the check counts each feature's check returns (`DraftCheckCounts`). Read, as counts only, by `AiQualityService`
-(Administration › AI quality).
+(Administration › Diagnostics › AI quality).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -1519,7 +1519,7 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 
 ### `StoredSecrets` (S, A)
 
-A secret an administrator saved in Administration › Secrets in place of the server's configuration: the mail relay
+A secret an administrator saved in Administration › Server & secrets in place of the server's configuration: the mail relay
 password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`), the Azure OpenAI key (`Ai:ApiKey`) or the local model
 server's key (`Ai:Providers:Local:ApiKey`). Written by
 `StoredSecretService`; read into memory by `StoredSecrets` at start-up and after each change, and laid into the options

@@ -5,8 +5,14 @@
 @using Tide.Application.Metrics
 @inject MetricsService MetricsSvc
 @inject ToastService Toasts
-@inject IJSRuntime JS
+@inject NavigationManager Nav
+@inject Microsoft.Extensions.Options.IOptionsMonitor<MetricImportOptions> ImportOptions
 
+@* Opening metrics: the metric groups as a list beside an inspector (ListInspector), in the order the brief opens with
+   them. Its first row, "Imports and examples", holds what's for every group: the example set to start from, and Metric
+   imports (the CSV values, the drop folder and its settings, each import) at #metric-imports, where its old address goes.
+   A group's inspector has its name and chart (saved from its own Save), its place and retiring, and its metrics, each
+   changed in a dialog; a new group is added from the new-group inspector. *@
 <PageTitle>Opening metrics set-up · TIDE</PageTitle>
 
 <div class="tide-page-head">
@@ -14,107 +20,28 @@
         <h1 class="tide-admin-title">Opening metrics</h1>
         <div class="tide-sub">Renaming keeps a metric's history. A metric with values is retired, not deleted.</div>
     </div>
-    <div class="d-flex gap-3 align-items-center">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="show-retired" @bind="_showRetired" @bind:after="Load" />
-            <label class="form-check-label" for="show-retired">Show retired</label>
-        </div>
-    </div>
 </div>
 
-@if (_groups.Count == 0)
-{
-    <div class="tide-card">
-        <h2>Start from an example?</h2>
-        <p class="small tide-muted">Optional generic examples: a status breakdown, a queue with an ageing count, an SLA split. Nothing is added until imported.</p>
-        <ul class="small">
-            @foreach (var (group, metrics) in MetricsService.ExampleSet)
-            {
-                <li><strong>@group</strong>: @string.Join(", ", metrics.Select(m => m.Name))</li>
-            }
-        </ul>
-        <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="ImportExamples"><span class="bi bi-box-arrow-in-down" aria-hidden="true"></span> Import the example set</button>
-    </div>
-}
-
-@* Moved up or down, a group glides to its place, carried over the others (flip.js). *@
-<div data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
-@foreach (var (g, gi) in _groups.Select((g, i) => (g, i)))
-{
-    <div class="tide-card @(g.IsRetired ? "tide-retired" : "")" @key="g.Id">
-        <div class="d-flex gap-2 align-items-start mb-2">
-            @if (_renaming == g.Id)
-            {
-                <input class="tide-maxw-md form-control form-control-sm" maxlength="100" @bind="_groupName" aria-label="Group name" />
-                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => RenameGroup(g.Id)">Save</button>
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => _renaming = null">Cancel</button>
-            }
-            else
-            {
-                <div class="flex-grow-1">
-                    <h2 class="tide-card-title mb-0">@g.Name @if (g.IsRetired) { <Badge>Retired</Badge> }</h2>
-                    <div class="tide-muted small"><span class="tide-data">@g.Key</span></div>
-                </div>
-                @if (!g.IsRetired)
-                {
-                    <label class="tide-field-label mb-0 align-self-center" for="chart-@g.Id">Chart on its slide</label>
-                    <select id="chart-@g.Id" class="form-select form-select-sm w-auto" value="@g.Chart" disabled="@_busy" title="What the group's present-mode slide draws under its numbers"
-                            aria-describedby="chart-help-@g.Id" @onchange="e => SetChart(g, e.Value as string)">
-                        @foreach (var c in Enum.GetValues<MetricChart>()) { <option value="@c" title="@ChartHelp(c)">@ChartName(c)</option> }
-                    </select>
-                }
-                <button class="tide-icon-btn" title="Move up" aria-label="Move @g.Name up" disabled="@(gi == 0)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                <button class="tide-icon-btn" title="Move down" aria-label="Move @g.Name down" disabled="@(gi == _groups.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveGroupAsync(g.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => { _renaming = g.Id; _groupName = g.Name; }">Rename</button>
-                <button class="btn btn-outline-secondary btn-sm" title="A group with no values yet is deleted; otherwise it's retired"
-                        aria-label="@(g.IsRetired ? "Bring back" : "Retire") @g.Name" @onclick="() => Retire(g.Name, g.IsRetired, () => MetricsSvc.SetGroupRetiredAsync(g.Id, !g.IsRetired))">@(g.IsRetired ? "Bring back" : "Retire")</button>
-            }
-        </div>
-        @if (!g.IsRetired && _renaming != g.Id)
+<ListInspector Title="Groups" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter groups" List="_list">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> New group</a>
+    </Actions>
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-filetype-csv" Current="@(Chosen is null && !_chosen.IsNew)" Title="Imports and examples" Meta="@ImportsMeta" />
+        @foreach (var g in _list.Shown)
         {
-            <p class="tide-muted small text-end mb-2" id="chart-help-@g.Id">@ChartName(g.Chart): @ChartHelp(g.Chart)</p>
+            <ListInspectorRow @key="g.Id" Href="@_chosen.Href(g.Id)" Current="@(_editing == g.Id)" Title="@g.Name" Meta="@RowMeta(g)"
+                              Status="@(g.IsRetired ? BadgeTone.Neutral : null)">
+                @if (g.IsRetired) { <Badge>Retired</Badge> }
+            </ListInspectorRow>
         }
-        <table class="tide-table">
-            <thead><tr><th>Metric</th><th>Format</th><th>Good when</th><th>Warn / critical</th><th>Flag missing</th><th class="position-relative"><span class="visually-hidden">Actions</span></th></tr></thead>
-            <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
-                @foreach (var (m, mi) in g.Metrics.Select((m, i) => (m, i)))
-                {
-                    <tr @key="m.Id" class="@(m.IsRetired ? "tide-retired" : "")">
-                        <td><span class="fw-semibold">@m.Name</span> @if (m.IsRetired) { <Badge>Retired</Badge> }<div class="tide-data small tide-muted">@m.Key</div></td>
-                        <td class="small">@m.Format</td>
-                        <td class="small">@Direction(m.Direction)</td>
-                        <td class="small tide-table-num">@Threshold(m, m.WarnThreshold) / @Threshold(m, m.CriticalThreshold)</td>
-                        <td class="small">@(m.FlagMissing ? "Yes" : "No")</td>
-                        <td class="text-end text-nowrap">
-                            <button class="tide-icon-btn" title="Move up" aria-label="Move @m.Name up" disabled="@(mi == 0)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                            <button class="tide-icon-btn" title="Move down" aria-label="Move @m.Name down" disabled="@(mi == g.Metrics.Count - 1)" @onclick="() => Run(() => MetricsSvc.MoveMetricAsync(m.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(MetricForm.From(m))">Edit</button>
-                            <button class="btn btn-outline-secondary btn-sm" title="A metric with no values yet is deleted; otherwise it's retired"
-                                    aria-label="@(m.IsRetired ? "Bring back" : "Retire") @m.Name" @onclick="() => Retire(m.Name, m.IsRetired, () => MetricsSvc.SetMetricRetiredAsync(m.Id, !m.IsRetired))">@(m.IsRetired ? "Bring back" : "Retire")</button>
-                        </td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-        @if (!g.IsRetired)
-        {
-            <button class="btn btn-outline-secondary btn-sm mt-2" @onclick="() => Edit(new MetricForm { GroupId = g.Id })"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a metric</button>
-        }
-    </div>
-}
-</div>
-
-<div class="tide-card">
-    <h2>New group</h2>
-    <div class="d-flex gap-2 flex-wrap">
-        <input class="tide-maxw-md form-control form-control-sm" maxlength="100" placeholder="e.g. Alert queue" aria-label="New group name" @bind="_newGroup" />
-        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="AddGroup">Add group</button>
-        @if (_groups.Count > 0)
-        {
-            <button class="btn btn-link btn-sm ms-auto" disabled="@_busy" @onclick="ImportExamples">Import the example set</button>
-        }
-    </div>
-</div>
+    </Rows>
+    <Inspector>
+        @if (_chosen.IsNew) { @NewGroupInspector }
+        else if (Chosen is { } group) { @GroupInspector(group) }
+        else { @ImportsInspector }
+    </Inspector>
+</ListInspector>
 
 <ConfirmDialog @ref="_confirm" />
 @* A metric's settings, new or changed: saving closes it, and a refusal (a threshold that isn't a number) leaves it open. *@
@@ -141,7 +68,7 @@
             <div class="col-md-3">
                 <label class="tide-field-label" for="m-group">Group</label>
                 <select id="m-group" class="form-select form-select-sm" @bind="_form.GroupId">
-                    @foreach (var og in _groups.Where(x => !x.IsRetired)) { <option value="@og.Id">@og.Name</option> }
+                    @foreach (var og in Groups.Where(x => !x.IsRetired)) { <option value="@og.Id">@og.Name</option> }
                 </select>
             </div>
             <div class="col-md-3">
@@ -164,16 +91,275 @@
 </ConfirmDialog>
 
 @code {
+    // What's for every group: the example set to start from, and the metric values imported from CSV.
+    private RenderFragment ImportsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Imports and examples" Meta="The example set to start from, and the metrics' values imported from CSV files." />
+        <nav class="tide-li-jump" aria-label="Imports and examples">
+            <a href="@_chosen.Here(Nav, "metrics-examples-title")">Example set</a>
+            <a href="@_chosen.Here(Nav, "metric-imports")">Metric imports</a>
+        </nav>
+        <section class="tide-card" aria-labelledby="metrics-examples-title">
+            <h3 id="metrics-examples-title">@(Groups.Count == 0 ? "Start from an example?" : "Example set")</h3>
+            <p class="small tide-muted">Optional generic examples: a status breakdown, a queue with an ageing count, an SLA split. Nothing is added until imported, and a group that's here already isn't added again.</p>
+            <ul class="small">
+                @foreach (var (group, metrics) in MetricsService.ExampleSet)
+                {
+                    <li><strong>@group</strong>: @string.Join(", ", metrics.Select(m => m.Name))</li>
+                }
+            </ul>
+            <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" @onclick="ImportExamples"><span class="bi bi-box-arrow-in-down" aria-hidden="true"></span> Import the example set</button>
+        </section>
+        <MetricImportsPanel />
+    };
+
+    // A group: its place and retiring at the top, its name and chart (saved by the inspector's Save), then its metrics.
+    private RenderFragment GroupInspector(MetricGroup g) => __builder =>
+    {
+        var shown = Groups.Where(x => x.IsRetired == g.IsRetired).ToList();
+        var gi = shown.FindIndex(x => x.Id == g.Id);
+        var active = g.Metrics.Where(m => !m.IsRetired).ToList();
+        var retired = g.Metrics.Where(m => m.IsRetired).ToList();
+        <ListInspectorHead Title="@g.Name" Meta="@($"Key {g.Key} · {Ui.Plural(active.Count, "metric")}")">
+            <Badges>@if (g.IsRetired) { <Badge>Retired</Badge> }</Badges>
+            <Actions>
+                @if (!g.IsRetired)
+                {
+                    <MoveButtons Name="@g.Name" Index="gi" Count="shown.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => MetricsSvc.MoveGroupAsync(g.Id, by))" />
+                }
+                <button type="button" class="btn btn-outline-secondary btn-sm" title="A group with no values yet is deleted; otherwise it's retired" disabled="@_gate.Busy"
+                        aria-label="@(g.IsRetired ? "Bring back" : "Retire") @g.Name" @onclick="() => RetireGroup(g)">@(g.IsRetired ? "Bring back" : "Retire")</button>
+            </Actions>
+        </ListInspectorHead>
+        <ListInspectorForm @ref="_groupForm" Title="Group" Dirty="() => GroupDirty" Busy="_gate.Busy" SaveText="@($"Save {g.Name}")" Save="async a => a.Saved = await SaveGroup(go: !a.Leaving)"
+                           Discard="DiscardGroup" LeaveMessage="@($"You've changed {g.Name} and not saved it.")">
+            <SettingField Id="group-name" Label="Name" Help="Renaming keeps its key, so imports and history still find it.">
+                <input id="group-name" class="form-control form-control-sm" maxlength="100" @bind="GroupName" @bind:event="oninput" aria-describedby="group-name-help" />
+            </SettingField>
+            @if (!g.IsRetired)
+            {
+                <SettingField Id="@($"chart-{g.Id}")" Label="Chart on its slide">
+                    <select id="chart-@g.Id" class="form-select form-select-sm" @bind="GroupChart" title="What the group's present-mode slide draws under its numbers" aria-describedby="chart-help-@g.Id">
+                        @foreach (var c in Enum.GetValues<MetricChart>()) { <option value="@c" title="@ChartHelp(c)">@ChartName(c)</option> }
+                    </select>
+                    <div class="form-text" id="chart-help-@g.Id">@ChartName(GroupChart): @ChartHelp(GroupChart)</div>
+                </SettingField>
+            }
+        </ListInspectorForm>
+        <section class="tide-card" aria-labelledby="group-metrics-title">
+            <h3 id="group-metrics-title">Metrics</h3>
+            @if (active.Count == 0)
+            {
+                <SectionEmpty Icon="@Icons.Chart" Class="mb-2">@(g.IsRetired ? "No metrics in service." : "No metrics yet: add the first one.")</SectionEmpty>
+            }
+            else { @MetricTable(g, active, true) }
+            @if (!g.IsRetired)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2" disabled="@_gate.Busy" @onclick="() => Edit(new MetricForm { GroupId = g.Id })"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a metric</button>
+            }
+            @if (retired.Count > 0)
+            {
+                <details class="mt-3">
+                    <summary>Retired metrics (@retired.Count)</summary>
+                    @MetricTable(g, retired, false)
+                </details>
+            }
+        </section>
+    };
+
+    // A group's metrics, one a line: its name and key, how it's read and colored, and at its end moving it (one in service,
+    // among the others) and changing or retiring it.
+    private RenderFragment MetricTable(MetricGroup g, List<MetricDefinition> metrics, bool inService) => __builder =>
+    {
+        @* Moved up or down, a metric glides to its place, carried over the others (flip.js). *@
+        <ul class="tide-rowlist" aria-label="@(inService ? $"Metrics of {g.Name}" : $"Retired metrics of {g.Name}")" data-tide-flip=":scope > li" data-tide-flip-carry>
+            @foreach (var (m, mi) in metrics.Select((m, i) => (m, i)))
+            {
+                <li @key="m.Id">
+                    <div class="tide-metric-what">
+                        <div><span class="fw-semibold">@m.Name</span> @if (m.IsRetired) { <Badge>Retired</Badge> }</div>
+                        <div class="small tide-muted"><span class="tide-data">@m.Key</span> · @MetricLine(m)</div>
+                    </div>
+                    <div class="tide-metric-acts">
+                        @if (inService)
+                        {
+                            <MoveButtons Name="@m.Name" Index="mi" Count="metrics.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => MetricsSvc.MoveMetricAsync(m.Id, by))" />
+                            <button class="btn btn-outline-secondary btn-sm" aria-label="Edit @m.Name" disabled="@_gate.Busy" @onclick="() => Edit(MetricForm.From(m))">Edit</button>
+                        }
+                        <button class="btn btn-outline-secondary btn-sm" title="A metric with no values yet is deleted; otherwise it's retired" disabled="@_gate.Busy"
+                                aria-label="@(m.IsRetired ? "Bring back" : "Retire") @m.Name" @onclick="() => RetireMetric(m)">@(m.IsRetired ? "Bring back" : "Retire")</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    };
+
+    // "Count · lower is better · warn 10, critical 25 · flagged when missing": how a metric is read and colored.
+    private static string MetricLine(MetricDefinition m)
+    {
+        var parts = new List<string> { m.Format.ToString(), Direction(m.Direction).ToLowerInvariant() };
+        if (m.WarnThreshold is not null || m.CriticalThreshold is not null)
+            parts.Add($"warn {Threshold(m, m.WarnThreshold)}, critical {Threshold(m, m.CriticalThreshold)}");
+        if (m.FlagMissing) parts.Add("flagged when missing");
+        return string.Join(" · ", parts);
+    }
+
+    // A new group: its name. Added, its own inspector opens, to add its metrics and choose its chart.
+    private RenderFragment NewGroupInspector => __builder =>
+    {
+        <ListInspectorHead Title="New group" Meta="A group is one slide of the brief's opening numbers. Add its metrics once it's added." />
+        <ListInspectorForm @ref="_groupForm" Title="Group" Dirty="() => GroupDirty" Busy="_gate.Busy" SaveText="Add group" Save="async a => a.Saved = await SaveGroup(go: !a.Leaving)"
+                           Discard="DiscardGroup" LeaveMessage="The new group isn't added yet.">
+            <SettingField Id="group-name" Label="Name">
+                <input id="group-name" class="form-control form-control-sm" maxlength="100" placeholder="e.g. Alert queue" @bind="GroupName" @bind:event="oninput" />
+            </SettingField>
+        </ListInspectorForm>
+    };
+
     private ConfirmDialog _confirm = default!, _metric = default!;
-    private IReadOnlyList<MetricGroup> _groups = [];
-    private bool _showRetired, _busy;
-    private Guid? _renaming;
-    private string? _groupName, _newGroup, _warn, _critical;
+    private ListInspectorForm? _groupForm;
+    private BusyGate _gate = default!;
+    private string? _warn, _critical;
     private MetricForm? _form;
 
-    protected override Task OnInitializedAsync() => Load();
+    /// <summary>The item chosen, by address (ListSelection): a group's id, "new" for a new group, none for the imports and
+    /// examples. An id that isn't one, or a group gone, shows those.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
 
-    private async Task Load() => _groups = await MetricsSvc.ListAsync(_showRetired);
+    private const string PageHref = "admin/metrics";
+    private readonly ListSelection _chosen = new(PageHref);
+
+
+    private const string InUse = "in-use", Retired = "retired";
+
+    private Guid? _editing;
+
+    /// <summary>The group the inspector shows; null for the imports and examples (or a new group).</summary>
+    internal MetricGroup? Chosen => _chosen.IsNew || _editing is not { } id ? null : GroupOf(id);
+
+    private MetricGroup? GroupOf(Guid id) => Groups.FirstOrDefault(g => g.Id == id);
+
+    // Every group, retired ones too: the chips choose which the list shows, and a group's inspector folds its retired
+    // metrics away.
+    private IReadOnlyList<MetricGroup> Groups => _list.All;
+
+    /// <summary>The groups, in order, in use or retired; the filter matches every word in their name, key or a metric's
+    /// name or key.</summary>
+    internal ListView<MetricGroup> List => _list;
+    private readonly ListView<MetricGroup> _list = new(
+    [
+        new(InUse, "In use", g => !g.IsRetired, "No groups yet: add one, or import the example set."),
+        new(Retired, "Retired", g => g.IsRetired, "No retired groups."),
+    ], SearchText, one: "group", many: "groups");
+
+    private static string SearchText(MetricGroup g) => string.Join('\n', g.Metrics.SelectMany(m => new[] { m.Name, m.Key }).Prepend(g.Key).Prepend(g.Name));
+
+    // A row's line: how many metrics it has, and the chart its slide draws.
+    private static string RowMeta(MetricGroup g) =>
+        Ui.Plural(g.Metrics.Count(m => !m.IsRetired), "metric") + (g.IsRetired ? " · retired" : " · " + ChartName(g.Chart).ToLowerInvariant());
+
+    // The pinned row's line, from what's in force: whether the drop folder is read, and how often.
+    private string ImportsMeta => ImportOptions.CurrentValue is { DropFolderEnabled: true } o
+        ? $"CSV values · drop folder read every {Ui.Plural(o.PollMinutes, "minute")}" : "CSV values · drop folder off";
+
+    protected override Task OnInitializedAsync()
+    {
+        // One change at a time: a second click while one runs (a double-click on Add group) does nothing, so nothing is
+        // added twice; the groups are read again after each.
+        _gate = new(Toasts, Load);
+        return Load();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        if (_chosen.Id is { } id && GroupOf(id) is { } group)
+        {
+            EditGroup(group);
+            // Opened by its address, a group shows under the chip it's in.
+            _list.Reveal(group);
+        }
+        else
+        {
+            _editing = null;
+            (GroupName, GroupChart) = ("", MetricChart.Trend);
+        }
+    }
+
+    private async Task Load() => _list.Load(await MetricsSvc.ListAsync(includeRetired: true));
+
+    // ---- a group's form ------------------------------------------------------------------------------------------
+
+    /// <summary>The group's name and chart as typed (a test types them too).</summary>
+    internal string GroupName { get; set; } = "";
+    internal MetricChart GroupChart { get; set; } = MetricChart.Trend;
+
+    private void EditGroup(MetricGroup g) => (_editing, GroupName, GroupChart) = (g.Id, g.Name, g.Chart);
+
+    /// <summary>The inspector holds edits not saved: the group's name or chart changed, or a new group's name typed.</summary>
+    internal bool GroupDirty => _chosen.IsNew
+        ? !string.IsNullOrWhiteSpace(GroupName)
+        : Chosen is { } g && (GroupName.Trim() != g.Name || (!g.IsRetired && GroupChart != g.Chart));
+
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? GroupGuard => _groupForm?.Guard;
+
+    private void DiscardGroup()
+    {
+        if (Chosen is { } g) EditGroup(g);
+        else GroupName = "";
+    }
+
+    // The inspector's Save: a new group added (its inspector opening, from its own Save), or the group's name and chart
+    // as typed, only what changed. True if it saved.
+    internal async Task<bool> SaveGroup(bool go = false)
+    {
+        if (_chosen.IsNew)
+        {
+            Guid? added = null;
+            if (!await _gate.Run(async () =>
+                {
+                    added = await MetricsSvc.AddGroupAsync(GroupName);
+                    // Added, the form empties at once, so a second Add can't add it again.
+                    Toasts.Show($"{GroupName.Trim()} added.");
+                    GroupName = "";
+                })) return false;
+            if (go && added is { } id) Nav.NavigateTo(_chosen.Href(id));
+            return true;
+        }
+        if (Chosen is not { } g) return false;
+        var (name, chart) = (GroupName, GroupChart);
+        var saved = await _gate.Run(async () =>
+        {
+            if (name.Trim() != g.Name) await MetricsSvc.RenameGroupAsync(g.Id, name);
+            if (!g.IsRetired && chart != g.Chart) await MetricsSvc.SetGroupChartAsync(g.Id, chart);
+        });
+        if (!saved) return false;
+        Toasts.Show(chart != g.Chart && !g.IsRetired ? $"Saved. {name.Trim()} shows {ChartName(chart).ToLowerInvariant()} on its slide." : $"{name.Trim()} saved.");
+        if (GroupOf(g.Id) is { } now) EditGroup(now);
+        return true;
+    }
+
+    // Retiring (or bringing back) asks about the name or chart changed and not saved first; a group with no values is
+    // deleted instead, which leaves its inspector for the imports and examples.
+    private async Task RetireGroup(MetricGroup g)
+    {
+        if (GroupGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await Retiring.ConfirmAsync(_confirm, g.Name, g.IsRetired)) return;
+        if (!await _gate.Run(() => MetricsSvc.SetGroupRetiredAsync(g.Id, !g.IsRetired))) return;
+        if (GroupOf(g.Id) is { } now)
+        {
+            EditGroup(now);
+            _list.Reveal(now);
+        }
+        else
+        {
+            _editing = null;
+            Nav.NavigateTo(_chosen.BaseHref);
+        }
+    }
+
+    // ---- metrics ---------------------------------------------------------------------------------------------------
 
     private static string Direction(MetricDirection d) => d switch
     {
@@ -206,14 +392,6 @@
         _ => "Suits metrics of a similar size: a line each over the last 30 days, on one scale.",
     };
 
-    private Task SetChart(MetricGroup g, string? value) => Enum.TryParse<MetricChart>(value, out var chart) && chart != g.Chart
-        ? Run(async () =>
-        {
-            await MetricsSvc.SetGroupChartAsync(g.Id, chart);
-            Toasts.Show($"{g.Name} shows {ChartName(chart).ToLowerInvariant()} on its slide.");
-        })
-        : Task.CompletedTask;
-
     private static string Threshold(MetricDefinition m, decimal? t) => t is { } v ? MetricMath.Format(m.Format, v) : "—";
 
     private static string ThresholdHelp(MetricDirection d) => d == MetricDirection.HigherIsBetter
@@ -237,7 +415,7 @@
             : throw new ArgumentException($"The {label} threshold isn't a number.");
     }
 
-    private Task<bool> SaveMetric() => Run(async () =>
+    private Task<bool> SaveMetric() => _gate.Run(async () =>
     {
         _form!.WarnThreshold = Parse(_warn, "warning");
         _form.CriticalThreshold = Parse(_critical, "critical");
@@ -245,46 +423,14 @@
         Toasts.Show("Metric saved.");
     });
 
-    private Task RenameGroup(Guid id) => Run(async () =>
-    {
-        await MetricsSvc.RenameGroupAsync(id, _groupName ?? "");
-        _renaming = null;
-    });
-
-    private Task AddGroup() => Run(async () =>
-    {
-        await MetricsSvc.AddGroupAsync(_newGroup ?? "");
-        _newGroup = null;
-    });
-
-    private Task ImportExamples() => Run(async () =>
+    private Task ImportExamples() => _gate.Run(async () =>
     {
         var added = await MetricsSvc.ImportExampleSetAsync();
         Toasts.Show(added == 0 ? "The example groups are already here." : $"Added {Ui.Plural(added, "example group")}.");
     });
 
-    private async Task Retire(string name, bool isRetired, Func<Task> action)
+    private async Task RetireMetric(MetricDefinition m)
     {
-        if (await Retiring.ConfirmAsync(_confirm, name, isRetired)) await Run(action);
-    }
-
-    // One change at a time: a second click while one runs (a double-click on Add group) does nothing, so nothing is
-    // added twice. The buttons are disabled meanwhile. True when it worked; a failure is a toast.
-    private async Task<bool> Run(Func<Task> action)
-    {
-        if (_busy) return false;
-        _busy = true;
-        try
-        {
-            await action();
-            await Load();
-            return true;
-        }
-        catch (Exception ex)
-        {
-            Toasts.Error(UserFacingError.For(ex));
-            return false;
-        }
-        finally { _busy = false; }
+        if (await Retiring.ConfirmAsync(_confirm, m.Name, m.IsRetired)) await _gate.Run(() => MetricsSvc.SetMetricRetiredAsync(m.Id, !m.IsRetired));
     }
 }

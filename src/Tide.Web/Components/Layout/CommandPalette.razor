@@ -105,8 +105,8 @@
 
     private bool CanSearch => CurrentUser.Has(Permission.ReadTeamEdition);
 
-    // The page's verbs, the pages and commands that match what's typed, then what the search found (or, until it answers,
-    // the search page). After ">", the verbs only, and no search.
+    // The page's verbs, the pages and commands that match what's typed (an administrator's settings too), then what the
+    // search found (or, until it answers, the search page). After ">", the verbs only, and no search.
     internal IReadOnlyList<PaletteEntry> Shown
     {
         get

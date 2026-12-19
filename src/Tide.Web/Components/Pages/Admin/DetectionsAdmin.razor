@@ -6,6 +6,10 @@
 @inject OrgClock Clock
 @inject ToastService Toasts
 
+@* Detection rules: the SOC's rules as a list beside an inspector (ListInspector), a page of them at a time, as there can
+   be thousands. Its first row, "Imports", holds where they come from: a file imported here (Sentinel, Sigma or CSV),
+   each source's latest import, and the sets other tools push through the API. A rule's inspector says what TIDE knows
+   of it; TIDE never edits or runs a rule, so there's nothing in it to save. *@
 <PageTitle>Detection rules · TIDE</PageTitle>
 
 <div class="tide-page-head">
@@ -16,118 +20,216 @@
     <a class="btn btn-outline-secondary" href="coverage"><span class="bi bi-shield-check" aria-hidden="true"></span> Coverage</a>
 </div>
 
-<section class="tide-card" aria-labelledby="import-h">
-    <h2 id="import-h" class="h6">Import</h2>
-    <div class="d-flex gap-2 flex-wrap align-items-center">
-        <label class="visually-hidden" for="det-source">What the file is</label>
-        <select id="det-source" class="form-select form-select-sm w-auto" @bind="_source">
-            <option value="@DetectionSource.Sentinel">Sentinel analytics-rules export (.json, or a .zip of them)</option>
-            <option value="@DetectionSource.Sigma">Sigma rules (.yml, or a .zip of a folder)</option>
-            <option value="@DetectionSource.Csv">CSV (@DetectionParsers.CsvColumnsHelp)</option>
-        </select>
-        <InputFile OnChange="Import" accept="@Accept" disabled="@_busy" aria-label="Rules file" />
-        <a class="btn btn-sm btn-outline-secondary" href="@SampleCsv" download="tide-detection-rules-sample.csv">
-            <span class="bi bi-download" aria-hidden="true"></span> Sample CSV</a>
-    </div>
-    <p class="small tide-muted mt-2 mb-0">CSV header row: name, techniques; optional id, platform, enabled. Techniques are separated by semicolons, commas or spaces; enabled is yes or no (yes when blank); a rule with no
-        id is known by its name.</p>
-    <p class="small tide-muted mt-1 mb-0">Up to @(DetectionParsers.MaxUploadBytes / 1024 / 1024) MB. Another tool can push its rules instead, with an API token that has the <span class="tide-data">detections:write</span> scope.</p>
-    @if (_result is { } r)
-    {
-        <div class="alert alert-info mt-2 mb-0" role="status">
-            @r.Added added, @r.Changed changed, @r.Unchanged unchanged@(r.NotInImport > 0 ? $"; {r.NotInImport} of this source's rules weren't in it and no longer count" : "").
-            @if (r.Problems.Count > 0)
-            {
-                <ul class="small mb-0 mt-1">@foreach (var p in r.Problems) { <li>@p</li> }</ul>
-            }
-        </div>
-    }
-</section>
-
-@if (_imports.Count > 0)
-{
-    <section class="tide-card" aria-labelledby="sources-h">
-        <h2 id="sources-h" class="h6">Latest imports</h2>
-        <ul class="list-unstyled mb-0 small">
-            @foreach (var i in _imports)
-            {
-                <li>@DetectionService.SourceName(i.Source): @i.Rules rules, @i.Enabled enabled, @(i.Source == DetectionSource.Api ? "pushed" : "imported") @Ui.When(Clock, i.At)</li>
-            }
-        </ul>
-    </section>
-}
-
-@if (_callers.Count > 0)
-{
-    <section class="tide-card" aria-labelledby="callers-h">
-        <h2 id="callers-h" class="h6">Pushed sets</h2>
-        <p class="small tide-muted">Each API caller has its own set; its latest push counts until the next. A set not pushed for @DetectionService.PushQuietDays days or more is marked but still counts. A set stops counting when its token is revoked or expires and no active token has the same name.</p>
-        <ul class="list-unstyled mb-0 small">
-            @foreach (var c in _callers)
-            {
-                <li class="d-flex gap-2 align-items-center mb-1">
-                    <span>@c.Name: @Ui.Plural(c.Rules, "rule"), pushed @Ui.When(Clock, c.PushedAtUtc)</span>
-                    @if (!c.Counts) { <Badge Tone="BadgeTone.Warn">token revoked or expired: no longer counts</Badge> }
-                    else if (c.Quiet) { <Badge>not pushed for @((int)(Clock.Now - c.PushedAtUtc).TotalDays) days</Badge> }
-                    <button type="button" class="btn btn-sm btn-outline-danger ms-auto" disabled="@_busy" @onclick="() => Remove(c)">Remove</button>
-                </li>
-            }
-        </ul>
-    </section>
-}
-
-<section class="tide-card p-0" aria-labelledby="rules-h">
-    <div class="d-flex gap-2 align-items-center p-3 pb-2 flex-wrap">
-        <h2 id="rules-h" class="h6 mb-0">Rules (@_rules.Count)</h2>
-        <input class="form-control form-control-sm tide-maxw-sm ms-auto" maxlength="200" placeholder="Search names and techniques" aria-label="Search rules"
-               @bind="_search" @bind:event="oninput" @bind:after="Load" />
-    </div>
-    @if (_rules.Count == 0)
-    {
-        <EmptyState Icon="bi-shield" Title="@(string.IsNullOrWhiteSpace(_search) ? "No rules yet" : "No matching rules")" />
-    }
-    else
-    {
-        <div class="tide-dt-scroll">
-            <table class="table table-sm mb-0 tide-table">
-                <thead><tr><th scope="col">Name</th><th scope="col">Techniques</th><th scope="col">Platform</th><th scope="col">From</th><th scope="col">State</th></tr></thead>
-                <tbody>
-                    @foreach (var row in _rules.Take(ShownAtMost))
-                    {
-                        <tr>
-                            <td>@row.Rule.Name</td>
-                            <td class="tide-data small">@(row.Rule.Techniques.Length == 0 ? "—" : row.Rule.Techniques.Replace(",", ", "))</td>
-                            <td class="small">@row.Rule.Platform</td>
-                            <td class="small">@DetectionService.SourceName(row.Rule.Source)</td>
-                            <td>
-                                @if (!row.Current) { <Badge Tone="BadgeTone.Warn" Title="@($"Last seen {Ui.When(Clock, row.Rule.LastSeenAtUtc)}")">@(row.Rule.Source == DetectionSource.Api ? "no longer counts" : "not in the last import")</Badge> }
-                                else if (row.Rule.Enabled) { <Badge Tone="BadgeTone.Ok">enabled</Badge> }
-                                else { <Badge>disabled</Badge> }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </div>
-        @if (_rules.Count > ShownAtMost) { <p class="small tide-muted p-3 mb-0">Showing the first @ShownAtMost. Search to find others.</p> }
-    }
-</section>
+<ListInspector Title="Rules" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter by name or technique" List="_list">
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-box-arrow-in-down" Current="@(_shown is null)" Title="Imports" Meta="@ImportsMeta" />
+        @foreach (var row in _list.Shown)
+        {
+            var (tone, state, _) = Look(row);
+            <ListInspectorRow @key="row.Rule.Id" Href="@_chosen.Href(row.Rule.Id)" Current="@(_shown == row.Rule.Id)" Title="@row.Rule.Name"
+                              Status="tone" Meta="@RowMeta(row, state)" />
+        }
+    </Rows>
+    <Inspector>
+        @if (Chosen is { } chosen) { @RuleInspector(chosen) }
+        else { @ImportsInspector }
+    </Inspector>
+</ListInspector>
 
 <ConfirmDialog @ref="_confirm" />
 
 @code {
-    private const int ShownAtMost = 500;
+    // Where the rules come from: a file imported here, each source's latest import, and the sets pushed through the API.
+    private RenderFragment ImportsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Imports" Meta="Each import of a source replaces that source's rules: one missing from it stops counting on Coverage. Another tool can push its own set instead." />
+        <section class="tide-card" aria-labelledby="import-h">
+            <h3 id="import-h">Import a file</h3>
+            <SettingField Id="det-source" Label="What the file is">
+                <select id="det-source" class="form-select form-select-sm" @bind="_source">
+                    <option value="@DetectionSource.Sentinel">Sentinel analytics-rules export (.json, or a .zip of them)</option>
+                    <option value="@DetectionSource.Sigma">Sigma rules (.yml, or a .zip of a folder)</option>
+                    <option value="@DetectionSource.Csv">CSV (@DetectionParsers.CsvColumnsHelp)</option>
+                </select>
+            </SettingField>
+            <SettingField Id="det-file" Label="The file" Help="@($"Up to {DetectionParsers.MaxUploadBytes / 1024 / 1024} MB. Imported as soon as it's chosen.")">
+                <InputFile id="det-file" class="form-control form-control-sm" OnChange="Import" accept="@Accept" disabled="@_gate.Busy" aria-describedby="det-file-help" />
+            </SettingField>
+            <p class="small tide-muted mt-3 mb-2">CSV header row: name, techniques; optional id, platform, enabled. Techniques are separated by semicolons, commas or spaces; enabled is yes or no (yes when blank); a rule with no
+                id is known by its name.</p>
+            <a class="btn btn-sm btn-outline-secondary" href="@SampleCsv" download="tide-detection-rules-sample.csv">
+                <span class="bi bi-download" aria-hidden="true"></span> Sample CSV</a>
+            <p class="small tide-muted mt-3 mb-0">Another tool can push its rules instead, with an API token that has the <span class="tide-data">detections:write</span> scope.</p>
+            @if (_result is { } r)
+            {
+                <div class="alert alert-info mt-3 mb-0" role="status">
+                    @r.Added added, @r.Changed changed, @r.Unchanged unchanged@(r.NotInImport > 0 ? $"; {r.NotInImport} of this source's rules weren't in it and no longer count" : "").
+                    @if (r.Problems.Count > 0)
+                    {
+                        <ul class="small mb-0 mt-1">@foreach (var p in r.Problems) { <li>@p</li> }</ul>
+                    }
+                </div>
+            }
+        </section>
+
+        <section class="tide-card" aria-labelledby="sources-h">
+            <h3 id="sources-h">Latest imports</h3>
+            @if (_imports.Count == 0)
+            {
+                <SectionEmpty Icon="bi-box-arrow-in-down">Nothing imported or pushed yet.</SectionEmpty>
+            }
+            else
+            {
+                <dl class="tide-meta-grid my-0">
+                    @foreach (var i in _imports)
+                    {
+                        <dt>@DetectionService.SourceName(i.Source)</dt>
+                        <dd>@Ui.Plural(i.Rules, "rule"), @i.Enabled enabled, @(i.Source == DetectionSource.Api ? "pushed" : "imported") @Ui.When(Clock, i.At)</dd>
+                    }
+                </dl>
+            }
+        </section>
+
+        <section class="tide-card" aria-labelledby="callers-h">
+            <h3 id="callers-h">Pushed sets</h3>
+            <p class="small tide-muted">Each API caller has its own set; its latest push counts until the next. A set not pushed for @DetectionService.PushQuietDays days or more is marked but still counts. A set stops counting when its token is revoked or expires and no active token has the same name.</p>
+            @if (_callers.Count == 0)
+            {
+                <SectionEmpty Icon="@Icons.Token">No tool has pushed rules yet.</SectionEmpty>
+            }
+            else
+            {
+                <ul class="list-unstyled mb-0 small">
+                    @foreach (var c in _callers)
+                    {
+                        <li class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                            <span>@c.Name: @Ui.Plural(c.Rules, "rule"), pushed @Ui.When(Clock, c.PushedAtUtc)</span>
+                            @if (!c.Counts) { <Badge Tone="BadgeTone.Warn">token revoked or expired: no longer counts</Badge> }
+                            else if (c.Quiet) { <Badge>not pushed for @((int)(Clock.Now - c.PushedAtUtc).TotalDays) days</Badge> }
+                            <button type="button" class="btn btn-sm btn-outline-danger ms-auto" disabled="@_gate.Busy" aria-label="@($"Remove the rules pushed by {c.Name}")" @onclick="() => Remove(c)">Remove</button>
+                        </li>
+                    }
+                </ul>
+            }
+        </section>
+    };
+
+    // A rule as TIDE knows it: what it's tagged with, where it's from, and whether it counts on Coverage.
+    private RenderFragment RuleInspector(DetectionRow row) => __builder =>
+    {
+        var rule = row.Rule;
+        var (tone, state, says) = Look(row);
+        <ListInspectorHead Title="@rule.Name" Meta="@From(rule)">
+            <Badges><Badge Tone="tone">@state</Badge></Badges>
+            <Actions><a class="btn btn-outline-secondary btn-sm" href="coverage"><span class="bi bi-shield-check" aria-hidden="true"></span> Coverage</a></Actions>
+        </ListInspectorHead>
+        <section class="tide-card" aria-labelledby="det-rule-title">
+            <h3 id="det-rule-title">Rule</h3>
+            <dl class="tide-meta-grid my-2">
+                <dt>Techniques</dt>
+                <dd>
+                    @if (rule.TechniqueList.Any())
+                    {
+                        <ul class="list-unstyled mb-0">
+                            @foreach (var t in rule.TechniqueList)
+                            {
+                                <li><a class="tide-data" href="@AttackMatrix.TechniqueUrl(t)" target="_blank" rel="noopener noreferrer">@t</a> @(AttackCatalog.Find(t)?.Name)</li>
+                            }
+                        </ul>
+                    }
+                    else { <span class="tide-muted">None: it counts for no technique.</span> }
+                </dd>
+                <dt>Platform</dt>
+                <dd>@(rule.Platform ?? "Not given")</dd>
+                <dt>From</dt>
+                <dd>@From(rule)</dd>
+                <dt>ID there</dt>
+                <dd class="tide-data">@OwnId(rule)</dd>
+                <dt>State</dt>
+                <dd>@says</dd>
+                <dt>Last seen</dt>
+                <dd>@Ui.When(Clock, rule.LastSeenAtUtc)</dd>
+            </dl>
+            <p class="small tide-muted mb-0">TIDE never changes a rule: change it where it's kept, then import it again@(rule.Source == DetectionSource.Api ? " or push it" : "").</p>
+        </section>
+    };
+
+    private const int PageSize = 100;
     private ConfirmDialog _confirm = default!;
     private IReadOnlyList<DetectionCallerSet> _callers = [];
     private DetectionSource _source = DetectionSource.Sentinel;
-    private IReadOnlyList<DetectionRow> _rules = [];
     private IReadOnlyList<DetectionImportState> _imports = [];
     private DetectionImport? _result;
-    private string? _search;
-    private bool _busy;
+    private BusyGate _gate = default!;
+    // The rule shown, by id and as read: the rows compare their id, so a long list isn't searched for it once a row.
+    private Guid? _shown;
+    private DetectionRow? _chosenRow;
+    private int _counting;
 
     /// <summary>The sample a CSV can start from (wwwroot/samples), which the tests read with the CSV parser.</summary>
     internal const string SampleCsv = "samples/detection-rules.csv";
+
+    /// <summary>The item chosen, by address (ListSelection): a rule's id, none for the imports.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    // Rules are imported or pushed, never added here: no new kind.
+    private readonly ListSelection _chosen = new("admin/detections", newKinds: []);
+
+    /// <summary>The rule the inspector shows; null for the imports.</summary>
+    internal DetectionRow? Chosen => _chosenRow;
+
+    private const string All = "all", Enabled = "enabled", Disabled = "disabled", Stale = "stale";
+
+    /// <summary>Every rule, by name, a page of 100 at a time, under chips (enabled, disabled, no longer counted); the filter
+    /// matches every word in their name, techniques, platform, source or pushed set.</summary>
+    internal ListView<DetectionRow> List => _list;
+    private readonly ListView<DetectionRow> _list;
+
+    public DetectionsAdmin() => _list = new(
+    [
+        new(All, "All", _ => true, "No rules yet: import a file, or push them through the API."),
+        new(Enabled, "Enabled", r => r.Current && r.Rule.Enabled, "None here."),
+        new(Disabled, "Disabled", r => r.Current && !r.Rule.Enabled, "None here."),
+        new(Stale, "No longer counted", r => !r.Current, "None here."),
+    ], r => string.Join('\n', r.Rule.Name, r.Rule.Techniques, r.Rule.Platform, DetectionService.SourceName(r.Rule.Source), CallerName(r.Rule)),
+        fallback: All, pageSize: PageSize, one: "rule", many: "rules");
+
+    // How a rule stands: its row's dot and its badge, and the inspector's sentence. Counted (enabled), counted as disabled,
+    // or no longer counted, said by how it got in.
+    private static (BadgeTone Tone, string Text, string Says) Look(DetectionRow r) => (r.Current, r.Rule.Enabled, r.Rule.Source == DetectionSource.Api) switch
+    {
+        (false, _, true) => (BadgeTone.Warn, "No longer counts", "Its set no longer counts on Coverage."),
+        (false, _, false) => (BadgeTone.Warn, "Not in the last import", "Not in its source's latest import, so it no longer counts on Coverage."),
+        (true, true, _) => (BadgeTone.Ok, "Enabled", "Enabled: it covers its techniques on Coverage."),
+        _ => (BadgeTone.Neutral, "Disabled", "Disabled where it's kept: Coverage lists it, and doesn't count it as cover."),
+    };
+    // A row's line: its techniques (the first few), its source, and its state unless enabled.
+    private static string RowMeta(DetectionRow r, string state)
+    {
+        var techniques = r.Rule.TechniqueList.ToList();
+        var parts = new List<string>
+        {
+            techniques.Count == 0 ? "no technique" : string.Join(", ", techniques.Take(3)) + (techniques.Count > 3 ? $" +{techniques.Count - 3}" : ""),
+            DetectionService.SourceName(r.Rule.Source),
+        };
+        if (!r.Current || !r.Rule.Enabled) parts.Add(state.ToLowerInvariant());
+        return string.Join(" · ", parts);
+    }
+
+    // A pushed rule's set, by the name its caller's token has (Pushed sets' name for it); null for an imported rule.
+    private string? CallerName(DetectionRule r) => r.Caller is { } c ? _callers.FirstOrDefault(s => s.Caller == c)?.Name ?? c : null;
+
+    // "Sentinel", "API: XSOAR playbooks", "Sigma · Windows".
+    private string From(DetectionRule r) =>
+        DetectionService.SourceName(r.Source) + (CallerName(r) is { } caller ? ": " + caller : "") + (r.Platform is { } p ? " · " + p : "");
+
+    // The rule's own id in its source, without the caller a pushed rule's id starts with.
+    private static string OwnId(DetectionRule r) => r.ExternalId.IndexOf(DetectionRule.CallerMark) is var i and >= 0 ? r.ExternalId[(i + 1)..] : r.ExternalId;
+
+    // The imports row's line: how many rules count, and when the latest came in.
+    private string ImportsMeta => _imports.Count == 0 ? "Nothing imported yet"
+        : $"{Ui.Plural(_counting, "rule")} counting · latest {Ui.When(Clock, _imports.Max(i => i.At))}"
+          + (_callers.Count > 0 ? $" · {Ui.Plural(_callers.Count, "pushed set")}" : "");
 
     private string Accept => _source switch
     {
@@ -136,48 +238,65 @@
         _ => ".csv,.zip",
     };
 
-    protected override async Task OnInitializedAsync() => await Load();
+    protected override async Task OnInitializedAsync()
+    {
+        _gate = new(Toasts, Load);
+        await Load();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        _shown = _chosen.Id;
+        Find();
+        // Opened by its address, a rule shows under the chip it's in, on the page of the list that holds it.
+        if (_chosenRow is { } row) _list.Reveal(row);
+    }
+
+    // The rule shown, as read now; an id that names none shows the imports.
+    private void Find()
+    {
+        _chosenRow = _shown is { } id ? _list.All.FirstOrDefault(r => r.Rule.Id == id) : null;
+        if (_chosenRow is null) _shown = null;
+    }
 
     private async Task Load()
     {
         try
         {
-            (_rules, _imports) = await Detections.ListAsync(_search);
+            var (rules, imports) = await Detections.ListAsync();
             _callers = await Detections.CallersAsync();
+            _imports = imports;
+            _counting = rules.Count(r => r.Current);
+            _list.Load(rules);
+            Find();
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
     private async Task Remove(DetectionCallerSet c)
     {
-        if (_busy) return;
+        if (_gate.Busy) return;
         if (!await _confirm.Ask($"Remove the rules pushed by {c.Name}?", $"Its {Ui.Plural(c.Rules, "rule")} stop counting on Coverage now. If it pushes again, its new push counts.", "Remove")) return;
-        _busy = true;
-        try
+        await _gate.Run(async () =>
         {
             var gone = await Detections.RemoveCallerAsync(c.Caller);
             Toasts.Show($"Removed {Ui.Plural(gone, "rule")} pushed by {c.Name}.");
-            await Load();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        });
     }
 
-    private async Task Import(InputFileChangeEventArgs e)
-    {
-        if (_busy) return;
-        _busy = true;
-        _result = null;
-        try
+    // A file too large to read is said in words of its own.
+    private Task Import(InputFileChangeEventArgs e) => _gate.Run(async () =>
         {
+            _result = null;
             await using var stream = e.File.OpenReadStream(maxAllowedSize: DetectionParsers.MaxUploadBytes);
             using var copy = new MemoryStream();
             await stream.CopyToAsync(copy);
             _result = await Detections.ImportAsync(_source, e.File.Name, copy.ToArray());
-            await Load();
-        }
-        catch (IOException) { Toasts.Error($"The file is larger than {DetectionParsers.MaxUploadBytes / 1024 / 1024} MB."); }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
+        }, handled: ex =>
+        {
+            if (ex is not IOException) return false;
+            Toasts.Error($"The file is larger than {DetectionParsers.MaxUploadBytes / 1024 / 1024} MB.");
+            return true;
+        });
 }

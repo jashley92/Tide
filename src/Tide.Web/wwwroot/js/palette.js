@@ -70,12 +70,14 @@ window.tidePalette = (function () {
     });
 
     // The search box "/" goes to: the first one showing in the page's content (not in the context rail or a dialog),
-    // else the top bar's.
+    // a box marked data-find="fallback" (a layout's own, as Administration's settings search) only when the page has none
+    // of its own, else the top bar's.
     function findBox() {
         const shown = function (el) { return !el.disabled && el.getClientRects().length > 0; };
-        const own = Array.prototype.find.call(document.querySelectorAll('#main-content [data-find]'), function (el) {
+        const boxes = Array.prototype.filter.call(document.querySelectorAll('#main-content [data-find]'), function (el) {
             return shown(el) && !el.closest('#tide-rail, [role="dialog"], [role="alertdialog"]');
         });
+        const own = boxes.find(function (el) { return el.dataset.find !== 'fallback'; }) || boxes[0];
         if (own) return own;
         const top = document.querySelector('[data-find-top]');
         return top && shown(top) ? top : null;

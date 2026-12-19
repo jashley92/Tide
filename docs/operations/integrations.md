@@ -404,7 +404,7 @@ See [distribution.md](../workflows/distribution.md).
 |---|---|
 | **Direction** | Inbound, through the file system. |
 | **Protocol** | CSV files written to `metrics-inbox` under `Files:RootPath` by another job (a scheduled export). |
-| **Config** | `Metrics:Import:DropFolderEnabled`, `PollMinutes` (in app on **Metric imports**). ADR [0014](../decisions/0014-metric-values-from-csv.md). |
+| **Config** | `Metrics:Import:DropFolderEnabled`, `PollMinutes` (in app on **Opening metrics › Metric imports**). ADR [0014](../decisions/0014-metric-values-from-csv.md). |
 
 The exporting account needs modify access to `metrics-inbox` alone, not the data root. Behaviour and failures are in
 [troubleshooting.md](troubleshooting.md#metrics-drop-folder-files-arent-imported).

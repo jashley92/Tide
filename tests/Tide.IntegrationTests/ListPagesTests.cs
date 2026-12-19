@@ -71,7 +71,7 @@ public partial class ListPagesTests(ListsApp app) : IClassFixture<ListsApp>
         html.Should().Contain("aria-label=\"Pages of articles\"").And.Contain("aria-current=\"page\" aria-label=\"Page 1, this page\"").And.Contain("aria-label=\"Page 2\"");
         (await Page("/articles?page=2")).Should().Contain($"51–{Math.Min(100, total):N0} of {total:N0} articles", "the page in the address is read from the server");
         (await Page("/articles?page=999")).Should().Contain($"of {total:N0} articles").And.Contain("aria-label=\"Page 1\"", "a page past the end shows the last");
-        html.Should().Contain("<label class=\"visually-hidden\" for=\"dt-").And.Contain("Filter articles");
+        html.Should().Contain("<label class=\"visually-hidden\" for=\"filter-").And.Contain("Filter articles");
         Heading(html, "Written").Should().Contain("aria-sort=\"descending\"");
         Heading(html, "Article").Should().NotContain("aria-sort", "only the sorted column says how");
         html.Should().NotContain("class=\"tide-sort\">Briefed", "a column that doesn't sort has no button");

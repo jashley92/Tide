@@ -1,0 +1,73 @@
+@* An item's own fields in a ListInspector's inspector, saved together by the form's Save (one item at a time): a section
+   with its heading, the fields, and a footer saying when they're changed and not saved, with Discard and Save. Ctrl+Enter
+   in a box presses Save. Leaving the item with changes not saved (another row, Add, Back, another page) asks first:
+   Save and leave, Discard and leave, or Stay. Dirty is asked as the navigation starts, so a save that moves on to what it
+   made isn't asked about. Save is an event of the page's, so the page draws what the save changed; it says whether it
+   saved in its argument, and is told when it's the leave question's (Leaving), not to move on itself.
+       <ListInspectorForm Title="Details" Dirty="() => TeamDirty" Busy="_busy" SaveText="@($"Save {t.Name}")" Save="async s => s.Saved = await Save(t.Id)"
+                          Discard="DiscardTeam" LeaveMessage="@($"You've changed {t.Name} and not saved it.")">
+           <SettingField ...>...</SettingField>
+       </ListInspectorForm> *@
+
+<section class="tide-card" aria-labelledby="@_titleId" data-submit-scope>
+    <h3 id="@_titleId">@Title</h3>
+    @ChildContent
+    <div class="tide-li-foot">
+        @if (Dirty()) { <span class="tide-li-foot-note" role="status">Changes not saved</span> }
+        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(Busy || !Dirty())" @onclick="Discard">Discard</button>
+        <button type="button" class="btn btn-primary btn-sm" disabled="@Busy" data-submit @onclick="() => Save.InvokeAsync(new SaveArgs())">@SaveText</button>
+    </div>
+</section>
+<UnsavedGuard @ref="_guard" IsDirty="Dirty" Message="@LeaveMessage" Save="SaveAndLeave" Discard="Discard" />
+
+@code {
+    /// <summary>The section's heading ("Details").</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>Whether a field is changed and not saved.</summary>
+    [Parameter, EditorRequired] public Func<bool> Dirty { get; set; } = () => false;
+
+    /// <summary>A save is under way: the buttons wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>The Save button's words ("Save Network", "Add team").</summary>
+    [Parameter] public string SaveText { get; set; } = "Save";
+
+    /// <summary>Saves the fields, setting Saved if it did (a refused save keeps the item and what's typed).</summary>
+    [Parameter, EditorRequired] public EventCallback<SaveArgs> Save { get; set; }
+
+    /// <summary>Puts the fields back to the item as saved.</summary>
+    [Parameter] public EventCallback Discard { get; set; }
+
+    /// <summary>What's unsaved, as the leave question says it.</summary>
+    [Parameter] public string LeaveMessage { get; set; } = "You've changed this and not saved it.";
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    /// <summary>A save asked for: whether it's the leave question's, and whether it saved.</summary>
+    public sealed class SaveArgs
+    {
+        /// <summary>The leave question's Save and leave: the page goes where it was going once it's saved.</summary>
+        public bool Leaving { get; init; }
+
+        /// <summary>Leaving, where the page is going (another item of this page, or another page); null when it isn't
+        /// going anywhere yet (a change that leaves the item, as Retire does).</summary>
+        public string? To { get; init; }
+
+        /// <summary>Set by the page: it saved.</summary>
+        public bool Saved { get; set; }
+    }
+
+    private async Task<bool> SaveAndLeave()
+    {
+        var save = new SaveArgs { Leaving = true, To = _guard.Target };
+        await Save.InvokeAsync(save);
+        return save.Saved;
+    }
+
+    private readonly string _titleId = Ui.NewId("form");
+
+    /// <summary>The leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard Guard => _guard;
+    private UnsavedGuard _guard = default!;
+}

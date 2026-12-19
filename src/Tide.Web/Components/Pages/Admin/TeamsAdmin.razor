@@ -10,357 +10,406 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject ActionFileService FileSvc
+@inject NavigationManager Nav
 @inject Tide.Application.Preferences.NotificationPreferenceService NotifyPrefs
 @using Tide.Application.Settings
 @using Tide.Application.Distribution
 @using Tide.Application.Preferences
 
+@* Teams & SLA: the teams as a list beside an inspector (ListInspector). Its first row, "Defaults for every team", holds
+   what applies to them all (SLA targets, reminders and digests, the escalation ladder, action files), saved from the
+   page's save bar; a team's own details, members, place and retirement are in its inspector, its details saved from
+   the inspector's Save. An external team is listed too, and edited on External teams by whoever works actions. *@
 <PageTitle>Teams &amp; SLA · TIDE</PageTitle>
 
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Teams &amp; SLA</h1>
     </div>
-    <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="show-retired" @bind="_showRetired" @bind:after="Load" />
-        <label class="form-check-label" for="show-retired">Show retired</label>
-    </div>
 </div>
 
-<div class="row g-3">
-    @* Moved up or down, a team glides to its place, carried over the others (flip.js). *@
-    <div class="col-xl-7" data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
-        @foreach (var (t, i) in _teams.Select((t, i) => (t, i)))
+<ListInspector Title="Teams" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter teams" List="_list">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add team</a>
+    </Actions>
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every team" Meta="@DefaultsMeta" />
+        @foreach (var t in _list.Shown)
         {
-            <div class="tide-card @(t.IsRetired ? "tide-retired" : "")" @key="t.Id" data-submit-scope>
-                @if (_editing == t.Id)
-                {
-                    <ChangedElsewhere By="@_changedBy" What="team" OnReload="ReloadTheirs" />
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-5"><input class="form-control form-control-sm" maxlength="100" @bind="_form.Name" aria-label="Team name" /></div>
-                        <div class="col-md-7"><input class="form-control form-control-sm" maxlength="256" @bind="_form.Email" placeholder="Team mailbox (optional)" aria-label="Team mailbox" /></div>
-                        <div class="col-12"><input class="form-control form-control-sm" maxlength="500" @bind="_form.Description" placeholder="What the team does (optional)" aria-label="Team description" /></div>
-                        <div class="col-12"><EscalationContactFields Id="@($"esc-contact-{t.Id}")" @bind-Name="_form.EscalationName" @bind-Email="_form.EscalationEmail" /></div>
-                        <div class="col-12"><ActiveLimitFields Id="@($"limit-{t.Id}")" @bind-Limit="_form.ActiveLimit" @bind-Mode="_form.LimitMode" /></div>
-                    </div>
-                    <div class="d-flex gap-2 mb-2">
-                        <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="() => Save(t.Id)">Save</button>
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => (_editing, _changedBy) = (null, null)">Cancel</button>
-                    </div>
-                }
-                else
-                {
-                    <div class="d-flex gap-2 align-items-start mb-2">
-                        <div class="flex-grow-1">
-                            <h2 class="tide-card-title mb-0">@t.Name @if (t.IsRetired) { <Badge>Retired</Badge> }</h2>
-                            <div class="tide-muted small">@t.Description @if (t.Email is not null) { <span class="tide-data ms-1">@t.Email</span> }</div>
-                            @if (t.ActiveLimit is { } limit) { <div class="small">@ActiveLimitFields.Summary(limit, t.LimitMode)</div> }
-                            @if (t.EscalationEmail is not null) { <div class="small">Escalation contact: @t.EscalationName <span class="tide-data">@t.EscalationEmail</span></div> }
-                        </div>
-                        <button class="tide-icon-btn" title="Move up" aria-label="Move @t.Name up" disabled="@(i == 0)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                        <button class="tide-icon-btn" title="Move down" aria-label="Move @t.Name down" disabled="@(i == _teams.Count - 1)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(t)">Edit</button>
-                        <button class="btn btn-outline-secondary btn-sm" title="A team that never owned an action is deleted; otherwise it's retired"
-                                aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => Retire(t.Name, t.IsRetired, () => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))">@(t.IsRetired ? "Bring back" : "Retire")</button>
-                    </div>
-                }
-                <div>
-                    @foreach (var m in t.Members)
-                    {
-                        <span class="tide-chip">@m.DisplayName
-                            <button type="button" aria-label="Take @m.DisplayName off @t.Name" @onclick="() => RemoveMember(t.Name, t.Id, m.UserId, m.DisplayName)"><span class="bi bi-x" aria-hidden="true"></span></button>
-                        </span>
-                    }
-                    @if (t.Members.Count == 0) { <span class="small tide-muted">No members yet.</span> }
-                </div>
-                @if (!t.IsRetired)
-                {
-                    <div class="d-flex gap-2 mt-2">
-                        <select class="tide-maxw-md form-select form-select-sm" aria-label="Person to add to @t.Name" value="@_add.GetValueOrDefault(t.Id)" @onchange="e => _add[t.Id] = e.Value?.ToString() ?? string.Empty">
-                            <option value="">Add a person&hellip;</option>
-                            @foreach (var p in _people.Where(p => t.Members.All(m => m.UserId != p.Sid)))
-                            {
-                                <option value="@p.Sid">@p.DisplayName</option>
-                            }
-                        </select>
-                        <button class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_add.GetValueOrDefault(t.Id)))" @onclick="() => AddMember(t.Id)">Add</button>
-                    </div>
-                    <div class="form-text">People appear here once they've signed in to TIDE.</div>
-                }
-            </div>
+            <ListInspectorRow @key="t.Id" Href="@_chosen.Href(t.Id)" Current="@(_editing == t.Id)" Title="@t.Name" Meta="@RowMeta(t)">
+                @if (t.IsRetired) { <Badge>Retired</Badge> }
+                else if (t.IsExternal) { <Badge Tone="@(t.RemindersOn ? BadgeTone.Ok : BadgeTone.Neutral)">@(t.RemindersOn ? "Reminders on" : "Reminders off")</Badge> }
+                else if (t.ActiveLimit is { } limit) { <Badge Tone="BadgeTone.Info" Title="@ActiveLimitFields.Summary(limit, t.LimitMode)">@($"Limit {limit}")</Badge> }
+            </ListInspectorRow>
         }
+    </Rows>
+    <Inspector>
+        @if (_chosen.IsNew) { @NewTeamInspector }
+        else if (Chosen is { IsExternal: true } ext) { @ExternalInspector(ext) }
+        else if (Chosen is { } team) { @TeamInspector(team) }
+        else { @DefaultsInspector }
+    </Inspector>
+</ListInspector>
 
-        <div class="tide-card">
-            <h2>External teams</h2>
-            <p class="small tide-muted mb-2">Teams tracked here that work outside TIDE: no members, reminded by email at their contact address. Anyone who works actions keeps them; set their limits there too.</p>
-            <a class="btn btn-outline-secondary btn-sm" href="teams/external"><span class="bi bi-building" aria-hidden="true"></span> Manage external teams</a>
-        </div>
-
-        <div class="tide-card" data-submit-scope>
-            <h2>New team</h2>
-            <div class="row g-2">
-                <div class="col-md-5"><input class="form-control form-control-sm" maxlength="100" placeholder="Name (e.g. Vulnerability Management)" aria-label="New team name" @bind="_newName" /></div>
-                <div class="col-md-5"><input class="form-control form-control-sm" maxlength="256" placeholder="Team mailbox (optional)" aria-label="New team mailbox" @bind="_newEmail" /></div>
-                <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" disabled="@_busy" data-submit @onclick="() => AddTeam()">Add team</button></div>
-            </div>
-        </div>
-    </div>
-
-    <div class="col-xl-5">
-        <div class="tide-card" data-submit-scope>
-            <h2>SLA targets</h2>
-            <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.</p>
-            <table class="tide-table mb-2">
-                <tbody>
-                    @foreach (var p in Enum.GetValues<Priority>())
-                    {
-                        <tr>
-                            <td>Priority <strong>@p</strong></td>
-                            <td class="tide-col-sm"><input type="number" min="0" max="@ActionSla.MaxDays" class="form-control form-control-sm" aria-label="Business days for @p" value="@_byPriority.GetValueOrDefault(p)" @onchange="e => _byPriority[p] = ParseDays(e)" /></td>
-                        </tr>
-                    }
-                    @foreach (var k in Enum.GetValues<ActionKind>())
-                    {
-                        <tr>
-                            <td class="small">@ActionService.KindName(k)</td>
-                            <td><input type="number" min="0" max="@ActionSla.MaxDays" class="form-control form-control-sm" aria-label="Business days for @ActionService.KindName(k)" value="@_byKind.GetValueOrDefault(k)" @onchange="e => _byKind[k] = ParseDays(e)" placeholder="priority's" /></td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-            <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="SaveSla">Save targets</button>
-        </div>
-
-        <section class="tide-card" aria-labelledby="rem-title" data-submit-scope>
-            <h2 id="rem-title">Reminders and digests</h2>
-            <p class="small tide-muted">All off by default but the personal digest's offer; each is sent once. Times in @Clock.Zone.Id
-                (<a href="admin/organization">Organization settings</a>). Until saved here, the server's <span class="tide-data">Notifications</span> values apply.</p>
-            <div class="row g-2 mb-2">
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-time">Due-soon and overdue reminders go at</label>
-                    <TimeBox Id="rem-time" @bind-Value="_rem.ReminderTime" DescribedBy="rem-time-help" />
-                    <div class="form-text" id="rem-time-help">On business days; the brief rotation reminder goes then too.</div>
-                </div>
-            </div>
-            <table class="tide-table mb-2">
-                <tbody>
-                    @foreach (var kind in Enum.GetValues<ReminderKind>().Where(k => k != ReminderKind.Escalation))
-                    {
-                        var last = Reminders.LastRun(kind);
-                        var id = "rem-on-" + kind;
-                        <tr>
-                            <td>
-                                <div class="form-check form-switch mb-0">
-                                    <input class="form-check-input" type="checkbox" role="switch" id="@id" checked="@_rem.On.GetValueOrDefault(kind)" @onchange="e => _rem.On[kind] = e.Value is true" />
-                                    <label class="form-check-label" for="@id">@KindText(kind)</label>
-                                </div>
-                                <div class="small tide-muted">@KindAbout(kind)@(last is null ? "" : $" · last run {Ui.When(Clock, last.AtUtc)}: {(last.Error ?? $"{last.Sent} sent")}{(last.Note is { } note ? $" ({note})" : "")}")</div>
-                                @if (PreferenceOf(kind) is { } pref) { @Count(pref, kind) }
-                            </td>
-                            <td class="text-end"><button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_busy" aria-label="Run @KindText(kind) now" @onclick="() => RunNow(kind)">Run now</button></td>
-                        </tr>
-                        @if (_showing is not null && _showing == PreferenceOf(kind) && _owner == kind)
-                        {
-                            <tr><td colspan="2" class="pt-0">@List(_showing, KindText(kind), kind)</td></tr>
-                        }
-                        @if (kind == ReminderKind.ExternalReminder)
-                        {
-                            <tr>
-                                <td colspan="2" class="ps-4">
-                                    <div class="form-check form-switch mb-0">
-                                        <input class="form-check-input" type="checkbox" role="switch" id="rem-ext-new" aria-describedby="rem-ext-new-help" @bind="_rem.NewExternalTeamsOn" />
-                                        <label class="form-check-label" for="rem-ext-new">New external teams start with their reminders on</label>
-                                    </div>
-                                    <div class="small tide-muted" id="rem-ext-new-help">Off: a team added on External teams or while splitting an action isn't emailed until someone turns its reminders on. Teams already added keep theirs.</div>
-                                    <div class="row g-2 mt-1">
-                                        <div class="col-sm-6">
-                                            <label class="tide-field-label" for="rem-ext-before">A new team is reminded (business days before the due date)</label>
-                                            <input id="rem-ext-before" type="number" min="0" max="@Team.MaxRemindBefore" class="form-control form-control-sm tide-w-count" @bind="_rem.NewExternalBefore" aria-describedby="rem-ext-before-help" />
-                                            <div class="form-text" id="rem-ext-before-help">0: on the due day only.</div>
-                                        </div>
-                                        <div class="col-sm-6">
-                                            <label class="tide-field-label" for="rem-ext-every">Then while overdue, every (business days)</label>
-                                            <input id="rem-ext-every" type="number" min="@Team.MinRemindEvery" max="@Team.MaxRemindEvery" class="form-control form-control-sm tide-w-count" placeholder="Once" @bind="_rem.NewExternalEvery" aria-describedby="rem-ext-every-help" />
-                                            <div class="form-text" id="rem-ext-every-help">Blank: once only. Whoever adds a team can change both.</div>
-                                        </div>
-                                    </div>
-                                </td>
-                            </tr>
-                        }
-                    }
-                    <tr>
-                        <td colspan="2">
-                            <div>@NotificationKinds.RotationRequests.Title</div>
-                            <div class="small tide-muted">Swap and cover requests, and approved, recorded or declined notices: always sent. The managers' copies aren't anyone's to turn off.</div>
-                            @Count(NotificationKinds.RotationRequests.Name)
-                            @if (_showing == NotificationKinds.RotationRequests.Name) { @List(_showing, NotificationKinds.RotationRequests.Title) }
-                        </td>
-                    </tr>
-                </tbody>
-            </table>
-            <p class="small tide-muted">People choose for themselves in My notifications (the account menu): they can turn off what's on here, and take a personal digest. These counts are read-only.</p>
-            <div class="row g-2">
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-digest-day">Digest goes on</label>
-                    <select id="rem-digest-day" class="form-select form-select-sm" @bind="_rem.DigestDay">
-                        @foreach (var d in Week) { <option value="@d">@d</option> }
-                    </select>
-                </div>
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-digest-time">Digest goes at</label>
-                    <TimeBox Id="rem-digest-time" @bind-Value="_rem.DigestTime" />
-                </div>
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-bnr-time">Brief-not-ready nudge at</label>
-                    <TimeBox Id="rem-bnr-time" @bind-Value="_rem.BriefNotReadyTime" DescribedBy="rem-bnr-help" />
-                    <div class="form-text" id="rem-bnr-help">Before the meeting (@Clock.MeetingTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)), or it isn't sent.</div>
-                </div>
-                <div class="col-12">
-                    <label class="tide-field-label" for="rem-bnr-to">Told when there's no brief yet</label>
-                    <textarea id="rem-bnr-to" class="form-control form-control-sm tide-data tide-autogrow tide-grow-2" maxlength="4000" rows="2" @bind="_rem.Recipients" placeholder="cti-lead@example.org" aria-describedby="rem-bnr-to-help"></textarea>
-                    <div class="form-text" id="rem-bnr-to-help">The team lead or a team mailbox, when the day has no brief or its analyst has no address. Separate addresses with commas or lines.</div>
-                </div>
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-followup-days">Outreach follow-up after (business days)</label>
-                    <input id="rem-followup-days" type="number" class="form-control form-control-sm tide-w-count" min="@ReminderOptions.FollowUpOptions.MinDays" max="@ReminderOptions.FollowUpOptions.MaxDays"
-                           aria-describedby="rem-followup-help" @bind="_rem.FollowUpDays" />
-                    <div class="form-text" id="rem-followup-help">How long an Outreach action's email waits for its reply before whoever sent it is reminded, at the reminder time.</div>
-                </div>
-                <div class="col-sm-6">
-                    <label class="tide-field-label" for="rem-active-days">Remind people signed in within (days)</label>
-                    <input id="rem-active-days" type="number" class="form-control form-control-sm tide-w-count" min="@ReminderOptions.MinActiveWithinDays" max="@ReminderOptions.MaxActiveWithinDays"
-                           aria-describedby="rem-active-help" @bind="_rem.ActiveDays" />
-                    <div class="form-text" id="rem-active-help">Someone who hasn't signed in for longer, or whose roles no longer let them see what a reminder shows, isn't sent one. A team mailbox always is.</div>
-                </div>
-            </div>
-            <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveReminders()">Save reminders</button>
-        </section>
-
-        <section class="tide-card" aria-labelledby="esc-title">
-            <h2 id="esc-title">Escalation</h2>
-            <p class="small tide-muted">Steps that run by themselves on an open action as it slips (Tracking included), at the reminder time on business days.
-                Each runs once per action and due date, and is kept in the action's history; a new due date starts the ladder again, and a closed action gets none.
-                Off until it's turned on here.</p>
-            <div class="form-check form-switch mb-2">
-                <input class="form-check-input" type="checkbox" role="switch" id="esc-on" checked="@_esc.On" @onchange="e => _esc.On = e.Value is true" />
-                <label class="form-check-label" for="esc-on">Climb the escalation ladder</label>
-            </div>
-            <fieldset class="mb-2">
-                <legend class="tide-field-label">Which actions</legend>
-                @foreach (var (scope, text) in EscalationForm.Scopes)
-                {
-                    var id = "esc-scope-" + scope;
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="radio" name="esc-scope" id="@id" checked="@(_esc.Scope == scope)" @onchange="() => _esc.Scope = scope" />
-                        <label class="form-check-label" for="@id">@text</label>
-                    </div>
-                }
-            </fieldset>
-            @if (_esc.Unreadable is { } why)
-            {
-                <div class="alert alert-warning small" role="alert" id="esc-unreadable">
-                    <div class="fw-semibold">The saved steps can't be read, so the ladder climbs nothing.</div>
-                    <div>@why Saving here keeps them as they are. Add steps or use the defaults to replace them, or <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="_esc.ClearUnreadable">clear them</button>.</div>
-                </div>
-            }
-            <table class="tide-table mb-2" aria-label="Escalation steps, in order">
-                <thead><tr><th scope="col">When</th><th scope="col">What it does</th><th scope="col"><span class="visually-hidden">Order</span></th></tr></thead>
-                <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
-                    @foreach (var (s, i) in _esc.Steps.Select((s, i) => (s, i)))
-                    {
-                        var n = i + 1;
-                        <tr @key="s">
-                            <td>
-                                <div class="d-flex gap-1 align-items-center">
-                                    @if (s.When != StepWhen.Due)
-                                    {
-                                        <input id="@($"esc-days-{n}")" type="number" min="0" max="@EscalationLadder.MaxDays" class="form-control form-control-sm tide-w-count"
-                                               aria-label="@($"Step {n}: business days")" @bind="s.Days" />
-                                    }
-                                    <select id="@($"esc-when-{n}")" class="form-select form-select-sm" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
-                                        <option value="@StepWhen.Before">business days before</option>
-                                        <option value="@StepWhen.Due">on the due day</option>
-                                        <option value="@StepWhen.After">business days after</option>
-                                    </select>
-                                </div>
-                            </td>
-                            <td>
-                                @foreach (var (does, word, name) in EscalationLadder.Menu)
-                                {
-                                    var box = $"esc-{n}-{word}";
-                                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="@box" checked="@s.Has(does)"
-                                        @onchange="e => s.Set(does, e.Value is true)" /><label class="form-check-label small" for="@box">@name</label></div>
-                                }
-                            </td>
-                            <td class="text-end text-nowrap">
-                                <button type="button" class="tide-icon-btn" title="Move up" aria-label="@($"Move step {n} up")" disabled="@(i == 0)" @onclick="() => _esc.Move(s, -1)"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                                <button type="button" class="tide-icon-btn" title="Move down" aria-label="@($"Move step {n} down")" disabled="@(i == _esc.Steps.Count - 1)" @onclick="() => _esc.Move(s, 1)"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                                <button type="button" class="tide-icon-btn" title="Remove" aria-label="@($"Remove step {n}")" @onclick="() => _esc.Remove(s)"><span class="bi bi-x-lg" aria-hidden="true"></span></button>
-                            </td>
-                        </tr>
-                    }
-                    @if (_esc.Steps.Count == 0 && _esc.Unreadable is null)
-                    {
-                        <tr><td colspan="3" class="small tide-muted">No steps: the ladder does nothing.</td></tr>
-                    }
-                </tbody>
-            </table>
-            <div class="d-flex gap-2 mb-2">
-                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(!_esc.CanAdd)" @onclick="_esc.Add"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add step</button>
-                <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="_esc.UseDefaults">Use the defaults</button>
-            </div>
-            <div class="form-text mb-2" id="esc-help">
-                At most @EscalationLadder.MaxSteps steps, 0 to @EscalationLadder.MaxDays business days (the organization's, holidays skipped).
-                <strong>Remind</strong> emails the team as its reminders do: an external team its reminder, an internal one the assignee, else its mailbox, else its members.
-                <strong>Copy contact</strong> emails the team's escalation contact, set on the team (no TIDE links for an external team).
-                <strong>Raise priority</strong> moves it up one, to P1 at most.
-                <strong>Flag</strong> marks it Escalated: a badge, Today's Escalated list for its team and assignee, and the meeting's overdue list, until it closes or its due date changes.
-                When several steps have come at once (the ladder just turned on), only the latest runs.
-            </div>
-            @if (Reminders.LastRun(ReminderKind.Escalation) is { } run)
-            {
-                <div class="small tide-muted mb-2">Last run @Ui.When(Clock, run.AtUtc): @(run.Error ?? $"{run.Sent} sent")@(run.Note is { } note ? $" ({note})" : "")</div>
-            }
-            <div class="d-flex gap-2">
-                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveEscalation">Save escalation</button>
-                <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="Run the escalation ladder now" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
-            </div>
-        </section>
-
-        <section class="tide-card" aria-labelledby="files-title">
-            <h2 id="files-title">Action files</h2>
-            <p class="small tide-muted">Which files on actions and their comments download in a zip with the password <span class="tide-data">infected</span>
-                by default, so a double-click can't run one and antivirus doesn't remove it on arrival. The file as it is stays a second link.
-                A file can run when its name, its declared type or its first bytes say so: programs, scripts, installers, shortcuts, Office files with macros and the like.
-                @FileSvc.LimitsText These limits are set on the server (<span class="tide-data">Files:MaxEvidenceMB</span>, <span class="tide-data">Files:MaxImageMB</span>).</p>
-            <fieldset>
-                <legend class="tide-field-label">Download in a password-protected zip</legend>
-                @foreach (var (mode, text) in ZipChoices)
-                {
-                    var id = "zip-" + mode;
-                    <div class="form-check">
-                        <input class="form-check-input" type="radio" name="zip-mode" id="@id" checked="@(Zip == mode)" @onchange="() => Zip = mode" />
-                        <label class="form-check-label" for="@id">@text</label>
-                    </div>
-                }
-            </fieldset>
-            <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="SaveZip">Save</button>
-        </section>
-    </div>
-</div>
-
+<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_gate.Busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
+    // Under the External chip: where those teams are kept.
+    private static readonly RenderFragment ExternalNote = __builder =>
+    {
+        <text>Teams that work outside TIDE: no members, reminded by email at their contact address. Whoever works actions keeps them.</text>
+        <a href="teams/external"><span class="bi bi-building" aria-hidden="true"></span> Manage external teams</a>
+    };
+
+    // What applies to every team: its settings' rows, as the settings search links to them (#set-...).
+    private RenderFragment DefaultsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Defaults for every team"
+                           Meta="The SLA targets, reminders and digests, escalation ladder and action files every team works to. Saved together, from the bar at the bottom." />
+        <nav class="tide-li-jump" aria-label="Defaults">
+            <a href="@_chosen.Here(Nav, "sla-title")">SLA targets</a>
+            <a href="@_chosen.Here(Nav, "rem-title")">Reminders and digests</a>
+            <a href="@_chosen.Here(Nav, "esc-title")">Escalation</a>
+            <a href="@_chosen.Here(Nav, "files-title")">Action files</a>
+        </nav>
+        <section class="tide-card" aria-labelledby="sla-title">
+            <h3 id="sla-title">SLA targets</h3>
+            <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.</p>
+            @foreach (var p in Enum.GetValues<Priority>())
+            {
+                var id = "sla-priority-" + p;
+                <SettingField @key="p" Id="@id" Label="@($"Priority {p}")" Key="@SlaSettings.PriorityKey(p)" Draft="_draft">
+                    <div class="input-group input-group-sm tide-maxw-xs">
+                        <input id="@id" type="number" min="0" max="@ActionSla.MaxDays" class="form-control" value="@_byPriority.GetValueOrDefault(p)" @onchange="e => _byPriority[p] = ParseDays(e)" />
+                        <span class="input-group-text">business days</span>
+                    </div>
+                </SettingField>
+            }
+            @foreach (var k in Enum.GetValues<ActionKind>())
+            {
+                var id = "sla-kind-" + k;
+                <SettingField @key="k" Id="@id" Label="@ActionService.KindName(k)" Key="@SlaSettings.KindKey(k)" Draft="_draft">
+                    <div class="input-group input-group-sm tide-maxw-xs">
+                        <input id="@id" type="number" min="0" max="@ActionSla.MaxDays" class="form-control" value="@_byKind.GetValueOrDefault(k)" @onchange="e => _byKind[k] = ParseDays(e)" placeholder="priority's" />
+                        <span class="input-group-text">business days</span>
+                    </div>
+                </SettingField>
+            }
+        </section>
+
+        <section class="tide-card" aria-labelledby="rem-title">
+            <h3 id="rem-title">Reminders and digests</h3>
+            <p class="small tide-muted">All off by default but the personal digest's offer; each is sent once. Times in @Clock.Zone.Id
+                (<a href="admin/organization">Organization settings</a>). Until saved here, the server's <span class="tide-data">Notifications</span> values apply.
+                People choose for themselves in My notifications (the account menu): they can turn off what's on here, and take a personal digest. The counts below are read-only.</p>
+            <SettingField Id="rem-time" Label="Due-soon and overdue reminders go at" Key="@OperationalSettings.ReminderTime" Draft="_draft"
+                          Help="On business days; the brief rotation reminder goes then too.">
+                <TimeBox @ref="ReminderBox" @key="_draft.Generation" Id="rem-time" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_rem.ReminderTime"
+                         Invalid="@(_timeProblem is not null && ReminderBox is { Whole: false })" DescribedBy="rem-time-help" />
+            </SettingField>
+            @foreach (var kind in Enum.GetValues<ReminderKind>().Where(k => k != ReminderKind.Escalation))
+            {
+                var last = Reminders.LastRun(kind);
+                var id = "rem-on-" + kind;
+                <SettingField @key="kind" Id="@id" Label="@KindText(kind)" Key="@SwitchKey(kind)" Draft="_draft"
+                              Help="@($"{KindAbout(kind)}{(last is null ? "" : $" · last run {Ui.When(Clock, last.AtUtc)}: {(last.Error ?? $"{last.Sent} sent")}{(last.Note is { } note ? $" ({note})" : "")}")}")">
+                    <div class="d-flex gap-3 align-items-center flex-wrap">
+                        <div class="form-check form-switch mb-0">
+                            <input class="form-check-input" type="checkbox" role="switch" id="@id" checked="@_rem.On.GetValueOrDefault(kind)" @onchange="e => _rem.On[kind] = e.Value is true" aria-describedby="@(id + "-help")" />
+                        </div>
+                        <button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_gate.Busy" aria-label="@($"Run now: {KindText(kind)}")" @onclick="() => RunNow(kind)">Run now</button>
+                    </div>
+                    @if (PreferenceOf(kind) is { } pref) { @Count(pref, kind) }
+                </SettingField>
+                @if (_showing is not null && _showing == PreferenceOf(kind) && _owner == kind)
+                {
+                    @Choosers(_showing, KindText(kind), kind)
+                }
+                @if (kind == ReminderKind.Digest)
+                {
+                    <SettingField Id="rem-digest-day" Label="Digest goes on" Key="@OperationalSettings.DigestDay" Draft="_draft">
+                        <select id="rem-digest-day" class="form-select form-select-sm tide-maxw-xs" @bind="_rem.DigestDay">
+                            @foreach (var d in Week) { <option value="@d">@d</option> }
+                        </select>
+                    </SettingField>
+                    <SettingField Id="rem-digest-time" Label="Digest goes at" Key="@OperationalSettings.DigestTime" Draft="_draft">
+                        <TimeBox @ref="DigestBox" @key="_draft.Generation" Id="rem-digest-time" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_rem.DigestTime"
+                                 Invalid="@(_timeProblem is not null && DigestBox is { Whole: false })" />
+                    </SettingField>
+                }
+                else if (kind == ReminderKind.BriefNotReady)
+                {
+                    <SettingField Id="rem-bnr-time" Label="Brief-not-ready nudge at" Key="@OperationalSettings.BriefNotReadyTime" Draft="_draft"
+                                  Help="@($"Before the meeting ({Clock.MeetingTime.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture)}), or it isn't sent.")">
+                        <TimeBox @ref="BriefNotReadyBox" @key="_draft.Generation" Id="rem-bnr-time" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_rem.BriefNotReadyTime"
+                                 Invalid="@(_timeProblem is not null && BriefNotReadyBox is { Whole: false })" DescribedBy="rem-bnr-time-help" />
+                    </SettingField>
+                    <SettingField Id="rem-bnr-to" Label="Told when there's no brief yet" Key="@OperationalSettings.BriefNotReadyRecipients" Draft="_draft"
+                                  Help="The team lead or a team mailbox, when the day has no brief or its analyst has no address. Separate addresses with commas or lines.">
+                        <textarea id="rem-bnr-to" class="form-control form-control-sm tide-data tide-autogrow tide-grow-2" maxlength="4000" rows="2" @bind="_rem.Recipients" placeholder="cti-lead@example.org" aria-describedby="rem-bnr-to-help"></textarea>
+                    </SettingField>
+                }
+                else if (kind == ReminderKind.OutreachFollowUp)
+                {
+                    <SettingField Id="rem-followup-days" Label="Outreach follow-up after (business days)" Key="@OperationalSettings.OutreachFollowUpDays" Draft="_draft"
+                                  Help="How long an Outreach action's email waits for its reply before whoever sent it is reminded, at the reminder time.">
+                        <input id="rem-followup-days" type="number" class="form-control form-control-sm tide-w-count" min="@ReminderOptions.FollowUpOptions.MinDays" max="@ReminderOptions.FollowUpOptions.MaxDays"
+                               aria-describedby="rem-followup-days-help" @bind="_rem.FollowUpDays" />
+                    </SettingField>
+                }
+                else if (kind == ReminderKind.ExternalReminder)
+                {
+                    <SettingField Id="rem-ext-new" Label="New external teams start with their reminders on" Key="@OperationalSettings.ExternalRemindersNewTeams" Draft="_draft"
+                                  Help="Off: a team added on External teams or while splitting an action isn't emailed until someone turns its reminders on. Teams already added keep theirs.">
+                        <div class="form-check form-switch">
+                            <input class="form-check-input" type="checkbox" role="switch" id="rem-ext-new" aria-describedby="rem-ext-new-help" @bind="_rem.NewExternalTeamsOn" />
+                        </div>
+                    </SettingField>
+                    <SettingField Id="rem-ext-before" Label="A new team is reminded (business days before the due date)" Key="@OperationalSettings.ExternalRemindersNewBefore" Draft="_draft"
+                                  Help="0: on the due day only.">
+                        <input id="rem-ext-before" type="number" min="0" max="@Team.MaxRemindBefore" class="form-control form-control-sm tide-w-count" @bind="_rem.NewExternalBefore" aria-describedby="rem-ext-before-help" />
+                    </SettingField>
+                    <SettingField Id="rem-ext-every" Label="Then while overdue, every (business days)" Key="@OperationalSettings.ExternalRemindersNewEvery" Draft="_draft"
+                                  Help="Blank: once only. Whoever adds a team can change both.">
+                        <input id="rem-ext-every" type="number" min="@Team.MinRemindEvery" max="@Team.MaxRemindEvery" class="form-control form-control-sm tide-w-count" placeholder="Once" @bind="_rem.NewExternalEvery" aria-describedby="rem-ext-every-help" />
+                    </SettingField>
+                }
+            }
+            <SettingField Id="rem-rotation" Group Label="@NotificationKinds.RotationRequests.Title"
+                          Help="Swap and cover requests, and approved, recorded or declined notices: always sent. The managers' copies aren't anyone's to turn off.">
+                @Count(NotificationKinds.RotationRequests.Name)
+            </SettingField>
+            @if (_showing == NotificationKinds.RotationRequests.Name) { @Choosers(_showing, NotificationKinds.RotationRequests.Title) }
+            <SettingField Id="rem-active-days" Label="Remind people signed in within (days)" Key="@OperationalSettings.ActiveWithinDays" Draft="_draft"
+                          Help="Someone who hasn't signed in for longer, or whose roles no longer let them see what a reminder shows, isn't sent one. A team mailbox always is.">
+                <input id="rem-active-days" type="number" class="form-control form-control-sm tide-w-count" min="@ReminderOptions.MinActiveWithinDays" max="@ReminderOptions.MaxActiveWithinDays"
+                       aria-describedby="rem-active-days-help" @bind="_rem.ActiveDays" />
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="esc-title">
+            <h3 id="esc-title">Escalation</h3>
+            <p class="small tide-muted">Steps that run by themselves on an open action as it slips (Tracking included), at the reminder time on business days.
+                Each runs once per action and due date, and is kept in the action's history; a new due date starts the ladder again, and a closed action gets none.
+                Off until it's turned on here.</p>
+            <SettingField Id="esc-on" Label="Climb the escalation ladder" Key="@OperationalSettings.Escalation" Draft="_draft">
+                <div class="d-flex gap-3 align-items-center flex-wrap">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="esc-on" checked="@_esc.On" @onchange="e => _esc.On = e.Value is true" />
+                    </div>
+                    <button class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" aria-label="Run now: the escalation ladder" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
+                </div>
+                @if (Reminders.LastRun(ReminderKind.Escalation) is { } run)
+                {
+                    <div class="small tide-muted mt-1">Last run @Ui.When(Clock, run.AtUtc): @(run.Error ?? $"{run.Sent} sent")@(run.Note is { } note ? $" ({note})" : "")</div>
+                }
+            </SettingField>
+            <SettingField Id="esc-scope" Group Label="Which actions" Key="@OperationalSettings.EscalationScope" Draft="_draft">
+                <div role="radiogroup" aria-labelledby="esc-scope-label">
+                    @foreach (var (scope, text) in EscalationForm.Scopes)
+                    {
+                        var id = "esc-scope-" + scope;
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="esc-scope" id="@id" checked="@(_esc.Scope == scope)" @onchange="() => _esc.Scope = scope" />
+                            <label class="form-check-label" for="@id">@text</label>
+                        </div>
+                    }
+                </div>
+            </SettingField>
+            <SettingField Id="esc-steps" Group Wide Label="Its steps" Key="@OperationalSettings.EscalationSteps" Draft="_draft"
+                          Help="@($"At most {EscalationLadder.MaxSteps} steps, 0 to {EscalationLadder.MaxDays} business days (the organization's, holidays skipped). When several steps have come at once (the ladder just turned on), only the latest runs.")">
+                @if (_esc.Unreadable is { } why)
+                {
+                    <div class="alert alert-warning small" role="alert" id="esc-unreadable">
+                        <div class="fw-semibold">The saved steps can't be read, so the ladder climbs nothing.</div>
+                        <div>@why Saving here keeps them as they are. Add steps or use the defaults to replace them, or <button type="button" class="btn btn-link btn-sm p-0 align-baseline" @onclick="_esc.ClearUnreadable">clear them</button>.</div>
+                    </div>
+                }
+                <table class="tide-table mb-2" aria-labelledby="esc-steps-label" aria-describedby="esc-help">
+                    <thead><tr><th scope="col">When</th><th scope="col">What it does</th><th scope="col"><span class="visually-hidden">Order</span></th></tr></thead>
+                    <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
+                        @foreach (var (s, i) in _esc.Steps.Select((s, i) => (s, i)))
+                        {
+                            var n = i + 1;
+                            <tr @key="s">
+                                <td>
+                                    <div class="d-flex gap-1 align-items-center">
+                                        @if (s.When != StepWhen.Due)
+                                        {
+                                            <input id="@($"esc-days-{n}")" type="number" min="0" max="@EscalationLadder.MaxDays" class="form-control form-control-sm tide-w-count"
+                                                   aria-label="@($"Step {n}: business days")" @bind="s.Days" />
+                                        }
+                                        <select id="@($"esc-when-{n}")" class="form-select form-select-sm" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
+                                            <option value="@StepWhen.Before">business days before</option>
+                                            <option value="@StepWhen.Due">on the due day</option>
+                                            <option value="@StepWhen.After">business days after</option>
+                                        </select>
+                                    </div>
+                                </td>
+                                <td>
+                                    @foreach (var (does, word, name) in EscalationLadder.Menu)
+                                    {
+                                        var box = $"esc-{n}-{word}";
+                                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" id="@box" checked="@s.Has(does)"
+                                            @onchange="e => s.Set(does, e.Value is true)" /><label class="form-check-label small" for="@box">@name</label></div>
+                                    }
+                                </td>
+                                <td class="text-end text-nowrap">
+                                    <MoveButtons Name="@($"step {n}")" Index="i" Count="_esc.Steps.Count" OnMove="by => _esc.Move(s, by)" />
+                                    <button type="button" class="tide-icon-btn" title="Remove" aria-label="@($"Remove step {n}")" @onclick="() => _esc.Remove(s)"><span class="bi bi-x-lg" aria-hidden="true"></span></button>
+                                </td>
+                            </tr>
+                        }
+                        @if (_esc.Steps.Count == 0 && _esc.Unreadable is null)
+                        {
+                            <tr><td colspan="3" class="small tide-muted">No steps: the ladder does nothing.</td></tr>
+                        }
+                    </tbody>
+                </table>
+                <div class="d-flex gap-2 mb-2">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(!_esc.CanAdd)" @onclick="_esc.Add"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add step</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="_esc.UseDefaults">Use the defaults</button>
+                </div>
+                <div class="form-text" id="esc-help">
+                    <strong>Remind</strong> emails the team as its reminders do: an external team its reminder, an internal one the assignee, else its mailbox, else its members.
+                    <strong>Copy contact</strong> emails the team's escalation contact, set on the team (no TIDE links for an external team).
+                    <strong>Raise priority</strong> moves it up one, to P1 at most.
+                    <strong>Flag</strong> marks it Escalated: a badge, Today's Escalated list for its team and assignee, and the meeting's overdue list, until it closes or its due date changes.
+                </div>
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="files-title">
+            <h3 id="files-title">Action files</h3>
+            <p class="small tide-muted">@FileSvc.LimitsText These limits are set on the server (<span class="tide-data">Files:MaxEvidenceMB</span>, <span class="tide-data">Files:MaxImageMB</span>).</p>
+            <SettingField Id="zip" Group Label="Download in a password-protected zip" Key="@OperationalSettings.ZipDownloads" Draft="_draft"
+                          Help="@("Which files on actions and their comments download in a zip with the password \"infected\" by default, so a double-click can't run one and antivirus doesn't remove it on arrival. The file as it is stays a second link. A file can run when its name, its declared type or its first bytes say so: programs, scripts, installers, shortcuts, Office files with macros and the like.")">
+                <div role="radiogroup" aria-labelledby="zip-label" aria-describedby="zip-help">
+                    @foreach (var (mode, text) in ZipChoices)
+                    {
+                        var id = "zip-" + mode;
+                        <div class="form-check">
+                            <input class="form-check-input" type="radio" name="zip-mode" id="@id" checked="@(Zip == mode)" @onchange="() => Zip = mode" />
+                            <label class="form-check-label" for="@id">@text</label>
+                        </div>
+                    }
+                </div>
+            </SettingField>
+        </section>
+    };
+
+    // An internal team: its details (saved by the inspector's own Save), its members (each added or taken off at once),
+    // its place in the list, and retiring it.
+    private RenderFragment TeamInspector(Team t) => __builder =>
+    {
+        var active = ActiveInternal;
+        var i = active.FindIndex(a => a.Id == t.Id);
+        <ListInspectorHead Title="@t.Name" Meta="@RowMeta(t)">
+            <Badges>@if (t.IsRetired) { <Badge>Retired</Badge> } else { <Badge Tone="BadgeTone.Info">Internal</Badge> }</Badges>
+            <Actions>
+                @if (!t.IsRetired)
+                {
+                    <MoveButtons Name="@t.Name" Index="i" Count="active.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => TeamSvc.MoveAsync(t.Id, by))" />
+                }
+                <button type="button" class="btn btn-outline-secondary btn-sm" title="A team that never owned an action is deleted; otherwise it's retired"
+                        aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => Retire(t)">@(t.IsRetired ? "Bring back" : "Retire")</button>
+            </Actions>
+        </ListInspectorHead>
+        <ChangedElsewhere By="@_changedBy" What="team" OnReload="ReloadTheirs" />
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_gate.Busy" SaveText="@($"Save {t.Name}")" Save="async s => s.Saved = await Save(t.Id)"
+                           Discard="DiscardTeam" LeaveMessage="@($"You've changed {t.Name} and not saved it.")">
+            <SettingField Id="team-name" Label="Name">
+                <input id="team-name" class="form-control form-control-sm" maxlength="100" @bind="_form.Name" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="team-email" Label="Team mailbox" Help="Optional. Reminders and the digest go here, else to its members.">
+                <input id="team-email" class="form-control form-control-sm" maxlength="256" aria-describedby="team-email-help" @bind="_form.Email" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="team-description" Label="What the team does" Help="Optional.">
+                <input id="team-description" class="form-control form-control-sm" maxlength="500" aria-describedby="team-description-help" @bind="_form.Description" @bind:event="oninput" />
+            </SettingField>
+            <div class="tide-setrow tide-setrow-wide">
+                <div class="tide-setrow-control"><EscalationContactFields Id="@($"esc-contact-{t.Id}")" @bind-Name="_form.EscalationName" @bind-Email="_form.EscalationEmail" /></div>
+            </div>
+            <div class="tide-setrow tide-setrow-wide">
+                <div class="tide-setrow-control"><ActiveLimitFields Id="@($"limit-{t.Id}")" @bind-Limit="_form.ActiveLimit" @bind-Mode="_form.LimitMode" /></div>
+            </div>
+        </ListInspectorForm>
+        <section class="tide-card" aria-labelledby="team-members-title">
+            <h3 id="team-members-title">Members</h3>
+            <div class="tide-team-members">
+                @foreach (var m in t.Members)
+                {
+                    <span class="tide-chip">@m.DisplayName
+                        <button type="button" aria-label="Take @m.DisplayName off @t.Name" @onclick="() => RemoveMember(t.Name, t.Id, m.UserId, m.DisplayName)"><span class="bi bi-x" aria-hidden="true"></span></button>
+                    </span>
+                }
+                @if (t.Members.Count == 0) { <span class="small tide-muted">No members yet.</span> }
+            </div>
+            @if (!t.IsRetired)
+            {
+                <div class="d-flex gap-2 mt-3">
+                    <select class="tide-maxw-md form-select form-select-sm" aria-label="Person to add to @t.Name" aria-describedby="team-members-help" value="@_addSid" @onchange="e => _addSid = e.Value?.ToString()">
+                        <option value="">Add a person&hellip;</option>
+                        @foreach (var p in _people.Where(p => t.Members.All(m => m.UserId != p.Sid)))
+                        {
+                            <option value="@p.Sid">@p.DisplayName</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_gate.Busy || string.IsNullOrEmpty(_addSid))" @onclick="() => AddMember(t.Id)">Add</button>
+                </div>
+                <div class="form-text" id="team-members-help">People appear here once they've signed in to TIDE. Taking someone off hands their open actions back to the team.</div>
+            }
+        </section>
+    };
+
+    // An external team, as whoever works actions keeps it on External teams: what it is, and a way there to change it.
+    private RenderFragment ExternalInspector(Team t) => __builder =>
+    {
+        <ListInspectorHead Title="@t.Name" Meta="@(t.Description ?? "Works outside TIDE: no members, reminded by email at its contact address.")">
+            <Badges>@if (t.IsRetired) { <Badge>Retired</Badge> } else { <Badge>External</Badge> }</Badges>
+            <Actions><a class="btn btn-outline-secondary btn-sm" href="@($"teams/external?edit={t.Id}")"><span class="bi bi-pencil" aria-hidden="true"></span> Edit on External teams</a></Actions>
+        </ListInspectorHead>
+        <section class="tide-card" aria-labelledby="ext-title">
+            <h3 id="ext-title">How it's reached</h3>
+            <dl class="tide-meta-grid my-3">
+                <dt>Contact</dt>
+                <dd>@(t.ContactName ?? "No contact named") @if (t.ContactEmail is not null) { <span class="tide-data ms-1">@t.ContactEmail</span> }</dd>
+                <dt>Reminders</dt>
+                <dd>@ExternalTeams.Cadence(t)@(t.RemindersOn && !Reminders.IsEnabled(ReminderKind.ExternalReminder) ? "; external reminders are off for every team, under Defaults" : "")</dd>
+                <dt>Escalation contact</dt>
+                <dd>@if (t.EscalationEmail is not null) { @t.EscalationName <span class="tide-data ms-1">@t.EscalationEmail</span> } else { <span class="tide-muted">None</span> }</dd>
+                <dt>Active limit</dt>
+                <dd>@(t.ActiveLimit is { } limit ? ActiveLimitFields.Summary(limit, t.LimitMode) : "None")</dd>
+            </dl>
+            <p class="small tide-muted mb-0">Whoever works actions adds, edits and retires external teams, and sets their limits there too.</p>
+        </section>
+    };
+
+    // A new team: its name and mailbox; the rest is set in its inspector once it's added.
+    private RenderFragment NewTeamInspector => __builder =>
+    {
+        <ListInspectorHead Title="New team" Meta="Its members, escalation contact and limit are set once it's added." />
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_gate.Busy" SaveText="Add team" Save="async s => s.Saved = await AddTeam(go: !s.Leaving)"
+                           Discard="DiscardTeam" LeaveMessage="The new team isn't added yet.">
+            <SettingField Id="new-team-name" Label="Name">
+                <input id="new-team-name" class="form-control form-control-sm" maxlength="100" placeholder="Vulnerability Management" @bind="_newName" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="new-team-email" Label="Team mailbox" Help="Optional.">
+                <input id="new-team-email" class="form-control form-control-sm" maxlength="256" aria-describedby="new-team-email-help" @bind="_newEmail" @bind:event="oninput" />
+            </SettingField>
+        </ListInspectorForm>
+    };
+
     private ConfirmDialog _confirm = default!;
-    private IReadOnlyList<Team> _teams = [];
+    private ListInspectorForm? _teamForm;
     private IReadOnlyList<AppUser> _people = [];
-    private bool _showRetired, _busy;
-    private Guid? _editing;
+    private BusyGate _gate = default!;
     private string? _newName, _newEmail;
     private TeamForm _form = new();
 
-    private readonly Dictionary<Guid, string> _add = [];
+    // The person chosen to add to the team shown; cleared as another is chosen.
+    private string? _addSid;
     private readonly Dictionary<Priority, int?> _byPriority = [];
     private readonly Dictionary<ActionKind, int?> _byKind = [];
 
@@ -380,20 +429,6 @@
     ];
 
     internal ZipDownloads Zip { get; set; }
-
-    internal async Task SaveZip()
-    {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await Settings.SaveAsync(ZipValues(), loaded: _loaded);
-            Loaded(ZipValues());
-            Toasts.Show("Saved.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
 
     private static readonly DayOfWeek[] Week =
         [DayOfWeek.Monday, DayOfWeek.Tuesday, DayOfWeek.Wednesday, DayOfWeek.Thursday, DayOfWeek.Friday, DayOfWeek.Saturday, DayOfWeek.Sunday];
@@ -436,18 +471,182 @@
     protected override async Task OnInitializedAsync()
     {
         // Before the first await: the page renders as soon as one yields (on SQL Server they do), and the reminder
-        // switches read this form.
+        // switches read this form. The draft counts nothing changed until it's loaded, once the SLA targets are read too.
+        _draft = new(Values, TimeBoxes);
+        _gate = new(Toasts, Load);
         _rem = ReminderForm.From(Reminders);
         _esc = EscalationForm.From(Reminders.Options.Escalation);
         Zip = FileSvc.ZipMode;
-        Loaded(ReminderValues());
-        Loaded(EscalationValues());
-        Loaded(ZipValues());
         _counts = await NotifyPrefs.CountsAsync();
         _people = await Users.ListAsync();
         SlaLoaded(await Sla.GetAsync());
+        _draft.Load();
         await Load();
     }
+
+    /// <summary>The item chosen, by address (ListSelection): a team's id, "new" for a new team, none for the defaults. An
+    /// id that isn't one, or a team gone, shows the defaults.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private const string Internal = "internal", External = "external", Retired = "retired";
+
+    private const string PageHref = "admin/teams";
+    private readonly ListSelection _chosen = new(PageHref);
+
+    /// <summary>A team's own inspector on this page, for a link to it from elsewhere (Present's "Add them").</summary>
+    public static string TeamHref(Guid id) => new ListSelection(PageHref).Href(id);
+    private Guid? _editing;
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        _addSid = null;
+        if (_chosen.Id is { } id && TeamOf(id) is { } team)
+        {
+            Edit(team);
+            // Opened by its address (a bookmark), a team the list's chip leaves out shows under its own.
+            _list.Reveal(team);
+        }
+        else (_editing, _changedBy) = (null, null);
+    }
+
+    private Team? TeamOf(Guid id) => _list.All.FirstOrDefault(t => t.Id == id);
+
+    /// <summary>The team the inspector shows; null for the defaults (or a new team).</summary>
+    internal Team? Chosen => _chosen.IsNew || _editing is not { } id ? null : TeamOf(id);
+
+    // The internal teams in service, in their order: what Move up and Move down move among.
+    private List<Team> ActiveInternal => _list.All.Where(t => !t.IsExternal && !t.IsRetired).ToList();
+
+    /// <summary>The teams, under a chip each (internal, external, retired), the filter matching every word in their name,
+    /// description, mailbox or contact.</summary>
+    internal ListView<Team> List => _list;
+    private readonly ListView<Team> _list = new(
+    [
+        new(Internal, "Internal", t => !t.IsExternal && !t.IsRetired, "No teams here yet."),
+        new(External, "External", t => t.IsExternal && !t.IsRetired, "No teams here yet.", ExternalNote),
+        new(Retired, "Retired", t => t.IsRetired, "No retired teams."),
+    ], SearchText, one: "team", many: "teams");
+
+    private static string SearchText(Team t) => string.Join('\n', t.Name, t.Description, t.Email, t.ContactName, t.ContactEmail);
+
+    // A row's line under the name: an internal team's members and mailbox, an external one's contact.
+    private static string RowMeta(Team t) => t.IsExternal
+        ? t.ContactEmail ?? t.ContactName ?? "No contact email"
+        : Ui.Plural(t.Members.Count, "member") + (t.Email is null ? "" : " · " + t.Email);
+
+    // The defaults' row, from what's saved: the SLA by priority, and when the reminders and the digest go.
+    private string DefaultsMeta
+    {
+        get
+        {
+            var o = Reminders.Options;
+            var sla = string.Join(" / ", Enum.GetValues<Priority>().Select(p => _slaLoaded?.ByPriority.TryGetValue(p, out var d) == true && d > 0
+                ? d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–"));
+            return $"SLA {sla} days · reminders {o.ReminderTime ?? "08:00"} · digest {o.Digest.Day} {o.Digest.Time ?? "08:00"}";
+        }
+    }
+
+    /// <summary>The inspector holds edits not saved: a team's details changed, or a new team's name or mailbox typed.</summary>
+    internal bool TeamDirty => _chosen.IsNew
+        ? !string.IsNullOrWhiteSpace(_newName) || !string.IsNullOrWhiteSpace(_newEmail)
+        : Chosen is { IsExternal: false } t && Differs(_form, t);
+
+    // The form's fields against the team's: blank and none are the same.
+    private static bool Differs(TeamForm f, Team t) =>
+        !Same(f.Name, t.Name) || !Same(f.Email, t.Email) || !Same(f.Description, t.Description) || f.ActiveLimit != t.ActiveLimit
+        || f.LimitMode != t.LimitMode || !Same(f.EscalationName, t.EscalationName) || !Same(f.EscalationEmail, t.EscalationEmail);
+
+    private static bool Same(string? a, string? b) => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.Ordinal);
+
+    /// <summary>The inspector's Discard, and the leave question's: the team as saved, or the new team's boxes emptied.</summary>
+    internal void DiscardTeam()
+    {
+        if (_chosen.IsNew) _newName = _newEmail = null;
+        else if (Chosen is { } t) Edit(t);
+    }
+
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? TeamGuard => _teamForm?.Guard;
+
+    // The settings as loaded beside what's typed: each row's mark, the save bar's count, and the loaded values a save
+    // sends, so another administrator's change to the rest stands, and one to a setting changed here too is refused
+    // rather than put back.
+    private SettingsDraft _draft = default!;
+
+    private Dictionary<string, string?> Values()
+    {
+        var values = SlaValues();
+        foreach (var (key, value) in OperationalValues()) values[key] = value;
+        return values;
+    }
+
+    // The reminders, the ladder and the action files' zip: operational settings, saved together.
+    private Dictionary<string, string?> OperationalValues()
+    {
+        var values = ReminderValues();
+        foreach (var part in new[] { EscalationValues(), ZipValues() })
+            foreach (var (key, value) in part) values[key] = value;
+        return values;
+    }
+
+    // Their keys, with the ladder's steps even while the form leaves them out (saved ones that don't read): once
+    // replaced and saved, they're loaded too.
+    private IEnumerable<string> OperationalKeys => OperationalValues().Keys.Append(OperationalSettings.EscalationSteps).Distinct();
+
+    private Dictionary<string, string?> SlaValues()
+    {
+        var values = new Dictionary<string, string?>();
+        foreach (var p in Enum.GetValues<Priority>()) values[SlaSettings.PriorityKey(p)] = _byPriority.GetValueOrDefault(p)?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        foreach (var k in Enum.GetValues<ActionKind>()) values[SlaSettings.KindKey(k)] = _byKind.GetValueOrDefault(k)?.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        return values;
+    }
+
+    // The reminder times' boxes, to tell a cleared or half-typed time from the last whole one (internal so a test can
+    // type into them), and the reminders' save refused for one.
+    internal TimeBox? ReminderBox { get; private set; }
+    internal TimeBox? DigestBox { get; private set; }
+    internal TimeBox? BriefNotReadyBox { get; private set; }
+    private string? _timeProblem;
+
+    private Dictionary<string, TimeBox?> TimeBoxes() => new()
+    {
+        [OperationalSettings.ReminderTime] = ReminderBox,
+        [OperationalSettings.DigestTime] = DigestBox,
+        [OperationalSettings.BriefNotReadyTime] = BriefNotReadyBox,
+    };
+
+    // How many settings on the page are changed and not saved (internal so a test can read it).
+    internal int ChangedCount => _draft.Count;
+
+    // The save bar's Save: the SLA targets, then the operational settings, each only if changed; true if both saved.
+    internal Task<bool> SaveAll() => _draft.SaveChangedAsync((SlaValues().Keys, SaveSla), (OperationalKeys, () => SaveSettings()));
+
+    // The save bar's Discard: every setting back to what's saved.
+    internal async Task DiscardChanges()
+    {
+        _timeProblem = null;
+        _rem = ReminderForm.From(Reminders);
+        _esc = EscalationForm.From(Reminders.Options.Escalation);
+        Zip = FileSvc.ZipMode;
+        SlaLoaded(await Sla.GetAsync());
+        _draft.Load();
+    }
+
+    // The setting that turns a kind of reminder on.
+    private static string SwitchKey(ReminderKind k) => k switch
+    {
+        ReminderKind.DueSoon => OperationalSettings.DueSoon,
+        ReminderKind.Overdue => OperationalSettings.Overdue,
+        ReminderKind.Digest => OperationalSettings.Digest,
+        ReminderKind.Presenting => OperationalSettings.Presenting,
+        ReminderKind.PersonalDigest => OperationalSettings.PersonalDigest,
+        ReminderKind.OutreachFollowUp => OperationalSettings.OutreachFollowUp,
+        ReminderKind.ExternalReminder => OperationalSettings.ExternalReminders,
+        ReminderKind.Escalation => OperationalSettings.Escalation,
+        ReminderKind.BriefNotReady => OperationalSettings.BriefNotReady,
+        _ => throw new ArgumentOutOfRangeException(nameof(k), k, "A kind of reminder with no setting to turn it on."),
+    };
 
     // Fills the SLA form from the targets in force, and keeps them as what it loaded.
     private void SlaLoaded(SlaTargets targets)
@@ -458,7 +657,8 @@
     }
 
     // The internal teams: the external ones are kept on their own page, by whoever works actions.
-    private async Task Load() => _teams = (await TeamSvc.ListAsync(_showRetired)).Where(t => !t.IsExternal).ToList();
+    // Every team, retired and external ones too: the chips choose which the list shows.
+    private async Task Load() => _list.Load(await TeamSvc.ListAsync(includeRetired: true));
 
     private static int? ParseDays(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? v : null;
 
@@ -528,7 +728,7 @@
     };
 
     // Who opted out of a kind (or takes a personal digest), and since when.
-    private RenderFragment List(string pref, string what, ReminderKind? owner = null) => __builder =>
+    private RenderFragment Choosers(string pref, string what, ReminderKind? owner = null) => __builder =>
     {
         var digest = pref == UserPreferences.NotifyDigest;
         <table class="tide-table tide-optlist" id="@ListId(pref, owner)" aria-label="@what: @CountText(pref, _counts.GetValueOrDefault(pref))">
@@ -569,37 +769,26 @@
 
     private static string Switch(bool on) => on ? "true" : "false";
 
-    // The settings as the page showed them when it loaded (each form's again once it's saved): a save sends only what
-    // was changed here, so another administrator's change to the rest stands, and one to a setting changed here too is
-    // refused rather than put back.
-    private readonly Dictionary<string, string?> _loaded = [];
-
-    private void Loaded(Dictionary<string, string?> values)
+    private Dictionary<string, string?> ReminderValues()
     {
-        foreach (var (key, value) in values) _loaded[key] = value;
+        var values = new Dictionary<string, string?>
+        {
+            [OperationalSettings.ReminderTime] = Hm(_rem.ReminderTime),
+            [OperationalSettings.DigestDay] = _rem.DigestDay.ToString(),
+            [OperationalSettings.DigestTime] = Hm(_rem.DigestTime),
+            [OperationalSettings.BriefNotReadyTime] = Hm(_rem.BriefNotReadyTime),
+            [OperationalSettings.BriefNotReadyRecipients] = _rem.Recipients,
+            [OperationalSettings.OutreachFollowUpDays] = _rem.FollowUpDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [OperationalSettings.ActiveWithinDays] = _rem.ActiveDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [OperationalSettings.ExternalRemindersNewTeams] = Switch(_rem.NewExternalTeamsOn),
+            [OperationalSettings.ExternalRemindersNewBefore] = _rem.NewExternalBefore.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            [OperationalSettings.ExternalRemindersNewEvery] = (_rem.NewExternalEvery ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        // Each kind's switch; the ladder's is its own section's (EscalationValues).
+        foreach (var (kind, on) in _rem.On)
+            if (kind != ReminderKind.Escalation) values[SwitchKey(kind)] = Switch(on);
+        return values;
     }
-
-    private Dictionary<string, string?> ReminderValues() => new()
-    {
-        [OperationalSettings.ReminderTime] = Hm(_rem.ReminderTime),
-        [OperationalSettings.DueSoon] = Switch(_rem.On[ReminderKind.DueSoon]),
-        [OperationalSettings.Overdue] = Switch(_rem.On[ReminderKind.Overdue]),
-        [OperationalSettings.Presenting] = Switch(_rem.On[ReminderKind.Presenting]),
-        [OperationalSettings.Digest] = Switch(_rem.On[ReminderKind.Digest]),
-        [OperationalSettings.DigestDay] = _rem.DigestDay.ToString(),
-        [OperationalSettings.DigestTime] = Hm(_rem.DigestTime),
-        [OperationalSettings.BriefNotReady] = Switch(_rem.On[ReminderKind.BriefNotReady]),
-        [OperationalSettings.BriefNotReadyTime] = Hm(_rem.BriefNotReadyTime),
-        [OperationalSettings.BriefNotReadyRecipients] = _rem.Recipients,
-        [OperationalSettings.PersonalDigest] = Switch(_rem.On[ReminderKind.PersonalDigest]),
-        [OperationalSettings.OutreachFollowUp] = Switch(_rem.On[ReminderKind.OutreachFollowUp]),
-        [OperationalSettings.OutreachFollowUpDays] = _rem.FollowUpDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.ActiveWithinDays] = _rem.ActiveDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.ExternalReminders] = Switch(_rem.On[ReminderKind.ExternalReminder]),
-        [OperationalSettings.ExternalRemindersNewTeams] = Switch(_rem.NewExternalTeamsOn),
-        [OperationalSettings.ExternalRemindersNewBefore] = _rem.NewExternalBefore.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.ExternalRemindersNewEvery] = (_rem.NewExternalEvery ?? 0).ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
 
     private Dictionary<string, string?> EscalationValues()
     {
@@ -615,42 +804,39 @@
 
     private Dictionary<string, string?> ZipValues() => new() { [OperationalSettings.ZipDownloads] = Zip.ToString() };
 
-    // An address outside the organization added to who's told there's no brief is asked about first.
-    internal async Task SaveReminders(bool confirmOutside = false)
+    // The reminders, the ladder and the zip setting in one save, all or none, each value checked. An address outside the
+    // organization added to who's told there's no brief is asked about first. A cleared or half-typed time is refused:
+    // it would otherwise save the last whole time, as if it were what's shown.
+    internal async Task<bool> SaveSettings(bool confirmOutside = false)
     {
-        if (_busy) return;
-        _busy = true;
+        if (_gate.Busy) return false;
+        _timeProblem = TimeBox.Problem(ReminderBox, "The reminder time", "08:00")
+            ?? TimeBox.Problem(DigestBox, "The digest time", "08:00")
+            ?? TimeBox.Problem(BriefNotReadyBox, "The brief-not-ready time", "10:00");
+        if (_timeProblem is not null)
+        {
+            Toasts.Error("Nothing was saved: " + _timeProblem);
+            return false;
+        }
         var ask = (string?)null;
-        try
+        var saved = await _gate.Run(async () =>
         {
-            await Settings.SaveAsync(ReminderValues(), confirmOutside, _loaded);
+            try { await Settings.SaveAsync(OperationalValues(), confirmOutside, _draft.Loaded); }
+            catch (OutsideAddressesException ex)
+            {
+                ask = ex.Message;
+                return;
+            }
             _rem = ReminderForm.From(Reminders);
-            Loaded(ReminderValues());
-            Toasts.Show("Saved. Applies within five minutes.");
-        }
-        catch (OutsideAddressesException ex) { ask = ex.Message; }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-        if (await _confirm.AskOutside(ask)) await SaveReminders(true);
-    }
-
-    // Saves the ladder: on or off, its scope and its steps, together and each checked; refused whole, saying why.
-    internal async Task SaveEscalation()
-    {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await Settings.SaveAsync(EscalationValues(), loaded: _loaded);
             _esc = EscalationForm.From(Reminders.Options.Escalation);
-            Loaded(EscalationValues());
-            Toasts.Show("Escalation saved. Applies at the next reminder time.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+            Zip = FileSvc.ZipMode;
+            _draft.Load(OperationalKeys);
+            Toasts.Show("Saved. Reminders apply within five minutes, the escalation ladder at the next reminder time.");
+        });
+        return (saved && ask is null) || (await _confirm.AskOutside(ask) && await SaveSettings(true));
     }
 
-    internal void Edit(Team t)
+    private void Edit(Team t)
     {
         (_editing, _changedBy) = (t.Id, null);
         _form = TeamForm.From(t);
@@ -665,12 +851,13 @@
     internal string? ChangedBy => _changedBy;
 
     // One save, on the version the form opened on: another administrator's change since is refused, not overwritten. An
-    // escalation contact outside the organization is asked about first.
-    internal async Task Save(Guid id, bool confirmOutside = false)
+    // escalation contact outside the organization is asked about first. Saved, the form shows the team as it's saved;
+    // refused, it stays as typed. True if it saved.
+    internal async Task<bool> Save(Guid id, bool confirmOutside = false)
     {
         var ask = (string?)null;
         _form.ConfirmOutside = confirmOutside;
-        await Run(async () =>
+        var saved = await _gate.Run(async () =>
         {
             try { await TeamSvc.UpdateAsync(id, _form); }
             catch (Tide.Application.Articles.StaleEditException)
@@ -682,11 +869,18 @@
             catch (OutsideAddressesException ex)
             {
                 ask = ex.Message;
-                return;
             }
-            (_editing, _changedBy) = (null, null);
         });
-        if (await _confirm.AskOutside(ask)) await Save(id, true);
+        if (saved && ask is null)
+        {
+            if (TeamOf(id) is { } now)
+            {
+                Edit(now);
+                Toasts.Show($"{now.Name} saved.");
+            }
+            return true;
+        }
+        return ask is not null && await _confirm.AskOutside(ask) && await Save(id, true);
     }
 
     // The banner's Reload: the team as it is now (the list is read again), and what was typed goes.
@@ -694,28 +888,27 @@
     {
         var id = _editing;
         await Load();
-        if (_teams.FirstOrDefault(t => t.Id == id) is { } now)
+        if (id is { } shown && TeamOf(shown) is { } now)
         {
             Edit(now);
             Toasts.Show("Reloaded. Your unsaved changes were dropped.");
         }
         else
         {
-            (_editing, _changedBy) = (null, null);
+            Gone();
             Toasts.Show("That team no longer exists.");
         }
     }
 
-    /// <summary>The internal teams listed.</summary>
-    internal IReadOnlyList<Team> Shown => _teams;
-
-    // A mailbox outside the organization is asked about first.
-    internal async Task AddTeam(bool confirmOutside = false)
+    // A mailbox outside the organization is asked about first. Added from its inspector (go), the new team's inspector
+    // opens; added as the leave question's Save and leave, the page goes where it was going.
+    internal async Task<bool> AddTeam(bool confirmOutside = false, bool go = false)
     {
         var ask = (string?)null;
-        await Run(async () =>
+        var added = (Guid?)null;
+        var ran = await _gate.Run(async () =>
         {
-            try { await TeamSvc.AddAsync(_newName ?? "", null, _newEmail, confirmOutside); }
+            try { added = await TeamSvc.AddAsync(_newName ?? "", null, _newEmail, confirmOutside); }
             catch (OutsideAddressesException ex)
             {
                 ask = ex.Message;
@@ -723,50 +916,57 @@
             }
             _newName = _newEmail = null;
         });
-        if (await _confirm.AskOutside(ask)) await AddTeam(true);
+        if (ran && added is { } id)
+        {
+            if (go) Nav.NavigateTo(_chosen.Href(id));
+            return true;
+        }
+        return ask is not null && await _confirm.AskOutside(ask) && await AddTeam(true, go);
     }
 
-    /// <summary>The add-a-team boxes, as a test types into them.</summary>
-    internal (string? Name, string? Email) NewTeam { get => (_newName, _newEmail); set => (_newName, _newEmail) = value; }
-
-    private Task AddMember(Guid teamId) => Run(async () =>
+    private Task AddMember(Guid teamId) => _gate.Run(async () =>
     {
-        var sid = _add.GetValueOrDefault(teamId);
+        var sid = _addSid;
         var person = _people.FirstOrDefault(p => p.Sid == sid) ?? throw new ArgumentException("Choose a person.");
         await TeamSvc.AddMemberAsync(teamId, person.Sid, person.DisplayName);
-        _add.Remove(teamId);
+        _addSid = null;
     });
 
-    private async Task SaveSla()
+    internal Task<bool> SaveSla() => _gate.Run(async () =>
     {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            SlaLoaded(await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded));
-            Toasts.Show("SLA targets saved.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
+        SlaLoaded(await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded));
+        _draft.Load(SlaValues().Keys);
+        Toasts.Show("SLA targets saved.");
+    });
 
     // Sends the reminder emails now: once per click, however fast the clicks.
-    private async Task RunNow(ReminderKind kind)
+    private Task RunNow(ReminderKind kind) => _gate.Run(async () =>
     {
-        if (_busy) return;
-        _busy = true;
-        try
+        var sent = await Reminders.RunNowAsync(kind);
+        Toasts.Show($"{KindText(kind)}: {Ui.Plural(sent, "email")} sent.");
+    }, reload: false);
+
+    // Retiring (or bringing back) moves the team's edit version, and a team that never owned an action is deleted
+    // instead: details changed and not saved are asked about first (Save, Discard or Stay), so the form is the team as
+    // saved when it goes, and takes the new version after. A team deleted leaves its inspector for the defaults.
+    private async Task Retire(Team t)
+    {
+        if (TeamGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await Retiring.ConfirmAsync(_confirm, t.Name, t.IsRetired)) return;
+        if (!await _gate.Run(() => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))) return;
+        if (TeamOf(t.Id) is { } now)
         {
-            var sent = await Reminders.RunNowAsync(kind);
-            Toasts.Show($"{KindText(kind)}: {Ui.Plural(sent, "email")} sent.");
+            Edit(now);
+            _list.Reveal(now);
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        else Gone();
     }
 
-    private async Task Retire(string name, bool isRetired, Func<Task> action)
+    // The team shown no longer exists: back to the defaults, by address, so the address doesn't name it.
+    private void Gone()
     {
-        if (await Retiring.ConfirmAsync(_confirm, name, isRetired)) await Run(action);
+        (_editing, _changedBy) = (null, null);
+        Nav.NavigateTo(_chosen.BaseHref);
     }
 
     // Taking someone off hands their open actions for the team back to it, unassigned: asked first, and said after.
@@ -775,30 +975,9 @@
         if (!await _confirm.Ask($"Take {name} off {team}?",
                 $"Their open actions for {team} go back to the team, unassigned, so someone there picks them up. Each one's history says so.",
                 "Take off")) return;
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            var handed = await TeamSvc.RemoveMemberAsync(teamId, userId);
-            await Load();
+        var handed = 0;
+        if (await _gate.Run(async () => handed = await TeamSvc.RemoveMemberAsync(teamId, userId)))
             Toasts.Show(handed == 0 ? $"{name} is off {team}." : $"{name} is off {team}; {Ui.Plural(handed, "open action")} went back to the team.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
     }
 
-    // One change at a time: a second click while one runs (a double-click on Add) does nothing, so nothing is added
-    // twice. The buttons are disabled meanwhile.
-    private async Task Run(Func<Task> action)
-    {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await action();
-            await Load();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
 }

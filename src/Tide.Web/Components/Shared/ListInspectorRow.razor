@@ -1,0 +1,45 @@
+@* One row of a ListInspector's list: a link to the item (its address with ?item=), its name and a line about it, and
+   at its end a status chip or two (or a small chart). The chosen one is aria-current; the pinned one (what applies to
+   every item) is shaded, first in the list. A Status puts a dot in its tone before the line, which says in words what
+   the dot does; a Tip says on hover what the row leaves out (a source's address). *@
+<li>
+    <a class="tide-li-row@(Pinned ? " tide-li-row-pinned" : "")" href="@Href" aria-current="@(Current ? "true" : null)" title="@Tip">
+        <span class="tide-li-name">@if (Icon is not null) { <span class="bi @Icon" aria-hidden="true"></span> }@Title</span>
+        @if (ChildContent is not null) { <span class="tide-li-end">@ChildContent</span> }
+        @if (!string.IsNullOrEmpty(Meta))
+        {
+            <span class="tide-li-meta">@if (Status is { } tone) { <span class="tide-li-dot @Badge.ToneClass(tone)" aria-hidden="true"></span> }@Meta</span>
+        }
+    </a>
+</li>
+
+@code {
+    /// <summary>Where the row goes: the page's address with the item chosen, or without one for the pinned row.</summary>
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+
+    /// <summary>The item's name.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>A line about it, under its name ("4 members").</summary>
+    [Parameter] public string? Meta { get; set; }
+
+    /// <summary>How it stands, as a dot before its line in the tone's colour (Ok, Warn, Danger; Neutral for off). The line
+    /// says it in words too: the dot is never all there is.</summary>
+    [Parameter] public BadgeTone? Status { get; set; }
+
+    /// <summary>Shown on hover: what the row doesn't say (a source's address). Never the only place something is said:
+    /// a hover isn't there on a phone or to a keyboard, so what it holds is shown elsewhere too (the inspector).</summary>
+    [Parameter] public string? Tip { get; set; }
+
+    /// <summary>A Bootstrap icon before the name (the pinned row's).</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>It's the one the inspector shows.</summary>
+    [Parameter] public bool Current { get; set; }
+
+    /// <summary>The row for what applies to every item, first in the list.</summary>
+    [Parameter] public bool Pinned { get; set; }
+
+    /// <summary>Status chips, at the row's end.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

@@ -84,8 +84,8 @@ public class AiQualityTests : IDisposable
         var (none, unkept) = (report.Rows[0].Total, report.Rows[1].Total);
         (none.Checked, none.Bullets, none.UnsupportedShare).Should().Be((1, 0, null));
         (unkept.Checked, unkept.Bullets).Should().Be((0, null));
-        AiQualityAdmin.Flagged(none).Should().Be("0 bullets");
-        AiQualityAdmin.Flagged(unkept).Should().Be("—");
+        AiQualityPanel.Flagged(none).Should().Be("0 bullets");
+        AiQualityPanel.Flagged(unkept).Should().Be("—");
     }
 
     [Fact]
@@ -132,19 +132,19 @@ public class AiQualityTests : IDisposable
     }
 }
 
-/// <summary>The page and its CSV over HTTP: an administrator's, refused to an analyst and never in their navigation.</summary>
+/// <summary>Diagnostics' AI quality section and its CSV over HTTP: an administrator's, refused to an analyst and never in their navigation.</summary>
 [Trait(Areas.Trait, Areas.Administration)]
 public class AiQualityPageTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
     public async Task ThePage_AndItsCsv_OpenForAnAdministrator_AndArePartOfAdministration()
     {
-        var html = await app.CreateClient().GetStringAsync("/admin/ai-quality");
-        html.Should().Contain("AI quality").And.Contain("href=\"admin/ai-quality/export.csv?days=90\"");
+        var html = await app.CreateClient().GetStringAsync("/admin/system");
+        html.Should().Contain("id=\"ai-quality\"").And.Contain("href=\"admin/ai-quality/export.csv?days=90\"");
         var csv = await app.CreateClient().GetAsync("/admin/ai-quality/export.csv?days=30");
         csv.StatusCode.Should().Be(HttpStatusCode.OK);
         csv.Content.Headers.ContentDisposition!.FileName.Should().StartWith("tide-ai-quality-").And.EndWith("-30d.csv");
-        Tide.Web.Components.Layout.AdminLayout.Groups.SelectMany(g => g.Items).Should().Contain(p => p.Href == AiQualityService.Href);
+        Tide.Web.Components.Layout.AdminLayout.Moved("admin/ai-quality").Should().Be("admin/system#" + Tide.Web.Components.Pages.Admin.AiQualityPanel.Id);
     }
 }
 

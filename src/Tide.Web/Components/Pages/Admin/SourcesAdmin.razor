@@ -7,498 +7,746 @@
 @inject Microsoft.Extensions.Options.IOptionsMonitor<IntakeOptions> IntakeOptionsMonitor
 @inject OrgClock Clock
 @inject ToastService Toasts
-@inject IJSRuntime JS
 @inject OperationalSettingsService Settings
 @inject Microsoft.Extensions.Options.IOptionsMonitor<CveOptions> CveOptionsMonitor
 @inject SponsoredLog Sponsored
 @inject Tide.Application.Assist.AssistService Assist
 @inject ConfidenceLabels ConfidenceWords
+@inject NavigationManager Nav
+@using System.Globalization
 @using Tide.Application.Settings
+@using Tide.Application.Operations
 
+@* Sources: the feeds and catalogs as a list beside an inspector (ListInspector). Its first row, "Defaults for every
+   source", holds what applies to them all (polling, the user agent, sponsored items, adverts, ageing, grouping, the
+   suggested confidence, CVE enrichment) saved from the page's save bar, and Source health's table. A source's own
+   fields are in its inspector, saved from the inspector's Save, with its last poll and its volume and use; a new one is
+   added from the new-source inspector, typed in or taken from the starter list. *@
 <PageTitle>Sources · TIDE</PageTitle>
-<BusyStatus Text="@_busyText" />
+<BusyStatus Text="@_gate.Text" />
 
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Sources</h1>
         <div class="tide-sub">Automatic polling: <strong>@(IntakeOptionsMonitor.CurrentValue.Enabled ? "on" : "off")</strong></div>
     </div>
-    <div class="d-flex gap-3 align-items-center">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" id="show-retired" @bind="_showRetired" @bind:after="Load" />
-            <label class="form-check-label" for="show-retired">Show retired</label>
-        </div>
-        <button class="btn btn-outline-secondary" aria-expanded="@Ui.Aria(Starter is not null)" aria-controls="starter" @onclick="OpenStarter"><span class="bi bi-collection" aria-hidden="true"></span> Starter sources</button>
-        <button class="btn btn-primary" @onclick="() => Form = new SourceForm()"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a source</button>
-    </div>
 </div>
 
-@if (Starter is not null)
-{
-    <section id="starter" class="tide-card" aria-labelledby="starter-title">
-        <h2 id="starter-title"><span class="bi bi-collection" aria-hidden="true"></span> Starter sources</h2>
-        <p class="small tide-muted">Added paused at TLP:CLEAR. To start polling one, edit it and turn on "Poll it".</p>
-        @StarterList(true)
-        <details class="mt-3">
-            <summary>More sources (@StarterSources.All.Count(x => !x.Recommended))</summary>
-            <p class="small tide-muted mt-2 mb-2">Additional news and vendor research. News here mostly repeats the recommended sources.</p>
-            @StarterList(false)
-        </details>
-        <div class="d-flex gap-2 mt-3">
-            <button class="btn btn-primary btn-sm" disabled="@(_busy || Starter.Count == 0)" @onclick="AddStarter">Add @Ui.Plural(Starter.Count, "source")</button>
-            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Starter = null">Cancel</button>
-        </div>
-    </section>
-}
+<ListInspector Title="Sources" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter sources" List="_list">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add source</a>
+    </Actions>
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every source" Meta="@DefaultsMeta" />
+        @foreach (var s in _list.Shown)
+        {
+            var record = RecordOf(s.Id);
+            var standing = StandingOf(s, record);
+            <ListInspectorRow @key="s.Id" Href="@_chosen.Href(s.Id)" Current="@(_editing == s.Id)" Title="@s.Name" Tip="@SecretMask.Url(s.Url)"
+                              Status="Look(standing).Tone" Meta="@LineText(s, record, standing)">
+                @if (s.IsRetired) { <Badge>Retired</Badge> }
+                else if (record is { } r && r.Received.Any(n => n > 0))
+                {
+                    <Sparkline Values="@r.Received.Select(n => (decimal?)n).ToList()" Width="56" Height="18" Label="@($"Items a day over the last {r.Received.Count} days")" />
+                }
+            </ListInspectorRow>
+        }
+    </Rows>
+    <Inspector>
+        @if (_chosen.IsNew) { @NewSourceInspector }
+        else if (Chosen is { } source) { @SourceInspector(source) }
+        else { @DefaultsInspector }
+    </Inspector>
+</ListInspector>
 
-@if (_form is not null)
-{
-    <div class="tide-card-form tide-card" data-submit-scope>
-        <h2>@(_form.Id is null ? "New source" : "Edit source")</h2>
-        <ChangedElsewhere By="@_changedBy" What="source" OnReload="ReloadTheirs" />
-        <div class="row g-2">
-            <div class="col-md-5"><label class="tide-field-label" for="s-name">Name</label><input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="_form.Name" @ref="_nameBox" /></div>
-            <div class="col-md-3">
-                <label class="tide-field-label" for="s-kind">Kind</label>
-                <select id="s-kind" class="form-select form-select-sm" @bind="_form.Kind" @bind:after="KindChanged">
-                    <option value="@SourceKind.Feed">RSS or Atom feed</option>
-                    <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
-                </select>
-            </div>
-            <div class="col-md-4"><label class="tide-field-label" for="s-poll">Poll every (minutes)</label><input id="s-poll" type="number" min="@IntakeOptionsMonitor.CurrentValue.MinPollMinutes" class="form-control form-control-sm" @bind="_form.PollMinutes" /></div>
-            <div class="col-12"><label class="tide-field-label" for="s-url">Feed address</label><input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" @bind="_form.Url" placeholder="@(_form.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" /></div>
-            <div class="col-md-4"><label class="tide-field-label" for="src-default-tlp">Articles start at</label><TlpSelect @bind-Value="_form.DefaultTlp" Id="src-default-tlp" Label="Default TLP" /></div>
-            <div class="col-md-4">
-                <label class="tide-field-label" for="s-rel">Reliability</label>
-                <select id="s-rel" class="form-select form-select-sm" @bind="_form.Reliability">
-                    @foreach (var r in Enum.GetValues<SourceReliability>()) { <option value="@r">@r: @ReliabilityText(r)</option> }
-                </select>
-            </div>
-            <div class="col-md-4 d-flex align-items-end"><div class="form-check"><input id="s-en" class="form-check-input" type="checkbox" @bind="_form.Enabled" /><label class="form-check-label" for="s-en">Poll it</label></div></div>
-            <div class="col-12"><label class="tide-field-label" for="s-lic">License or handling note (optional)</label><input id="s-lic" class="form-control form-control-sm" maxlength="500" @bind="_form.LicenseNote" placeholder="Members only: don't forward outside the company" /></div>
-            <div class="col-12 col-xl-4">
-                <label class="tide-field-label" for="s-ua">User agent</label>
-                <select id="s-ua" class="form-select form-select-sm" @bind="_form.UserAgent" aria-describedby="s-ua-help">
-                    <option value="@UserAgentChoice.Inherit">The global setting</option>
+<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_gate.Busy" />
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    // What applies to every source: its settings' rows, as the settings search links to them (#set-...), and Source
+    // health's table (#source-health, where Administration › Source health went).
+    private RenderFragment DefaultsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Defaults for every source"
+                           Meta="How the sources are polled and read, what's left out of them, and how their items are aged and grouped. Saved together, from the bar at the bottom." />
+        <nav class="tide-li-jump" aria-label="Defaults">
+            <a href="@_chosen.Here(Nav, "intake-title")">Polling</a>
+            <a href="@_chosen.Here(Nav, "agent-title")">User agent</a>
+            <a href="@_chosen.Here(Nav, "sponsored-title")">Sponsored items</a>
+            <a href="@_chosen.Here(Nav, "ads-title")">Adverts</a>
+            <a href="@_chosen.Here(Nav, "older-title")">Older items</a>
+            <a href="@_chosen.Here(Nav, "grouping-title")">Grouping</a>
+            <a href="@_chosen.Here(Nav, "confidence-title")">Confidence</a>
+            <a href="@_chosen.Here(Nav, "cve-title")">CVE enrichment</a>
+            <a href="@_chosen.Here(Nav, "source-health")">Source health</a>
+        </nav>
+        <section class="tide-card" aria-labelledby="intake-title">
+            <h3 id="intake-title">Polling</h3>
+            <p class="small tide-muted">Until saved here, the server's <span class="tide-data">Intake</span> values apply.</p>
+            <SettingField Id="intake-on" Label="Poll the sources" Key="@OperationalSettings.IntakeEnabled" Draft="_draft">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="intake-on" @bind="_intake.Enabled" />
+                </div>
+            </SettingField>
+            <SettingField Id="intake-min" Label="Shortest poll a source may have (minutes)" Key="@OperationalSettings.MinPollMinutes" Draft="_draft" Help="5 to 1440.">
+                <input id="intake-min" type="number" min="5" max="1440" class="form-control form-control-sm tide-maxw-xs" @bind="_intake.MinPollMinutes" aria-describedby="intake-min-help" />
+            </SettingField>
+            <SettingField Id="intake-keep" Label="Feed items nobody kept are retained (days)" Key="@OperationalSettings.RetentionDays" Draft="_draft"
+                          Help="Items nobody kept are pruned after that many days, and an item published longer ago isn't taken in, so a pruned item doesn't come back.">
+                <input id="intake-keep" type="number" min="7" max="3650" class="form-control form-control-sm tide-maxw-xs" @bind="_intake.RetentionDays" aria-describedby="intake-keep-help" />
+            </SettingField>
+            <SettingField Id="intake-read" Label="Time allowed to read an article (seconds)" Key="@OperationalSettings.ReadSeconds" Draft="_draft"
+                          Help="Reading an article's page, in triage or for the editor, stops after this long and says so. 6 suits most servers; give a slow one longer.">
+                <input id="intake-read" type="number" min="2" max="60" class="form-control form-control-sm tide-maxw-xs" @bind="_intake.ReadSeconds" aria-describedby="intake-read-help" />
+            </SettingField>
+            <SettingField Id="intake-pull" Label="Analyst pull-now window (minutes)" Key="@OperationalSettings.PullNowMinutes" Draft="_draft"
+                          Help="Analysts can pull a source now from Triage's Sources tab, once in this window: a source pulled within it, on schedule or by hand, waits until it's passed. Poll now here isn't held to it.">
+                <input id="intake-pull" type="number" min="1" max="1440" class="form-control form-control-sm tide-maxw-xs" @bind="_intake.PullNowMinutes" aria-describedby="intake-pull-help" />
+            </SettingField>
+            <SettingField Id="intake-pulled-by" Label="Feeds pulled by (each working day)" Key="@OperationalSettings.PulledBy" Draft="_draft"
+                          Help="From this time on each working day (in the organization's time zone; not on weekends or holidays), while polling is on, Today's Triage step tells analysts how many feeds haven't been pulled since, with Pull all.">
+                <TimeBox @ref="PulledByBox" @key="_draft.Generation" Id="intake-pulled-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="PulledBy" Invalid="@(_pulledByProblem is not null)"
+                         DescribedBy="@(_pulledByProblem is null ? "intake-pulled-by-help" : "intake-pulled-by-error intake-pulled-by-help")" />
+                @if (_pulledByProblem is { } problem) { <div class="invalid-feedback d-block" id="intake-pulled-by-error">@problem</div> }
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="agent-title">
+            <h3 id="agent-title">User agent</h3>
+            <p class="small tide-muted">What TIDE's outbound requests call themselves: pulling feeds, reading articles, CVE and KEV data, adversaries, the update
+                check and the assistant's fetches. A source can choose its own on its form. A change applies to the next request.</p>
+            <SettingField Id="agent-choice" Label="Send" Key="@OperationalSettings.UserAgent" Draft="_draft"
+                          Help="@("TIDE's own is honest about what's asking, and names this release so a site can tell versions apart. Some sites turn away anything that doesn't look like a browser: choose the browser for those, here or better on just those sources. The browser string is a recent Chrome on Windows, kept current by TIDE's releases.")">
+                <select id="agent-choice" class="form-select form-select-sm" @bind="GlobalAgent" aria-describedby="agent-sent agent-choice-help">
                     <option value="@UserAgentChoice.Tide">TIDE's own</option>
                     <option value="@UserAgentChoice.Browser">A current desktop browser</option>
                     <option value="@UserAgentChoice.Custom">Custom</option>
                 </select>
-            </div>
-            @if (_form.UserAgent == UserAgentChoice.Custom)
+                <div class="small mt-2" id="agent-sent" role="status">Sends: <span class="tide-data text-break">@(UserAgents.Choose(GlobalAgent, CustomAgent) ?? NoAgentYet)</span></div>
+            </SettingField>
+            @* Always drawn, so the settings search lands on it; typed into only once Send is Custom. *@
+            <SettingField Id="agent-custom" Label="Custom user agent" Key="@OperationalSettings.CustomUserAgent" Draft="_draft"
+                          Help="@($"Sent when Send is Custom. Printable ASCII, at most {Source.MaxUserAgent} characters.")">
+                <input id="agent-custom" class="form-control form-control-sm tide-data @(_agentProblem is null ? "" : "is-invalid")" maxlength="@Source.MaxUserAgent"
+                       disabled="@(GlobalAgent != UserAgentChoice.Custom)" @bind="CustomAgent" @bind:event="oninput" placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)"
+                       aria-invalid="@(_agentProblem is null ? null : "true")" aria-describedby="@(_agentProblem is null ? "agent-custom-help" : "agent-error agent-custom-help")" />
+                @if (_agentProblem is { } agentProblem) { <div class="invalid-feedback d-block" id="agent-error">@agentProblem</div> }
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="sponsored-title">
+            <h3 id="sponsored-title">Sponsored items</h3>
+            <p class="small tide-muted">A feed item that reads as sponsored isn't taken in, and counts as filtered out. A marker matches as whole words, ignoring
+                case, in an item's author, source, tags, title or the first @SponsoredFilter.SummaryStart characters of its summary; a hyphen and a space are
+                alike. A marker inside an exception doesn't count, so "state-sponsored hackers" is kept, and nor does "sponsored" where a state is named
+                as the sponsor ("Iran-sponsored", "Chinese sponsored", "sponsored by the North Korean regime").</p>
+            <SettingField Id="sponsored-on" Label="Skip sponsored items" Key="@OperationalSettings.SkipSponsored" Draft="_draft">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="sponsored-on" @bind="_skipSponsored" />
+                </div>
+            </SettingField>
+            <SettingField Id="sponsored-markers" Label="Markers" Key="@OperationalSettings.SponsoredMarkers" Draft="_draft" Help="One phrase per line.">
+                <textarea id="sponsored-markers" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="Markers" @bind:event="oninput" aria-describedby="sponsored-markers-help"></textarea>
+            </SettingField>
+            <SettingField Id="sponsored-exceptions" Label="Exceptions (not sponsorship)" Key="@OperationalSettings.SponsoredExceptions" Draft="_draft" Help="One phrase per line.">
+                <textarea id="sponsored-exceptions" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="Exceptions" @bind:event="oninput" aria-describedby="sponsored-exceptions-help"></textarea>
+            </SettingField>
+            <SettingField Id="sponsored-test" Label="Test a title, author or tag">
+                <input id="sponsored-test" class="form-control form-control-sm" maxlength="500" @bind="Probe" @bind:event="oninput"
+                       placeholder="Sponsored by TryHackMe" aria-describedby="sponsored-verdict" />
+                <div id="sponsored-verdict" class="small mt-1" role="status">
+                    @if (string.IsNullOrWhiteSpace(Probe)) { <span class="tide-muted">Uses the lists as typed, before they're saved.</span> }
+                    else if (Verdict() is { Sponsored: true } hit) { <span><span class="bi bi-slash-circle" aria-hidden="true"></span> Skipped: matches '@hit.Marker'</span> }
+                    else if (Verdict() is { StoppedBy: { } stop }) { <span><span class="bi bi-check-circle" aria-hidden="true"></span> Kept: '@stop' is an exception</span> }
+                    else { <span><span class="bi bi-check-circle" aria-hidden="true"></span> Kept: no marker</span> }
+                </div>
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="ads-title">
+            <h3 id="ads-title">Adverts in fetched articles</h3>
+            <p class="small tide-muted">Taken out when an article's page is read, in triage or for the editor. Blocks whose class or id names an ad slot always are.</p>
+            <SettingField Id="ad-selectors" Label="Selectors to remove" Key="@OperationalSettings.AdSelectors" Draft="_draft" Help="One CSS selector per line.">
+                <textarea id="ad-selectors" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="AdSelectors" @bind:event="oninput" aria-describedby="ad-selectors-help"></textarea>
+            </SettingField>
+            <SettingField Id="ad-labels" Label="Label lines to remove" Key="@OperationalSettings.AdLabels" Draft="_draft"
+                          Help="One per line. A label matches a whole line in any case; end it with * to match a short line that starts with it.">
+                <textarea id="ad-labels" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="AdLabels" @bind:event="oninput" aria-describedby="ad-labels-help"></textarea>
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="older-title">
+            <h3 id="older-title">Older items</h3>
+            <SettingField Id="age-days" Label="Days before an untouched item ages" Key="@OperationalSettings.AgeDays" Draft="_draft"
+                          Help="@($"A new item nobody has touched for this long folds into \"Older\" at the end of Triage's New tab: kept, searchable, and a click away. Items naming a KEV-listed CVE, or a CVE with an EPSS score of {(IntakeService.AgeExemptEpss * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture)}% or more, never age. 1 to 90.")">
+                <input id="age-days" type="number" min="1" max="90" class="form-control form-control-sm tide-maxw-xs" @bind="_ageDays" aria-describedby="age-days-help" />
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="grouping-title">
+            <h3 id="grouping-title">Triage grouping</h3>
+            <p class="small tide-muted">Triage suggests reports that look like one event told by several feeds: published close together, naming a CVE in common or
+                sharing two uncommon words, one of them a name. Common words don't count. These change only that suggestion, not the check for a repeated
+                headline when items come in.</p>
+            <SettingField Id="group-window" Label="How far apart two reports of one event can be (hours)" Key="@OperationalSettings.GroupWindowHours" Draft="_draft"
+                          Help="@($"{TriageGroups.MinWindowHours} to {TriageGroups.MaxWindowHours}; {(int)TriageGroups.DefaultWindow.TotalHours} until changed. Reports published further apart aren't grouped.")">
+                <input id="group-window" type="number" min="@TriageGroups.MinWindowHours" max="@TriageGroups.MaxWindowHours" class="form-control form-control-sm tide-maxw-xs"
+                       @bind="_groupHours" aria-describedby="group-window-help" />
+            </SettingField>
+            <SettingField Id="group-words" Label="Extra words to ignore" Key="@OperationalSettings.GroupIgnoredWords" Draft="_draft"
+                          Help="@($"One word per line: letters, digits and hyphens, up to {TriageGroups.MaxWordLength} characters, at most {TriageGroups.MaxWords}. Endings are trimmed as they are for the built-in words, so \"webinar\" also ignores \"webinars\". A hyphenated word is ignored as each of its parts.")">
+                <textarea id="group-words" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="5" @bind="IgnoredWords" @bind:event="oninput" aria-describedby="group-words-help group-words-built-in"></textarea>
+                <div class="small tide-muted" id="group-words-built-in" role="status">
+                    @if (BuiltInTyped() is { Count: > 0 } builtIn) { <text>Always ignored already, so left out: @string.Join(", ", builtIn)</text> }
+                </div>
+            </SettingField>
+            <details class="mt-2">
+                <summary>Always ignored: @(TriageGroups.StopWords.Count + TriageGroups.GenericWords.Count) built-in words</summary>
+                <p class="small tide-muted mt-2 mb-1">Built in, so they can't be switched off. A word that only starts the same way as one of these ("Hitachi") still counts.</p>
+                <h4 class="h6 mt-2" id="stop-words-title">Plain words (@TriageGroups.StopWords.Count)</h4>
+                <ul class="list-inline small mb-2" aria-labelledby="stop-words-title">
+                    @foreach (var w in TriageGroups.StopWords) { <li class="list-inline-item tide-data">@w</li> }
+                </ul>
+                <h4 class="h6" id="generic-words-title">Words every security headline uses, with any ending (@TriageGroups.GenericWords.Count)</h4>
+                <ul class="list-inline small mb-0" aria-labelledby="generic-words-title">
+                    @foreach (var w in TriageGroups.GenericWords) { <li class="list-inline-item tide-data">@w</li> }
+                </ul>
+            </details>
+        </section>
+
+        @* The table that turns the sources' reliability grades into the confidence the article editor suggests: the best grade
+           among an article's feeds counts. Only ever a suggestion with its reason; the analyst sets the value. *@
+        <section class="tide-card" aria-labelledby="confidence-title">
+            <h3 id="confidence-title">Suggested confidence</h3>
+            <SettingField Id="confidence-grades" Group Label="The confidence each grade suggests" Key="@OperationalSettings.ConfidenceByGrade" Draft="_draft"
+                          Help="@("The article editor suggests a confidence from the reliability grades of the feeds an article was promoted or attached from: the best grade among them counts, read through this table. It's only a suggestion, shown with its reason (\"2 sources, best A\") while no confidence is set; the analyst sets the value.")">
+                <table class="table table-sm w-auto mb-0" aria-labelledby="confidence-grades-label">
+                    <thead><tr><th scope="col">Grade</th><th scope="col">Suggests</th></tr></thead>
+                    <tbody>
+                        @foreach (var grade in Enum.GetValues<SourceReliability>())
+                        {
+                            <tr>
+                                <th scope="row" class="fw-normal"><label for="conf-@grade"><span class="tide-reliability">@grade</span> @ReliabilityText(grade)</label></th>
+                                <td>
+                                    <select id="conf-@grade" class="form-select form-select-sm" value="@ConfidenceGrades.For(grade)" @onchange="e => SetGrade(grade, e)">
+                                        @foreach (var level in Confidences.All) { <option value="@level">@ConfidenceWords.Label(level)</option> }
+                                    </select>
+                                </td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </SettingField>
+        </section>
+
+        <section class="tide-card" aria-labelledby="cve-title">
+            <h3 id="cve-title">CVE enrichment</h3>
+            <p class="small tide-muted">CVSS from NVD, the EPSS exploit-prediction score from FIRST, CISA's known exploited list, and CISA's SSVC exploitation
+                (none, PoC or active) from each CVE's record on CVE.org, for the CVEs on articles and recent feed items. KEV and EPSS are refreshed on the
+                interval below, NVD and CVE.org weekly@(string.IsNullOrWhiteSpace(Cves.Options.NvdApiKey) ? "; NVD without an API key is slow (one CVE every 6.5 seconds)" : "").
+                The addresses and the NVD key are set on the server.</p>
+            <SettingField Id="cve-on" Label="Refresh on a schedule" Key="@OperationalSettings.CveEnabled" Draft="_draft">
+                <div class="d-flex gap-3 align-items-center flex-wrap">
+                    <div class="form-check form-switch mb-0">
+                        <input class="form-check-input" type="checkbox" role="switch" id="cve-on" @bind="_cve.Enabled" />
+                    </div>
+                    <button class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" data-busy="@(_gate.On == "refresh")" @onclick="Refresh"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Refresh now</button>
+                </div>
+            </SettingField>
+            <SettingField Id="cve-hours" Label="Refresh every (hours)" Key="@OperationalSettings.CveRefreshHours" Draft="_draft" Help="KEV and EPSS. 1 to 168.">
+                <input id="cve-hours" type="number" min="1" max="168" class="form-control form-control-sm tide-maxw-xs" @bind="_cve.RefreshHours" aria-describedby="cve-hours-help" />
+            </SettingField>
+            @if (Cves.RunningSince is { } since)
             {
-                <div class="col-12 col-xl-8">
-                    <label class="tide-field-label" for="s-ua-custom">Custom user agent</label>
-                    <input id="s-ua-custom" @ref="_sourceAgentBox" class="form-control form-control-sm tide-data @(_sourceAgentProblem is null ? "" : "is-invalid")"
-                           maxlength="@Source.MaxUserAgent" @bind="_form.CustomUserAgent" @bind:event="oninput" aria-invalid="@(_sourceAgentProblem is null ? null : "true")"
-                           placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)" aria-describedby="@(_sourceAgentProblem is null ? "s-ua-help" : "s-ua-error s-ua-help")" />
-                    @if (_sourceAgentProblem is { } sourceAgentProblem) { <div class="invalid-feedback d-block" id="s-ua-error">@sourceAgentProblem</div> }
+                <p class="small mt-2">Refreshing now (started @Ui.When(Clock, since)).</p>
+            }
+            @if (Cves.LastRun is { } run)
+            {
+                <p class="small mt-2">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD, @run.Ssvc from CVE.org.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
+            }
+            @if (_coverage is { } c)
+            {
+                @* What's stored, which the runs' counts don't say: a run counts only what it fetched. *@
+                <p class="small" id="cve-coverage">Stored: @N(c.Stored) CVE@(c.Stored == 1 ? "" : "s"): @N(c.OnKev) on KEV, @N(c.WithCvss) with a CVSS, @N(c.WithEpss) with an EPSS score,
+                    @N(c.SsvcChecked) read from CVE.org. Of the @N(c.Followed) CVE@(c.Followed == 1 ? "" : "s") on articles and recent feed items, @N(c.NvdDue) @(c.NvdDue == 1 ? "is" : "are")
+                    due their weekly NVD check and @N(c.SsvcDue) their CVE.org check.</p>
+            }
+        </section>
+
+        <SourceHealthPanel Rows="_health" Busy="_gate.Busy" Pause="r => Pause(r.Source)" />
+    };
+
+    // A source: what can be done to it as a whole at the top (Poll now, Retire or Bring back), its own
+    // fields (saved by the inspector's Save), what its last poll did, and its volume and use.
+    private RenderFragment SourceInspector(Source s) => __builder =>
+    {
+        var record = RecordOf(s.Id);
+        <ListInspectorHead Title="@s.Name" Meta="@HeadMeta(s)">
+            <Badges>
+                @StandingBadge(StandingOf(s, record))
+                <Badge>@KindName(s.Kind)</Badge>
+                <Badge Title="@ReliabilityText(s.Reliability)">Reliability @s.Reliability</Badge>
+                <TlpBadge Level="s.DefaultTlp" />
+            </Badges>
+            <Actions>
+                @if (s.Kind != SourceKind.Api && !s.IsRetired)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" data-busy="@(_gate.On == s.Id.ToString())" @onclick="() => Poll(s)"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Poll now</button>
+                }
+                <button type="button" class="btn btn-outline-secondary btn-sm" title="A source that never had items is deleted; otherwise it's retired"
+                        aria-label="@(s.IsRetired ? "Bring back" : "Retire") @s.Name" disabled="@_gate.Busy" @onclick="() => Retire(s)">@(s.IsRetired ? "Bring back" : "Retire")</button>
+            </Actions>
+        </ListInspectorHead>
+        <ChangedElsewhere By="@ChangedBy" What="source" OnReload="ReloadTheirs" />
+        @if (_form is not null)
+        {
+            <ListInspectorForm @ref="_sourceForm" Title="Feed" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="@($"Save {s.Name}")" Save="async a => a.Saved = await Save(go: !a.Leaving)"
+                               Discard="DiscardSource" LeaveMessage="@($"You've changed {s.Name} and not saved it.")">
+                @SourceFields(_form, s)
+            </ListInspectorForm>
+        }
+        <section class="tide-card" aria-labelledby="src-poll-title">
+            <h3 id="src-poll-title">Last poll</h3>
+            <dl class="tide-meta-grid my-2">
+                <dt>Polled</dt>
+                <dd>@(s.LastPolledAtUtc is { } at ? Ui.When(Clock, at) : s.Kind == SourceKind.Api ? "Never: its items come through the API" : "Never")</dd>
+                <dt>Every</dt>
+                <dd>@s.PollMinutes min@(s.ConsecutiveFailures > 0 ? $" (backed off ×{1 << Math.Min(s.ConsecutiveFailures, 4)} after {Ui.Plural(s.ConsecutiveFailures, "failure")})" : "")</dd>
+                @if (s.LastError is not null)
+                {
+                    <dt>Failed</dt>
+                    <dd class="text-danger">@s.LastError@(s.LastSuccessAtUtc is { } ok ? $" · last read {Ui.When(Clock, ok)}" : "")</dd>
+                }
+                else if (s.LastSuccessAtUtc is not null)
+                {
+                    <dt>Brought in</dt>
+                    <dd>
+                        @s.LastNewItems new@(s.LastFilteredOut > 0 ? $" · {s.LastFilteredOut} filtered out" : "")
+                        @if (Sponsored.For(s.Id) is { Count: > 0 } skipped)
+                        {
+                            @* Why: which marker each sponsored item matched, from this server's last poll of the source. *@
+                            <details class="tide-muted small">
+                                <summary>@skipped.Count sponsored: @string.Join(", ", skipped.Sample.Select(k => $"'{k.Marker}'").Distinct())</summary>
+                                <ul class="mb-0 ps-3">
+                                    @foreach (var k in skipped.Sample) { <li>@k.Title <span class="tide-data">(@k.Field.ToLowerInvariant(): '@k.Marker')</span></li> }
+                                </ul>
+                            </details>
+                        }
+                    </dd>
+                }
+                @if (FilterSummary(s) is { } summary)
+                {
+                    <dt>Filter</dt>
+                    <dd>@summary</dd>
+                }
+            </dl>
+        </section>
+        @if (record is not null) { @Health(record) }
+        else if (!s.IsRetired) { <p class="small tide-muted">Its volume and use show here once it's been read.</p> }
+    };
+
+    // A source's volume and use (its Source health row) and the last fortnight day by day: items in, and those used.
+    private RenderFragment Health(SourceRecord r) => __builder =>
+    {
+        <section class="tide-card" aria-labelledby="src-health-title">
+            <h3 id="src-health-title">Health</h3>
+            @if (r.SuggestPause)
+            {
+                <div class="alert alert-warning small d-flex flex-wrap align-items-center gap-2" role="status">
+                    <span>@SourceHealthPanel.PauseWhy: pausing it would spare triage.</span>
+                    <button type="button" class="btn btn-outline-secondary btn-sm ms-auto" disabled="@_gate.Busy" @onclick="() => Pause(r.Source)">Pause polling</button>
                 </div>
             }
-            <div class="col-12 form-text mt-1" id="s-ua-help">Sent when its feed is pulled and its articles are read in triage (and by Test below).
-                @(_form.UserAgent == UserAgentChoice.Inherit ? "Now: " : "Sends: ")<span class="tide-data text-break">@(SourceAgent(_form) ?? NoAgentYet)</span></div>
-            @if (_form.Kind == SourceKind.Feed)
+            <dl class="tide-meta-grid my-2">
+                <dt>Items a week</dt>
+                <dd>@Words.Num(r.PerWeek)</dd>
+                <dt>Decided</dt>
+                <dd>@r.Decided</dd>
+                <dt>Promoted</dt>
+                <dd>@SourceHealthPanel.PromotedText(r)</dd>
+                <dt>Last promoted</dt>
+                <dd>@(r.LastPromotedAtUtc is { } at ? Ui.When(Clock, at) : "Never")</dd>
+                <dt>Median to triage</dt>
+                <dd>@SourceHealthPanel.Wait(r.MedianToTriage)</dd>
+            </dl>
+            @if (r.Received.Count > 0)
             {
-                <div class="col-12 mt-3">
-                    <h3 class="h6 mb-0"><span class="bi bi-funnel" aria-hidden="true"></span> Filter (optional)</h3>
-                    <div class="form-text mt-0">An item is taken in when it has one of the "only" tags <em>or</em> its title mentions one of the "only"
-                        words (with neither set, every item is). Anything with a "skip" tag or word is left out. Separate entries with commas.</div>
+                var most = Math.Max(1, r.Received.Max());
+                var days = r.Received.Count;
+                <h4 class="h6 mt-3" id="src-days-title">Last @days days <span class="tide-muted fw-normal">items in, and the share the team used</span></h4>
+                <svg class="tide-src-days" viewBox="0 0 @(days * 10) 40" preserveAspectRatio="none" role="img"
+                     aria-label="@($"Over the last {days} days: {r.Received.Sum()} items in, {r.Used.Sum()} used")">
+                    @for (var d = 0; d < days; d++)
+                    {
+                        var x = d * 10 + 1;
+                        var inH = 40d * r.Received[d] / most;
+                        var usedH = 40d * r.Used[d] / most;
+                        <rect class="tide-src-days-in" x="@x" y="@Words.Num(40 - inH)" width="8" height="@Words.Num(inH)" />
+                        <rect class="tide-src-days-used" x="@x" y="@Words.Num(40 - usedH)" width="8" height="@Words.Num(usedH)" />
+                    }
+                </svg>
+            }
+            <p class="small mt-2 mb-0"><a href="@($"triage?source={r.Source.Id}")"><span class="bi bi-inbox" aria-hidden="true"></span> Its items in triage</a></p>
+        </section>
+    };
+
+    // A new source: its fields, typed in, or one or more of the starter sources taken in one click each.
+    private RenderFragment NewSourceInspector => __builder =>
+    {
+        <ListInspectorHead Title="New source" Meta="A feed or catalog of your own, or one from the starter list below." />
+        @if (_form is not null)
+        {
+            <ListInspectorForm @ref="_sourceForm" Title="Feed" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="Add source" Save="async a => a.Saved = await Save(go: !a.Leaving)"
+                               Discard="DiscardSource" LeaveMessage="The new source isn't added yet.">
+                @SourceFields(_form, null)
+            </ListInspectorForm>
+        }
+        <section class="tide-card" id="starter" aria-labelledby="starter-title">
+            <h3 id="starter-title">Starter sources</h3>
+            <p class="small tide-muted">Added paused at TLP:CLEAR, with their usual reliability. To start polling one, choose it and turn on "Poll it".</p>
+            @StarterList(true)
+            @if (StarterLeft(true) is { Count: > 1 } left)
+            {
+                <button type="button" class="btn btn-outline-secondary btn-sm mt-2" disabled="@_gate.Busy" @onclick="AddRecommended">Add all @left.Count recommended</button>
+            }
+            <details class="mt-3">
+                <summary>More sources (@StarterSources.All.Count(x => !x.Recommended))</summary>
+                <p class="small tide-muted mt-2 mb-2">Additional news and vendor research. News here mostly repeats the recommended sources.</p>
+                @StarterList(false)
+            </details>
+        </section>
+    };
+
+    // The starter sources of one kind (recommended or more), by group: each one's Add, or that it's here already.
+    private RenderFragment StarterList(bool recommended) => __builder =>
+    {
+        <div class="tide-starter">
+            @foreach (var group in StarterSources.All.Where(x => x.Recommended == recommended).GroupBy(x => x.Group))
+            {
+                <div>
+                    <h4 class="h6">@group.Key</h4>
+                    <ul class="tide-rowlist tide-rowlist-tight">
+                        @foreach (var s in group)
+                        {
+                            <li>
+                                <span>@s.Name <span class="tide-reliability">@s.Reliability</span></span>
+                                @if (IsHere(s)) { <Badge Tone="BadgeTone.Ok">Added</Badge> }
+                                else
+                                {
+                                    <button type="button" id="@StarterId(s)" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" aria-label="@($"Add {s.Name}")"
+                                            @onclick="() => AddStarter(s.Name)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add</button>
+                                }
+                            </li>
+                        }
+                    </ul>
                 </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-only">Only take items tagged</label>
-                    <input id="s-only" class="form-control form-control-sm" maxlength="2000" @bind="_form.OnlyCategories" @bind:event="oninput" placeholder="Security" aria-describedby="s-only-help" />
-                    <div class="form-text" id="s-only-help">The labels the feed puts on each item (its RSS or Atom categories), matched whole in any case.</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-skip">Skip items tagged</label>
-                    <input id="s-skip" class="form-control form-control-sm" maxlength="2000" @bind="_form.SkipCategories" @bind:event="oninput" placeholder="Deals, Sponsored" aria-describedby="s-skip-help" />
-                    <div class="form-text" id="s-skip-help">An item with any of these is left out, whatever else it's tagged.</div>
-                </div>
-                <div class="col-12 small">
-                    @if (SeenFor(_form) is { Count: > 0 } seen)
+            }
+        </div>
+    };
+
+    internal static string StarterId(StarterSource s) => "starter-" + string.Concat(s.Name.Where(char.IsLetterOrDigit));
+
+    // A source's own fields, for the one chosen (s) or a new one: the feed, its filter and how its articles are read.
+    private RenderFragment SourceFields(SourceForm f, Source? s) => __builder =>
+    {
+        <SettingField Id="s-name" Label="Name">
+            <input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="f.Name" @bind:event="oninput" />
+        </SettingField>
+        <SettingField Id="s-kind" Label="Kind" Help="Picking the KEV catalog fills in its usual name and address.">
+            <select id="s-kind" class="form-select form-select-sm" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
+                <option value="@SourceKind.Feed">RSS or Atom feed</option>
+                <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
+                @if (f.Kind == SourceKind.Api) { <option value="@SourceKind.Api">Proposed through the API</option> }
+            </select>
+        </SettingField>
+        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : "As stored, with any key in it; the list hides one.")">
+            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
+                   placeholder="@(f.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" />
+        </SettingField>
+        <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">
+            <div class="form-check form-switch">
+                <input id="s-en" class="form-check-input" type="checkbox" role="switch" @bind="f.Enabled" aria-describedby="s-en-help" />
+            </div>
+        </SettingField>
+        <SettingField Id="s-poll" Label="Poll every (minutes)" Help="@($"{IntakeOptionsMonitor.CurrentValue.MinPollMinutes} at the least, a week at the most. A source that keeps failing waits longer between tries.")">
+            <input id="s-poll" type="number" min="@IntakeOptionsMonitor.CurrentValue.MinPollMinutes" max="10080" class="form-control form-control-sm tide-maxw-xs" @bind="f.PollMinutes" aria-describedby="s-poll-help" />
+        </SettingField>
+        <SettingField Id="src-default-tlp" Label="Articles start at">
+            <TlpSelect @bind-Value="f.DefaultTlp" Id="src-default-tlp" Label="Default TLP" />
+        </SettingField>
+        <SettingField Id="s-rel" Label="Reliability" Help="Its grade suggests the confidence of the articles drafted from it (under Defaults).">
+            <select id="s-rel" class="form-select form-select-sm" @bind="f.Reliability" aria-describedby="s-rel-help">
+                @foreach (var r in Enum.GetValues<SourceReliability>()) { <option value="@r">@r: @ReliabilityText(r)</option> }
+            </select>
+        </SettingField>
+        <SettingField Id="s-lic" Label="License or handling note" Help="Optional.">
+            <input id="s-lic" class="form-control form-control-sm" maxlength="500" @bind="f.LicenseNote" @bind:event="oninput" placeholder="Members only: don't forward outside the company" aria-describedby="s-lic-help" />
+        </SettingField>
+        <SettingField Id="s-ua" Label="User agent">
+            <select id="s-ua" class="form-select form-select-sm" @bind="f.UserAgent" aria-describedby="s-ua-help">
+                <option value="@UserAgentChoice.Inherit">The default for every source</option>
+                <option value="@UserAgentChoice.Tide">TIDE's own</option>
+                <option value="@UserAgentChoice.Browser">A current desktop browser</option>
+                <option value="@UserAgentChoice.Custom">Custom</option>
+            </select>
+            @if (f.UserAgent == UserAgentChoice.Custom)
+            {
+                <label class="visually-hidden" for="s-ua-custom">Custom user agent</label>
+                <input id="s-ua-custom" @ref="_sourceAgentBox" class="form-control form-control-sm tide-data mt-2 @(SourceAgentProblem is null ? "" : "is-invalid")"
+                       maxlength="@Source.MaxUserAgent" @bind="f.CustomUserAgent" @bind:event="oninput" aria-invalid="@(SourceAgentProblem is null ? null : "true")"
+                       placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)" aria-describedby="@(SourceAgentProblem is null ? "s-ua-help" : "s-ua-error s-ua-help")" />
+                @if (SourceAgentProblem is { } sourceAgentProblem) { <div class="invalid-feedback d-block" id="s-ua-error">@sourceAgentProblem</div> }
+            }
+            <div class="form-text" id="s-ua-help">Sent when its feed is pulled and its articles are read in triage (and by Test below).
+                @(f.UserAgent == UserAgentChoice.Inherit ? "Now: " : "Sends: ")<span class="tide-data text-break">@(SourceAgent(f) ?? NoAgentYet)</span></div>
+        </SettingField>
+        @if (f.Kind == SourceKind.Feed)
+        {
+            <h4 class="h6 mt-3">Filter</h4>
+            <p class="form-text mt-0">An item is taken in when it has one of the "only" tags <em>or</em> its title mentions one of the "only"
+                words (with neither set, every item is). Anything with a "skip" tag or word is left out. Separate entries with commas.</p>
+            <SettingField Id="s-only" Label="Only take items tagged" Help="The labels the feed puts on each item (its RSS or Atom categories), matched whole in any case.">
+                <input id="s-only" class="form-control form-control-sm" maxlength="2000" @bind="f.OnlyCategories" @bind:event="oninput" placeholder="Security" aria-describedby="s-only-help" />
+                <div class="small mt-1">
+                    @if (SeenFor(f) is { Count: > 0 } seen)
                     {
                         <span class="tide-muted me-1">Tags from the last poll (click to add to Only):</span>
                         @foreach (var tag in seen)
                         {
-                            var on = CategoryFilter.Parse(_form.OnlyCategories).Contains(tag, StringComparer.OrdinalIgnoreCase);
+                            var on = CategoryFilter.Parse(f.OnlyCategories).Contains(tag, StringComparer.OrdinalIgnoreCase);
                             <button type="button" class="tide-tag-pick @(on ? "on" : "")" aria-pressed="@Ui.Aria(on)" @onclick="() => ToggleOnly(tag)">@tag</button>
                         }
                     }
                     else
                     {
-                        <span class="tide-muted">@(_sources.FirstOrDefault(x => x.Id == _form.Id)?.LastSuccessAtUtc is null
+                        <span class="tide-muted">@(s?.LastSuccessAtUtc is null
                             ? "The tags this feed uses are listed here after it's polled."
                             : "The last read carried no tags, so this feed can only be filtered by title.")</span>
                     }
                 </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-only-w">Only take items whose title mentions</label>
-                    <input id="s-only-w" class="form-control form-control-sm" maxlength="2000" @bind="_form.OnlyTitleWords" placeholder="ransomware, zero-day, CVE" aria-describedby="s-only-w-help" />
-                    <div class="form-text" id="s-only-w-help">Words or phrases, matched as whole words in any case: "ransomware" matches "Ransomware gang", not "ransomwares".</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-skip-w">Skip items whose title mentions</label>
-                    <input id="s-skip-w" class="form-control form-control-sm" maxlength="2000" @bind="_form.SkipTitleWords" placeholder="deal, giveaway, webinar" aria-describedby="s-skip-w-help" />
-                    <div class="form-text" id="s-skip-w-help">An item whose title has any of these is left out.</div>
-                </div>
-                <div class="col-12 mt-3">
-                    <h3 class="h6 mb-0"><span class="bi bi-file-earmark-text" aria-hidden="true"></span> Article fetching (for drafting)</h3>
-                    <div class="form-text mt-0">When an analyst drafts an article from this source, whether its page may be fetched to give the draft the full text.</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-fetch">Fetch articles</label>
-                    <select id="s-fetch" class="form-select form-select-sm" @bind="_form.ArticleFetch" aria-describedby="s-fetch-help">
-                        <option value="@ArticleFetch.TideOnly">TIDE fetches them</option>
-                        <option value="@ArticleFetch.Open">Open site: TIDE, then the AI provider's web search</option>
-                        <option value="@ArticleFetch.Never">Never (paste only)</option>
-                    </select>
-                    <div class="form-text" id="s-fetch-help">The AI provider looks an article up only when TIDE can't fetch it, for TLP:CLEAR articles, and only when web grounding is on (Ai:WebGrounding).</div>
-                </div>
-                <div class="col-md-6">
-                    <label class="tide-field-label" for="s-sel">Article body selector (optional)</label>
-                    <input id="s-sel" class="form-control form-control-sm tide-data" maxlength="@Source.MaxBodySelector" @bind="_form.ArticleBodySelector" @bind:event="oninput"
-                           placeholder="div.article-content" aria-describedby="s-sel-help" />
-                    <div class="form-text" id="s-sel-help">Only for a site the automatic finder gets wrong: a CSS selector for the article's body.</div>
-                </div>
-                <div class="col-12">
-                    <label class="tide-field-label" for="s-rm">Also remove (optional)</label>
-                    <input id="s-rm" class="form-control form-control-sm tide-data" maxlength="@Source.MaxRemoveSelector" @bind="_form.ArticleRemoveSelector" @bind:event="oninput"
-                           placeholder=".promo-inline, div[data-widget=newsletter]" aria-describedby="s-rm-help" />
-                    <div class="form-text" id="s-rm-help">A CSS selector for blocks this site puts in its articles that aren't the article, on top of the adverts removed for every source.</div>
-                </div>
-                <div class="col-12">
-                    <label class="tide-field-label" for="s-test-url">Test with an article's address</label>
-                    <div class="input-group input-group-sm">
-                        <input id="s-test-url" class="form-control tide-data" maxlength="2000" @bind="_testUrl" @bind:event="oninput" placeholder="https://…" />
-                        <button type="button" class="btn btn-outline-secondary" disabled="@(_busy || string.IsNullOrWhiteSpace(_testUrl))" data-busy="@(_busyOn == "test")" @onclick="TestFetch">Test</button>
-                    </div>
-                    @if (_tested is { } t)
-                    {
-                        <div class="alert @(t.Usable ? "alert-info" : "alert-warning") small mt-2 mb-0" role="status">
-                            @if (t.Usable)
-                            {
-                                <text>Found @t.Text.Length.ToString("N0") characters with @t.How. It starts: “@Ui.Clip(FirstLine(t.Text), 160)”</text>
-                            }
-                            else
-                            {
-                                @t.Problem
-                            }
-                        </div>
-                    }
-                </div>
-            }
-        </div>
-        <div class="d-flex gap-2 mt-3">
-            <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="Save">Save</button>
-            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Form = null">Cancel</button>
-        </div>
-    </div>
-}
+            </SettingField>
+            <SettingField Id="s-skip" Label="Skip items tagged" Help="An item with any of these is left out, whatever else it's tagged.">
+                <input id="s-skip" class="form-control form-control-sm" maxlength="2000" @bind="f.SkipCategories" @bind:event="oninput" placeholder="Deals, Sponsored" aria-describedby="s-skip-help" />
+            </SettingField>
+            <SettingField Id="s-only-w" Label="Only take items whose title mentions" Help="@("Words or phrases, matched as whole words in any case: \"ransomware\" matches \"Ransomware gang\", not \"ransomwares\".")">
+                <input id="s-only-w" class="form-control form-control-sm" maxlength="2000" @bind="f.OnlyTitleWords" @bind:event="oninput" placeholder="ransomware, zero-day, CVE" aria-describedby="s-only-w-help" />
+            </SettingField>
+            <SettingField Id="s-skip-w" Label="Skip items whose title mentions" Help="An item whose title has any of these is left out.">
+                <input id="s-skip-w" class="form-control form-control-sm" maxlength="2000" @bind="f.SkipTitleWords" @bind:event="oninput" placeholder="deal, giveaway, webinar" aria-describedby="s-skip-w-help" />
+            </SettingField>
 
-<div class="tide-card">
-    @if (_sources.Count == 0)
-    {
-        <EmptyState Icon="bi-rss" Title="No sources yet" />
-    }
-    else
-    {
-        @* Wider than a narrow window: the table scrolls in its own box, the page doesn't. *@
-        <TableScroll Label="Sources">
-        <table class="tide-table">
-            <thead><tr><th>Source</th><th>Kind</th><th>Every</th><th>Last poll</th><th class="position-relative"><span class="visually-hidden">Actions</span></th></tr></thead>
-            <tbody>
-                @foreach (var s in _sources)
+            <h4 class="h6 mt-3">Article fetching (for drafting)</h4>
+            <p class="form-text mt-0">When an analyst drafts an article from this source, whether its page may be fetched to give the draft the full text.</p>
+            <SettingField Id="s-fetch" Label="Fetch articles" Help="The AI provider looks an article up only when TIDE can't fetch it, for TLP:CLEAR articles, and only when web grounding is on (Ai:WebGrounding).">
+                <select id="s-fetch" class="form-select form-select-sm" @bind="f.ArticleFetch" aria-describedby="s-fetch-help">
+                    <option value="@ArticleFetch.TideOnly">TIDE fetches them</option>
+                    <option value="@ArticleFetch.Open">Open site: TIDE, then the AI provider's web search</option>
+                    <option value="@ArticleFetch.Never">Never (paste only)</option>
+                </select>
+            </SettingField>
+            <SettingField Id="s-sel" Label="Article body selector" Help="Optional. Only for a site the automatic finder gets wrong: a CSS selector for the article's body.">
+                <input id="s-sel" class="form-control form-control-sm tide-data" maxlength="@Source.MaxBodySelector" @bind="f.ArticleBodySelector" @bind:event="oninput"
+                       placeholder="div.article-content" aria-describedby="s-sel-help" />
+            </SettingField>
+            <SettingField Id="s-rm" Label="Also remove" Help="Optional. A CSS selector for blocks this site puts in its articles that aren't the article, on top of the adverts removed for every source.">
+                <input id="s-rm" class="form-control form-control-sm tide-data" maxlength="@Source.MaxRemoveSelector" @bind="f.ArticleRemoveSelector" @bind:event="oninput"
+                       placeholder=".promo-inline, div[data-widget=newsletter]" aria-describedby="s-rm-help" />
+            </SettingField>
+            <SettingField Id="s-test-url" Label="Test with an article's address" Help="What TIDE's own fetch finds there, with the selectors and user agent as typed.">
+                <div class="input-group input-group-sm">
+                    <input id="s-test-url" class="form-control tide-data" maxlength="2000" @bind="_testUrl" @bind:event="oninput" placeholder="https://…" aria-describedby="s-test-url-help" />
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(_gate.Busy || string.IsNullOrWhiteSpace(_testUrl))" data-busy="@(_gate.On == "test")" @onclick="TestFetch">Test</button>
+                </div>
+                @if (_tested is { } t)
                 {
-                    <tr @key="s.Id" class="@(s.IsRetired ? "tide-retired" : "")">
-                        <td>
-                            <span class="fw-semibold">@s.Name</span> <span class="tide-reliability">@s.Reliability</span> <TlpBadge Level="s.DefaultTlp" />
-                            @if (!s.Enabled) { <Badge>Paused</Badge> }
-                            @if (s.IsRetired) { <Badge>Retired</Badge> }
-                            @* The list hides a key or password in the address (?apikey=, user:pw@); the edit form shows it as stored. *@
-                            <div class="tide-maxw-lg small tide-muted tide-data text-truncate">@Tide.Application.Operations.SecretMask.Url(s.Url)</div>
-                            @if (FilterSummary(s) is { } summary)
-                            {
-                                <div class="small"><span class="bi bi-funnel" aria-hidden="true"></span> @summary</div>
-                            }
-                        </td>
-                        <td class="small">@(s.Kind switch { SourceKind.CisaKev => "CISA KEV", SourceKind.Api => "API", _ => "Feed" })</td>
-                        <td class="small text-nowrap">@s.PollMinutes min@(s.ConsecutiveFailures > 0 ? $" (backed off ×{1 << Math.Min(s.ConsecutiveFailures, 4)})" : "")</td>
-                        <td class="small">
-                            @if (s.LastPolledAtUtc is { } at) { <div>@Ui.When(Clock, at)</div> } else { <div class="tide-muted">Never</div> }
-                            @if (s.LastError is not null) { <div class="text-danger">@s.LastError</div> }
-                            else if (s.LastSuccessAtUtc is not null)
-                            {
-                                <div class="tide-muted">@s.LastNewItems new@(s.LastFilteredOut > 0 ? $" · {s.LastFilteredOut} filtered out" : "")</div>
-                                @if (Sponsored.For(s.Id) is { Count: > 0 } skipped)
-                                {
-                                    @* Why: which marker each sponsored item matched, from this server's last poll of the source. *@
-                                    <details class="tide-muted">
-                                        <summary>@skipped.Count sponsored: @string.Join(", ", skipped.Sample.Select(k => $"'{k.Marker}'").Distinct())</summary>
-                                        <ul class="mb-0 ps-3">
-                                            @foreach (var k in skipped.Sample) { <li>@k.Title <span class="tide-data">(@k.Field.ToLowerInvariant(): '@k.Marker')</span></li> }
-                                        </ul>
-                                    </details>
-                                }
-                            }
-                        </td>
-                        <td class="text-end text-nowrap">
-                            @if (s.Kind != SourceKind.Api) { <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == s.Id.ToString())" @onclick="() => Poll(s)">Poll now</button> }
-                            <button class="btn btn-outline-secondary btn-sm" @onclick="() => Form = SourceForm.From(s)">Edit</button>
-                            <button class="btn btn-outline-secondary btn-sm" title="A source that never had items is deleted; otherwise it's retired" aria-label="@(s.IsRetired ? "Bring back" : "Retire") @s.Name" @onclick="() => Retire(s.Name, s.IsRetired, () => Intake.SetSourceRetiredAsync(s.Id, !s.IsRetired))">@(s.IsRetired ? "Bring back" : "Retire")</button>
-                        </td>
-                    </tr>
+                    <div class="alert @(t.Usable ? "alert-info" : "alert-warning") small mt-2 mb-0" role="status">
+                        @if (t.Usable)
+                        {
+                            <text>Found @t.Text.Length.ToString("N0") characters with @t.How. It starts: “@Ui.Clip(FirstLine(t.Text), 160)”</text>
+                        }
+                        else
+                        {
+                            @t.Problem
+                        }
+                    </div>
                 }
-            </tbody>
-        </table>
-        </TableScroll>
-    }
-</div>
-
-<section class="tide-card" aria-labelledby="intake-title">
-    <h2 id="intake-title"><span class="bi bi-broadcast" aria-hidden="true"></span> Polling</h2>
-    <p class="small tide-muted">Until saved here, the server's <span class="tide-data">Intake</span> values apply.</p>
-    <div class="row g-3 align-items-end">
-        <div class="col-md-4">
-            <div class="form-check form-switch mb-1">
-                <input class="form-check-input" type="checkbox" role="switch" id="intake-on" @bind="_intake.Enabled" />
-                <label class="form-check-label" for="intake-on">Poll the sources</label>
-            </div>
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="intake-min">Shortest poll a source may have (minutes)</label>
-            <input id="intake-min" type="number" min="5" max="1440" class="form-control form-control-sm" @bind="_intake.MinPollMinutes" />
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="intake-keep">Feed items nobody kept are retained (days)</label>
-            <input id="intake-keep" type="number" min="7" max="3650" class="form-control form-control-sm" @bind="_intake.RetentionDays" aria-describedby="intake-keep-help" />
-        </div>
-    </div>
-    <div class="form-text" id="intake-keep-help">Items nobody kept are pruned after that many days, and an item published longer ago isn't taken in, so a pruned item doesn't come back.</div>
-    <div class="row g-3 align-items-end mt-0">
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="intake-read">Time allowed to read an article (seconds)</label>
-            <input id="intake-read" type="number" min="2" max="60" class="form-control form-control-sm" @bind="_intake.ReadSeconds" aria-describedby="intake-read-help" />
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="intake-pull">Analyst pull-now window (minutes)</label>
-            <input id="intake-pull" type="number" min="1" max="1440" class="form-control form-control-sm" @bind="_intake.PullNowMinutes" aria-describedby="intake-pull-help" />
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="intake-pulled-by">Feeds pulled by (each working day)</label>
-            <TimeBox @ref="PulledByBox" Id="intake-pulled-by" @bind-Value="PulledBy" Invalid="@(_pulledByProblem is not null)"
-                     DescribedBy="@(_pulledByProblem is null ? "intake-pulled-by-help" : "intake-pulled-by-error intake-pulled-by-help")" />
-            @if (_pulledByProblem is { } problem) { <div class="invalid-feedback d-block" id="intake-pulled-by-error">@problem</div> }
-        </div>
-    </div>
-    <div class="form-text" id="intake-read-help">Reading an article's page, in triage or for the editor, stops after this long and says so. 6 suits most servers; give a slow one longer.</div>
-    <div class="form-text" id="intake-pull-help">Analysts can pull a source now from Triage's Sources tab, once in this window: a source pulled within it, on schedule or by hand, waits until it's passed. Poll now here isn't held to it.</div>
-    <div class="form-text" id="intake-pulled-by-help">From this time on each working day (in the organization's time zone; not on weekends or holidays), while polling is on, Today's Triage step tells analysts how many feeds haven't been pulled since, with Pull all.</div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="SaveIntake">Save polling</button>
-</section>
-
-<section class="tide-card" aria-labelledby="agent-title" data-submit-scope>
-    <h2 id="agent-title"><span class="bi bi-person-badge" aria-hidden="true"></span> User agent</h2>
-    <p class="small tide-muted">What TIDE's outbound requests call themselves: pulling feeds, reading articles, CVE and KEV data, adversaries, the update
-        check and the assistant's fetches. A source can choose its own on its form. A change applies to the next request.</p>
-    <div class="row g-3">
-        <div class="col-12 col-xl-4">
-            <label class="tide-field-label" for="agent-choice">Send</label>
-            <select id="agent-choice" class="form-select form-select-sm" @bind="GlobalAgent" aria-describedby="agent-sent agent-help">
-                <option value="@UserAgentChoice.Tide">TIDE's own</option>
-                <option value="@UserAgentChoice.Browser">A current desktop browser</option>
-                <option value="@UserAgentChoice.Custom">Custom</option>
-            </select>
-        </div>
-        @if (GlobalAgent == UserAgentChoice.Custom)
-        {
-            <div class="col-12 col-xl-8">
-                <label class="tide-field-label" for="agent-custom">Custom user agent</label>
-                <input id="agent-custom" class="form-control form-control-sm tide-data @(_agentProblem is null ? "" : "is-invalid")" maxlength="@Source.MaxUserAgent"
-                       @bind="CustomAgent" @bind:event="oninput" placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)" aria-invalid="@(_agentProblem is null ? null : "true")"
-                       aria-describedby="@(_agentProblem is null ? "agent-help" : "agent-error agent-help")" />
-                @if (_agentProblem is { } agentProblem) { <div class="invalid-feedback d-block" id="agent-error">@agentProblem</div> }
-            </div>
+            </SettingField>
         }
-    </div>
-    <div class="small mt-2" id="agent-sent" role="status">Sends: <span class="tide-data text-break">@(UserAgents.Choose(GlobalAgent, CustomAgent) ?? NoAgentYet)</span></div>
-    <div class="form-text" id="agent-help">TIDE's own is honest about what's asking, and names this release so a site can tell versions apart. Some sites turn
-        away anything that doesn't look like a browser: choose the browser for those, here or better on just those sources. The browser string is a
-        recent Chrome on Windows, kept current by TIDE's releases. A custom one is printable ASCII, at most @Source.MaxUserAgent characters.</div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="SaveUserAgent">Save user agent</button>
-</section>
+    };
 
-<section class="tide-card" aria-labelledby="sponsored-title" data-submit-scope>
-    <h2 id="sponsored-title"><span class="bi bi-megaphone" aria-hidden="true"></span> Sponsored items</h2>
-    <p class="small tide-muted">A feed item that reads as sponsored isn't taken in, and counts as filtered out. A marker matches as whole words, ignoring
-        case, in an item's author, source, tags, title or the first @SponsoredFilter.SummaryStart characters of its summary; a hyphen and a space are
-        alike. A marker inside an exception doesn't count, so "state-sponsored hackers" is kept, and nor does "sponsored" where a state is named
-        as the sponsor ("Iran-sponsored", "Chinese sponsored", "sponsored by the North Korean regime"). One phrase per line.</p>
-    <div class="form-check form-switch mb-2">
-        <input class="form-check-input" type="checkbox" role="switch" id="sponsored-on" @bind="_skipSponsored" />
-        <label class="form-check-label" for="sponsored-on">Skip sponsored items</label>
-    </div>
-    <div class="row g-3">
-        <div class="col-md-4">
-            <label class="tide-field-label" for="sponsored-markers">Markers</label>
-            <textarea id="sponsored-markers" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="Markers" @bind:event="oninput"></textarea>
-        </div>
-        <div class="col-md-4">
-            <label class="tide-field-label" for="sponsored-exceptions">Exceptions (not sponsorship)</label>
-            <textarea id="sponsored-exceptions" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="Exceptions" @bind:event="oninput"></textarea>
-        </div>
-        <div class="col-md-4">
-            <label class="tide-field-label" for="sponsored-test">Test a title, author or tag</label>
-            <input id="sponsored-test" class="form-control form-control-sm" maxlength="500" @bind="Probe" @bind:event="oninput"
-                   placeholder="Sponsored by TryHackMe" aria-describedby="sponsored-verdict" />
-            <div id="sponsored-verdict" class="small mt-1" role="status">
-                @if (string.IsNullOrWhiteSpace(Probe)) { <span class="tide-muted">Uses the lists as typed, before they're saved.</span> }
-                else if (Verdict() is { Sponsored: true } hit) { <span><span class="bi bi-slash-circle" aria-hidden="true"></span> Skipped: matches '@hit.Marker'</span> }
-                else if (Verdict() is { StoppedBy: { } stop }) { <span><span class="bi bi-check-circle" aria-hidden="true"></span> Kept: '@stop' is an exception</span> }
-                else { <span><span class="bi bi-check-circle" aria-hidden="true"></span> Kept: no marker</span> }
-            </div>
-        </div>
-    </div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="SaveSponsored">Save sponsored items</button>
-</section>
+    private enum Standing { Ok, Failing, WorthPausing, Paused, Retired }
 
-<section class="tide-card" aria-labelledby="ads-title" data-submit-scope>
-    <h2 id="ads-title"><span class="bi bi-eraser" aria-hidden="true"></span> Adverts in fetched articles</h2>
-    <p class="small tide-muted">Taken out when an article's page is read, in triage or for the editor. Blocks whose class or id names an ad slot always are.
-        A label matches a whole line in any case; end it with * to match a short line that starts with it. One per line.</p>
-    <div class="row g-3">
-        <div class="col-md-6">
-            <label class="tide-field-label" for="ad-selectors">Selectors to remove</label>
-            <textarea id="ad-selectors" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="AdSelectors" @bind:event="oninput"></textarea>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="ad-labels">Label lines to remove</label>
-            <textarea id="ad-labels" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="6" @bind="AdLabels" @bind:event="oninput"></textarea>
-        </div>
-    </div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="SaveAds">Save adverts</button>
-</section>
+    // Retired and paused say so first: a paused source's last error is old news, and one not polled isn't worth pausing.
+    private static Standing StandingOf(Source s, SourceRecord? r) =>
+        s.IsRetired ? Standing.Retired
+        : !s.Enabled ? Standing.Paused
+        : s.LastError is not null ? Standing.Failing
+        : r is { SuggestPause: true } ? Standing.WorthPausing
+        : Standing.Ok;
 
-<section class="tide-card" aria-labelledby="older-title">
-    <h2 id="older-title"><span class="bi bi-archive" aria-hidden="true"></span> Older items</h2>
-    <p class="small tide-muted">A new item nobody has touched for the days below folds into "Older" at the end of Triage's New tab: kept, searchable,
-        and a click away. Items naming a KEV-listed CVE, or a CVE with an EPSS score of @((IntakeService.AgeExemptEpss * 100).ToString("0", System.Globalization.CultureInfo.InvariantCulture))% or more, never age.</p>
-    <div class="row g-3">
-        <div class="col-md-3">
-            <label class="tide-field-label" for="age-days">Days before an untouched item ages</label>
-            <input id="age-days" type="number" min="1" max="90" class="form-control form-control-sm" @bind="_ageDays" />
-        </div>
-    </div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="SaveAgeing">Save</button>
-</section>
-
-<section class="tide-card" aria-labelledby="grouping-title" data-submit-scope>
-    <h2 id="grouping-title"><span class="bi bi-collection" aria-hidden="true"></span> Triage grouping</h2>
-    <p class="small tide-muted">Triage suggests reports that look like one event told by several feeds: published close together, naming a CVE in common or
-        sharing two uncommon words, one of them a name. Common words don't count. These change only that suggestion, not the check for a repeated
-        headline when items come in.</p>
-    <div class="row g-3">
-        <div class="col-md-4">
-            <label class="tide-field-label" for="group-window">How far apart two reports of one event can be (hours)</label>
-            <input id="group-window" type="number" min="@TriageGroups.MinWindowHours" max="@TriageGroups.MaxWindowHours" class="form-control form-control-sm"
-                   @bind="_groupHours" aria-describedby="group-window-help" />
-            <div class="form-text" id="group-window-help">@TriageGroups.MinWindowHours to @TriageGroups.MaxWindowHours; @((int)TriageGroups.DefaultWindow.TotalHours) until changed. Reports published further apart aren't grouped.</div>
-        </div>
-        <div class="col-md-8">
-            <label class="tide-field-label" for="group-words">Extra words to ignore</label>
-            <textarea id="group-words" class="form-control form-control-sm tide-autogrow tide-grow-3" maxlength="4000" rows="5" @bind="IgnoredWords" @bind:event="oninput" aria-describedby="group-words-help group-words-built-in"></textarea>
-            <div class="form-text" id="group-words-help">One word per line: letters, digits and hyphens, up to @TriageGroups.MaxWordLength characters, at most @TriageGroups.MaxWords.
-                Endings are trimmed as they are for the built-in words, so "webinar" also ignores "webinars". A hyphenated word is ignored as each of its parts.</div>
-            <div class="small tide-muted" id="group-words-built-in" role="status">
-                @if (BuiltInTyped() is { Count: > 0 } builtIn) { <text>Always ignored already, so left out: @string.Join(", ", builtIn)</text> }
-            </div>
-        </div>
-    </div>
-    <details class="mt-2">
-        <summary>Always ignored: @(TriageGroups.StopWords.Count + TriageGroups.GenericWords.Count) built-in words</summary>
-        <p class="small tide-muted mt-2 mb-1">Built in, so they can't be switched off. A word that only starts the same way as one of these ("Hitachi") still counts.</p>
-        <h3 class="h6 mt-2" id="stop-words-title">Plain words (@TriageGroups.StopWords.Count)</h3>
-        <ul class="list-inline small mb-2" aria-labelledby="stop-words-title">
-            @foreach (var w in TriageGroups.StopWords) { <li class="list-inline-item tide-data">@w</li> }
-        </ul>
-        <h3 class="h6" id="generic-words-title">Words every security headline uses, with any ending (@TriageGroups.GenericWords.Count)</h3>
-        <ul class="list-inline small mb-0" aria-labelledby="generic-words-title">
-            @foreach (var w in TriageGroups.GenericWords) { <li class="list-inline-item tide-data">@w</li> }
-        </ul>
-    </details>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="SaveGrouping">Save triage grouping</button>
-</section>
-
-@* The table that turns the sources' reliability grades into the confidence the article editor suggests: the best grade
-   among an article's feeds counts. Only ever a suggestion with its reason; the analyst sets the value. *@
-<section class="tide-card" aria-labelledby="confidence-title" data-submit-scope>
-    <h2 id="confidence-title"><span class="bi bi-speedometer2" aria-hidden="true"></span> Suggested confidence</h2>
-    <p class="small tide-muted">The article editor suggests a confidence from the reliability grades of the feeds an article was promoted or
-        attached from: the best grade among them counts, read through this table. It's only a suggestion, shown with its reason
-        ("2 sources, best A") while no confidence is set; the analyst sets the value.</p>
-    <table class="table table-sm w-auto mb-2">
-        <caption class="visually-hidden">The confidence each reliability grade suggests</caption>
-        <thead><tr><th scope="col">Grade</th><th scope="col">Suggests</th></tr></thead>
-        <tbody>
-            @foreach (var grade in Enum.GetValues<SourceReliability>())
-            {
-                <tr>
-                    <th scope="row" class="fw-normal"><label for="conf-@grade"><span class="tide-reliability">@grade</span> @ReliabilityText(grade)</label></th>
-                    <td>
-                        <select id="conf-@grade" class="form-select form-select-sm" value="@ConfidenceGrades.For(grade)" @onchange="e => SetGrade(grade, e)">
-                            @foreach (var level in Confidences.All) { <option value="@level">@ConfidenceWords.Label(level)</option> }
-                        </select>
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
-    <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="SaveConfidence">Save suggested confidence</button>
-</section>
-
-<section class="tide-card" aria-labelledby="cve-title">
-    <h2 id="cve-title"><span class="bi bi-shield-exclamation" aria-hidden="true"></span> CVE enrichment</h2>
-    <p class="small tide-muted">CVSS from NVD, the EPSS exploit-prediction score from FIRST, CISA's known exploited list, and CISA's SSVC exploitation
-        (none, PoC or active) from each CVE's record on CVE.org, for the CVEs on articles and recent feed items. KEV and EPSS are refreshed on the
-        interval below, NVD and CVE.org weekly@(string.IsNullOrWhiteSpace(Cves.Options.NvdApiKey) ? "; NVD without an API key is slow (one CVE every 6.5 seconds)" : "").
-        The addresses and the NVD key are set on the server.</p>
-    <div class="row g-3 align-items-end mb-2">
-        <div class="col-md-4">
-            <div class="form-check form-switch mb-1">
-                <input class="form-check-input" type="checkbox" role="switch" id="cve-on" @bind="_cve.Enabled" />
-                <label class="form-check-label" for="cve-on">Refresh on a schedule</label>
-            </div>
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <label class="tide-field-label" for="cve-hours">Refresh every (hours)</label>
-            <input id="cve-hours" type="number" min="1" max="168" class="form-control form-control-sm" @bind="_cve.RefreshHours" />
-        </div>
-        <div class="col-sm-6 col-md-4">
-            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveCve">Save CVE enrichment</button>
-        </div>
-    </div>
-    @if (Cves.RunningSince is { } since)
+    // How each standing shows: the tone of the row's dot and the head's badge, and the badge's words.
+    private static (BadgeTone Tone, string Text) Look(Standing standing) => standing switch
     {
-        <p class="small">Refreshing now (started @Ui.When(Clock, since)).</p>
-    }
-    @if (Cves.LastRun is { } run)
-    {
-        <p class="small">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD, @run.Ssvc from CVE.org.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
-    }
-    @if (_coverage is { } c)
-    {
-        @* What's stored, which the runs' counts don't say: a run counts only what it fetched. *@
-        <p class="small" id="cve-coverage">Stored: @N(c.Stored) CVE@(c.Stored == 1 ? "" : "s"): @N(c.OnKev) on KEV, @N(c.WithCvss) with a CVSS, @N(c.WithEpss) with an EPSS score,
-            @N(c.SsvcChecked) read from CVE.org. Of the @N(c.Followed) CVE@(c.Followed == 1 ? "" : "s") on articles and recent feed items, @N(c.NvdDue) @(c.NvdDue == 1 ? "is" : "are")
-            due their weekly NVD check and @N(c.SsvcDue) their CVE.org check.</p>
-    }
-    <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == "refresh")" @onclick="Refresh"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Refresh now</button>
-</section>
+        Standing.Failing => (BadgeTone.Danger, "Failing"),
+        Standing.WorthPausing => (BadgeTone.Warn, "Worth pausing"),
+        Standing.Paused => (BadgeTone.Neutral, "Paused"),
+        Standing.Retired => (BadgeTone.Neutral, "Retired"),
+        _ => (BadgeTone.Ok, "Healthy"),
+    };
 
-<ConfirmDialog @ref="_confirm" />
+    // A row's line under its name: its kind, how it stands unless healthy (a failure with its error), and from Source
+    // health its volume and use. "Feed · 4.3 a day · 18% promoted", "Feed · failing: HTTP 403", "Catalog · paused · 2 a week".
+    private static string LineText(Source s, SourceRecord? r, Standing standing)
+    {
+        var parts = new List<string> { KindName(s.Kind) };
+        if (standing != Standing.Ok)
+            parts.Add(Look(standing).Text.ToLowerInvariant() + (standing == Standing.Failing ? ": " + Ui.Clip(s.LastError, 60) : ""));
+        if (r is not null && standing is not (Standing.Failing or Standing.Retired))
+        {
+            parts.Add(Volume(r.PerWeek));
+            if (r.PromotedShare is { } share) parts.Add($"{share.ToString("0%", CultureInfo.InvariantCulture)} promoted");
+        }
+        return string.Join(" · ", parts);
+    }
 
-@code {
-    private static string Filtered(PollResult r) =>
-        r.FilteredOut > 0 ? $", {r.FilteredOut} left out by the filter{(r.Sponsored > 0 ? $" ({r.Sponsored} sponsored)" : "")}" : "";
+    // "4.3 a day", or by the week for a quiet source, so a trickle doesn't round to nothing a day.
+    internal static string Volume(double perWeek) =>
+        perWeek / 7 >= 0.1 ? $"{Words.Num(perWeek / 7)} a day"
+        : perWeek >= 0.1 ? $"{Words.Num(perWeek)} a week"
+        : perWeek > 0 ? "under 0.1 a week"
+        : "nothing lately";
+
+    private RenderFragment StandingBadge(Standing standing) => __builder =>
+    {
+        var (tone, text) = Look(standing);
+        <Badge Tone="tone" Title="@(standing == Standing.WorthPausing ? SourceHealthPanel.PauseWhy : null)">@text</Badge>
+    };
+
+    internal static string KindName(SourceKind kind) => kind switch { SourceKind.CisaKev => "Catalog", SourceKind.Api => "API", _ => "Feed" };
+
+    // The head's line: its address with any key in it hidden (its timing is under Last poll).
+    private static string HeadMeta(Source s) => s.Kind == SourceKind.Api ? "Its items are proposed through the API." : SecretMask.Url(s.Url);
+
+    // The defaults' row, from what's in force: polling, when feeds are pulled by, how long items are kept, CVE enrichment.
+    private string DefaultsMeta
+    {
+        get
+        {
+            var i = IntakeOptionsMonitor.CurrentValue;
+            return $"Polling {(i.Enabled ? "on" : "off")} · pulled by {i.PulledByTime.ToString("HH:mm", CultureInfo.InvariantCulture)} · items kept {i.RetentionDays} days"
+                + $" · CVE enrichment {(CveOptionsMonitor.CurrentValue.Enabled ? "on" : "off")}";
+        }
+    }
+
+    // ---- the list -------------------------------------------------------------------------------------------------
+
+    /// <summary>The item chosen, by address (ListSelection): a source's id, "new" for a new source, none for the
+    /// defaults. An id that isn't one, or a source gone, shows the defaults.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private const string All = "all", Failing = "failing", Pausing = "pausing", Catalogs = "catalogs", Retired = "retired";
+
+    private readonly ListSelection _chosen = new("admin/sources");
+
+    private Guid? _editing;
+
+    // Each live source's record.
+    private IReadOnlyList<SourceRecord>? _health;
+    private Dictionary<Guid, SourceRecord> _records = [];
+
+    private SourceRecord? RecordOf(Guid id) => _records.GetValueOrDefault(id);
+
+    private Source? SourceOf(Guid id) => _list.All.FirstOrDefault(s => s.Id == id);
+
+    /// <summary>The source the inspector shows; null for the defaults (or a new source).</summary>
+    internal Source? Chosen => _chosen.IsNew || _editing is not { } id ? null : SourceOf(id);
+
+    /// <summary>Every source, retired ones too, under chips: All is every source in service, the rest a part of it,
+    /// Retired the rest; the filter matches every word in their name, address or kind.</summary>
+    internal ListView<Source> List => _list;
+    private readonly ListView<Source> _list;
+
+    public SourcesAdmin()
+    {
+        bool Stands(Source s, Standing standing) => !s.IsRetired && StandingOf(s, RecordOf(s.Id)) == standing;
+        _list = new(
+        [
+            new(All, "All", s => !s.IsRetired, "No sources yet: add one, or take some from the starter list."),
+            new(Failing, "Failing", s => Stands(s, Standing.Failing), "None here."),
+            new(Pausing, "Worth pausing", s => Stands(s, Standing.WorthPausing), "None here."),
+            new(Catalogs, "Catalogs", s => !s.IsRetired && s.Kind == SourceKind.CisaKev, "None here."),
+            new(Retired, "Retired", s => s.IsRetired, "No retired sources."),
+        ], SearchText, fallback: All, one: "source", many: "sources");
+    }
+
+    // The address as the list shows it, so a filter can't find a source by the key it hides.
+    private static string SearchText(Source s) => string.Join('\n', s.Name, SecretMask.Url(s.Url), KindName(s.Kind), s.Kind == SourceKind.Feed ? "RSS Atom" : "");
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        if (_chosen.Id is { } id && SourceOf(id) is { } source)
+        {
+            Edit(source);
+            // Opened by its address (a bookmark), a source the list's chip leaves out shows under the chip it's in.
+            _list.Reveal(source);
+        }
+        else
+        {
+            _editing = null;
+            Form = _chosen.IsNew ? NewForm() : null;
+        }
+    }
+
+    private void Edit(Source s)
+    {
+        _editing = s.Id;
+        Form = SourceForm.From(s);
+    }
+
+    // ---- a source's form -------------------------------------------------------------------------------------------
+
+    private SourceForm? _form;
+    private ListInspectorForm? _sourceForm;
+
+    // The source's form (the one chosen, or a new one): set, the banner, a refused user agent and the last Test go.
+    internal SourceForm? Form { get => _form; set => (_form, ChangedBy, SourceAgentProblem, _testUrl, _tested) = (value, null, null, null, null); }
+
+    // A new source's form: polled hourly, or as often as polling may be if that's less often.
+    private SourceForm NewForm() => new() { PollMinutes = Math.Max(60, IntakeOptionsMonitor.CurrentValue.MinPollMinutes) };
+
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? SourceGuard => _sourceForm?.Guard;
+
+    /// <summary>The inspector holds edits not saved: the chosen source's fields changed, or a new one's name or address typed.</summary>
+    internal bool SourceDirty => _form is { } f && (_chosen.IsNew
+        ? !string.IsNullOrWhiteSpace(f.Name) || !string.IsNullOrWhiteSpace(f.Url)
+        : Chosen is { } s && Fields(f) != Fields(SourceForm.From(s)));
+
+    // The form's fields as one text, blanks and spaces round them aside: what's compared to tell it's changed.
+    private static string Fields(SourceForm f) => string.Join('\n', new object?[]
+    {
+        f.Name, f.Kind, f.Url, f.DefaultTlp, f.Reliability, f.LicenseNote, f.PollMinutes, f.Enabled, f.OnlyCategories, f.SkipCategories,
+        f.OnlyTitleWords, f.SkipTitleWords, f.ArticleFetch, f.ArticleBodySelector, f.ArticleRemoveSelector, f.UserAgent,
+        f.UserAgent == UserAgentChoice.Custom ? f.CustomUserAgent : null,
+    }.Select(v => (v?.ToString() ?? "").Trim()));
+
+    // The inspector's Discard, and the leave question's: the source as saved, or the new source's form emptied.
+    private void DiscardSource()
+    {
+        if (Chosen is { } s) Edit(s);
+        else if (_chosen.IsNew) Form = NewForm();
+    }
+
+    private IReadOnlyList<string> SeenFor(SourceForm form) =>
+        CategoryFilter.Parse(form.Id is { } id ? SourceOf(id)?.SeenCategories : null);
+
+    private void ToggleOnly(string tag)
+    {
+        var tags = CategoryFilter.Parse(_form!.OnlyCategories).ToList();
+        if (tags.RemoveAll(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)) == 0) tags.Add(tag);
+        _form.OnlyCategories = string.Join(", ", tags);
+    }
 
     // "Only tagged Security or titles with ransomware · skipping tagged Deals, titles with webinar"
     private static string? FilterSummary(Source s)
@@ -514,18 +762,182 @@
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
 
-    private IReadOnlyList<string> SeenFor(SourceForm form) =>
-        CategoryFilter.Parse(_sources.FirstOrDefault(x => x.Id == form.Id)?.SeenCategories);
+    private static string Filtered(PollResult r) =>
+        r.FilteredOut > 0 ? $", {r.FilteredOut} left out by the filter{(r.Sponsored > 0 ? $" ({r.Sponsored} sponsored)" : "")}" : "";
 
-    private void ToggleOnly(string tag)
+    // What a source's form sends: its own choice, or the global one it inherits.
+    private string? SourceAgent(SourceForm form) =>
+        form.UserAgent == UserAgentChoice.Inherit ? UserAgents.Global(IntakeOptionsMonitor.CurrentValue) : UserAgents.Choose(form.UserAgent, form.CustomUserAgent);
+
+    // Why the source's custom user agent was refused, shown under its box; internal for the render tests.
+    internal string? SourceAgentProblem { get; private set; }
+    private ElementReference _sourceAgentBox;
+
+    // Who changed the source being edited since its form opened ("Someone", once a save was refused as stale).
+    internal string? ChangedBy { get; private set; }
+
+    // The banner's Reload, after a save refused as stale: the source as it is now (the list is read again by then), and
+    // what was typed goes.
+    internal async Task ReloadTheirs()
     {
-        var tags = CategoryFilter.Parse(_form!.OnlyCategories).ToList();
-        if (tags.RemoveAll(t => string.Equals(t, tag, StringComparison.OrdinalIgnoreCase)) == 0) tags.Add(tag);
-        _form.OnlyCategories = string.Join(", ", tags);
+        var id = _form?.Id;
+        await Load();
+        if (id is { } shown && SourceOf(shown) is not null)
+        {
+            Refreshed(shown);
+            Toasts.Show("Reloaded. Your unsaved changes were dropped.");
+        }
+        else
+        {
+            Form = null;
+            Toasts.Show("That source no longer exists.");
+        }
     }
 
+    // Picking the KEV catalog fills in its usual name and address (still editable, e.g. for an internal mirror).
+    private void KindChanged()
+    {
+        if (_form!.Kind != SourceKind.CisaKev) return;
+        if (string.IsNullOrWhiteSpace(_form.Name)) _form.Name = "CISA KEV";
+        if (string.IsNullOrWhiteSpace(_form.Url)) _form.Url = Cves.Options.KevUrl;
+    }
+
+    // The source the last Save wrote, set inside its change: saved is saved, whatever came after it in that change.
+    private Guid? _saved;
+
+    // The inspector's Save. A custom user agent that could split a header is refused on its box first. A new source is
+    // polled straight away when polling is on (the poller would within the minute anyway), so its inspector shows how
+    // that went; added from its inspector (go), the new source's inspector opens, and added as the leave question's
+    // Save and leave, the page goes where it was going. Saved, the form shows the source as saved; refused, it stays as
+    // typed. True if it saved.
+    internal async Task<bool> Save(bool go = false)
+    {
+        SourceAgentProblem = _form!.UserAgent == UserAgentChoice.Custom ? UserAgents.Problem(_form.CustomUserAgent) : null;
+        if (SourceAgentProblem is not null)
+        {
+            StateHasChanged();
+            Toasts.Error("The source wasn't saved: " + SourceAgentProblem);
+            await _sourceAgentBox.TryFocusAsync(orGone: true);
+            return false;
+        }
+        _saved = null;
+        var form = _form;
+        await _gate.Run(async () =>
+        {
+            if (form.Kind == SourceKind.CisaKev && string.IsNullOrWhiteSpace(form.Url)) form.Url = Cves.Options.KevUrl;
+            try { _saved = await Intake.SaveSourceAsync(form); }
+            catch (Tide.Application.Articles.StaleEditException)
+            {
+                // Another administrator changed it since this form opened: the form stays to copy from, and Reload shows theirs.
+                ChangedBy = "Someone";
+                throw;
+            }
+            ChangedBy = null;
+            if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(_saved.Value);
+            else Toasts.Show(form.Id is null ? "Source added." : $"{form.Name.Trim()} saved.");
+        });
+        // Saved is saved, whatever came after it in the same change: the form moves on from it.
+        if (_saved is not { } id) return false;
+        if (form.Id is null)
+        {
+            Form = NewForm();
+            if (go) Nav.NavigateTo(_chosen.Href(id));
+        }
+        else Refreshed(id);
+        return true;
+    }
+
+    // A new source's first poll. It's saved by now, whatever the poll does: a poll refused (the poller has it already,
+    // or this server is standing by) is said, and the save stands.
+    private async Task FirstPoll(Guid id)
+    {
+        try
+        {
+            var result = await Intake.PollNowAsync(id);
+            Changes.Publish(ChangeFeed.Triage);
+            if (result.Error is null) Toasts.Show($"Source saved and polled: {result.New} new of {result.Seen}{Filtered(result)}.");
+            else Toasts.Error($"Source saved, but its first poll failed: {result.Error}");
+        }
+        catch (Exception ex) { Toasts.Error("Source saved, but it wasn't polled: " + UserFacingError.For(ex)); }
+    }
+
+    // The article fetching Test: what TIDE's own fetch finds at an address with the selector as typed.
+    private string? _testUrl;
+    private Tide.Application.Assist.ExtractedText? _tested;
+
+    private static string FirstLine(string text) => text.Split('\n', 2)[0];
+
+    internal async Task TestFetch()
+    {
+        if (_form is not { } f) return;
+        await _gate.Run(async () => _tested = await Assist.TestFetchAsync(_testUrl, f.ArticleBodySelector, f.ArticleRemoveSelector, UserAgents.Choose(f.UserAgent, f.CustomUserAgent)),
+            reload: false, on: "test", text: "Fetching the article to test…");
+    }
+
+    // ---- the starter list ------------------------------------------------------------------------------------------
+
+    // A starter source here already, by name or address, retired too: shown as added, with no Add.
+    private bool IsHere(StarterSource s) =>
+        _list.All.Any(h => string.Equals(h.Name, s.Name, StringComparison.OrdinalIgnoreCase) || h.Url == s.Url);
+
+    /// <summary>The starter sources of a kind not here yet.</summary>
+    internal List<string> StarterLeft(bool recommended) =>
+        [.. StarterSources.All.Where(s => s.Recommended == recommended && !IsHere(s)).Select(s => s.Name)];
+
+    /// <summary>A starter source's Add: added paused, at once.</summary>
+    internal Task AddStarter(string name) => AddStarters([name]);
+
+    /// <summary>Add all the recommended starter sources not here yet.</summary>
+    internal Task AddRecommended() => AddStarters(StarterLeft(true));
+
+    private Task AddStarters(IReadOnlyList<string> names) => _gate.Run(async () =>
+    {
+        var added = await Intake.AddStarterSourcesAsync(names);
+        Toasts.Show(added == 1 && names.Count == 1
+            ? $"Added {names[0]}, paused. Choose it and turn on \"Poll it\" to start polling it."
+            : $"Added {Ui.Plural(added, "source")}, paused. Choose one and turn on \"Poll it\" to start polling it.");
+    });
+
+    // ---- actions on a source ---------------------------------------------------------------------------------------
+
+    private Task Poll(Source s) => _gate.Run(async () =>
+    {
+        var result = await Intake.PollNowAsync(s.Id);
+        // Feed-item saves raise no change of their own: open inboxes and the sidebar's count hear of the poll here.
+        Changes.Publish(ChangeFeed.Triage);
+        if (result.Error is null) Toasts.Show($"{s.Name}: {result.New} new of {result.Seen}{Filtered(result)}.");
+        else Toasts.Error($"{s.Name}: {result.Error}");
+    }, on: s.Id.ToString(), text: $"Polling {s.Name}…");
+
+    // Pausing, retiring and bringing back move the source's edit version: its fields changed and not saved are asked
+    // about first (Save, Discard or Stay), so the form is the source as saved when it goes, and takes the new version
+    // after. A source deleted (one that never had items) leaves its inspector for the defaults.
+    internal async Task Pause(Source s)
+    {
+        if (_editing == s.Id && SourceGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await _gate.Run(() => Intake.SetSourceEnabledAsync(s.Id, false))) return;
+        Toasts.Show($"{s.Name} paused.");
+        Refreshed(s.Id);
+    }
+
+    private async Task Retire(Source s)
+    {
+        if (SourceGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await Retiring.ConfirmAsync(_confirm, s.Name, s.IsRetired)) return;
+        if (!await _gate.Run(() => Intake.SetSourceRetiredAsync(s.Id, !s.IsRetired))) return;
+        if (SourceOf(s.Id) is not null) Refreshed(s.Id);
+        else Nav.NavigateTo(_chosen.BaseHref);
+    }
+
+    // A source read again: its form, if open, takes it as it is now, at its new version.
+    private void Refreshed(Guid id)
+    {
+        if (_form?.Id == id && SourceOf(id) is { } now) Edit(now);
+    }
+
+    // ---- the defaults ----------------------------------------------------------------------------------------------
+
     private ConfirmDialog _confirm = default!;
-    private IReadOnlyList<Source> _sources = [];
     private (bool Enabled, int MinPollMinutes, int RetentionDays, int ReadSeconds, int PullNowMinutes) _intake;
     // When the feeds should have been pulled by each working day; internal for the render tests.
     internal TimeOnly PulledBy { get; set; }
@@ -536,10 +948,6 @@
     internal string CustomAgent { get; set; } = "";
     private string? _agentProblem;
     private const string NoAgentYet = "(type one: printable ASCII, no line breaks)";
-
-    // What a source's form sends: its own choice, or the global one it inherits.
-    private string? SourceAgent(SourceForm form) =>
-        form.UserAgent == UserAgentChoice.Inherit ? UserAgents.Global(IntakeOptionsMonitor.CurrentValue) : UserAgents.Choose(form.UserAgent, form.CustomUserAgent);
     // The sponsored lists as typed (one phrase per line), and the Test box's text; internal for the render tests.
     internal string Markers { get; set; } = "";
     internal string Exceptions { get; set; } = "";
@@ -570,137 +978,99 @@
 
     private static string Lines(string stored) => string.Join('\n', SponsoredFilter.Parse(stored));
 
-    // The polling and CVE settings in force: saved here, else the server's.
+    // The settings in force (saved here, else the server's), taken as loaded.
     private void ReadSettings()
-    {
-        _loaded = [];
-        ReadIntake(); ReadAgent(); ReadSponsored(); ReadAds(); ReadAgeing(); ReadGrouping(); ReadConfidence(); ReadCve();
-    }
-
-    // Each section's save reads back only that section, so what's typed unsaved in another one stays (and still
-    // counts as a change there).
-    private void ReadIntake()
     {
         var i = IntakeOptionsMonitor.CurrentValue;
         _intake = (i.Enabled, i.MinPollMinutes, i.RetentionDays, (int)i.ReadBudget.TotalSeconds, i.PullNowMinutes);   // as the reader takes it
         PulledBy = i.PulledByTime;
-        Baseline(IntakeValues());
-    }
-
-    private void ReadAgent()
-    {
-        var i = IntakeOptionsMonitor.CurrentValue;
         GlobalAgent = i.UserAgent == UserAgentChoice.Inherit ? UserAgentChoice.Tide : i.UserAgent;
         CustomAgent = i.CustomUserAgent ?? "";
-        _agentProblem = null;
-        Baseline(AgentValues(custom: true));
-    }
-
-    private void ReadSponsored()
-    {
-        var i = IntakeOptionsMonitor.CurrentValue;
         _skipSponsored = i.SkipSponsored;
         Markers = Lines(i.SponsoredMarkers ?? SponsoredFilter.DefaultMarkers);
         Exceptions = Lines(i.SponsoredExceptions ?? SponsoredFilter.DefaultExceptions);
-        Baseline(SponsoredValues());
-    }
-
-    private void ReadAds()
-    {
-        var i = IntakeOptionsMonitor.CurrentValue;
         AdSelectors = Lines(i.AdSelectors ?? Tide.Application.Assist.ArticleCleanup.DefaultSelectors);
         AdLabels = Lines(i.AdLabels ?? Tide.Application.Assist.ArticleCleanup.DefaultLabels);
-        Baseline(AdValues());
-    }
-
-    private void ReadAgeing()
-    {
-        _ageDays = IntakeOptionsMonitor.CurrentValue.AgeDays;
-        Baseline(AgeingValues());
-    }
-
-    private void ReadGrouping()
-    {
-        var i = IntakeOptionsMonitor.CurrentValue;
+        _ageDays = i.AgeDays;
         _groupHours = i.GroupWindowHours;
         IgnoredWords = Lines(i.GroupIgnoredWords ?? "");
-        Baseline(GroupingValues());
-    }
-
-    private void ReadConfidence()
-    {
-        ConfidenceGrades = ConfidenceTable.Read(IntakeOptionsMonitor.CurrentValue.ConfidenceByGrade);
-        Baseline(ConfidenceValues());
-    }
-
-    private void ReadCve()
-    {
+        ConfidenceGrades = ConfidenceTable.Read(i.ConfidenceByGrade);
         var c = CveOptionsMonitor.CurrentValue;
         _cve = (c.Enabled, c.RefreshHours);
-        Baseline(CveValues());
+        (_pulledByProblem, _agentProblem) = (null, null);
+        _draft.Load();
     }
 
-    private void Baseline(Dictionary<string, string?> values)
+    // The settings as the page showed them beside what's typed: each row's mark, the save bar's count, and the loaded
+    // values a save sends, so another administrator's change to the rest stands, and one to a setting changed here too
+    // is refused rather than put back.
+    private SettingsDraft _draft = default!;
+
+    // How many settings on the page are changed and not saved (internal so a test can read it).
+    internal int ChangedCount => _draft.Count;
+
+    // The save bar's Save. Every section is an operational setting, so they're saved together, all or none: only those
+    // changed are written, and one someone else has changed since the page loaded refuses the lot. The two a check here
+    // catches first, said on their fields: a cleared or half-typed time (which would otherwise save the last whole time
+    // it held), and a custom user agent that could split a header.
+    internal async Task<bool> SaveAll()
     {
-        foreach (var (key, value) in values) _loaded[key] = value;
+        _pulledByProblem = TimeBox.Problem(PulledByBox, "Feeds pulled by", "08:00");
+        _agentProblem = GlobalAgent == UserAgentChoice.Custom ? UserAgents.Problem(CustomAgent) : null;
+        StateHasChanged();
+        if ((_pulledByProblem ?? _agentProblem) is { } problem)
+        {
+            Toasts.Error("Nothing was saved: " + problem);
+            return false;
+        }
+        // A custom string is kept for next time only as the custom choice saves it.
+        var values = Values();
+        if (GlobalAgent != UserAgentChoice.Custom) values.Remove(OperationalSettings.CustomUserAgent);
+        var builtIn = BuiltInTyped();
+        return await _gate.Run(async () =>
+        {
+            await Settings.SaveAsync(values, loaded: _draft.Loaded);
+            ReadSettings();
+            Toasts.Show(builtIn.Count == 0 ? "Saved."
+                : $"Saved, leaving out {string.Join(", ", builtIn.Take(5))}{(builtIn.Count > 5 ? "…" : "")}: always ignored already.");
+        });
     }
 
-    // The settings as the page showed them when it read them: a save sends only what was changed here, so another
-    // administrator's change to the rest stands, and one to a setting changed here too is refused rather than put back.
-    private Dictionary<string, string?> _loaded = [];
+    // The save bar's Discard: every setting back to what's saved, which makes the time box afresh too.
+    internal void DiscardChanges() => ReadSettings();
 
-    private Dictionary<string, string?> IntakeValues() => new()
+    // What the fields hold, by key, section by section.
+    private Dictionary<string, string?> Values() => new()
     {
         [OperationalSettings.IntakeEnabled] = Switch(_intake.Enabled),
-        [OperationalSettings.MinPollMinutes] = _intake.MinPollMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.RetentionDays] = _intake.RetentionDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.ReadSeconds] = _intake.ReadSeconds.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.PullNowMinutes] = _intake.PullNowMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
-        [OperationalSettings.PulledBy] = PulledBy.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture),
-    };
+        [OperationalSettings.MinPollMinutes] = Number(_intake.MinPollMinutes),
+        [OperationalSettings.RetentionDays] = Number(_intake.RetentionDays),
+        [OperationalSettings.ReadSeconds] = Number(_intake.ReadSeconds),
+        [OperationalSettings.PullNowMinutes] = Number(_intake.PullNowMinutes),
+        [OperationalSettings.PulledBy] = TimeBox.Format(PulledBy),
 
-    // A custom string is kept for next time only as the custom choice saves it.
-    private Dictionary<string, string?> AgentValues(bool custom)
-    {
-        var values = new Dictionary<string, string?> { [OperationalSettings.UserAgent] = GlobalAgent.ToString() };
-        if (custom) values[OperationalSettings.CustomUserAgent] = CustomAgent;
-        return values;
-    }
+        [OperationalSettings.UserAgent] = GlobalAgent.ToString(),
+        [OperationalSettings.CustomUserAgent] = CustomAgent,
 
-    private Dictionary<string, string?> SponsoredValues() => new()
-    {
         [OperationalSettings.SkipSponsored] = Switch(_skipSponsored),
         [OperationalSettings.SponsoredMarkers] = Markers,
         [OperationalSettings.SponsoredExceptions] = Exceptions,
-    };
 
-    private Dictionary<string, string?> AdValues() => new()
-    {
         [OperationalSettings.AdSelectors] = AdSelectors,
         [OperationalSettings.AdLabels] = AdLabels,
-    };
 
-    private Dictionary<string, string?> AgeingValues() => new()
-    {
-        [OperationalSettings.AgeDays] = _ageDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
+        [OperationalSettings.AgeDays] = Number(_ageDays),
 
-    private Dictionary<string, string?> GroupingValues() => new()
-    {
-        [OperationalSettings.GroupWindowHours] = _groupHours.ToString(System.Globalization.CultureInfo.InvariantCulture),
+        [OperationalSettings.GroupWindowHours] = Number(_groupHours),
         [OperationalSettings.GroupIgnoredWords] = IgnoredWords,
-    };
 
-    private Dictionary<string, string?> ConfidenceValues() => new()
-    {
         [OperationalSettings.ConfidenceByGrade] = ConfidenceGrades.ToString(),
+
+        [OperationalSettings.CveEnabled] = Switch(_cve.Enabled),
+        [OperationalSettings.CveRefreshHours] = Number(_cve.RefreshHours),
     };
 
-    private Dictionary<string, string?> CveValues() => new()
-    {
-        [OperationalSettings.CveEnabled] = Switch(_cve.Enabled),
-        [OperationalSettings.CveRefreshHours] = _cve.RefreshHours.ToString(System.Globalization.CultureInfo.InvariantCulture),
-    };
+    private static string Number(int n) => n.ToString(CultureInfo.InvariantCulture);
 
     private static string Switch(bool on) => on ? "true" : "false";
 
@@ -709,189 +1079,21 @@
     internal TimeBox? PulledByBox { get; private set; }
     private string? _pulledByProblem;
 
-    internal Task SaveIntake()
-    {
-        _pulledByProblem = PulledByBox is { Whole: false } ? "Feeds pulled by is a 24-hour time such as 08:00." : null;
-        StateHasChanged();
-        if (_pulledByProblem is null) return SaveIntakeSettings();
-        Toasts.Error("Polling wasn't saved: " + _pulledByProblem);
-        return Task.CompletedTask;
-    }
-
-    private Task SaveIntakeSettings() => Run(async () =>
-    {
-        await Settings.SaveAsync(IntakeValues(), loaded: _loaded);
-        ReadIntake();
-        Toasts.Show(_intake.Enabled ? "Polling is on. Due sources are polled within a minute." : "Polling settings saved; polling is off.");
-    });
-
-    internal Task SaveUserAgent()
-    {
-        _agentProblem = GlobalAgent == UserAgentChoice.Custom ? UserAgents.Problem(CustomAgent) : null;
-        StateHasChanged();
-        if (_agentProblem is not null)
-        {
-            Toasts.Error("The user agent wasn't saved: " + _agentProblem);
-            return Task.CompletedTask;
-        }
-        return Run(async () =>
-        {
-            await Settings.SaveAsync(AgentValues(custom: GlobalAgent == UserAgentChoice.Custom), loaded: _loaded);
-            ReadAgent();
-            Toasts.Show("Saved. The next request sends " + UserAgents.Global(IntakeOptionsMonitor.CurrentValue));
-        });
-    }
-
-    internal Task SaveSponsored() => Run(async () =>
-    {
-        await Settings.SaveAsync(SponsoredValues(), loaded: _loaded);
-        ReadSponsored();
-        Toasts.Show(_skipSponsored ? "Sponsored items are skipped from the next poll." : "Sponsored-item settings saved; sponsored items are taken in.");
-    });
-
-    internal Task SaveAds() => Run(async () =>
-    {
-        await Settings.SaveAsync(AdValues(), loaded: _loaded);
-        ReadAds();
-        Toasts.Show("Saved.");
-    });
-
-    internal Task SaveAgeing() => Run(async () =>
-    {
-        await Settings.SaveAsync(AgeingValues(), loaded: _loaded);
-        ReadAgeing();
-        Toasts.Show("Saved.");
-    });
-
-    internal Task SaveGrouping() => Run(async () =>
-    {
-        var builtIn = BuiltInTyped();
-        await Settings.SaveAsync(GroupingValues(), loaded: _loaded);
-        ReadGrouping();
-        Toasts.Show(builtIn.Count == 0 ? "Saved. Triage groups by these from its next load."
-            : $"Saved, leaving out {string.Join(", ", builtIn.Take(5))}{(builtIn.Count > 5 ? "…" : "")}: always ignored already.");
-    });
-
-    internal Task SaveConfidence() => Run(async () =>
-    {
-        await Settings.SaveAsync(ConfidenceValues(), loaded: _loaded);
-        ReadConfidence();
-        Toasts.Show("Saved. The editor suggests from this table at once.");
-    });
-
-    internal Task SaveCve() => Run(async () =>
-    {
-        await Settings.SaveAsync(CveValues(), loaded: _loaded);
-        ReadCve();
-        Toasts.Show(_cve.Enabled ? "CVE enrichment is on. A refresh that's due starts within a minute." : "CVE enrichment settings saved; the scheduled refresh is off.");
-    });
-    private SourceForm? _form;
-    private bool _showRetired, _busy;
-    // Which slow action's button shows it's busy (a source's id for its poll, "test", "refresh"), and what it's doing,
-    // for a screen reader (BusyStatus).
-    private string? _busyOn, _busyText;
-    private string? _changedBy;
-    // Edit or Add a source: the form opens above the list, so it takes focus (and with it the view) once it's drawn.
-    internal SourceForm? Form { get => _form; set => (_form, _changedBy, _focusForm, _sourceAgentProblem) = (value, null, value is not null, null); }
-    private bool _focusForm;
-    private ElementReference _nameBox;
-
-    /// <summary>For tests: the form takes focus once the page is drawn.</summary>
-    internal bool FocusingForm => _focusForm;
-
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!_focusForm || _form is null) return;
-        _focusForm = false;
-        await _nameBox.TryFocusAsync(orGone: true);
-    }
-
-    // Why the source's custom user agent was refused, shown under its box; internal for the render tests.
-    internal string? SourceAgentProblem => _sourceAgentProblem;
-    private string? _sourceAgentProblem;
-    private ElementReference _sourceAgentBox;
-    internal string? ChangedBy => _changedBy;
-
-    // The banner's Reload, after a save refused as stale: the source as it is now (the list is read again by then), and
-    // what was typed goes.
-    internal async Task ReloadTheirs()
-    {
-        var id = _form?.Id;
-        await Load();
-        Form = (await Intake.SourcesAsync(includeRetired: true)).FirstOrDefault(s => s.Id == id) is { } now ? SourceForm.From(now) : null;
-        Toasts.Show(Form is null ? "That source no longer exists." : "Reloaded. Your unsaved changes were dropped.");
-    }
-
-    // The starter list while it's open: the names ticked. The sources already here (by name or address, retired too)
-    // show as added and can't be ticked.
-    internal HashSet<string>? Starter { get; private set; }
-    private IReadOnlyList<Source> _everySource = [];
-
-    private bool IsHere(StarterSource s) =>
-        _everySource.Any(h => string.Equals(h.Name, s.Name, StringComparison.OrdinalIgnoreCase) || h.Url == s.Url);
-
-    internal async Task OpenStarter()
-    {
-        if (Starter is not null) { Starter = null; return; }
-        _everySource = await Intake.SourcesAsync(includeRetired: true);
-        Starter = StarterSources.All.Where(s => s.Recommended && !IsHere(s)).Select(s => s.Name).ToHashSet();
-        StateHasChanged();
-    }
-
-    private void Tick(string name, bool on)
-    {
-        if (on) Starter!.Add(name); else Starter!.Remove(name);
-    }
-
-    internal Task AddStarter() => Run(async () =>
-    {
-        var added = await Intake.AddStarterSourcesAsync(Starter!);
-        Starter = null;
-        Toasts.Show($"Added {Ui.Plural(added, "source")}, paused. Turn one on with Edit, then \"Poll it\".");
-    });
-
-    private RenderFragment StarterList(bool recommended) => @<div class="row g-3">
-        @foreach (var group in StarterSources.All.Where(x => x.Recommended == recommended).GroupBy(x => x.Group))
-        {
-            <div class="col-md-4">
-                <h3 class="h6">@group.Key</h3>
-                @foreach (var s in group)
-                {
-                    var id = "starter-" + string.Concat(s.Name.Where(char.IsLetterOrDigit));
-                    var here = IsHere(s);
-                    <div class="form-check">
-                        <input class="form-check-input" type="checkbox" id="@id" disabled="@here" checked="@(!here && Starter!.Contains(s.Name))"
-                               @onchange="e => Tick(s.Name, e.Value is true)" />
-                        <label class="form-check-label" for="@id">@s.Name <span class="tide-reliability">@s.Reliability</span>@if (here) { <text> </text><Badge>Added</Badge> }</label>
-                    </div>
-                }
-            </div>
-        }
-    </div>;
-
-    // The article fetching Test: what TIDE's own fetch finds at an address with the selector as typed.
-    private string? _testUrl;
-    private Tide.Application.Assist.ExtractedText? _tested;
-
-    private static string FirstLine(string text) => text.Split('\n', 2)[0];
-
-    internal async Task TestFetch()
-    {
-        if (_form is null) return;
-        (_busy, _busyOn, _busyText) = (true, "test", "Fetching the article to test…");
-        try { _tested = await Assist.TestFetchAsync(_testUrl, _form.ArticleBodySelector, _form.ArticleRemoveSelector, UserAgents.Choose(_form.UserAgent, _form.CustomUserAgent)); }
-        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { (_busy, _busyOn, _busyText) = (false, null, null); }
-    }
+    // One change at a time; a slow one (a poll, the Test, a CVE refresh) names its button and says what it's doing to a
+    // screen reader (BusyStatus). The sources are read again after each, but for one that changes none (the Test, a CVE
+    // refresh).
+    private BusyGate _gate = default!;
 
     protected override async Task OnInitializedAsync()
     {
+        _gate = new(Toasts, Load);
+        _draft = new(Values, () => new Dictionary<string, TimeBox?> { [OperationalSettings.PulledBy] = PulledByBox });
         ReadSettings();
         await Load();
         await ReadCoverage();
     }
 
-    // What's stored about CVEs; the page still works without it.
+    // What's stored about CVEs, under CVE enrichment; the page still works without it.
     private CveCoverage? _coverage;
 
     private async Task ReadCoverage()
@@ -900,9 +1102,21 @@
         catch (Exception ex) when (ex is not OperationCanceledException) { /* the line is left out */ }
     }
 
-    private static string N(int n) => n.ToString("N0", System.Globalization.CultureInfo.InvariantCulture);
+    private static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
-    private async Task Load() => _sources = await Intake.SourcesAsync(_showRetired);
+    // The sources, and their records: read again after each change, so the list, the inspector and Source health match a
+    // source just saved, polled, paused, retired or deleted. Source health is read once for the rows and the table both.
+    private async Task Load()
+    {
+        var sources = await Intake.SourcesAsync(includeRetired: true);
+        try { _health = await Intake.SourceHealthAsync(Clock); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); _health = []; }
+        _records = _health.ToDictionary(r => r.Source.Id);
+        _list.Load(sources);
+        // A change can take the source shown out of the chip's list (paused from Worth pausing, retired): the list
+        // shows the chip it's under then, so its row is still there to see.
+        if (Chosen is { } shown) _list.Reveal(shown);
+    }
 
     private static string ReliabilityText(SourceReliability r) => r switch
     {
@@ -914,102 +1128,16 @@
         _ => "can't be judged",
     };
 
-    // Picking the KEV catalog fills in its usual name and address (still editable, e.g. for an internal mirror).
-    private void KindChanged()
-    {
-        if (_form!.Kind != SourceKind.CisaKev) return;
-        if (string.IsNullOrWhiteSpace(_form.Name)) _form.Name = "CISA KEV";
-        if (string.IsNullOrWhiteSpace(_form.Url)) _form.Url = Cves.Options.KevUrl;
-    }
-
-    // A new source is polled straight away when polling is on (the poller would within the minute anyway), so its row
-    // shows how that went instead of "Never" until the page is reloaded.
-    internal async Task Save()
-    {
-        _sourceAgentProblem = _form!.UserAgent == UserAgentChoice.Custom ? UserAgents.Problem(_form.CustomUserAgent) : null;
-        if (_sourceAgentProblem is not null)
-        {
-            StateHasChanged();
-            Toasts.Error("The source wasn't saved: " + _sourceAgentProblem);
-            await _sourceAgentBox.TryFocusAsync(orGone: true);
-            return;
-        }
-        await SaveSource();
-    }
-
-    private Task SaveSource() => Run(async () =>
-    {
-        if (_form!.Kind == SourceKind.CisaKev && string.IsNullOrWhiteSpace(_form.Url)) _form.Url = Cves.Options.KevUrl;
-        var isNew = _form.Id is null;
-        var pollNow = isNew && _form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled;
-        Guid id;
-        try { id = await Intake.SaveSourceAsync(_form); }
-        catch (Tide.Application.Articles.StaleEditException)
-        {
-            // Another administrator changed it since this form opened: the form stays to copy from, and Reload shows theirs.
-            _changedBy = "Someone";
-            throw;
-        }
-        (_form, _changedBy) = (null, null);
-        if (!pollNow)
-        {
-            Toasts.Show("Source saved.");
-            return;
-        }
-        var result = await Intake.PollNowAsync(id);
-        Changes.Publish(ChangeFeed.Triage);
-        if (result.Error is null) Toasts.Show($"Source saved and polled: {result.New} new of {result.Seen}{Filtered(result)}.");
-        else Toasts.Error($"Source saved, but its first poll failed: {result.Error}");
-    });
-
-    private async Task Poll(Source s)
-    {
-        (_busy, _busyOn, _busyText) = (true, s.Id.ToString(), $"Polling {s.Name}…");
-        try
-        {
-            var result = await Intake.PollNowAsync(s.Id);
-            // Feed-item saves raise no change of their own: open inboxes and the sidebar's count hear of the poll here.
-            Changes.Publish(ChangeFeed.Triage);
-            if (result.Error is null) Toasts.Show($"{s.Name}: {result.New} new of {result.Seen}{Filtered(result)}.");
-            else Toasts.Error($"{s.Name}: {result.Error}");
-            await Load();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { (_busy, _busyOn, _busyText) = (false, null, null); }
-    }
-
+    // The refresh, then what's stored read again, whatever the refresh did.
     private async Task Refresh()
     {
-        (_busy, _busyOn, _busyText) = (true, "refresh", "Refreshing the CVE data…");
-        try
+        await _gate.Run(async () =>
         {
             var run = await Cves.EnrichNowAsync();
             if (run is null) Toasts.Show("A refresh is already running.");
             else if (run.Error is null) Toasts.Show($"CVE data refreshed: {run.Kev} on KEV, {run.Epss} EPSS, {run.Nvd} NVD, {run.Ssvc} CVE.org.");
             else Toasts.Error(run.Error);
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { (_busy, _busyOn, _busyText) = (false, null, null); }
+        }, reload: false, on: "refresh", text: "Refreshing the CVE data…");
         await ReadCoverage();
-    }
-
-    private async Task Retire(string name, bool isRetired, Func<Task> action)
-    {
-        if (await Retiring.ConfirmAsync(_confirm, name, isRetired)) await Run(action);
-    }
-
-    // One change at a time: a second click while one runs (a double-click on Add) does nothing, so nothing is added
-    // twice. The buttons are disabled meanwhile.
-    private async Task Run(Func<Task> action)
-    {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await action();
-            await Load();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
     }
 }

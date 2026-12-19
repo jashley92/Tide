@@ -442,9 +442,12 @@ public partial class ApiHttpTests(TideApp app) : IClassFixture<TideApp>
         var openapi = await Client(await Token(ApiScopes.StackRead)).GetStringAsync("/api/v1/openapi.json");
         JsonElement.Parse(openapi).GetProperty("paths").EnumerateObject().Select(p => p.Name).Should().Contain("/actions/{number}");
 
-        await using var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
-        var html = await page.Html();
-        html.Should().Contain("API access").And.Contain("actions:write").And.Contain("Issue the token").And.Contain("Add the webhook");
+        await using (var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api"))
+            (await page.Html()).Should().Contain("API access").And.Contain("api/v1/openapi.json").And.Contain("X-Tide-Signature");
+        await using (var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api?item=new-token"))
+            (await page.Html()).Should().Contain("actions:write").And.Contain("Issue the token");
+        await using (var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api?item=new-webhook"))
+            (await page.Html()).Should().Contain("Add the webhook").And.Contain("id=\"hook-url\"");
     }
 }
 
@@ -481,10 +484,9 @@ public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task AWebhookRemovedBySomeoneElse_IsSaidInAToast_AndThePageAndItsSecretStay()
     {
-        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api?item=new-webhook");
         const string url = "https://hooks.example.org/stale-row";
-        typeof(Tide.Web.Components.Pages.Admin.ApiAdmin).GetField("_hookUrl", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
-            .SetValue(r.Component, url);
+        await r.Set(c => c.HookUrl = url);
         await r.Click(c => c.AddHook());
         (await Drawn(r)).Should().Contain($"The signing secret for {url}");
         WebhookRow hook;
@@ -501,7 +503,7 @@ public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
         Toasts(r).Should().NotContain(t => t.IsError);
         var html = await Drawn(r);
         html.Should().Contain($"The signing secret for {url}", "the secret still on show isn't lost")
-            .And.NotContain($"<td class=\"tide-data small\">{url}</td>", "the list is read again");
+            .And.NotContain($"title=\"{url}\"", "the list is read again: its row has gone");
     }
 
     [Fact]
@@ -522,7 +524,7 @@ public class ApiAdminStaleRowTests(TideApp app) : IClassFixture<TideApp>
 
         await Confirmed(r, c => c.Revoke(token), "Revoke the token for Stale row token?", c => c._confirm);
         (await r.Until(_ => Toasts(r).Any(t => t.Message == "The token for Stale row token no longer exists."))).Should().BeTrue(string.Join("; ", Toasts(r).Select(t => t.Message)));
-        (await Drawn(r)).Should().NotContain("Stale row token</strong>");
+        (await Drawn(r)).Should().NotContain(">Stale row token<", "the list is read again: its row has gone");
     }
 }
 

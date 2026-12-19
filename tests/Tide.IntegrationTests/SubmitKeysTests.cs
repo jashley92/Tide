@@ -25,12 +25,9 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         { "Pages/BriefPage.razor", 1 },
         { "Today/MeetingCard.razor", 1 },
         { "Pages/ExternalTeams.razor", 2 },
-        { "Pages/Admin/AccessAdmin.razor", 3 },   // recipients, urgent recipients (flashes), and the settings
-        { "Pages/Admin/SourcesAdmin.razor", 6 },  // ... and the suggested-confidence card
-        { "Pages/Admin/TeamsAdmin.razor", 4 },
         { "Pages/Admin/EmailTemplatesAdmin.razor", 3 },   // the template, its copies, and the archive copy
         { "Pages/Admin/QueryTemplatesAdmin.razor", 1 },
-        { "Pages/Admin/RotationAdmin.razor", 1 },
+        { "Shared/ListInspectorForm.razor", 1 },   // an item's own fields in an admin inspector (a team's, a source's, a new one)
         { "Shared/OutreachPanel.razor", 1 },
         { "Shared/HuntPanel.razor", 2 },
         { "Shared/ActionFilesPanel.razor", 2 },
@@ -84,12 +81,17 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         }
     }
 
+    // The one scope and button in different files: the admin pane (AdminLayout) is a scope, and its button is the save
+    // bar's Save, which the page inside it draws (PageSaveBar).
+    private static readonly string[] PaneAndSaveBar = ["AdminLayout.razor", "PageSaveBar.razor"];
+
     // Anywhere in the app (the forms above and any marked since): a data-submit button is inside a scope, one to each.
     [Fact]
     public void EveryDataSubmitButton_IsTheOneOfAScope()
     {
         foreach (var file in Directory.EnumerateFiles(Components(), "*.razor", SearchOption.AllDirectories))
         {
+            if (PaneAndSaveBar.Contains(Path.GetFileName(file))) continue;
             var text = File.ReadAllText(file);
             var buttons = SubmitAttr().Count(text);
             if (buttons == 0 && !text.Contains("data-submit-scope", StringComparison.Ordinal)) continue;
@@ -102,12 +104,35 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task AMarkedForm_RendersItsMarks()
     {
-        var html = await app.CreateClient().GetStringAsync("/admin/rotation");
-        var managers = html.IndexOf("Managers to notify", StringComparison.Ordinal);
-        managers.Should().BePositive();
-        var card = html[html.LastIndexOf("<div", managers, StringComparison.Ordinal)..];
-        card.Should().StartWith("<div class=\"tide-card\" data-submit-scope");
-        SaveSubmitButton().IsMatch(card).Should().BeTrue();
+        var html = await app.CreateClient().GetStringAsync("/admin/teams?item=new");
+        var newTeam = html.IndexOf("id=\"new-team-name\"", StringComparison.Ordinal);
+        newTeam.Should().BePositive();
+        var card = html[html.LastIndexOf("<section", newTeam, StringComparison.Ordinal)..];
+        card.Should().MatchRegex("^<section class=\"tide-card\" aria-labelledby=\"form-[^\"]+\" data-submit-scope");
+        AddTeamSubmitButton().IsMatch(card).Should().BeTrue();
+    }
+
+    // Ctrl+Enter in a setting's box presses the save bar's Save: the admin pane is the scope for the boxes in settings'
+    // rows only (not an inline box beside them, as a test title or a new group's name), the bar (drawn hidden, Save
+    // disabled, while nothing's changed) has its one button, and a form with its own scope on the page keeps its own.
+    [Fact]
+    public async Task AnAdminPage_IsAScope_WhoseButtonIsTheSaveBarsSave()
+    {
+        var html = await app.CreateClient().GetStringAsync("/admin/sources");
+        html.Should().Contain("<div class=\"tide-admin-pane\" data-submit-scope data-submit-boxes=\".tide-setrow[id^=set-]\">");
+        // The title to test is in a row with no setting (no set- id), so Ctrl+Enter in it doesn't save; a setting's is.
+        var probe = html.IndexOf("id=\"sponsored-test\"", StringComparison.Ordinal);
+        html[html.LastIndexOf("class=\"tide-setrow", probe, StringComparison.Ordinal)..probe].Should().NotContain("id=\"set-");
+        html.Should().MatchRegex("class=\"tide-setrow\" id=\"set-[^\"]+\"", "a setting's row is one of the pane's boxes");
+        var js = await app.CreateClient().GetStringAsync("/js/submitkeys.js");
+        js.Should().Contain("dataset.submitBoxes", "a scope serves only the boxes it names");
+        var bar = html[html.IndexOf("<div class=\"tide-savebar\"", StringComparison.Ordinal)..];
+        bar.Should().StartWith("<div class=\"tide-savebar\" hidden");
+        bar.Should().MatchRegex(@"<button[^>]*\sdisabled[^>]*\sdata-submit(?![-\w])[^>]*>Save changes</button>");
+        var pane = Scopes(File.ReadAllText(Path.Combine(Components(), "Layout", "AdminLayout.razor")));
+        pane.Should().ContainSingle().Which.Should().Contain("@Body").And.Match(s => !SubmitAttr().IsMatch(s));
+        var saveBar = File.ReadAllText(Path.Combine(Components(), "Shared", "PageSaveBar.razor"));
+        SubmitAttr().Count(saveBar).Should().Be(1, "the bar's Save is the pane's one button");
     }
 
     [Fact]
@@ -134,6 +159,6 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     [GeneratedRegex(@"\sdata-submit(?![-\w])")]
     private static partial Regex SubmitAttr();
 
-    [GeneratedRegex(@"<button[^>]*\sdata-submit(?![-\w])[^>]*>Save</button>")]
-    private static partial Regex SaveSubmitButton();
+    [GeneratedRegex(@"<button[^>]*\sdata-submit(?![-\w])[^>]*>Add team</button>")]
+    private static partial Regex AddTeamSubmitButton();
 }

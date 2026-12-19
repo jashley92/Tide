@@ -260,13 +260,15 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         await SaveMovedAsync(db, team, ct);
     }
 
-    /// <summary>Moves a team up or down the list. A team's place is on no form, so this moves no edit version.</summary>
+    /// <summary>Moves an internal team in service up or down past the next one shown with it (Teams & SLA lists the
+    /// external and retired ones apart), so a hidden one between them doesn't take a click to pass. A team's place is on
+    /// no form, so this moves no edit version.</summary>
     public async Task MoveAsync(Guid id, int by, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
         var all = (await db.Teams.ToListAsync(ct)).InOrder(t => t.SortOrder, t => t.Name).ToList();
-        AdminLists.Move(all, all.FindIndex(t => t.Id == id), by, (t, i) => t.SortOrder = i);
+        AdminLists.SwapAmong(all, all.FirstOrDefault(t => t.Id == id), by, t => !t.IsExternal && !t.IsRetired, (t, i) => t.SortOrder = i);
         try { await db.SaveChangesAsync(ct); }
         // A colleague's change to one of the teams landed between the read and the save.
         catch (DbUpdateConcurrencyException) { throw new StaleEditException("Someone else changed the teams at the same moment. Try the move again."); }

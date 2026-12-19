@@ -3224,6 +3224,9 @@ public class ErrorStatePagesChallengeTests(TideApp app) : IClassFixture<TideApp>
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(target)!;
 
+    private static void Set(object target, string name, object? value) =>
+        target.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(target, value);
+
     [Fact]
     public async Task Workload_WhenTheReadIsRefused_SaysSo_InsteadOfLoadingForever()
     {
@@ -3243,17 +3246,22 @@ public class ErrorStatePagesChallengeTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task Updates_ARefusedToggle_RedrawsTheSwitchAsTheSettingIs()
+    public async Task Updates_ARefusedSwitch_KeepsTheSaveBar_AndDiscardShowsTheSettingAsItIs()
     {
         await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.UpdatesAdmin>(app, "/admin/system/updates", @as: new("dev:analyst", "Analyst", "Analyst"));
         var updates = app.Services.GetRequiredService<Tide.Application.Operations.UpdateCheckService>();
         var before = updates.Enabled;
-        var drawnBefore = Field<int>(r.Component, "_drawn");
-        var toggle = r.Component.GetType().GetMethod("Toggle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        await r.Click(c => (Task)toggle.Invoke(c, [new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = !before }])!);
+        Set(r.Component, "_enabled", !before);
+        var saved = true;
+        await r.Click(async c => saved = await c.SaveAll());
+        saved.Should().BeFalse("an analyst can't turn the check on or off");
         updates.Enabled.Should().Be(before, "a refused change doesn't take");
-        Field<int>(r.Component, "_drawn").Should().Be(drawnBefore + 1, "the switch is drawn afresh");
         Field<bool>(r.Component, "_saving").Should().BeFalse();
-        (await r.Html()).Should().Contain(before ? "checked" : "upd-enabled");
+        Field<Tide.Web.Components.Shared.SettingsDraft>(r.Component, "_draft").Count.Should().Be(1, "the bar stays, to save again or discard");
+
+        var discard = r.Component.GetType().GetMethod("DiscardChanges", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        await r.Click(c => { discard.Invoke(c, null); return Task.CompletedTask; });
+        Field<bool>(r.Component, "_enabled").Should().Be(before, "the switch shows the setting as it is");
+        Field<Tide.Web.Components.Shared.SettingsDraft>(r.Component, "_draft").Count.Should().Be(0);
     }
 }

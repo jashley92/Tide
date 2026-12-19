@@ -113,8 +113,8 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await ComponentHarness.RenderAsync<TeamsAdmin>(app, "/admin/teams");
         var html = await r.Html();
         html.Should().Contain("id=\"rem-time\"").And.Contain("id=\"rem-on-DueSoon\"").And.Contain("id=\"rem-digest-day\"")
-            .And.Contain("id=\"rem-bnr-to\"").And.Contain("Save reminders").And.Contain("Run now");
-        await r.Click(c => c.SaveReminders());
+            .And.Contain("id=\"rem-bnr-to\"").And.Contain($"id=\"{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.ReminderTime)}\"").And.Contain("Run now");
+        await r.Click(c => c.SaveAll());
         // Saved as the form showed it: nothing was changed, so the server's values stand and nothing is written.
         (await Saved(OperationalSettings.ReminderTime)).Should().BeNull();
         (await Saved(OperationalSettings.DigestDay)).Should().BeNull();
@@ -133,7 +133,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         try
         {
             await r.Renderer.Dispatcher.InvokeAsync(() => on.SetValue(form.GetValue(r.Component), false));
-            await r.Click(c => c.SaveReminders());
+            await r.Click(c => c.SaveAll());
             (await Saved(OperationalSettings.ExternalRemindersNewTeams)).Should().Be("false");
             on.GetValue(form.GetValue(r.Component)).Should().Be(false, "the form shows what was just saved");
 
@@ -167,7 +167,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
             Set("DigestTime", new TimeOnly(14, 15));
             Set("BriefNotReadyTime", new TimeOnly(9, 45));
         });
-        await r.Click(c => c.SaveReminders());
+        await r.Click(c => c.SaveAll());
 
         (await Saved(OperationalSettings.ReminderTime)).Should().Be("09:30");
         (await Saved(OperationalSettings.DigestTime)).Should().Be("14:15");
@@ -184,8 +184,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         var html = await r.Html();
         html.Should().Contain("id=\"intake-on\"").And.Contain("id=\"intake-keep\"").And.Contain("id=\"intake-min\"").And.Contain("id=\"intake-read\"")
             .And.Contain("id=\"cve-on\"").And.Contain("id=\"cve-hours\"").And.NotContain("Intake:Enabled");
-        await r.Click(c => c.SaveIntake());
-        await r.Click(c => c.SaveCve());
+        await r.Click(c => c.SaveAll());
         // Saved as shown, unchanged: the server's values stand, and nothing is written over them.
         (await Saved(OperationalSettings.RetentionDays)).Should().BeNull();
         (await Saved(OperationalSettings.ReadSeconds)).Should().BeNull();
@@ -222,30 +221,34 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task Sources_TheStarterList_TicksTheRecommended_AndAddsThemPaused()
+    public async Task Sources_TheStarterList_AddsOneInAClick_OrEveryRecommendedOne_Paused()
     {
-        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
-        (await r.Html()).Should().Contain("Starter sources").And.NotContain("id=\"starter-title\"", "it opens on request");
-        await r.Click(c => c.OpenStarter());
+        await using (var defaults = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources"))
+            (await defaults.Html()).Should().NotContain("id=\"starter-title\"", "it's under Add source");
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
         var html = await r.Html();
         html.Should().Contain("id=\"starter-title\"").And.Contain("<details").And.Contain("More sources (")
             .And.Contain("id=\"starter-TheRecord\"").And.Contain("id=\"starter-TheHackerNews\"");
         var recommended = StarterSources.All.Where(s => s.Recommended).Select(s => s.Name).ToList();
-        r.Component.Starter.Should().BeEquivalentTo(recommended);
-        html.Should().Contain($"Add {recommended.Count} sources");
+        r.Component.StarterLeft(true).Should().BeEquivalentTo(recommended);
+        html.Should().Contain($"Add all {recommended.Count} recommended");
 
         try
         {
-            await r.Click(c => c.AddStarter());
-            r.Component.Starter.Should().BeNull("the list closes once they're added");
+            var first = recommended[0];
+            await r.Click(c => c.AddStarter(first));
+            r.Component.StarterLeft(true).Should().NotContain(first, "one click adds it");
+            await r.Drawn();
+            (await r.Html()).Should().NotContain($"id=\"{SourcesAdmin.StarterId(StarterSources.All.First(s => s.Name == first))}\"", "it shows as added");
+
+            await r.Click(c => c.AddRecommended());
+            r.Component.StarterLeft(true).Should().BeEmpty("each is here now");
             await using var scope = app.Services.CreateAsyncScope();
             await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync();
             var added = db.Sources.Where(s => recommended.Contains(s.Name)).ToList();
             added.Should().HaveCount(recommended.Count).And.OnlyContain(s => !s.Enabled);
-
-            await r.Click(c => c.OpenStarter());
-            r.Component.Starter.Should().BeEmpty("each is already here");
-            (await r.Html()).Should().Contain("Added");
+            await r.Drawn();
+            (await r.Html()).Should().Contain("Added").And.NotContain("Add all");
         }
         finally
         {
@@ -278,7 +281,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         r.Component.Markers += "\n[Partner]";
         r.Component.Verdict().Marker.Should().Be("[Partner]", "the Test box uses the lists as typed");
 
-        await r.Click(c => c.SaveSponsored());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.SkipSponsored)).Should().BeNull("the switch wasn't changed, so it isn't written");
         (await Saved(OperationalSettings.SponsoredMarkers)).Should().EndWith("; Advertorial; [Partner]");
         (await Saved(OperationalSettings.SponsoredExceptions)).Should().BeNull("nor are the exceptions, left as they were");
@@ -293,29 +296,29 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
 
         r.Component.GlobalAgent = UserAgentChoice.Custom;
         r.Component.CustomAgent = "evil/1.0\r\nX-Injected: yes";
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.CustomUserAgent)).Should().BeNull("a custom string with a line break isn't saved");
         (await r.Html()).Should().Contain("id=\"agent-error\"");
 
         r.Component.CustomAgent = " Acme-CTI/2.0 ";
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Custom");
         (await Saved(OperationalSettings.CustomUserAgent)).Should().Be("Acme-CTI/2.0");
 
         r.Component.GlobalAgent = UserAgentChoice.Browser;
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Browser");
         (await r.Html()).Should().Contain(Tide.Application.Intake.UserAgents.Browser);
 
         r.Component.GlobalAgent = UserAgentChoice.Tide;   // as the other tests expect
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Tide");
     }
 
     [Fact]
     public async Task Sources_ASourcesRefusedUserAgent_IsMarkedOnItsBox_AndNothingIsSaved()
     {
-        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
         r.Component.Form = new SourceForm { Name = "Tabbed agent", Url = "https://tabbed.example.org/feed.xml", PollMinutes = 60, Enabled = false,
             UserAgent = UserAgentChoice.Custom, CustomUserAgent = "Reader/1.0\tcafé" };
         await r.Click(c => c.Save());
@@ -341,33 +344,40 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
 
         r.Component.AdSelectors += "\n.promo-inline";
         r.Component.AdLabels = "Advertisement\nRead more*";
-        await r.Click(c => c.SaveAds());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.AdSelectors)).Should().EndWith("; amp-sticky-ad; .promo-inline");
         (await Saved(OperationalSettings.AdLabels)).Should().Be("Advertisement; Read more*");
 
         r.Component.AdSelectors = "div[";
-        await r.Click(c => c.SaveAds());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.AdSelectors)).Should().EndWith(".promo-inline", "a selector the parser refuses isn't saved");
     }
 
-    // Each section has its own Save: saving one keeps what is typed, unsaved, in the others.
+    // The sections save together, all or none: one refused value saves none of them, and what's typed in every section
+    // stays, to put right and save again.
     [Fact]
-    public async Task Sources_SavingOneSection_KeepsUnsavedEditsInTheOthers()
+    public async Task Sources_ARefusedSave_SavesNoSection_AndKeepsWhatsTypedInEvery()
     {
         await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
         r.Component.Markers += "\nUnsaved marker phrase";
         r.Component.IgnoredWords = "unsavedgroupword";
+        r.Component.AdSelectors = "div[";
 
-        await r.Click(c => c.SaveAds());
+        var saved = true;
+        await r.Click(async c => saved = await c.SaveAll());
 
-        r.Component.Markers.Should().EndWith("Unsaved marker phrase", "the sponsored list wasn't saved, and wasn't asked to be put back");
-        r.Component.IgnoredWords.Should().Be("unsavedgroupword", "the grouping words weren't saved, and weren't asked to be put back");
+        saved.Should().BeFalse("a selector the parser refuses refuses the lot");
+        (await Saved(OperationalSettings.SponsoredMarkers) ?? "").Should().NotContain("Unsaved marker phrase", "nothing was saved");
+        (await Saved(OperationalSettings.GroupIgnoredWords) ?? "").Should().NotContain("unsavedgroupword");
+        r.Component.Markers.Should().EndWith("Unsaved marker phrase", "what's typed stays, to save again");
+        r.Component.IgnoredWords.Should().Be("unsavedgroupword");
+        r.Component.ChangedCount.Should().Be(3, "the save bar stays, with every change");
     }
 
     [Fact]
     public async Task MetricImports_TurnsTheDropFolderOnAndOff()
     {
-        await using var r = await ComponentHarness.RenderAsync<MetricImportsAdmin>(app, "/admin/metric-imports");
+        await using var r = await ComponentHarness.RenderAsync<MetricImportsPanel>(app, "/admin/metrics");
         (await r.Html()).Should().Contain("id=\"drop-on\"").And.Contain("id=\"drop-every\"").And.NotContain("Metrics:Import:DropFolderEnabled");
         await r.Click(c => c.SaveDropFolder());
         (await Saved(OperationalSettings.DropFolderPollMinutes)).Should().BeNull("nothing was changed, so nothing is written");
@@ -386,7 +396,11 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     public async Task ServerConfiguration_NoLongerListsTheMovedSettings_AndSaysWhyTheRestStay()
     {
         await using var r = await ComponentHarness.RenderAsync<ServerConfigAdmin>(app, "/admin/system/server");
-        var html = await r.Html();
+        // The page's Server configuration section: its Setting sources, further down, lists the moved settings too.
+        var page = await r.Html();
+        var start = page.IndexOf("id=\"server-configuration\"", StringComparison.Ordinal);
+        start.Should().BePositive();
+        var html = page[start..page.IndexOf("</section>", start, StringComparison.Ordinal)];
         foreach (var key in OperationalSettings.Keys) html.Should().NotContain($">{key}<", key);
         html.Should().Contain(">Intake:Proxy<").And.Contain(">Email:SmtpHost<").And.Contain(">Updates:Repository<")
             .And.Contain("These control sign-in");
@@ -395,9 +409,9 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task SettingSources_ListTheMovedSettings_WithWhereToChangeThem()
     {
-        await using var r = await ComponentHarness.RenderAsync<SettingSourcesAdmin>(app, "/admin/system/sources");
+        await using var r = await ComponentHarness.RenderAsync<SettingSourcesPanel>(app, "/admin/system/server");
         var html = await r.Html();
-        html.Should().Contain(">Org:TimeZone<").And.Contain("href=\"admin/organization\"")
+        html.Should().Contain(">Org:TimeZone<").And.Contain($"href=\"admin/organization#{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.TimeZone)}\"")
             .And.Contain(">Notifications:Digest:Day<").And.Contain(">Metrics:Import:PollMinutes<");
         SettingsCatalog.InApp.Should().Contain(s => s.Key == OperationalSettings.IntakeEnabled && s.EditedIn == "admin/sources");
     }

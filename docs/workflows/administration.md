@@ -24,15 +24,77 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 
 ![Administration: organization settings](../screenshots/doc-admin-settings.png)
 
-1. The setting groups, as tabs.
-2. The pages in the selected group, as sub-tabs.
+1. The rail: every admin page under its group, with the settings search at its top.
+2. The page's settings, one row each: what it is and its help, then the control.
 3. Operational settings. Until one is saved here, the server's value is used, and each save is audited.
 4. Holidays, added one at a time or imported from an .ics calendar. They count as weekends do.
 
-One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): the
-heading, the groups as tabs, a group's pages as sub-tabs (`TabBar`), and the page. `/admin` is the Overview: the
-getting-started checklist and an index of every page with a line on what it's for. Both read
-`AdminLayout.Groups`, so a new page is added in one place.
+One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): a rail
+of every page by group, beside the page. Where the two don't fit side by side (a window under 1100px, or 900px with the
+sidebar folded to icons) the rail folds into a menu button that names the current page. `/admin` is the Overview: the
+getting-started checklist and an index of every page with a line on what it's for. Both read `AdminLayout.Groups`, so
+a new page is added in one place.
+
+The search at the top of the rail, and Ctrl+K for an administrator, finds any admin page, any setting changed in the
+app (going to its row on its page), any server setting, and the lists and sections a page holds (`AdminSearch`). A
+settings page shows each setting as a `SettingField` row, marked while it's changed and not saved, and saves them all
+at once from the bar at the bottom of the window (`PageSaveBar`, which asks before leaving with changes unsaved). No
+section has a Save of its own: Organization settings, Teams & SLA (the SLA targets, reminders, escalation and action
+files), Brief rotation's managers, Sources (polling to CVE enrichment), Opening metrics' drop folder, Access &
+distribution and Updates each have the one bar. The sections saved as operational settings are saved together, all or
+none (all of Sources; Teams & SLA's reminders, escalation and action files); the rest in turn, each changed one, and
+the bar stays if any is refused.
+Ctrl+Enter in a setting's box presses its Save. Lists (teams, sources, role mappings, holidays) still save as they're
+changed.
+
+Teams & SLA is a list beside an inspector (`ListInspector`): the teams on the left, filtered by their name and by a chip
+(Internal, External, Retired), and the one chosen on the right, edited one at a time. The list's first row, **Defaults
+for every team**, is chosen when no team is: the SLA targets, reminders and digests, escalation ladder and action files,
+saved from the page's bar. A team's inspector holds its name, mailbox, description, escalation contact and active
+limit (saved by the inspector's own Save), its members (added or taken off at once), Move up and down, and Retire or
+Bring back; **Add team** opens a new team's. The choice is in the address (`?item=<team id>`, `?item=new`), so it can be
+bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
+or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
+beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
+with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view. Chips with nothing
+under them are left out (but the first and the current one), and the chips scroll sideways on one line in a narrow list.
+
+Sources is laid out the same way. Its chips are All (every source in service), Failing (polling on and the last poll
+failed), Worth pausing, Catalogs (the KEV catalog; API sources are under All) and Retired, each with its count, and the filter
+matches a source's name, its address as the list shows it (a key in it hidden) and its kind. Each row has a dot and a
+line for how it stands (healthy, failing with the error, paused, worth pausing, retired; the dot in the badge's tone), its items a day (a week, for a
+quiet one) and the share of its decided items promoted, from Source health, and a sparkline of the last 14 days (fewer
+when items are kept for less). **Defaults for every source** holds polling, the user
+agent, sponsored items, adverts, older items, triage grouping, the suggested confidence and CVE enrichment (saved from
+the page's bar) and Source health's table (`#source-health`). A source's inspector has Poll now and Retire or Bring back
+at the top, its fields (feed, filter, article fetching and the article Test) saved by the inspector's own Save, its last
+poll (when, the backoff, the error or what it brought in, the sponsored items left out, its filter) and its health (the
+figures, Pause polling when it's worth pausing, the last 14 days' items in and used, and a link to its items in
+triage). **Add source** (`?item=new`) opens a new source's form above the starter list, where one click adds a starter
+source paused, or *Add all* the recommended ones.
+
+Card rules, API access, Detection rules and Opening metrics are laid out the same way, one item edited at a time:
+
+- **Card rules** lists the rules in the order they're tried (All, On, Off, Filters; the filter matches a rule's label,
+  colour and what it matches). Nothing applies to every rule, so there's no pinned row: with none chosen the inspector
+  says how the rules work and shows the labels that are on, in order. A rule's inspector has Move up and down and Delete
+  at the top, and its label, colour, conditions, Offer as a filter and On, saved by its own Save; **New rule**
+  (`?item=new`) opens a new one's.
+- **API access** lists the tokens and the webhooks together (All, Tokens, Webhooks, Revoked or expired). With nothing
+  chosen the inspector says how callers sign in and how TIDE signs and retries its posts. A token's inspector shows its
+  scopes, ceiling, addresses, teams, expiry and use, with Renew and Revoke (a token can't be changed once issued); a
+  webhook's shows its last post with Send a test, Turn off and Remove, and its ceiling, what's posted above it, format
+  and teams, saved by its own Save. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`) open a new
+  one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
+- **Detection rules** lists the rules a page of 100 at a time (All, Enabled, Disabled, No longer counted; the filter
+  matches a rule's name, techniques, platform and source). Its pinned row, **Imports**, holds the import (Sentinel,
+  Sigma or CSV, with the sample CSV), each source's latest import and the API callers' pushed sets with Remove. A
+  rule's inspector shows its techniques, platform, source, its own id, state and when it was last seen; TIDE never
+  edits a rule.
+- **Opening metrics** lists the metric groups in the brief's order (In use, Retired). Its pinned row, **Imports and
+  examples**, holds the example set and Metric imports (`#metric-imports`). A group's inspector has Move up and down and
+  Retire or Bring back at the top, its name and slide chart saved by its own Save, and its metrics (moved, edited in a
+  dialog, retired, added), its retired metrics folded under them; **New group** (`?item=new`) adds one.
 
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
@@ -44,31 +106,32 @@ role holds it; an administrator also holds every other permission
 |---|---|---|---|---|
 | Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
 | Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
-| Organization › Teams & SLA | `/admin/teams` | internal teams, members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
+| Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
-| Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
-| Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now | `IntakeService`, `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
-| Intelligence › Source health | `/admin/source-health` | nothing but *Pause polling* | `IntakeService.SourceHealthAsync` | |
-| Intelligence › AI quality | `/admin/ai-quality` | nothing: the AI drafts summed, and their CSV | `AiQualityService` | |
+| Actions › Card rules | `/admin/card-rules` | a list of the rules in order beside an inspector (`?item=`): a rule's label, colour, conditions, whether it's offered as a filter and on, its place, Delete; New rule (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
+| Intelligence › Sources | `/admin/sources` | a list of the feeds and catalogs (all, failing, worth pausing, catalogs, retired) beside an inspector (`?item=`): a source's fields, Poll now, retire, its last poll and health; Add source with the starter list; under Defaults: polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
-| Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
+| Intelligence › Detection rules | `/admin/detections` | a paged list of the rules (all, enabled, disabled, no longer counted) beside an inspector (`?item=`) that reads one; under Imports: rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
-| Brief › Opening metrics | `/admin/metrics` | groups, metrics, thresholds, charts, the example set | `MetricsService` | metric tables |
-| Brief › Metric imports | `/admin/metric-imports` | upload a CSV; drop folder on or off and its interval; recent imports | `MetricImportService`, `OperationalSettingsService` | `MetricImports`, `Settings` |
+| Brief › Opening metrics | `/admin/metrics` | a list of the groups (in use, retired) beside an inspector (`?item=`): a group's name, chart, place, retiring, and its metrics and thresholds; New group; under Imports and examples: the example set and its Metric imports section (`#metric-imports`): upload a CSV, drop folder on or off and its interval, recent imports | `MetricsService`, `MetricImportService`, `OperationalSettingsService` | metric tables, `MetricImports`, `Settings` |
 | People & distribution › Access & distribution | `/admin/access` | AD group to role mappings; edition TLP ceilings; review before send; SharePoint required; the organization's email domains (`Email:OrganizationDomains`); each edition's recipients; the capabilities table (read-only) | `RoleMappingService`, `DistributionSettings`, `ReviewService`, `OperationalSettingsService` | `RoleMappings`, `Settings` |
 | People & distribution › Email templates | `/admin/email-templates` | the wording of the notification emails; each template's standing copies (CC, BCC) and the archive copy | `EmailTemplateService` | `Settings` (`EmailTemplate:*`, `EmailCopy:*`) |
-| People & distribution › API access | `/admin/api` | API tokens and webhooks | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
-| System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs | `SystemDiagnostics` | |
-| System › Server configuration | `/admin/system/server` | nothing: what's set on the server, secrets shown only as set or not | `SystemSettings` | |
-| System › Setting sources | `/admin/system/sources` | nothing: where each setting's value comes from now | `SystemSettings` | |
-| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
+| People & distribution › API access | `/admin/api` | a list of the API tokens and webhooks beside an inspector (`?item=`): issue, renew and revoke a token; add a webhook, change its ceiling, format and teams, test, turn off, remove | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
+| System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs; its AI quality section (`#ai-quality`): the AI drafts summed, and their CSV | `SystemDiagnostics`, `AiQualityService` | |
+| System › Server & secrets | `/admin/system/server` | its Server configuration section (`#server-configuration`): nothing, what's set on the server, secrets shown only as set or not; its Secrets section (`#secrets`): the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted, replace or remove each; its Setting sources section (`#setting-sources`): nothing, where each setting's value comes from now | `SystemSettings`, `StoredSecretService` | `StoredSecrets` |
 | System › Configuration bundle | `/admin/system/bundle` | imports another TIDE's setup; downloads this one's and the install answers file | `ConfigBundleService` | many |
 | System › Audit log | `/admin/system/audit` | nothing: every change saved, with a CSV export | `AuditLogService` | `AuditLog` |
 | System › Updates | `/admin/system/updates` | the update check's switch and interval | `UpdateCheckService`, `UpdateSettings` | `Settings` |
 
+Source health, Metric imports, AI quality, Setting sources and Secrets were pages of their own; each is a section of the
+page above now (an `AdminSection` in `AdminLayout.Groups`, which the settings search goes straight to). Their old
+addresses go to the section, keeping any query (`AdminRedirects`): `/admin/ai-quality?days=30` is
+`/admin/system?days=30#ai-quality`.
+
 **External teams** (`/teams/external`) isn't under Administration: anyone with `WorkActions` keeps the teams that work
 outside TIDE there (contact, how to engage them, their reminders' cadence, their escalation contact), and an
-administrator also sets their active limits there. Internal teams stay on Teams & SLA, the administrators'. See
+administrator also sets their active limits there. Internal teams stay on Teams & SLA, the administrators'; it lists the
+external ones too, each linking here. See
 [actions-and-hunting.md](actions-and-hunting.md#external-teams).
 
 A team's edit form, on either page, carries the team's edit version. When another person changed that team since it
@@ -79,8 +142,8 @@ which shows theirs. Adding or taking off members and moving a team up or down do
 **Escalation** (on Teams & SLA) is the escalation ladder: a switch (off until turned on), which actions it climbs (all,
 only parts of a split, or only external teams'), and its steps in order, each a number of business days before, on or
 after the due date and what it does (remind the team, copy its escalation contact, raise priority, flag). Steps are
-added, removed and moved up or down here; *Use the defaults* puts back the four it starts with. *Save escalation*
-checks them all (at most 8 steps, 0 to 60 business days, each doing something, no two the same) and saves the three
+added, removed and moved up or down here; *Use the defaults* puts back the four it starts with. Saving (the
+page's save bar) checks them all (at most 8 steps, 0 to 60 business days, each doing something, no two the same) and saves the three
 settings together, or none, saying why. A last run whose steps didn't read (a hand-edited server value) says so, and
 the section warns that they can't be read, saying why: saving the switch or the scope then leaves them as they are, until
 steps are added, the defaults put back, or they're cleared on purpose. Each internal team's escalation contact (a name and email) is set in its
@@ -367,19 +430,22 @@ per-record History on an article or brief is a different, narrower view for anal
 
 ## Source health
 
-Intelligence › Source health (`IntakeService.SourceHealthAsync`) shows, for each live source over the learning window,
+The Source health section of Intelligence › Sources' defaults (`IntakeService.SourceHealthAsync`, `SourceHealthPanel`) shows, for each live source over the learning window,
 its items a week, how many were decided and promoted, the share promoted, the last item promoted, and the median time
 from fetch to decision. Nothing is trained or stored: the counts are worked out from the items still kept.
 
 A source that has been on for 60 days and sent at least 10 items in that time, none promoted or shortlisted, is
 suggested for pausing. *Pause polling* turns the source off; its items stay. The triage side of this learning is in
-[intake-and-triage.md](intake-and-triage.md).
+[intake-and-triage.md](intake-and-triage.md). The page reads the records once for its list and the table: each row's
+line and sparkline and each source's Health section come from them (`SourceRecord.Received` and `Used`, the last 14 days
+from the items already read). Pausing a source, from the table or its inspector, reads the list again, so it shows the
+source paused.
 
 ## AI quality
 
-Intelligence › AI quality (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
+The AI quality section of System › Diagnostics (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
 records (`AiDrafts`) and nothing else: no draft's text is read. Over the last 30, 90 (the default), 180 or 365 days, in
-the address as `?days=`, the drafts are summed per kind (article, report assessment, title slide line), provider (or
+the address as `?days=` (`/admin/system?days=30#ai-quality`), the drafts are summed per kind (article, report assessment, title slide line), provider (or
 *Pasted from an approved tool*), model and prompt version:
 
 - drafts made, and the suggestions offered, accepted and rejected;
@@ -440,7 +506,7 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Holidays | `src/Tide.Application/Org/HolidayService.cs`, `OrgClock.cs`, `WorkingDays.cs` |
 | Configuration bundle | `src/Tide.Application/Operations/ConfigBundle.cs`, `ConfigBundleService.cs`; endpoints in `src/Tide.Web/Program.cs` |
 | Audit log | `src/Tide.Application/History/AuditLogService.cs`, `HistoryService.cs` (`HistoryFormatter`) |
-| Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`) |
-| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityAdmin.razor`; the CSV in `src/Tide.Web/Program.cs` |
+| Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`); `src/Tide.Web/Components/Pages/Admin/SourceHealthPanel.razor` |
+| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityPanel.razor`; the CSV in `src/Tide.Web/Program.cs` |
 | Update check | `src/Tide.Application/Operations/UpdateCheckService.cs`, `UpdateSettings.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Diagnostics | `src/Tide.Web/Services/SystemDiagnostics.cs` |

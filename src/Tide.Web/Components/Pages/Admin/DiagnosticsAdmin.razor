@@ -53,7 +53,7 @@ else
         </table>
     </section>
 
-    <div class="tide-admin-index mb-3">
+    <div class="tide-admin-index tide-admin-flat mb-3">
         <section class="tide-card mb-0" aria-labelledby="diag-build">
             <h2 id="diag-build"><span class="bi bi-cpu" aria-hidden="true"></span> This server</h2>
             <table class="tide-kv" aria-labelledby="diag-build">
@@ -87,7 +87,7 @@ else
                     </tr>
                 </tbody>
             </table>
-            <p class="small tide-muted mt-2 mb-0">The connection is on <a href="admin/system/server">Server configuration</a>, without its password.</p>
+            <p class="small tide-muted mt-2 mb-0">The connection is on <a href="@AdminLayout.ServerHref">Server &amp; secrets</a>, without its password.</p>
         </section>
 
         <section class="tide-card mb-0" aria-labelledby="diag-email">
@@ -208,7 +208,7 @@ else
             @if (report.LastCveRun is { } cve) { <text>The last CVE refresh was @Ui.When(Clock, cve.AtUtc).</text> }
         </p>
         @* At a narrow width the jobs table scrolls within its card rather than widening the page. *@
-        <div class="tide-card-scroll">
+        <TableScroll LabelledBy="diag-jobs">
             <table class="tide-table" aria-labelledby="diag-jobs">
                 <thead><tr><th>Job</th><th>State</th><th>Last run</th><th>Next</th><th class="text-end">Runs</th></tr></thead>
                 <tbody>
@@ -260,7 +260,7 @@ else
                     }
                 </tbody>
             </table>
-        </div>
+        </TableScroll>
         @if (report.JobHistory.RecentFailures.Count > 0)
         {
             <h3 class="h6 mt-3" id="diag-failures">Recent failures</h3>
@@ -281,6 +281,9 @@ else
         }
     </section>
 }
+
+@* Outside the checks: the AI drafts are counted whether or not the checks ran. *@
+<AiQualityPanel />
 
 @code {
     private DiagnosticsReport? _report;
