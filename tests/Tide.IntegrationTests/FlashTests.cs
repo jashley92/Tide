@@ -37,9 +37,12 @@ public class FlashTests : IDisposable
 
     // A ready threat, CLEAR, with a CLEAR and an AMBER bullet, an open and a RED screenshot and an AMBER "why it matters";
     // today's brief already went with another article. Recipients set for both editions.
-    private async Task<Guid> ReadyArticle(TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited")
+    private Task<Guid> ReadyArticle(TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited") => ReadyArticle(_db, tlp, title);
+
+    // The same, in another database (one on a clock of its own).
+    private static async Task<Guid> ReadyArticle(TestDb db, TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited")
     {
-        var articles = _db.Articles();
+        var articles = db.Articles();
         var id = await articles.CreateAsync(title, "Vendor", null, tlp);
         var form = ArticleForm.From((await articles.GetAsync(id))!);
         form.Bluf = "Patch the edge VPN now.";
@@ -47,7 +50,7 @@ public class FlashTests : IDisposable
         form.WhyItMatters = "our exposed gateways";
         form.WhyItMattersTlp = TlpLevel.Amber;
         await articles.SaveAsync(form);
-        var shots = await _db.Screenshots().AddAsync(id, [new ScreenshotUpload("a.png", TestDb.Png), new ScreenshotUpload("b.png", TestDb.Png)]);
+        var shots = await db.Screenshots().AddAsync(id, [new ScreenshotUpload("a.png", TestDb.Png), new ScreenshotUpload("b.png", TestDb.Png)]);
         form = ArticleForm.From((await articles.GetAsync(id))!);
         var open = form.Screenshots.Single(s => s.Id == shots[0].Id);
         open.Caption = "open caption";
@@ -57,14 +60,16 @@ public class FlashTests : IDisposable
         secret.Tlp = TlpLevel.Red;
         await articles.SaveAsync(form);
         await articles.SetStatusAsync(id, ArticleStatus.Ready);
-        await _db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org; soc@example.org");
-        await _db.Settings().SaveRecipientsAsync(Edition.Public, "everyone@example.org");
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org; soc@example.org");
+        await db.Settings().SaveRecipientsAsync(Edition.Public, "everyone@example.org");
         return id;
     }
 
-    private async Task<FlashSent> Flash(Guid article, Edition edition, string? reason = Reason)
+    private Task<FlashSent> Flash(Guid article, Edition edition, string? reason = Reason) => Flash(_db, article, edition, reason);
+
+    private static async Task<FlashSent> Flash(TestDb db, Guid article, Edition edition, string? reason = Reason)
     {
-        var svc = _db.Distribution();
+        var svc = db.Distribution();
         return await svc.SendFlashAsync(await svc.FlashPlanAsync(article, edition), reason);
     }
 
@@ -363,19 +368,23 @@ public class FlashTests : IDisposable
     [Fact]
     public async Task AFlashAfterTodaysMeetingEnded_GoesOnTheNextWorkingDaysBrief_NotTodaysFinishedOne()
     {
-        var id = await ReadyArticle();
-        var today = _db.Clock.Today;
-        var held = await _db.Briefs().GetOrStartAsync(today);
-        await using (var ctx = _db.Context())
+        // Tuesday, Dec 8, 1 pm in the organization's time, after the 10:30 meeting: a working day whatever day the test runs
+        // (on a weekend there's no brief "today" to have held).
+        using var db = new TestDb(time: new TestClock(new DateTimeOffset(2026, 12, 8, 18, 0, 0, TimeSpan.Zero)));
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var id = await ReadyArticle(db);
+        var today = db.Clock.Today;
+        var held = await db.Briefs().GetOrStartAsync(today);
+        await using (var ctx = db.Context())
             await ctx.Briefs.Where(b => b.Id == held.Id).ExecuteUpdateAsync(s => s
-                .SetProperty(b => b.Status, BriefStatus.Presented).SetProperty(b => b.MeetingHeldAtUtc, DateTimeOffset.UtcNow));
+                .SetProperty(b => b.Status, BriefStatus.Presented).SetProperty(b => b.MeetingHeldAtUtc, db.Clock.Now.ToUniversalTime()));
 
-        var sent = await Flash(id, Edition.Team);
+        var sent = await Flash(db, id, Edition.Team);
 
-        var next = _db.Clock.Days.Next(today);
+        var next = db.Clock.Days.Next(today);
         sent.CarriedTo.Should().Be(next, "today's meeting is over, so it wouldn't discuss the article");
-        (await _db.Briefs().GetAsync(today))!.Items.Should().NotContain(i => i.ArticleId == id);
-        (await _db.Briefs().GetAsync(next))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+        (await db.Briefs().GetAsync(today))!.Items.Should().NotContain(i => i.ArticleId == id);
+        (await db.Briefs().GetAsync(next))!.Items.Should().ContainSingle(i => i.ArticleId == id);
     }
 
     [Fact]
