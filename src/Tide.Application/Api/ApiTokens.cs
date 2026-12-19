@@ -124,6 +124,9 @@ public static class TokenExpiry
 {
     public static readonly TimeSpan InUseWithin = TimeSpan.FromDays(30);
 
+    /// <summary>What to do about a token that's about to expire, as Diagnostics and the Overview say it.</summary>
+    public const string RenewAdvice = "Renew, put the new token in the integration, then revoke the old one.";
+
     /// <summary>The warnings, in days before expiry, latest last.</summary>
     public static readonly int[] Stages = [14, 3];
 

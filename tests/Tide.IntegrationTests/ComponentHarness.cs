@@ -136,6 +136,16 @@ public static class ComponentHarness
         }
     }
 
+    /// <summary>The section headed by the heading with id <paramref name="headingId"/>, whole: one part of a page's markup
+    /// for a test to read alone.</summary>
+    public static string Section(string html, string headingId)
+    {
+        var heading = html.IndexOf($"id=\"{headingId}\"", StringComparison.Ordinal);
+        if (heading < 0) throw new InvalidOperationException($"No heading has the id {headingId}.");
+        var at = html.LastIndexOf("<section", heading, StringComparison.Ordinal);
+        return html[at..(html.IndexOf("</section>", at, StringComparison.Ordinal) + "</section>".Length)];
+    }
+
     /// <summary>A name made unique to the test (a team, a rule), so tests sharing an app don't find each other's.</summary>
     public static string Named(string name) => $"{name} {Guid.NewGuid().ToString("N")[..6]}";
 

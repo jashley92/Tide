@@ -14,8 +14,15 @@ namespace Tide.Web.Services;
 
 public enum CheckLevel { Ok, Info, Attention, Problem }
 
-/// <summary>One health check: how it stands, why, and where it's fixed (relative to the app).</summary>
-public sealed record HealthItem(string Label, CheckLevel Level, string Detail, string? FixHref = null);
+/// <summary>The part of TIDE a health check is about, for a page that shows the checks by part (the Overview's strip).</summary>
+public enum HealthPart { Other, Database, Jobs, Email, Storage, Sources, Tokens, Updates, Connection, SignIn, Access, SecurityEvents, Ai }
+
+/// <summary>One health check: how it stands, why, and where it's fixed (relative to the app); <see cref="Part"/> is what
+/// it's about.</summary>
+public sealed record HealthItem(string Label, CheckLevel Level, string Detail, string? FixHref = null)
+{
+    public HealthPart Part { get; init; }
+}
 
 public sealed record BuildInfo(string Version, string Runtime, string Os, string Environment, string Machine, string Account, string? AppPool,
     DateTimeOffset StartedUtc, string ContentRoot);
@@ -127,7 +134,7 @@ public sealed class SystemDiagnostics(
         var connectionChecks = ConnectionChecks(connection).ToList();
         checks.InsertRange(1, connectionChecks);
         checks.InsertRange(1 + connectionChecks.Count, SignInChecks(signIn));
-        checks.InsertRange(checks.FindIndex(c => c.Label == "Sources") + 1, JobChecks(states, leaseStatus, jobHealth));
+        checks.InsertRange(checks.FindIndex(c => c.Part == HealthPart.Sources) + 1, JobChecks(states, leaseStatus, jobHealth));
         if (database.Reachable && await TokenCheckAsync(ct) is { } tokens) checks.Add(tokens);
         checks.AddRange(AiChecks(ai.CurrentValue, aiHost.Current));
         return new DiagnosticsReport(time.GetUtcNow(), build, database, states, mail, storage, sources, cveLog.Last, checks, connection,
@@ -138,7 +145,9 @@ public sealed class SystemDiagnostics(
     /// The admin's own Windows sign-in (Attention on NTLM) and everyone's since the app started (Attention when anyone
     /// signed in with NTLM), each with what makes Kerberos work. Nothing is shown for a sign-in that isn't Windows.
     /// </summary>
-    internal static IEnumerable<HealthItem> SignInChecks(SignInInfo signIn)
+    internal static IEnumerable<HealthItem> SignInChecks(SignInInfo signIn) => In(HealthPart.SignIn, SignInItems(signIn));
+
+    private static IEnumerable<HealthItem> SignInItems(SignInInfo signIn)
     {
         var yours = signIn.Yours;
         yield return signIn.Level switch
@@ -197,6 +206,9 @@ public sealed class SystemDiagnostics(
         internal static extern int NetApiBufferFree(IntPtr buffer);
     }
 
+    // Checks about one part of TIDE, marked as about it.
+    private static IEnumerable<HealthItem> In(HealthPart part, IEnumerable<HealthItem> checks) => checks.Select(c => c with { Part = part });
+
     private static string At(string? host) => string.IsNullOrWhiteSpace(host) ? "" : $" at {host}";
 
     private async Task<JobRunHistory> HistoryAsync(CancellationToken ct)
@@ -210,7 +222,9 @@ public sealed class SystemDiagnostics(
     /// failing again and again is Attention, as <c>/health/jobs</c> says Unhealthy or Degraded; a last run that failed
     /// is Attention too. A process standing by runs none, so none is judged.
     /// </summary>
-    internal static IEnumerable<HealthItem> JobChecks(IReadOnlyList<JobState> states, LeaseStatus lease, JobHealthReport health)
+    internal static IEnumerable<HealthItem> JobChecks(IReadOnlyList<JobState> states, LeaseStatus lease, JobHealthReport health) => In(HealthPart.Jobs, JobItems(states, lease, health));
+
+    private static IEnumerable<HealthItem> JobItems(IReadOnlyList<JobState> states, LeaseStatus lease, JobHealthReport health)
     {
         var holder = lease.HolderName ?? "another process";
         yield return lease.State switch
@@ -350,13 +364,16 @@ public sealed class SystemDiagnostics(
         catch (Exception ex) when (ex is not OperationCanceledException) { return null; }
     }
 
-    internal static HealthItem? TokenCheck(IReadOnlyList<(string Name, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc, DateTimeOffset? LastUsedUtc)> live, DateTimeOffset now)
+    internal static HealthItem? TokenCheck(IReadOnlyList<(string Name, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc, DateTimeOffset? LastUsedUtc)> live, DateTimeOffset now) =>
+        Tokens(live, now) is { } check ? check with { Part = HealthPart.Tokens } : null;
+
+    private static HealthItem? Tokens(IReadOnlyList<(string Name, DateTimeOffset CreatedUtc, DateTimeOffset ExpiresUtc, DateTimeOffset? LastUsedUtc)> live, DateTimeOffset now)
     {
         var soon = live.Where(t => Tide.Application.Api.TokenExpiry.Stage(t.ExpiresUtc, null, t.LastUsedUtc, now) is not null).OrderBy(t => t.ExpiresUtc).ToList();
         if (soon.Count > 0)
             return new("API tokens", CheckLevel.Attention, "Expiring soon and still in use: "
                 + string.Join(", ", soon.Select(t => $"{t.Name} (in {Tide.Application.Api.TokenExpiry.DaysLeft(t.ExpiresUtc, now)} day(s))"))
-                + ". Renew each, put the new token in the integration, then revoke the old one.", "admin/api");
+                + ". " + Tide.Application.Api.TokenExpiry.RenewAdvice, "admin/api");
         var unused = live.Count(t => Tide.Application.Api.TokenExpiry.Unused(t.CreatedUtc, t.LastUsedUtc, now));
         return unused > 0 ? new("API tokens", CheckLevel.Info, $"{unused} live token(s) not used in 30 days: revoke any no integration needs.", "admin/api") : null;
     }
@@ -366,9 +383,11 @@ public sealed class SystemDiagnostics(
         try
         {
             await using var db = await dbs.CreateAsync(ct);
+            // Failing as the Sources page's chip says it (SourceStandings), the most failures in a row first.
             var live = await db.Sources.AsNoTracking().Where(s => s.Enabled && !s.IsRetired)
-                .Select(s => new { s.Name, s.ConsecutiveFailures }).ToListAsync(ct);
-            var failing = live.Where(s => s.ConsecutiveFailures > 0).OrderByDescending(s => s.ConsecutiveFailures).Select(s => s.Name).ToList();
+                .Select(s => new Tide.Domain.Entities.Source { Name = s.Name, Enabled = s.Enabled, IsRetired = s.IsRetired, LastError = s.LastError, ConsecutiveFailures = s.ConsecutiveFailures })
+                .ToListAsync(ct);
+            var failing = live.Where(s => s.StandingOf() == SourceStanding.Failing).OrderByDescending(s => s.ConsecutiveFailures).Select(s => s.Name).ToList();
             return new SourceHealth(live.Count, failing.Count, [.. failing.Take(5)]);
         }
         catch (Exception ex) when (ex is not OperationCanceledException) { return new SourceHealth(0, 0, []); }
@@ -379,7 +398,9 @@ public sealed class SystemDiagnostics(
     /// 0004), a local model that can't be used and why, and Azure settings still under the keys they've moved from; each
     /// provider's ceiling as used; and, with <paramref name="host"/>, how the local model's server last answered.
     /// </summary>
-    internal static IEnumerable<HealthItem> AiChecks(AiOptions ai, AiHostHealth.State? host = null)
+    internal static IEnumerable<HealthItem> AiChecks(AiOptions ai, AiHostHealth.State? host = null) => In(HealthPart.Ai, AiItems(ai, host));
+
+    private static IEnumerable<HealthItem> AiItems(AiOptions ai, AiHostHealth.State? host)
     {
         const string server = "admin/system/server";
         if (ai.MaxTlpProblem is { } problem) yield return new("AI limit", CheckLevel.Attention, problem, server);
@@ -413,7 +434,9 @@ public sealed class SystemDiagnostics(
 
     /// <summary>The local model's server (17.4): when it last answered and its model, or unreachable after
     /// <see cref="AiHostHealth.Unreachable"/> failed checks in a row.</summary>
-    internal static HealthItem LocalHostCheck(LocalModelSettings local, AiHostHealth.State host)
+    internal static HealthItem LocalHostCheck(LocalModelSettings local, AiHostHealth.State host) => LocalHost(local, host) with { Part = HealthPart.Ai };
+
+    private static HealthItem LocalHost(LocalModelSettings local, AiHostHealth.State host)
     {
         const string label = "Local model host";
         var model = local.Model.Trim();
@@ -432,7 +455,9 @@ public sealed class SystemDiagnostics(
     /// The admin's own connection (Attention unless it's WebSockets) and everyone's since the app started (Attention when
     /// any fell back), each with the fix.
     /// </summary>
-    internal static IEnumerable<HealthItem> ConnectionChecks(ConnectionInfo connection)
+    internal static IEnumerable<HealthItem> ConnectionChecks(ConnectionInfo connection) => In(HealthPart.Connection, ConnectionItems(connection));
+
+    private static IEnumerable<HealthItem> ConnectionItems(ConnectionInfo connection)
     {
         yield return connection.Level switch
         {
@@ -456,57 +481,56 @@ public sealed class SystemDiagnostics(
     /// <summary>Whether security events reach the Windows event log for a SOC's agent (roadmap 22.3): they always reach
     /// the app's log, under Tide.Security.</summary>
     internal static HealthItem SecurityEventCheck(string source, bool registered, bool windows, bool development = false) =>
-        source.Length == 0 ? new("Security events", CheckLevel.Info, "To the app's log only: SecurityEvents:EventLogSource is blank.")
+        (source.Length == 0 ? new HealthItem("Security events", CheckLevel.Info, "To the app's log only: SecurityEvents:EventLogSource is blank.")
         : registered ? new("Security events", CheckLevel.Ok, $"Written to the Application event log, source {source}, and the app's log.")
         : !windows ? new("Security events", CheckLevel.Info, "To the app's log only: there's no Windows event log here.")
         : new("Security events", development ? CheckLevel.Info : CheckLevel.Attention,
-            $"To the app's log only: the {source} event source isn't registered, so a SOC's agent can't collect them. Run Upgrade-Tide.ps1, or elevated: New-EventLog -LogName Application -Source {source}, then restart the app.");
+            $"To the app's log only: the {source} event source isn't registered, so a SOC's agent can't collect them. Run Upgrade-Tide.ps1, or elevated: New-EventLog -LogName Application -Source {source}, then restart the app.")) with { Part = HealthPart.SecurityEvents };
 
     private List<HealthItem> Checks(DatabaseInfo db, EmailInfo mail, IReadOnlyList<StorageInfo> storage, SourceHealth sources)
     {
-        var checks = new List<HealthItem>
-        {
-            db.Reachable
-                ? new("Database", CheckLevel.Ok, $"{db.Provider} answers.")
-                : new("Database", CheckLevel.Problem, $"{db.Provider} didn't answer: {db.Problem}", "admin/system/server"),
-        };
+        var checks = new List<HealthItem>();
+        void Add(HealthPart part, HealthItem check) => checks.Add(check with { Part = part });
+
+        Add(HealthPart.Database, db.Reachable
+            ? new("Database", CheckLevel.Ok, $"{db.Provider} answers.")
+            : new("Database", CheckLevel.Problem, $"{db.Provider} didn't answer: {db.Problem}", "admin/system/server"));
         if (db.Reachable)
-            checks.Add(db.Pending.Count == 0
+            Add(HealthPart.Database, db.Pending.Count == 0
                 ? new("Schema", CheckLevel.Ok, $"Up to date ({db.Applied} migrations).")
                 : new("Schema", CheckLevel.Problem, $"{db.Pending.Count} migration(s) not applied: {string.Join(", ", db.Pending)}. "
                     + (db.AppliesItsOwn ? "Restart the app to apply them." : "Run this release's schema script (deploy/sql).")));
 
         var screenshots = storage[0];
-        checks.Add(screenshots.Writable == true
+        Add(HealthPart.Storage, screenshots.Writable == true
             ? new("Screenshot folder", CheckLevel.Ok, "Writable.")
             : new("Screenshot folder", CheckLevel.Problem, screenshots.Exists ? "The app pool can't write to it."
                 : "Start-up couldn't create it. The Tide.Files warning in the log says why: usually the app pool's permissions, or a wrong Files:RootPath.",
                 "admin/system/server"));
         var keys = storage[1];
-        checks.Add(keys.Path is not null
+        Add(HealthPart.Storage, keys.Path is not null
             ? !keys.Exists ? new("Data Protection keys", CheckLevel.Attention, "The folder doesn't exist.")
                 : Protection().Warning is { } expiring ? new("Data Protection keys", CheckLevel.Attention, $"Kept on disk. {expiring}", "admin/system/server")
                 : new("Data Protection keys", CheckLevel.Ok, "Kept on disk.")
             : new("Data Protection keys", env.IsDevelopment() ? CheckLevel.Info : CheckLevel.Attention, keys.Note ?? "", "admin/system/server"));
 
-        checks.Add(!mail.Enabled ? new("Email", CheckLevel.Info, "Off (Email:Enabled): nothing is emailed.", "admin/system/server")
+        Add(HealthPart.Email, !mail.Enabled ? new("Email", CheckLevel.Info, "Off (Email:Enabled): nothing is emailed.", "admin/system/server")
             : mail.Problem is { } p ? new("Email", CheckLevel.Problem, p, "admin/system/server")
             : mail.BackedOffFor > TimeSpan.Zero ? new("Email", CheckLevel.Attention, $"The relay failed several times; sends wait {Math.Ceiling(mail.BackedOffFor.TotalMinutes):0} more minute(s).")
             : new("Email", CheckLevel.Ok, mail.Delivery + "."));
 
-        checks.Add(sources.Failing == 0
+        Add(HealthPart.Sources, sources.Failing == 0
             ? new("Sources", CheckLevel.Ok, sources.Enabled == 0 ? "None turned on." : $"All {sources.Enabled} answering.")
             : new("Sources", CheckLevel.Attention, $"{sources.Failing} of {sources.Enabled} failing: {string.Join(", ", sources.FailingNames)}.", "admin/sources"));
 
-
-        checks.Add(roles.IsCurrent
+        Add(HealthPart.Access, roles.IsCurrent
             ? new("Role mappings", CheckLevel.Ok, "Loaded.")
             : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change.", "admin/access"));
 
         checks.Add(SecurityEventCheck(eventLog.Source, eventLog.Registered, OperatingSystem.IsWindows(), env.IsDevelopment()));
 
         if (updates.UpdateAvailable && updates.Status.Latest is { } latest)
-            checks.Add(new("Updates", CheckLevel.Info, $"TIDE {latest.Version} is available.", "admin/system/updates"));
+            Add(HealthPart.Updates, new("Updates", CheckLevel.Info, $"TIDE {latest.Version} is available.", "admin/system/updates"));
         return checks;
     }
 }

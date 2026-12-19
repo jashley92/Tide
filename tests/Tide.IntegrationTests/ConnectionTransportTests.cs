@@ -182,7 +182,7 @@ public class ConnectionTransportUnitTests
     {
         var none = new TransportCounts().Snapshot();
         var ws = SystemDiagnostics.ConnectionChecks(new ConnectionInfo(HttpTransportType.WebSockets, none)).ToList();
-        ws.Should().ContainSingle().Which.Should().Be(new HealthItem("Your connection", CheckLevel.Ok, "WebSockets."));
+        ws.Should().ContainSingle().Which.Should().Be(new HealthItem("Your connection", CheckLevel.Ok, "WebSockets.") { Part = HealthPart.Connection });
 
         var polling = SystemDiagnostics.ConnectionChecks(new ConnectionInfo(HttpTransportType.LongPolling, none)).Single();
         polling.Level.Should().Be(CheckLevel.Attention);
@@ -203,7 +203,7 @@ public class ConnectionTransportUnitTests
         counts.Opened(HttpTransportType.WebSockets);
         var allWs = new ConnectionInfo(HttpTransportType.WebSockets, counts.Snapshot());
         SystemDiagnostics.ConnectionChecks(allWs).Last().Should().Be(
-            new HealthItem("Everyone's connections", CheckLevel.Ok, "All 2 since the app started used WebSockets."));
+            new HealthItem("Everyone's connections", CheckLevel.Ok, "All 2 since the app started used WebSockets.") { Part = HealthPart.Connection });
         allWs.NeedsFix.Should().BeFalse();
 
         counts.Opened(HttpTransportType.LongPolling);

@@ -41,7 +41,7 @@
         @foreach (var s in _list.Shown)
         {
             var record = RecordOf(s.Id);
-            var standing = StandingOf(s, record);
+            var standing = s.StandingOf(record);
             <ListInspectorRow @key="s.Id" Href="@_chosen.Href(s.Id)" Current="@(_editing == s.Id)" Title="@s.Name" Tip="@SecretMask.Url(s.Url)"
                               Status="Look(standing).Tone" Meta="@LineText(s, record, standing)">
                 @if (s.IsRetired) { <Badge>Retired</Badge> }
@@ -283,7 +283,7 @@
         var record = RecordOf(s.Id);
         <ListInspectorHead Title="@s.Name" Meta="@HeadMeta(s)">
             <Badges>
-                @StandingBadge(StandingOf(s, record))
+                @StandingBadge(s.StandingOf(record))
                 <Badge>@KindName(s.Kind)</Badge>
                 <Badge Title="@ReliabilityText(s.Reliability)">Reliability @s.Reliability</Badge>
                 <TlpBadge Level="s.DefaultTlp" />
@@ -574,34 +574,24 @@
         }
     };
 
-    private enum Standing { Ok, Failing, WorthPausing, Paused, Retired }
-
-    // Retired and paused say so first: a paused source's last error is old news, and one not polled isn't worth pausing.
-    private static Standing StandingOf(Source s, SourceRecord? r) =>
-        s.IsRetired ? Standing.Retired
-        : !s.Enabled ? Standing.Paused
-        : s.LastError is not null ? Standing.Failing
-        : r is { SuggestPause: true } ? Standing.WorthPausing
-        : Standing.Ok;
-
     // How each standing shows: the tone of the row's dot and the head's badge, and the badge's words.
-    private static (BadgeTone Tone, string Text) Look(Standing standing) => standing switch
+    private static (BadgeTone Tone, string Text) Look(SourceStanding standing) => standing switch
     {
-        Standing.Failing => (BadgeTone.Danger, "Failing"),
-        Standing.WorthPausing => (BadgeTone.Warn, "Worth pausing"),
-        Standing.Paused => (BadgeTone.Neutral, "Paused"),
-        Standing.Retired => (BadgeTone.Neutral, "Retired"),
+        SourceStanding.Failing => (BadgeTone.Danger, "Failing"),
+        SourceStanding.WorthPausing => (BadgeTone.Warn, "Worth pausing"),
+        SourceStanding.Paused => (BadgeTone.Neutral, "Paused"),
+        SourceStanding.Retired => (BadgeTone.Neutral, "Retired"),
         _ => (BadgeTone.Ok, "Healthy"),
     };
 
     // A row's line under its name: its kind, how it stands unless healthy (a failure with its error), and from Source
     // health its volume and use. "Feed · 4.3 a day · 18% promoted", "Feed · failing: HTTP 403", "Catalog · paused · 2 a week".
-    private static string LineText(Source s, SourceRecord? r, Standing standing)
+    private static string LineText(Source s, SourceRecord? r, SourceStanding standing)
     {
         var parts = new List<string> { KindName(s.Kind) };
-        if (standing != Standing.Ok)
-            parts.Add(Look(standing).Text.ToLowerInvariant() + (standing == Standing.Failing ? ": " + Ui.Clip(s.LastError, 60) : ""));
-        if (r is not null && standing is not (Standing.Failing or Standing.Retired))
+        if (standing != SourceStanding.Ok)
+            parts.Add(Look(standing).Text.ToLowerInvariant() + (standing == SourceStanding.Failing ? ": " + Ui.Clip(s.LastError, 60) : ""));
+        if (r is not null && standing is not (SourceStanding.Failing or SourceStanding.Retired))
         {
             parts.Add(Volume(r.PerWeek));
             if (r.PromotedShare is { } share) parts.Add($"{share.ToString("0%", CultureInfo.InvariantCulture)} promoted");
@@ -616,10 +606,10 @@
         : perWeek > 0 ? "under 0.1 a week"
         : "nothing lately";
 
-    private RenderFragment StandingBadge(Standing standing) => __builder =>
+    private RenderFragment StandingBadge(SourceStanding standing) => __builder =>
     {
         var (tone, text) = Look(standing);
-        <Badge Tone="tone" Title="@(standing == Standing.WorthPausing ? SourceHealthPanel.PauseWhy : null)">@text</Badge>
+        <Badge Tone="tone" Title="@(standing == SourceStanding.WorthPausing ? SourceHealthPanel.PauseWhy : null)">@text</Badge>
     };
 
     internal static string KindName(SourceKind kind) => kind switch { SourceKind.CisaKev => "Catalog", SourceKind.Api => "API", _ => "Feed" };
@@ -668,12 +658,12 @@
 
     public SourcesAdmin()
     {
-        bool Stands(Source s, Standing standing) => !s.IsRetired && StandingOf(s, RecordOf(s.Id)) == standing;
+        bool Stands(Source s, SourceStanding standing) => !s.IsRetired && s.StandingOf(RecordOf(s.Id)) == standing;
         _list = new(
         [
             new(All, "All", s => !s.IsRetired, "No sources yet: add one, or take some from the starter list."),
-            new(Failing, "Failing", s => Stands(s, Standing.Failing), "None here."),
-            new(Pausing, "Worth pausing", s => Stands(s, Standing.WorthPausing), "None here."),
+            new(Failing, "Failing", s => Stands(s, SourceStanding.Failing), "None here."),
+            new(Pausing, "Worth pausing", s => Stands(s, SourceStanding.WorthPausing), "None here."),
             new(Catalogs, "Catalogs", s => !s.IsRetired && s.Kind == SourceKind.CisaKev, "None here."),
             new(Retired, "Retired", s => s.IsRetired, "No retired sources."),
         ], SearchText, fallback: All, one: "source", many: "sources");

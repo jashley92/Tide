@@ -732,7 +732,7 @@ public class AiLimitDiagnosticsTests
     public void ARedLimit_IsFlaggedInDiagnostics_WithWhereItsSet()
     {
         Tide.Web.Services.SystemDiagnostics.AiChecks(new AiOptions { MaxTlp = TlpLevel.Red }).Should().Equal(
-            new Tide.Web.Services.HealthItem("AI limit", Tide.Web.Services.CheckLevel.Attention, "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT.", "admin/system/server"));
+            new Tide.Web.Services.HealthItem("AI limit", Tide.Web.Services.CheckLevel.Attention, "Ai:MaxTlp RED isn't allowed; using AMBER+STRICT.", "admin/system/server") { Part = Tide.Web.Services.HealthPart.Ai });
         Tide.Web.Services.SystemDiagnostics.AiChecks(new AiOptions { MaxTlp = TlpLevel.AmberStrict }).Should().BeEmpty();
     }
 }

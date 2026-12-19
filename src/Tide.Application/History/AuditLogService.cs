@@ -124,70 +124,80 @@ public sealed record AuditFilter
     }
 }
 
-/// <summary>The kinds of record the audit log holds, by a name for people ("Role mapping" for AdGroupRoleMapping).</summary>
+/// <summary>The kinds of record the audit log holds, by a name for people ("Role mapping" for AdGroupRoleMapping), and
+/// whether Administration sets them (settings, teams, sources...) rather than being the team's own work.</summary>
 public static class AuditKinds
 {
-    private static readonly Dictionary<string, string> Names = new(StringComparer.Ordinal)
+    private sealed record Kind(string Name, bool Administration = false);
+
+    private static readonly Dictionary<string, Kind> Names = new(StringComparer.Ordinal)
     {
-        [nameof(Article)] = "Article",
-        [nameof(ArticleBullet)] = "Article bullet",
-        [nameof(ArticleScreenshot)] = "Screenshot",
-        [nameof(ArticleTag)] = "Article scorecard tag",
-        [nameof(ArticleAdversary)] = "Article threat actor",
-        [nameof(ArticleProduct)] = "Article product we run",
-        [nameof(ArticleTechnique)] = "Article technique",
-        [nameof(ArticleIndicator)] = "Indicator",
-        [nameof(ArticleCve)] = "Article CVE",
-        [nameof(ArticleLink)] = "Related link",
-        [nameof(Brief)] = "Brief",
-        [nameof(BriefItem)] = "Article on a brief",
-        [nameof(BriefSend)] = "Brief send",
-        [nameof(BriefSendImage)] = "Sent image",
-        [nameof(BriefCorrection)] = "Correction",
-        [nameof(ActionItem)] = "Action",
-        [nameof(ActionComment)] = "Action comment",
-        [nameof(ActionEvent)] = "Action event",
-        [nameof(ActionCommentFile)] = "Comment attachment",
-        [nameof(ActionFile)] = "Action file",
-        [nameof(ActionChecklistItem)] = "Checklist item",
-        [nameof(HuntQuery)] = "Hunt query",
-        [nameof(ActionIndicator)] = "Action indicator",
-        [nameof(Playbook)] = "Playbook",
-        [nameof(PlaybookStep)] = "Playbook step",
-        [nameof(ActionCardRule)] = "Card rule",
-        [nameof(QueryTemplate)] = "Query template",
-        [nameof(SavedQuery)] = "Saved query",
-        [nameof(OutreachTemplate)] = "Outreach template",
-        [nameof(OutreachMessage)] = "Outreach email",
-        [nameof(Story)] = "Story",
-        [nameof(TriageSplit)] = "Triage split",
-        [nameof(Source)] = "Source",
-        [nameof(Team)] = "Team",
-        [nameof(TeamMember)] = "Team member",
-        [nameof(AppSetting)] = "Setting",
-        [nameof(AdGroupRoleMapping)] = "Role mapping",
-        [nameof(ScorecardCategory)] = "Scorecard category",
-        [nameof(ScorecardTag)] = "Scorecard tag",
-        [nameof(MetricGroup)] = "Metric group",
-        [nameof(MetricDefinition)] = "Metric",
-        [nameof(MetricValue)] = "Metric value",
-        [nameof(MetricImport)] = "Metric import",
-        [nameof(ReportAssessment)] = "Report assessment",
-        [nameof(RotationMember)] = "Rotation member",
-        [nameof(RotationWeek)] = "Rotation week",
-        [nameof(RotationChange)] = "Rotation change",
-        [nameof(RotationOverride)] = "Rotation cover",
-        [nameof(BriefExcuse)] = "Late brief excused",
-        [nameof(StoredFile)] = "File",
-        [DownloadAudit.EntityType] = "Download",
+        [nameof(Article)] = new("Article"),
+        [nameof(ArticleBullet)] = new("Article bullet"),
+        [nameof(ArticleScreenshot)] = new("Screenshot"),
+        [nameof(ArticleTag)] = new("Article scorecard tag"),
+        [nameof(ArticleAdversary)] = new("Article threat actor"),
+        [nameof(ArticleProduct)] = new("Article product we run"),
+        [nameof(ArticleTechnique)] = new("Article technique"),
+        [nameof(ArticleIndicator)] = new("Indicator"),
+        [nameof(ArticleCve)] = new("Article CVE"),
+        [nameof(ArticleLink)] = new("Related link"),
+        [nameof(Brief)] = new("Brief"),
+        [nameof(BriefItem)] = new("Article on a brief"),
+        [nameof(BriefSend)] = new("Brief send"),
+        [nameof(BriefSendImage)] = new("Sent image"),
+        [nameof(BriefCorrection)] = new("Correction"),
+        [nameof(ActionItem)] = new("Action"),
+        [nameof(ActionComment)] = new("Action comment"),
+        [nameof(ActionEvent)] = new("Action event"),
+        [nameof(ActionCommentFile)] = new("Comment attachment"),
+        [nameof(ActionFile)] = new("Action file"),
+        [nameof(ActionChecklistItem)] = new("Checklist item"),
+        [nameof(HuntQuery)] = new("Hunt query"),
+        [nameof(ActionIndicator)] = new("Action indicator"),
+        [nameof(Playbook)] = new("Playbook"),
+        [nameof(PlaybookStep)] = new("Playbook step"),
+        [nameof(ActionCardRule)] = new("Card rule", Administration: true),
+        [nameof(QueryTemplate)] = new("Query template", Administration: true),
+        [nameof(SavedQuery)] = new("Saved query"),
+        [nameof(OutreachTemplate)] = new("Outreach template"),
+        [nameof(OutreachMessage)] = new("Outreach email"),
+        [nameof(Story)] = new("Story"),
+        [nameof(TriageSplit)] = new("Triage split"),
+        [nameof(Source)] = new("Source", Administration: true),
+        [nameof(Team)] = new("Team", Administration: true),
+        [nameof(TeamMember)] = new("Team member", Administration: true),
+        [nameof(AppSetting)] = new("Setting", Administration: true),
+        [nameof(AdGroupRoleMapping)] = new("Role mapping", Administration: true),
+        [nameof(ScorecardCategory)] = new("Scorecard category", Administration: true),
+        [nameof(ScorecardTag)] = new("Scorecard tag", Administration: true),
+        [nameof(MetricGroup)] = new("Metric group", Administration: true),
+        [nameof(MetricDefinition)] = new("Metric", Administration: true),
+        [nameof(MetricValue)] = new("Metric value"),
+        [nameof(MetricImport)] = new("Metric import"),
+        [nameof(ReportAssessment)] = new("Report assessment"),
+        [nameof(RotationMember)] = new("Rotation member", Administration: true),
+        [nameof(RotationWeek)] = new("Rotation week"),
+        [nameof(RotationChange)] = new("Rotation change"),
+        [nameof(RotationOverride)] = new("Rotation cover"),
+        [nameof(BriefExcuse)] = new("Late brief excused"),
+        [nameof(StoredFile)] = new("File"),
+        [nameof(Holiday)] = new("Holiday", Administration: true),
+        [nameof(Webhook)] = new("Webhook", Administration: true),
+        [nameof(ApiToken)] = new("API token", Administration: true),
+        [nameof(StoredSecret)] = new("Saved secret", Administration: true),
+        [DownloadAudit.EntityType] = new("Download"),
     };
 
     /// <summary>Every kind, by name for people, as the kind filter offers them.</summary>
     public static readonly IReadOnlyList<(string Type, string Name)> All =
-        [.. Names.OrderBy(kv => kv.Value, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value))];
+        [.. Names.OrderBy(kv => kv.Value.Name, StringComparer.Ordinal).Select(kv => (kv.Key, kv.Value.Name))];
+
+    /// <summary>The kinds Administration sets, for the Overview's Recently changed.</summary>
+    public static readonly IReadOnlyList<string> Administration = [.. Names.Where(kv => kv.Value.Administration).Select(kv => kv.Key)];
 
     /// <summary>A type's name for people; one not listed split at its capitals ("FooBar" → "Foo bar").</summary>
-    public static string Name(string entityType) => Names.TryGetValue(entityType, out var n) ? n : HistoryFormatter.Label(entityType);
+    public static string Name(string entityType) => Names.TryGetValue(entityType, out var k) ? k.Name : HistoryFormatter.Label(entityType);
 }
 
 /// <summary>
@@ -264,6 +274,37 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
         var people = await db.Users.AsNoTracking().Select(u => new AuditPerson(u.Sid, u.DisplayName)).ToListAsync(ct);
         return [.. people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), new AuditPerson(SystemUser, "System (background jobs)")];
     }
+
+    /// <summary>
+    /// The latest changes people made to what Administration sets (<see cref="AuditKinds.Administration"/>), newest first,
+    /// at most <paramref name="take"/>. A setting counts when an administrator changes it in the app: one of
+    /// <see cref="SettingsCatalog.InApp"/>, an email template's wording or its standing copies (the Email templates page),
+    /// not one the app keeps for itself. An external team is left out: anyone who works actions edits those. So are the
+    /// background jobs' own saves (a source's poll), and anything older than <see cref="UnindexedDays"/>, so the read
+    /// stays on the log's newest rows.
+    /// </summary>
+    public async Task<IReadOnlyList<AuditRow>> RecentSettingsAsync(int take, CancellationToken ct = default)
+    {
+        RequireAdministrator();
+        await using var db = await dbs.CreateAsync(ct);
+        var since = clock.StartOfDay(clock.Today.AddDays(-(UnindexedDays - 1)));
+        var kinds = AuditKinds.Administration;
+        var settingType = nameof(AppSetting);
+        var inApp = SettingKeys;
+        var templates = Distribution.EmailTemplateCatalog.KeyPrefix;
+        var copies = Distribution.EmailCopyRules.KeyPrefix;
+        var teamType = nameof(Team);
+        var external = (await db.Teams.AsNoTracking().Where(t => t.IsExternal).Select(t => t.Id).ToListAsync(ct))
+            .Select(id => id.ToString()).ToList();
+        var rows = await Newest(db.AuditLog.AsNoTracking()
+                .Where(e => e.AtUtc >= since && kinds.Contains(e.EntityType) && e.UserId != SystemUser
+                    && (e.EntityType != settingType || inApp.Contains(e.EntityKey) || e.EntityKey.StartsWith(templates) || e.EntityKey.StartsWith(copies))
+                    && !(e.EntityType == teamType && external.Contains(e.EntityKey))))
+            .Take(Math.Clamp(take, 1, PageSize)).ToListAsync(ct);
+        return await DescribeAsync(db, rows, ct);
+    }
+
+    private static readonly IReadOnlyList<string> SettingKeys = [.. SettingsCatalog.InApp.Select(s => s.Key)];
 
     /// <summary>
     /// The days <paramref name="filter"/> is read over, in the organization's zone: its own, except that a filter without
@@ -483,6 +524,7 @@ internal static class AuditRecords
     private static (string, string?) Unresolved(AuditLogEntry r)
     {
         if (r.EntityType == nameof(AppSetting)) return Setting(r.EntityKey);
+        if (r.EntityType == nameof(StoredSecret) && Field(r.ChangesJson, nameof(StoredSecret.Key)) is { } secretKey) return (Setting(secretKey).Item1, null);
         if (!Children.ContainsKey(r.EntityType) && !Links.ContainsKey(r.EntityType) && OwnName(r.ChangesJson) is { } own) return (own, null);
         return (r.EntityKey, null);
     }
@@ -577,6 +619,12 @@ internal static class AuditRecords
                 return Named(await db.MetricDefinitions.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.GroupId }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.GroupId));
             case nameof(MetricGroup):
                 return Named(await db.MetricGroups.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.Id));
+            case nameof(ApiToken):
+                return Named(await db.ApiTokens.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/api", x.Id));
+            // A secret by the setting it stands in for, never by anything of its value.
+            case nameof(StoredSecret):
+                return (await db.StoredSecrets.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Key }).ToListAsync(ct))
+                    .ToDictionary(x => x.Id, x => (Setting(x.Key).Item1, (string?)"admin/system/server#secrets"));
             case nameof(AdGroupRoleMapping):
                 return (await db.RoleMappings.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.AdGroup, x.RoleName }).ToListAsync(ct))
                     .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)"admin/access"));

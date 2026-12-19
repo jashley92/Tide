@@ -5079,6 +5079,12 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#source-health')] },
   { name: 'admin-metrics-imports', route: '/admin/metrics#metric-imports', setup: wideFont, widths: [1920, 1440, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#metric-imports'), visible('#drop-on'), visible('#drop-every')] },
+  // Administration's Overview: the health strip once Diagnostics' checks are read (a row of parts where they fit, one
+  // line each on a phone), Needs you beside Recently changed where both fit, and every page in as many columns as fit.
+  { name: 'admin-overview', route: '/admin', setup: async page => { await wideFont(page); await page.waitForSelector('.tide-ov-cell'); },
+    widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-ov-cell'), noOverlap('.tide-ov-cell'), fits('.tide-ov-cols > .tide-card'), noOverlap('.tide-ov-cols > .tide-card'),
+      fits('.tide-ov-pages'), visible('#ov-needs'), visible('#ov-recent'), visible('#ov-pages'), visible('.tide-ov-group .tide-admin-link')] },
   { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
   // The sources list at a narrow window: the list and the defaults one under the other, nothing wider than the page.

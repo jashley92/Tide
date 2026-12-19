@@ -31,9 +31,10 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 
 One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): a rail
 of every page by group, beside the page. Where the two don't fit side by side (a window under 1100px, or 900px with the
-sidebar folded to icons) the rail folds into a menu button that names the current page. `/admin` is the Overview: the
-getting-started checklist and an index of every page with a line on what it's for. Both read `AdminLayout.Groups`, so
-a new page is added in one place.
+sidebar folded to icons) the rail folds into a menu button that names the current page. `/admin` is the Overview, the
+administrator's home: how TIDE stands, what needs an administrator, the getting-started checklist, what changed lately,
+and an index of every page with a line on what it's for (see [The Overview](#the-overview)). The rail and the index
+both read `AdminLayout.Groups`, so a new page is added in one place.
 
 The search at the top of the rail, and Ctrl+K for an administrator, finds any admin page, any setting changed in the
 app (going to its row on its page), any server setting, and the lists and sections a page holds (`AdminSearch`). A
@@ -120,7 +121,7 @@ role holds it; an administrator also holds every other permission
 
 | Group › page | Route | What it changes | Service | Kept in |
 |---|---|---|---|---|
-| Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
+| Overview | `/admin` | nothing: the health strip, Needs you, the checklist, Recently changed and the index | `SystemDiagnostics`, `AuditLogService` and others (reads only) | |
 | Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
 | Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), the defaults each overrides (SLA per priority, reminder time, digest day and time, escalation on or off), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
@@ -177,6 +178,45 @@ directory so it takes effect at once, and open sessions re-derive their roles wi
 granting Admin can't be removed, checked in a serializable transaction (`RoleMappingService`), so TIDE can't lock
 itself out.
 
+## The Overview
+
+The Overview reads; it changes nothing. Each part links to the page, and where it can the item, where it's fixed.
+
+- **Health**: the database, background jobs, email, storage and backups, each with its state (OK, Note, See to it or
+  Problem, as Diagnostics' checks badge them) and a short figure, each linking to its section on Diagnostics
+  (`admin/system#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
+  each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree; storage adds the data root's disk below its floor
+  (`SystemStats.DiskProblem`), and backups say *See to it* when `Backup:StaleAfterHours` is set and the newest full
+  backup is older or missing (`SystemStats.BackupProblem`), else a note when none is recorded. A storage check that
+  needs seeing to (the screenshot folder, the Data Protection keys) is said in the Storage cell, linking to its fix.
+  A part that couldn't be read says so in its own section; Needs you doesn't say *Nothing needs you* until everything
+  it lists from has been read. The checks take a moment,
+  so they're read once the page is drawn, with placeholders meanwhile.
+- **Needs you**: what an administrator should act on, worst first, each with a button to where it's fixed. Nothing
+  there says *Nothing needs you.*
+
+  | Item | Shown when | Goes to |
+  |---|---|---|
+  | A source is failing | a source turned on, not retired, whose last poll failed and none has answered since (`SourceStandings.StandingOf`, as Sources' *Failing* chip and Diagnostics' Sources check say it) | that source (`admin/sources?item=`) |
+  | A source is worth pausing | Source health suggests it: nothing promoted or shortlisted in 60 days (Sources' *Worth pausing* chip; read after the page is drawn) | that source |
+  | An API token expires soon | a live token used in the last 30 days is within 14 days of expiring (`TokenExpiry.Stage`, as the expiry emails and Diagnostics warn) | that token (`admin/api?item=`) |
+  | TIDE has a newer release | the update check found one (`UpdateCheckService`) | Updates |
+  | Next year has no holidays | in December, once any holidays are kept (`HolidayService.NextYearMissingAsync`) | Organization settings' holidays |
+  | Diagnostics' other warnings | any check Diagnostics marks *See to it* or *Problem* about a part the strip and the items above don't cover (an AI limit, NTLM sign-ins, a role mapping reload that failed...) | where Diagnostics says it's fixed, else its checks |
+
+  Several failing sources, sources worth pausing or expiring tokens make one item each, naming them and going to the
+  first.
+- **Getting started**: the checklist below, while any step is undone.
+- **Recently changed**: the last five changes people made to what Administration sets (the kinds `AuditKinds` marks as
+  Administration's: settings, teams and members, sources, role mappings, card rules, query templates, the scorecard,
+  metrics, the rotation roster, holidays, webhooks, API tokens and saved secrets) in the last 92 days, each with who and
+  when, linking to its history in the audit log. A setting counts when an administrator changes it in the app
+  (`SettingsCatalog.InApp`, an email template's wording or its standing copies); an external team doesn't, since anyone
+  who works actions edits those, and the background jobs' own saves are left out
+  (`AuditLogService.RecentSettingsAsync`). A secret is named by the setting it stands in for, never by its value. It's read with the health checks, once the page is drawn. *Full audit log*
+  goes to the whole log.
+- **All pages**: every page by group with its line, in as many columns as fit.
+
 ## The getting-started checklist
 
 The Overview shows a checklist while any step is undone, read from the live configuration each time
@@ -191,7 +231,7 @@ The Overview shows a checklist while any step is undone, read from the live conf
 | Add intelligence sources | at least one source (the step says polling is off when `Intake:Enabled` is) | Sources |
 | Define the opening metrics | at least one metric group (optional) | Opening metrics |
 
-In December, once any holidays are kept, the Overview also warns when next year has none
+In December, once any holidays are kept, the Overview's Needs you also says when next year has none
 (`HolidayService.NextYearMissingAsync`), since its holidays would count as working days.
 
 ## How an in-app setting is saved

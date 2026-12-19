@@ -72,7 +72,7 @@
                 }
                 @if (_filter.Key is null || _filter.Kind != r.EntityType || _filter.Key != r.EntityKey)
                 {
-                    <div><a class="small" href="@Href(_filter with { Kind = r.EntityType, Key = r.EntityKey })" aria-label="Only this record: @r.Record">Only this record</a></div>
+                    <div><a class="small" href="@RecordHref(Nav, r, _filter)" aria-label="Only this record: @r.Record">Only this record</a></div>
                 }
             </td>
             <td role="cell" class="small tide-audit-changes">
@@ -147,7 +147,14 @@
 
     private string When(DateTimeOffset utc) => Clock.ToLocal(utc).ToString("MMM d, yyyy, h:mm tt", CultureInfo.InvariantCulture);
 
-    private string Href(AuditFilter f) => Nav.GetUriWithQueryParameters(AdminLayout.AuditHref, f.ToQuery());
+    private string Href(AuditFilter f) => Href(Nav, f);
+
+    private static string Href(NavigationManager nav, AuditFilter f) => nav.GetUriWithQueryParameters(AdminLayout.AuditHref, f.ToQuery());
+
+    /// <summary>The audit log narrowed to <paramref name="r"/>'s record, keeping the rest of <paramref name="within"/>:
+    /// "Only this record" here, and a change's link on the Overview.</summary>
+    internal static string RecordHref(NavigationManager nav, AuditRow r, AuditFilter? within = null) =>
+        Href(nav, (within ?? new AuditFilter()) with { Kind = r.EntityType, Key = r.EntityKey });
 
     private string ExportHref => Nav.GetUriWithQueryParameters("admin/system/audit.csv", _filter.ToQuery());
 

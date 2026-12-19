@@ -454,6 +454,31 @@ html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
 .tide-setup li:last-child { border-bottom: 0; }
 .tide-setup .bi { margin-top: .15rem; }
 .tide-ok { color: var(--tide-ok); }
+/* The Administration Overview: the health strip (each part a link to its section on Diagnostics), Needs you beside
+   Recently changed where both fit, and every page by group in as many columns as fit. */
+.tide-ov-health { margin-bottom: var(--tide-space-6); }
+.tide-ov-health ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: var(--tide-space-2); }
+.tide-ov-cell { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tide-space-1); height: 100%; padding: var(--tide-space-3);
+    border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); background: var(--tide-surface); color: var(--tide-text); text-decoration: none; }
+.tide-ov-cell:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-ov-cell-label { font-weight: var(--tide-weight-semibold); }
+.tide-ov-cell-figure { font-size: var(--tide-text-sm); color: var(--tide-text-muted); overflow-wrap: anywhere; }
+/* On a phone, one line each: the part, its state, then the figure. */
+@media (max-width: 640.98px) {
+    .tide-ov-health ul { grid-template-columns: 1fr; gap: 0; border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); background: var(--tide-surface); }
+    .tide-ov-health li + li { border-top: 1px solid var(--tide-border); }
+    .tide-ov-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--tide-space-2); padding: var(--tide-space-2) var(--tide-space-3); border: 0; border-radius: 0; background: none; }
+    .tide-ov-cell-label { flex: 0 0 8rem; }
+}
+.tide-admin-cols.tide-ov-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+:is(.tide-ov-needs, .tide-ov-recent) li > div { min-width: 0; overflow-wrap: anywhere; }
+.tide-ov-needs li > .bi { color: var(--tide-badge-fg); }
+.tide-ov-recent a { color: var(--tide-text); text-decoration: none; }
+.tide-ov-recent a:hover { text-decoration: underline; }
+.tide-ov-pages { columns: 17rem; column-gap: var(--tide-space-6); }
+/* A group stays whole in its column, so each reads as the rail's does. */
+.tide-ov-group { break-inside: avoid; margin-bottom: var(--tide-space-4); }
+.tide-ov-group-title { font-size: var(--tide-text-sm); font-weight: var(--tide-weight-semibold); color: var(--tide-text-muted); margin: 0 0 var(--tide-space-1); }
 
 /* Phones (≤640px): the sidebar becomes a bar across the top with a menu button, its links open below
    it, and the page takes the full width. The desktop collapse-to-icons state doesn't apply here. Wide tables scroll

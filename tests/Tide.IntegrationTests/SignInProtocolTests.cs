@@ -136,7 +136,7 @@ public sealed class SignInProtocolTests
 
         // The development sign-in and API tokens aren't Windows sign-ins: nothing to judge, and no one else's to count yet.
         SystemDiagnostics.SignInChecks(Info(null, 0, 0)).Should().ContainSingle()
-            .Which.Should().Be(new HealthItem("Your sign-in", CheckLevel.Info, "Not a Windows sign-in, or none seen since the app started."));
+            .Which.Should().Be(new HealthItem("Your sign-in", CheckLevel.Info, "Not a Windows sign-in, or none seen since the app started.") { Part = HealthPart.SignIn });
     }
 
     [Fact]

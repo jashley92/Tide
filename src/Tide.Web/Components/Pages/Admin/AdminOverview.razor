@@ -3,8 +3,11 @@
 @layout AdminLayout
 @using Tide.Application.Admin
 @using Tide.Application.Actions
+@using Tide.Application.Api
+@using Tide.Application.History
 @using Tide.Application.Intake
 @using Tide.Application.Metrics
+@using Tide.Application.Operations
 @using Tide.Application.Rotation
 @using Tide.Application.Settings
 @inject RoleMappingService Roles
@@ -14,17 +17,56 @@
 @inject IntakeService Intake
 @inject MetricsService Metrics
 @inject Microsoft.Extensions.Options.IOptionsMonitor<IntakeOptions> IntakeOptions
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Tide.Infrastructure.Notifications.EmailOptions> EmailOptions
 @inject HolidayService Holidays
+@inject ApiTokenService Tokens
+@inject UpdateCheckService Updates
+@inject AuditLogService Audit
+@inject SystemDiagnostics Diagnostics
+@inject SystemStats Stats
+@inject OrgClock Clock
+@inject TimeProvider Time
+@inject NavigationManager Nav
 @inject ToastService Toasts
 
 <PageTitle>Administration · TIDE</PageTitle>
 
-@* The Administration landing: what a new install still needs, then where everything is set. *@
+@* The Administration home: how TIDE stands, what needs an administrator, what's left to set up and what changed lately,
+   then every page. The checks behind the health strip take a moment (Diagnostics' own), so they're read once the page
+   is drawn; the rest is cheap and comes with it. *@
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Overview</h1>
+        <div class="tide-sub">How TIDE stands, what needs you, and where everything is set.</div>
     </div>
 </div>
+
+<section class="tide-ov-health" aria-labelledby="ov-health">
+    <h2 id="ov-health" class="visually-hidden">Health</h2>
+    @if (_health is { } cells)
+    {
+        <ul>
+            @foreach (var c in cells)
+            {
+                <li>
+                    <a href="@c.Href" class="tide-ov-cell">
+                        <span class="tide-ov-cell-label">@c.Label</span>
+                        <CheckBadge Level="c.Level" />
+                        <span class="tide-ov-cell-figure">@c.Figure</span>
+                    </a>
+                </li>
+            }
+        </ul>
+    }
+    else if (_deferredRead)
+    {
+        <SectionEmpty Icon="bi-exclamation-triangle">The health checks didn't run. <a href="admin/system">Diagnostics</a> runs them again.</SectionEmpty>
+    }
+    else
+    {
+        <LoadingBlock Rows="1" Columns="5" Label="Checking health…" />
+    }
+</section>
 
 @if (_steps is { } steps && steps.Any(s => !s.Done))
 {
@@ -49,37 +91,117 @@
     </section>
 }
 
-@if (_nextYearHolidays)
-{
-    <div class="alert alert-warning d-flex justify-content-between align-items-center gap-2" role="status">
-        <span><span class="bi bi-calendar-x me-1" aria-hidden="true"></span>Next year has no holidays yet, so its holidays would count as working days.</span>
-        <a class="btn btn-sm btn-outline-secondary text-nowrap" href="admin/organization">Add them</a>
-    </div>
-}
+<div class="tide-admin-cols tide-ov-cols tide-admin-flat">
+    <section class="tide-card" aria-labelledby="ov-needs">
+        <h2 id="ov-needs">Needs you @if (_needs.Count > 0) { <span class="tide-muted fw-normal">· @_needs.Count</span> }</h2>
+        @if (_needs.Count > 0)
+        {
+            <ul class="tide-setup tide-ov-needs">
+                @foreach (var n in _needs)
+                {
+                    <li class="@Badge.ToneClass(CheckBadge.Look(n.Level).Tone)">
+                        <span class="bi @n.Icon" aria-hidden="true"></span>
+                        <div class="flex-grow-1">
+                            <div class="fw-semibold">@n.Title</div>
+                            <div class="small tide-muted">@n.Detail</div>
+                        </div>
+                        <a class="btn btn-sm btn-outline-secondary text-nowrap" href="@n.Href" aria-label="@($"{n.Act}: {n.Title}")">@n.Act</a>
+                    </li>
+                }
+            </ul>
+        }
+        @if (!AllRead)
+        {
+            <LoadingBlock Rows="@(_needs.Count > 0 ? 1 : 2)" Columns="2" Label="Looking for anything else…" />
+        }
+        else if (_needsUnread.Count > 0)
+        {
+            <SectionEmpty Icon="bi-exclamation-triangle" Class="mt-2">Couldn't read @string.Join(" or ", _needsUnread), so anything there isn't listed.</SectionEmpty>
+        }
+        else if (_needs.Count == 0)
+        {
+            <SectionEmpty Icon="bi-check2-circle">Nothing needs you.</SectionEmpty>
+        }
+    </section>
 
-<div class="tide-admin-index">
-    @foreach (var g in AdminLayout.Groups.Skip(1))
-    {
-        <section class="tide-card mb-0">
-            <h2>@g.Label</h2>
-            @foreach (var p in g.Items)
-            {
-                <a class="tide-admin-link" href="@p.Href">
-                    <span class="bi @p.Icon" aria-hidden="true"></span>
-                    <span><span class="fw-semibold">@p.Title</span><span class="d-block small tide-muted">@p.About</span></span>
-                </a>
-            }
-        </section>
-    }
+    <section class="tide-card" aria-labelledby="ov-recent">
+        <h2 id="ov-recent">Recently changed</h2>
+        @if (_recent is not { } recent)
+        {
+            @if (_deferredRead) { <SectionEmpty Icon="bi-exclamation-triangle">The audit log couldn't be read.</SectionEmpty> }
+            else { <LoadingBlock Rows="2" Columns="2" /> }
+        }
+        else if (recent.Count == 0)
+        {
+            <SectionEmpty Icon="@Icons.History">No settings changed in the last @AuditLogService.UnindexedDays days.</SectionEmpty>
+        }
+        else
+        {
+            <ul class="tide-setup tide-ov-recent">
+                @foreach (var r in recent)
+                {
+                    <li>
+                        <div>
+                            <a class="fw-semibold" href="@AuditLogAdmin.RecordHref(Nav, r)">@r.Record</a>
+                            @if (Summary(r) is { } summary) { <span class="small tide-muted ms-2">@summary</span> }
+                            <div class="small tide-muted">@r.Kind @r.What · @r.UserName · @Ui.When(Clock, r.AtUtc)</div>
+                        </div>
+                    </li>
+                }
+            </ul>
+        }
+        <a class="small d-inline-block mt-2" href="@AdminLayout.AuditHref">Full audit log <span class="bi bi-arrow-right" aria-hidden="true"></span></a>
+    </section>
 </div>
+
+<section class="tide-card" aria-labelledby="ov-pages">
+    <h2 id="ov-pages">All pages</h2>
+    <div class="tide-ov-pages">
+        @foreach (var g in AdminLayout.Groups.Skip(1))
+        {
+            <div class="tide-ov-group">
+                <h3 class="tide-ov-group-title">@g.Label</h3>
+                @foreach (var p in g.Items)
+                {
+                    <a class="tide-admin-link" href="@p.Href">
+                        <span class="bi @p.Icon" aria-hidden="true"></span>
+                        <span><span class="fw-semibold">@p.Title</span><span class="d-block small tide-muted">@p.About</span></span>
+                    </a>
+                }
+            </div>
+        }
+    </div>
+</section>
 
 @code {
     private sealed record Step(string Title, string Detail, string Href, bool Done);
 
+    /// <summary>How many settings changes Recently changed shows.</summary>
+    private const int RecentCount = 5;
+
     private IReadOnlyList<Step>? _steps;
 
-    // In December, once holidays are kept: next year has none yet (EP-82).
-    private bool _nextYearHolidays;
+    // What needs an administrator, worst first: what's read with the page (sources failing, tokens expiring, an update,
+    // next year's holidays) and what's read after it's drawn (sources worth pausing, Diagnostics' other warnings). The
+    // page is drawn while the first is still being read, so the second can finish first: each half is kept, and the
+    // list is made from both whenever either is done.
+    private IReadOnlyList<Need> _needsNow = [];
+    private IReadOnlyList<Need> _needsLater = [];
+    private IReadOnlyList<Need> _needs = [];
+    private bool _initRead;
+    // What couldn't be read for Needs you ("Source health"): it doesn't say nothing needs you when it can't know.
+    private readonly List<string> _needsUnread = [];
+
+    /// <summary>What needs an administrator, as the page shows it.</summary>
+    internal IReadOnlyList<Need> Needs => _needs;
+
+    private IReadOnlyList<HealthCell>? _health;
+    private IReadOnlyList<AuditRow>? _recent;
+    // The reads after the page is drawn are done; each section that couldn't be read says so.
+    private bool _deferredRead;
+
+    // Nothing more can join Needs you: both halves are in.
+    private bool AllRead => _initRead && _deferredRead;
 
     protected override async Task OnInitializedAsync()
     {
@@ -89,7 +211,6 @@
             var team = await Distribution.GetRecipientsAsync(Edition.Team);
             var everyone = await Distribution.GetRecipientsAsync(Edition.Public);
             var sources = await Intake.SourcesAsync();
-            _nextYearHolidays = await Holidays.NextYearMissingAsync();
             _steps =
             [
                 new("Give the CTI team the Analyst role", "Map the team's AD group to Analyst, and other teams' groups to Action owner or Reader.",
@@ -107,7 +228,78 @@
                 new("Define the opening metrics", "Optional: the numbers the brief opens with.",
                     "admin/metrics", (await Metrics.ListAsync()).Count > 0),
             ];
+            _needsNow = [.. new[]
+            {
+                AdminHome.Failing(sources),
+                AdminHome.Expiring(await Tokens.ListAsync(), Time.GetUtcNow()),
+                AdminHome.Update(Updates.Status),
+                AdminHome.Holidays(await Holidays.NextYearMissingAsync(), Clock.Today.Year + 1),
+            }.OfType<Need>()];
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex)
+        {
+            _needsUnread.Add("the sources, tokens and holidays");
+            Toasts.Error(UserFacingError.For(ex));
+        }
+        _initRead = true;
+        MergeNeeds();
     }
+
+    private void MergeNeeds() => _needs = [.. _needsNow.Concat(_needsLater).OrderByDescending(n => n.Level)];
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (firstRender) await LoadDeferredAsync();
+    }
+
+    /// <summary>
+    /// Reads what takes a moment, once the page is drawn (so not twice, as a prerender would): Diagnostics' checks for
+    /// the health strip and its other warnings, the backups, the sources worth pausing (Source health reads two months of
+    /// feed items) and the recent settings changes. Each opens its own database context, so they're read side by side.
+    /// </summary>
+    internal async Task LoadDeferredAsync()
+    {
+        var report = Diagnostics.RunAsync();
+        var lastFull = Stats.LastFullBackupAsync();
+        var records = Intake.SourceHealthAsync(Clock);
+        var recent = Audit.RecentSettingsAsync(RecentCount);
+        // Each is read on its own below: one that fails leaves the others' sections filled, and says so in its own.
+        try { await Task.WhenAll(report, lastFull, records, recent); }
+        catch (Exception) { /* each task's own failure is read below */ }
+
+        Exception? failed = null;
+        bool Read(Task t)
+        {
+            if (t.IsCompletedSuccessfully) return true;
+            failed ??= t.Exception?.GetBaseException();
+            return false;
+        }
+        var backupsRead = Read(lastFull);
+        if (Read(report))
+        {
+            var at = backupsRead ? lastFull.Result : null;
+            _health = AdminHome.Health(report.Result, EmailOptions.CurrentValue,
+                new StorageFacts(Stats.DiskFreeShare(), at, backupsRead ? Stats.BackupProblem(at) : null, backupsRead), Clock);
+        }
+        if (!Read(records)) _needsUnread.Add("Source health");
+        if (!report.IsCompletedSuccessfully) _needsUnread.Add("Diagnostics' checks");
+        _needsLater = [.. records.IsCompletedSuccessfully ? new[] { AdminHome.WorthPausing(records.Result) }.OfType<Need>() : [],
+            .. report.IsCompletedSuccessfully ? AdminHome.OtherChecks(report.Result.Checks) : []];
+        _recent = Read(recent) ? recent.Result : null;
+        if (failed is not null) Toasts.Error(UserFacingError.For(failed));
+        _deferredRead = true;
+        MergeNeeds();
+        StateHasChanged();
+    }
+
+    // A single change as "before → after" ("09:00 → 08:30"), each side as the audit log shows it (a secret as set or
+    // changed only), and more than one as how many; an add with one value (a setting first changed from the server's
+    // default) as that value. Nothing for a removal.
+    private static string? Summary(AuditRow r) => (r.Action, r.Changes.Count) switch
+    {
+        (AuditAction.Created, 1) => ChangeLines.Side(r.Changes[0].After),
+        (AuditAction.Changed, 1) => $"{ChangeLines.Side(r.Changes[0].Before)} → {ChangeLines.Side(r.Changes[0].After)}",
+        (AuditAction.Changed, > 1) => $"{r.Changes.Count} fields",
+        _ => null,
+    };
 }

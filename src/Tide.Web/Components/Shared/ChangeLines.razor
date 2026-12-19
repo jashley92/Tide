@@ -46,5 +46,6 @@
         if (!_shown.Remove(i)) _shown.Add(i);
     }
 
-    private static string Side(string? value, bool full) => value is null ? "(none)" : full ? value : HistoryChange.Short(value)!;
+    /// <summary>One side of a change as it's shown: "(none)" for nothing, cut short unless <paramref name="full"/>.</summary>
+    internal static string Side(string? value, bool full = false) => value is null ? "(none)" : full ? value : HistoryChange.Short(value)!;
 }

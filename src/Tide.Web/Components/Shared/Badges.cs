@@ -507,15 +507,18 @@ public sealed class CheckBadge : ComponentBase
 
     protected override void BuildRenderTree(RenderTreeBuilder b)
     {
-        var (text, icon, tone) = Level switch
-        {
-            Services.CheckLevel.Ok => ("OK", "bi-check-circle-fill", BadgeTone.Ok),
-            Services.CheckLevel.Info => ("Note", "bi-info-circle", BadgeTone.Info),
-            Services.CheckLevel.Attention => ("See to it", "bi-exclamation-circle", BadgeTone.Warn),
-            _ => ("Problem", "bi-x-octagon-fill", BadgeTone.Danger),
-        };
+        var (text, icon, tone) = Look(Level);
         Badge.Write(b, tone, false, text, icon);
     }
+
+    /// <summary>How a level is said and shown: its word, its icon and its tone.</summary>
+    public static (string Text, string Icon, BadgeTone Tone) Look(Services.CheckLevel level) => level switch
+    {
+        Services.CheckLevel.Ok => ("OK", "bi-check-circle-fill", BadgeTone.Ok),
+        Services.CheckLevel.Info => ("Note", "bi-info-circle", BadgeTone.Info),
+        Services.CheckLevel.Attention => ("See to it", "bi-exclamation-circle", BadgeTone.Warn),
+        _ => ("Problem", "bi-x-octagon-fill", BadgeTone.Danger),
+    };
 }
 
 /// <summary>Where a setting's value came from (Setting sources): the app, the installer's file, the environment, or
