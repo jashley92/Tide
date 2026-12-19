@@ -20,7 +20,7 @@
 <TabBar Label="Query language" Items="@(QueryDialects.All.Select(d => new TabBarItem(d.Name, "", Key: d.Key)).ToList())" Active="@_dialect" PanelId="query-panel"
         OnSelect="k => { _dialect = k!; _editing = null; }" />
 
-<div role="tabpanel" id="query-panel" aria-labelledby="@TabBar.TabId("query-panel", _dialect)">
+<div role="tabpanel" id="query-panel" aria-labelledby="@TabBar.TabId("query-panel", _dialect)" class="tide-admin-flat">
     @foreach (var row in _rows.Where(r => r.Dialect.Key == _dialect))
     {
         var key = (row.Dialect.Key, row.Kind);

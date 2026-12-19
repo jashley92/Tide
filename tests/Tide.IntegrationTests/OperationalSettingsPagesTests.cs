@@ -113,8 +113,8 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await ComponentHarness.RenderAsync<TeamsAdmin>(app, "/admin/teams");
         var html = await r.Html();
         html.Should().Contain("id=\"rem-time\"").And.Contain("id=\"rem-on-DueSoon\"").And.Contain("id=\"rem-digest-day\"")
-            .And.Contain("id=\"rem-bnr-to\"").And.Contain("Save reminders").And.Contain("Run now");
-        await r.Click(c => c.SaveReminders());
+            .And.Contain("id=\"rem-bnr-to\"").And.Contain($"id=\"{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.ReminderTime)}\"").And.Contain("Run now");
+        await r.Click(c => c.SaveAll());
         // Saved as the form showed it: nothing was changed, so the server's values stand and nothing is written.
         (await Saved(OperationalSettings.ReminderTime)).Should().BeNull();
         (await Saved(OperationalSettings.DigestDay)).Should().BeNull();
@@ -133,7 +133,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         try
         {
             await r.Renderer.Dispatcher.InvokeAsync(() => on.SetValue(form.GetValue(r.Component), false));
-            await r.Click(c => c.SaveReminders());
+            await r.Click(c => c.SaveAll());
             (await Saved(OperationalSettings.ExternalRemindersNewTeams)).Should().Be("false");
             on.GetValue(form.GetValue(r.Component)).Should().Be(false, "the form shows what was just saved");
 
@@ -167,7 +167,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
             Set("DigestTime", new TimeOnly(14, 15));
             Set("BriefNotReadyTime", new TimeOnly(9, 45));
         });
-        await r.Click(c => c.SaveReminders());
+        await r.Click(c => c.SaveAll());
 
         (await Saved(OperationalSettings.ReminderTime)).Should().Be("09:30");
         (await Saved(OperationalSettings.DigestTime)).Should().Be("14:15");
@@ -184,8 +184,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         var html = await r.Html();
         html.Should().Contain("id=\"intake-on\"").And.Contain("id=\"intake-keep\"").And.Contain("id=\"intake-min\"").And.Contain("id=\"intake-read\"")
             .And.Contain("id=\"cve-on\"").And.Contain("id=\"cve-hours\"").And.NotContain("Intake:Enabled");
-        await r.Click(c => c.SaveIntake());
-        await r.Click(c => c.SaveCve());
+        await r.Click(c => c.SaveAll());
         // Saved as shown, unchanged: the server's values stand, and nothing is written over them.
         (await Saved(OperationalSettings.RetentionDays)).Should().BeNull();
         (await Saved(OperationalSettings.ReadSeconds)).Should().BeNull();
@@ -278,7 +277,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         r.Component.Markers += "\n[Partner]";
         r.Component.Verdict().Marker.Should().Be("[Partner]", "the Test box uses the lists as typed");
 
-        await r.Click(c => c.SaveSponsored());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.SkipSponsored)).Should().BeNull("the switch wasn't changed, so it isn't written");
         (await Saved(OperationalSettings.SponsoredMarkers)).Should().EndWith("; Advertorial; [Partner]");
         (await Saved(OperationalSettings.SponsoredExceptions)).Should().BeNull("nor are the exceptions, left as they were");
@@ -293,22 +292,22 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
 
         r.Component.GlobalAgent = UserAgentChoice.Custom;
         r.Component.CustomAgent = "evil/1.0\r\nX-Injected: yes";
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.CustomUserAgent)).Should().BeNull("a custom string with a line break isn't saved");
         (await r.Html()).Should().Contain("id=\"agent-error\"");
 
         r.Component.CustomAgent = " Acme-CTI/2.0 ";
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Custom");
         (await Saved(OperationalSettings.CustomUserAgent)).Should().Be("Acme-CTI/2.0");
 
         r.Component.GlobalAgent = UserAgentChoice.Browser;
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Browser");
         (await r.Html()).Should().Contain(Tide.Application.Intake.UserAgents.Browser);
 
         r.Component.GlobalAgent = UserAgentChoice.Tide;   // as the other tests expect
-        await r.Click(c => c.SaveUserAgent());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.UserAgent)).Should().Be("Tide");
     }
 
@@ -341,27 +340,34 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
 
         r.Component.AdSelectors += "\n.promo-inline";
         r.Component.AdLabels = "Advertisement\nRead more*";
-        await r.Click(c => c.SaveAds());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.AdSelectors)).Should().EndWith("; amp-sticky-ad; .promo-inline");
         (await Saved(OperationalSettings.AdLabels)).Should().Be("Advertisement; Read more*");
 
         r.Component.AdSelectors = "div[";
-        await r.Click(c => c.SaveAds());
+        await r.Click(c => c.SaveAll());
         (await Saved(OperationalSettings.AdSelectors)).Should().EndWith(".promo-inline", "a selector the parser refuses isn't saved");
     }
 
-    // Each section has its own Save: saving one keeps what is typed, unsaved, in the others.
+    // The sections save together, all or none: one refused value saves none of them, and what's typed in every section
+    // stays, to put right and save again.
     [Fact]
-    public async Task Sources_SavingOneSection_KeepsUnsavedEditsInTheOthers()
+    public async Task Sources_ARefusedSave_SavesNoSection_AndKeepsWhatsTypedInEvery()
     {
         await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
         r.Component.Markers += "\nUnsaved marker phrase";
         r.Component.IgnoredWords = "unsavedgroupword";
+        r.Component.AdSelectors = "div[";
 
-        await r.Click(c => c.SaveAds());
+        var saved = true;
+        await r.Click(async c => saved = await c.SaveAll());
 
-        r.Component.Markers.Should().EndWith("Unsaved marker phrase", "the sponsored list wasn't saved, and wasn't asked to be put back");
-        r.Component.IgnoredWords.Should().Be("unsavedgroupword", "the grouping words weren't saved, and weren't asked to be put back");
+        saved.Should().BeFalse("a selector the parser refuses refuses the lot");
+        (await Saved(OperationalSettings.SponsoredMarkers) ?? "").Should().NotContain("Unsaved marker phrase", "nothing was saved");
+        (await Saved(OperationalSettings.GroupIgnoredWords) ?? "").Should().NotContain("unsavedgroupword");
+        r.Component.Markers.Should().EndWith("Unsaved marker phrase", "what's typed stays, to save again");
+        r.Component.IgnoredWords.Should().Be("unsavedgroupword");
+        r.Component.ChangedCount.Should().Be(3, "the save bar stays, with every change");
     }
 
     [Fact]

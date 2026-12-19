@@ -1,7 +1,11 @@
 // Ctrl+Enter (Cmd+Enter on a Mac) in a text box does the main action of the form or dialog it's in (EP-90): post the
 // comment, save the template, record the reply. CSP-safe: an external file, one listener on the page, nothing to start.
 // The button it presses, in order:
-//   1. the [data-submit] button of the box's nearest [data-submit-scope] (a scope with no such button: nothing);
+//   1. the [data-submit] button of the box's nearest [data-submit-scope] (a scope with no such button: nothing),
+//      unless a form or dialog inside that scope is nearer: then that one's rule below. A scope that serves only some
+//      of its boxes names them (data-submit-boxes, a selector); for the rest it isn't there. An administration page's
+//      pane is a scope for the boxes of its settings' rows, whose button is its save bar's Save (PageSaveBar), so a
+//      setting's box presses that, and an inline box beside them (a group's new name, a test title) doesn't;
 //   2. in a real <form>, its submit button, or requestSubmit() when it has none;
 //   3. in an open dialog, its one .btn-primary button (none, or more than one: nothing).
 // A <textarea> takes part anywhere; a single-line box only inside a [data-submit-scope] (in a form, Enter already
@@ -27,7 +31,9 @@
     // The button to press for this box, the form to submit, or null.
     function find(box) {
         var scope = box.closest('[data-submit-scope]');
-        if (scope) {
+        if (scope && scope.dataset.submitBoxes && !box.closest(scope.dataset.submitBoxes)) scope = null;
+        var inner = box.closest('form, ' + dialogs);
+        if (scope && !(inner && inner !== scope && scope.contains(inner))) {
             // Its own button, not one of a scope inside it.
             var own = Array.prototype.filter.call(scope.querySelectorAll('[data-submit]'), function (b) {
                 return b.closest('[data-submit-scope]') === scope;

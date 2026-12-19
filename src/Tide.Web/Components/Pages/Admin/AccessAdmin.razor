@@ -18,106 +18,80 @@
     </div>
 </div>
 
-<div class="tide-card">
-    <h2>Edition ceilings</h2>
-    <p class="tide-muted small">Anything marked above an edition's ceiling (article, bullet or screenshot) is left out of it. Company-wide: the SharePoint copy. Team: the security teams' copy and the meeting.</p>
-    <div class="row g-3 align-items-end">
-        <div class="col-md-4">
-            <label class="tide-field-label" for="ceiling-public">Company-wide (public) edition</label>
-            <TlpSelect @bind-Value="_public" Id="ceiling-public" DescribedBy="@CeilingError" Label="Public edition ceiling" />
-        </div>
-        <div class="col-md-4">
-            <label class="tide-field-label" for="ceiling-team">Team edition</label>
-            <TlpSelect @bind-Value="_team" Id="ceiling-team" DescribedBy="@CeilingError" Label="Team edition ceiling" />
-        </div>
-        <div class="col-md-4">
-            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => SaveCeilings()">Save ceilings</button>
-        </div>
-    </div>
-    @if (_public > _team)
-    {
-        <div id="ceiling-error" class="text-danger small mt-2" role="alert">The company-wide edition can't carry more than the team edition.</div>
-    }
-</div>
+@using Tide.Application.Settings
 
-<div class="tide-card">
-    <h2>Review before send</h2>
-    <p class="tide-muted small">The Send dialog lists unreviewed articles. When required, an edition holding one waits until it's approved (again after any edit).</p>
-    <div class="d-flex gap-2 flex-wrap align-items-center">
-        <label class="visually-hidden" for="review-rule">When review is required</label>
-        <select id="review-rule" class="form-select form-select-sm w-auto" @bind="_reviewRule">
+<section class="tide-card" aria-labelledby="editions-title">
+    <h2 id="editions-title"><span class="bi bi-layers" aria-hidden="true"></span> Edition ceilings</h2>
+    <p class="tide-muted small">Anything marked above an edition's ceiling (article, bullet or screenshot) is left out of it.</p>
+    <SettingField Id="ceiling-public" Label="Company-wide (public) edition" Key="@DistributionSettings.PublicMaxTlpKey" Draft="_draft"
+                  Help="The SharePoint copy, and the company-wide email.">
+        <TlpSelect @bind-Value="_public" Id="ceiling-public" DescribedBy="@CeilingDescribedBy("ceiling-public")" Label="Public edition ceiling" />
+    </SettingField>
+    <SettingField Id="ceiling-team" Label="Team edition" Key="@DistributionSettings.TeamMaxTlpKey" Draft="_draft"
+                  Help="The security teams' copy and the meeting.">
+        <TlpSelect @bind-Value="_team" Id="ceiling-team" DescribedBy="@CeilingDescribedBy("ceiling-team")" Label="Team edition ceiling" />
+        @if (_public > _team)
+        {
+            <div id="ceiling-error" class="text-danger small mt-2" role="alert">The company-wide edition can't carry more than the team edition.</div>
+        }
+    </SettingField>
+</section>
+
+<section class="tide-card" aria-labelledby="review-title">
+    <h2 id="review-title"><span class="bi bi-check2-square" aria-hidden="true"></span> Review before send</h2>
+    <SettingField Id="review-rule" Label="When review is required" Key="@Tide.Application.Reviews.ReviewService.RuleKey" Draft="_draft"
+                  Help="The Send dialog lists unreviewed articles. When required, an edition holding one waits until it's approved (again after any edit).">
+        <select id="review-rule" class="form-select form-select-sm" @bind="_reviewRule" aria-describedby="review-rule-help">
             <option value="@Tide.Application.Reviews.ReviewRule.Off">Optional: never required</option>
             <option value="@Tide.Application.Reviews.ReviewRule.AmberAndAbove">Required for anything marked AMBER or above</option>
             <option value="@Tide.Application.Reviews.ReviewRule.Threats">Required for threats</option>
             <option value="@Tide.Application.Reviews.ReviewRule.AmberOrThreats">Required for threats and anything AMBER or above</option>
         </select>
-        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveReviewRule">Save</button>
-    </div>
-</div>
-
-<div class="tide-card">
-    <h2>SharePoint</h2>
-    <p class="tide-muted small">Required, a brief isn't finished until someone marks its company-wide copy posted to SharePoint. Leave off if your team doesn't post one.</p>
-    <div class="d-flex gap-3 flex-wrap align-items-center">
-        <div class="form-check form-switch mb-0">
-            <input class="form-check-input" type="checkbox" role="switch" id="require-sharepoint" @bind="_requireSharePoint" />
-            <label class="form-check-label" for="require-sharepoint">Require posting to SharePoint</label>
+    </SettingField>
+    <SettingField Id="require-sharepoint" Label="Require posting to SharePoint" Key="@OperationalSettings.RequireSharePoint" Draft="_draft"
+                  Help="Required, a brief isn't finished until someone marks its company-wide copy posted to SharePoint. Leave off if your team doesn't post one.">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="require-sharepoint" @bind="_requireSharePoint" aria-describedby="require-sharepoint-help" />
         </div>
-        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveSharePoint">Save</button>
-    </div>
-</div>
+    </SettingField>
+</section>
 
-<div class="tide-card" data-submit-scope>
-    <h2>Your organization's email domains</h2>
-    <p class="tide-muted small">An address in one of these domains, or a subdomain of one, is inside your organization. Before any list that
-        sends mail (the editions' recipients, the managers told about swaps, who's told there's no brief, the email templates' copies, a
-        team's contacts) saves an address outside them, you're asked. Leave empty to use the sending address's domain
-        (@(Tide.Application.Distribution.OrganizationBoundary.HomeDomain(Boundary.From) ?? "none set")).</p>
-    <div class="d-flex gap-2 flex-wrap align-items-center">
-        <label class="visually-hidden" for="org-domains">Organization's email domains</label>
-        <input id="org-domains" class="form-control form-control-sm tide-data tide-maxw-md" maxlength="2000" placeholder="example.org; example.net" @bind="_domains" />
-        <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="SaveDomains">Save domains</button>
-    </div>
-    <div class="form-text">Inside now: @Boundary.Current.Describe@(Boundary.Current.FromSender ? " (the sending address's)" : "").</div>
-</div>
-
-<div class="tide-card" data-submit-scope>
-    <h2>Email recipients</h2>
+<section class="tide-card" aria-labelledby="recipients-title">
+    <h2 id="recipients-title"><span class="bi bi-envelope" aria-hidden="true"></span> Email recipients</h2>
     <p class="tide-muted small">Separate addresses with commas, semicolons or line breaks. An empty list means that edition isn't emailed.
         An address outside @Boundary.Current.Describe is asked about before it's saved: the team edition carries what's marked up to its ceiling.</p>
-    <div class="row g-3">
-        <div class="col-md-6">
-            <label class="tide-field-label" for="team-recipients">Security team edition</label>
-            <textarea id="team-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_teamRecipients" placeholder="cti-team@example.org"></textarea>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="public-recipients">Company-wide edition</label>
-            <textarea id="public-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_publicRecipients" placeholder="all-staff@example.org"></textarea>
-        </div>
-    </div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveRecipients()">Save recipients</button>
-</div>
+    <SettingField Id="team-recipients" Label="Security team edition" Key="@DistributionSettings.TeamRecipientsKey" Draft="_draft">
+        <textarea id="team-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_teamRecipients" placeholder="cti-team@example.org"></textarea>
+    </SettingField>
+    <SettingField Id="public-recipients" Label="Company-wide edition" Key="@DistributionSettings.PublicRecipientsKey" Draft="_draft">
+        <textarea id="public-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_publicRecipients" placeholder="all-staff@example.org"></textarea>
+    </SettingField>
+</section>
 
 @* The urgent lists (ADR 0032): who gets a flash besides the edition's list. A daily brief never goes to them. *@
-<div class="tide-card" data-submit-scope>
-    <h2>Urgent recipients (flashes)</h2>
+<section class="tide-card" aria-labelledby="urgent-title">
+    <h2 id="urgent-title"><span class="bi bi-lightning" aria-hidden="true"></span> Urgent recipients (flashes)</h2>
     <p class="tide-muted small">A flash, one article sent before the next brief, goes to the edition's list and to these addresses, each
         address once. The daily brief never goes to them. Leave a list empty and that edition's flashes go to its list alone.</p>
-    <div class="row g-3">
-        <div class="col-md-6">
-            <label class="tide-field-label" for="team-urgent">Security team edition's flashes</label>
-            <textarea id="team-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_teamUrgent" placeholder="soc-oncall@example.org"></textarea>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="public-urgent">Company-wide edition's flashes</label>
-            <textarea id="public-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_publicUrgent" placeholder="it-leads@example.org"></textarea>
-        </div>
-    </div>
-    <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveUrgent()">Save urgent recipients</button>
-</div>
+    <SettingField Id="team-urgent" Label="Security team edition's flashes" Key="@DistributionSettings.TeamUrgentRecipientsKey" Draft="_draft">
+        <textarea id="team-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_teamUrgent" placeholder="soc-oncall@example.org"></textarea>
+    </SettingField>
+    <SettingField Id="public-urgent" Label="Company-wide edition's flashes" Key="@DistributionSettings.PublicUrgentRecipientsKey" Draft="_draft">
+        <textarea id="public-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_publicUrgent" placeholder="it-leads@example.org"></textarea>
+    </SettingField>
+</section>
 
-<div class="tide-card">
-    <h2>AD groups and roles</h2>
+<section class="tide-card" aria-labelledby="domains-title">
+    <h2 id="domains-title"><span class="bi bi-building" aria-hidden="true"></span> Your organization</h2>
+    <SettingField Id="org-domains" Label="Your organization's email domains" Key="@OperationalSettings.OrganizationDomains" Draft="_draft"
+                  Help="@DomainsHelp">
+        <input id="org-domains" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="example.org; example.net" @bind="_domains" aria-describedby="org-domains-help" />
+        <div class="form-text">Inside now: @Boundary.Current.Describe@(Boundary.Current.FromSender ? " (the sending address's)" : "").</div>
+    </SettingField>
+</section>
+
+<section class="tide-card" aria-labelledby="roles-title">
+    <h2 id="roles-title">AD groups and roles</h2>
     @if (!Directory.IsCurrent)
     {
         <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
@@ -155,9 +129,9 @@
     </div>
     <p class="form-text mb-0">A bare group name matches a group in this server's own domain; name a trusted domain's group as DOMAIN\Group.
         Changes reach open sessions within a couple of minutes.</p>
-</div>
+</section>
 
-<div class="tide-card">
+<section class="tide-card" aria-labelledby="role-abilities">
     <h2 id="role-abilities">What each role can do</h2>
     <p class="tide-muted small">Read from the permissions each role grants, so it can't drift from what TIDE enforces.</p>
     <TableScroll LabelledBy="role-abilities">
@@ -191,8 +165,9 @@
             </tbody>
         </table>
     </TableScroll>
-</div>
+</section>
 
+<PageSaveBar Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
@@ -204,57 +179,101 @@
     private AppRole _role = AppRole.Analyst;
     private TlpLevel _public, _team;
 
-    // The message under the ceilings while they're the wrong way round, which each select names as its description.
-    private string? CeilingError => _public > _team ? "ceiling-error" : null;
+    // Each ceiling's description: its help, and the message under them while they're the wrong way round.
+    private string CeilingDescribedBy(string id) => _public > _team ? $"ceiling-error {id}-help" : $"{id}-help";
     private string? _teamRecipients, _publicRecipients, _teamUrgent, _publicUrgent;
     private Tide.Application.Reviews.ReviewRule _reviewRule;
+    private bool _requireSharePoint;
+
+    private string DomainsHelp =>
+        "An address in one of these domains, or a subdomain of one, is inside your organization. Before any list that sends mail (the " +
+        "editions' recipients, the managers told about swaps, who's told there's no brief, the email templates' copies, a team's contacts) " +
+        "saves an address outside them, you're asked. Leave empty to use the sending address's domain (" +
+        (Tide.Application.Distribution.OrganizationBoundary.HomeDomain(Boundary.From) ?? "none set") + ").";
+
+    // The page's settings as loaded beside what's typed: each row's mark, the save bar's count, and the loaded values a
+    // save sends, so another administrator's change to the rest stands and one to a setting changed here too is refused.
+    private SettingsDraft _draft = default!;
+
+    private static readonly string[] CeilingKeys = [DistributionSettings.PublicMaxTlpKey, DistributionSettings.TeamMaxTlpKey];
+    private static readonly string[] RecipientKeys = [DistributionSettings.TeamRecipientsKey, DistributionSettings.PublicRecipientsKey];
+    private static readonly string[] UrgentKeys = [DistributionSettings.TeamUrgentRecipientsKey, DistributionSettings.PublicUrgentRecipientsKey];
+    private static readonly string[] OperationalKeys = [OperationalSettings.RequireSharePoint, OperationalSettings.OrganizationDomains];
+
+    private Dictionary<string, string?> Values() => new()
+    {
+        [DistributionSettings.PublicMaxTlpKey] = _public.ToString(),
+        [DistributionSettings.TeamMaxTlpKey] = _team.ToString(),
+        [DistributionSettings.TeamRecipientsKey] = _teamRecipients ?? "",
+        [DistributionSettings.PublicRecipientsKey] = _publicRecipients ?? "",
+        [DistributionSettings.TeamUrgentRecipientsKey] = _teamUrgent ?? "",
+        [DistributionSettings.PublicUrgentRecipientsKey] = _publicUrgent ?? "",
+        [Tide.Application.Reviews.ReviewService.RuleKey] = _reviewRule.ToString(),
+        [OperationalSettings.RequireSharePoint] = _requireSharePoint ? "true" : "false",
+        [OperationalSettings.OrganizationDomains] = _domains ?? "",
+    };
 
     protected override async Task OnInitializedAsync()
     {
-        (_public, _team) = await Distribution.GetAsync();
-        _teamRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Team));
-        _publicRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Public));
-        _reviewRule = await Reviews.RuleAsync();
-        await LoadUrgent();
-        _requireSharePoint = DistributionOptions.CurrentValue.RequireSharePoint;
-        _domains = string.Join("; ", Boundary.OrganizationDomains);
-        _loaded = Shown();
-        _loadedCeilings = (_public, _team);
-        _loadedRecipients = (_teamRecipients, _publicRecipients);
-        _loadedUrgent = (_teamUrgent, _publicUrgent);
+        _draft = new(Values);
+        await LoadSettings();
         await Load();
     }
 
-    // The ceilings and recipient lists as the page showed them when it loaded (or last saved them): as with _loaded, only
-    // what was changed here is saved, and one someone else has changed since is refused rather than put back.
-    private (TlpLevel Public, TlpLevel Team) _loadedCeilings;
-    private (string? Team, string? Public) _loadedRecipients, _loadedUrgent;
-
-    private bool _requireSharePoint;
-
-    // The settings as the page showed them when it loaded (or last saved them): a save sends only what was changed here,
-    // and one someone else has changed since is refused rather than put back.
-    private Dictionary<string, string?> _loaded = [];
-
-    private Dictionary<string, string?> Shown() => new()
+    private async Task LoadSettings()
     {
-        [Tide.Application.Settings.OperationalSettings.RequireSharePoint] = _requireSharePoint ? "true" : "false",
-        [Tide.Application.Settings.OperationalSettings.OrganizationDomains] = _domains,
-    };
+        (_public, _team) = await Distribution.GetAsync();
+        await LoadRecipients();
+        await LoadUrgent();
+        _reviewRule = await Reviews.RuleAsync();
+        _requireSharePoint = DistributionOptions.CurrentValue.RequireSharePoint;
+        _domains = string.Join("; ", Boundary.OrganizationDomains);
+        _draft.Load();
+    }
 
-    internal Task SaveSharePoint() => Run(async () =>
+    // The ceilings and recipient lists as the page showed them when it loaded (or last saved them): as with the draft,
+    // only what was changed here is saved, and one someone else has changed since is refused rather than put back.
+    private string? Loaded(string key) => _draft.Loaded?.GetValueOrDefault(key);
+    private (TlpLevel Public, TlpLevel Team) LoadedCeilings =>
+        (Enum.Parse<TlpLevel>(Loaded(DistributionSettings.PublicMaxTlpKey)!), Enum.Parse<TlpLevel>(Loaded(DistributionSettings.TeamMaxTlpKey)!));
+    private (string? Team, string? Public) LoadedRecipients => (Loaded(DistributionSettings.TeamRecipientsKey), Loaded(DistributionSettings.PublicRecipientsKey));
+    private (string? Team, string? Public) LoadedUrgent => (Loaded(DistributionSettings.TeamUrgentRecipientsKey), Loaded(DistributionSettings.PublicUrgentRecipientsKey));
+
+    // The save bar's Save: each part of the page changed, in turn; true if all of it saved. The domains first: a ceiling
+    // raised and the lists are then judged against the domains saved with them, so an address they now take in isn't
+    // asked about.
+    internal Task<bool> SaveAll() => _draft.SaveChangedAsync(
+        (OperationalKeys, SaveOperational),
+        (CeilingKeys, () => SaveCeilings()),
+        ([Tide.Application.Reviews.ReviewService.RuleKey], SaveReviewRule),
+        (RecipientKeys, () => SaveRecipients()),
+        (UrgentKeys, () => SaveUrgent()));
+
+    // The save bar's Discard: every setting back to what's saved.
+    internal Task DiscardChanges() => LoadSettings();
+
+    // SharePoint and the domains, both operational settings, in one save: all or none.
+    internal Task<bool> SaveOperational()
     {
-        await Operational.SaveAsync(new Dictionary<string, string?>
+        var domainsChanged = _draft.IsChanged(OperationalSettings.OrganizationDomains);
+        return Run(async () =>
         {
-            [Tide.Application.Settings.OperationalSettings.RequireSharePoint] = _requireSharePoint ? "true" : "false",
-        }, loaded: _loaded);
-        _loaded[Tide.Application.Settings.OperationalSettings.RequireSharePoint] = _requireSharePoint ? "true" : "false";
-        Toasts.Show("Saved.");
-    });
+            await Operational.SaveAsync(new Dictionary<string, string?>
+            {
+                [OperationalSettings.RequireSharePoint] = _requireSharePoint ? "true" : "false",
+                [OperationalSettings.OrganizationDomains] = _domains,
+            }, loaded: _draft.Loaded);
+            _requireSharePoint = DistributionOptions.CurrentValue.RequireSharePoint;
+            _domains = string.Join("; ", Boundary.OrganizationDomains);
+            _draft.Load(OperationalKeys);
+            Toasts.Show(domainsChanged ? $"Saved. Inside your organization: {Boundary.Current.Describe}." : "Saved.");
+        });
+    }
 
-    private Task SaveReviewRule() => Run(async () =>
+    private Task<bool> SaveReviewRule() => Run(async () =>
     {
         await Reviews.SaveRuleAsync(_reviewRule);
+        _draft.Load([Tide.Application.Reviews.ReviewService.RuleKey]);
         Toasts.Show("Saved.");
     });
 
@@ -274,17 +293,6 @@
         await Load();
     });
 
-    internal Task SaveDomains() => Run(async () =>
-    {
-        await Operational.SaveAsync(new Dictionary<string, string?>
-        {
-            [Tide.Application.Settings.OperationalSettings.OrganizationDomains] = _domains,
-        }, loaded: _loaded);
-        _domains = string.Join("; ", Boundary.OrganizationDomains);
-        _loaded[Tide.Application.Settings.OperationalSettings.OrganizationDomains] = _domains;
-        Toasts.Show($"Saved. Inside your organization: {Boundary.Current.Describe}.");
-    });
-
     /// <summary>The domains box, as a test types into it.</summary>
     internal string? Domains { get => _domains; set => _domains = value; }
 
@@ -293,17 +301,18 @@
 
     // Both lists checked before either is saved: a bad company-wide address no longer leaves the team list saved
     // behind an error that reads as if nothing was. An address outside the organization is asked about first.
-    internal async Task SaveRecipients(bool confirmOutside = false)
+    internal Task<bool> SaveRecipients(bool confirmOutside = false) => Run(async () =>
     {
-        var ask = await RunAsking(async () =>
-        {
-            await Distribution.SaveRecipientsAsync(_teamRecipients, _publicRecipients, confirmOutside, loaded: _loadedRecipients);
-            _teamRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Team));
-            _publicRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Public));
-            _loadedRecipients = (_teamRecipients, _publicRecipients);
-            Toasts.Show("Recipients saved.");
-        });
-        if (await _confirm.AskOutside(ask, "Send the brief outside your organization?")) await SaveRecipients(true);
+        await Distribution.SaveRecipientsAsync(_teamRecipients, _publicRecipients, confirmOutside, loaded: LoadedRecipients);
+        await LoadRecipients();
+        _draft.Load(RecipientKeys);
+        Toasts.Show("Recipients saved.");
+    }, async ask => await _confirm.AskOutside(ask, "Send the brief outside your organization?") && await SaveRecipients(true));
+
+    private async Task LoadRecipients()
+    {
+        _teamRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Team));
+        _publicRecipients = string.Join(Environment.NewLine, await Distribution.GetRecipientsAsync(Edition.Public));
     }
 
     /// <summary>The urgent boxes, as a test types into them.</summary>
@@ -311,17 +320,13 @@
 
     // Both urgent lists, both or neither, as the recipient lists are saved; an address outside the organization is asked
     // about first.
-    internal async Task SaveUrgent(bool confirmOutside = false)
+    internal Task<bool> SaveUrgent(bool confirmOutside = false) => Run(async () =>
     {
-        var ask = await RunAsking(async () =>
-        {
-            await Distribution.SaveUrgentRecipientsAsync(_teamUrgent, _publicUrgent, confirmOutside, loaded: _loadedUrgent);
-            await LoadUrgent();
-            _loadedUrgent = (_teamUrgent, _publicUrgent);
-            Toasts.Show("Urgent recipients saved.");
-        });
-        if (await _confirm.AskOutside(ask, "Send flashes outside your organization?")) await SaveUrgent(true);
-    }
+        await Distribution.SaveUrgentRecipientsAsync(_teamUrgent, _publicUrgent, confirmOutside, loaded: LoadedUrgent);
+        await LoadUrgent();
+        _draft.Load(UrgentKeys);
+        Toasts.Show("Urgent recipients saved.");
+    }, async ask => await _confirm.AskOutside(ask, "Send flashes outside your organization?") && await SaveUrgent(true));
 
     private async Task LoadUrgent()
     {
@@ -329,41 +334,35 @@
         _publicUrgent = string.Join(Environment.NewLine, await Distribution.GetUrgentRecipientsAsync(Edition.Public));
     }
 
-    // As Run, but an address outside the organization is returned to ask about, not shown as an error.
-    private async Task<string?> RunAsking(Func<Task> action)
-    {
-        if (_busy) return null;
-        _busy = true;
-        try { await action(); }
-        catch (Tide.Application.Distribution.OutsideAddressesException ex) { return ex.Message; }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-        return null;
-    }
-
     // A ceiling raised while its edition's list has an address outside the organization is asked about first, at the new
     // marking: the address was confirmed at the old one.
-    internal async Task SaveCeilings(bool confirmOutside = false)
+    internal Task<bool> SaveCeilings(bool confirmOutside = false) => Run(async () =>
     {
-        var ask = await RunAsking(async () =>
-        {
-            await Distribution.SaveAsync(_public, _team, loaded: _loadedCeilings, confirmOutside: confirmOutside);
-            (_public, _team) = _loadedCeilings = await Distribution.GetAsync();
-            Toasts.Show("Edition ceilings saved.");
-        });
-        if (await _confirm.AskOutside(ask, "Send more outside your organization?")) await SaveCeilings(true);
-    }
+        await Distribution.SaveAsync(_public, _team, loaded: LoadedCeilings, confirmOutside: confirmOutside);
+        (_public, _team) = await Distribution.GetAsync();
+        _draft.Load(CeilingKeys);
+        Toasts.Show("Edition ceilings saved.");
+    }, async ask => await _confirm.AskOutside(ask, "Send more outside your organization?") && await SaveCeilings(true));
 
     // One change at a time: a second click while one runs (a double-click on Grant) does nothing, so nothing is granted
     // twice. The buttons are disabled meanwhile.
     private bool _busy;
 
-    private async Task Run(Func<Task> action)
+    // With outside, an address outside the organization is asked about (once the buttons are free again, so its
+    // "save anyway" can run), not shown as an error; true if it saved.
+    private async Task<bool> Run(Func<Task> action, Func<string, Task<bool>>? outside = null)
     {
-        if (_busy) return;
+        if (_busy) return false;
         _busy = true;
-        try { await action(); }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        string ask;
+        try
+        {
+            await action();
+            return true;
+        }
+        catch (Tide.Application.Distribution.OutsideAddressesException ex) when (outside is not null) { ask = ex.Message; }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _busy = false; }
+        return await outside!(ask);
     }
 }

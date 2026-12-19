@@ -180,7 +180,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         try
         {
             r.Component.PulledBy = new TimeOnly(7, 45);
-            await r.Click(c => c.SaveIntake());
+            await r.Click(c => c.SaveAll());
             app.Services.GetRequiredService<IOptionsMonitor<IntakeOptions>>().CurrentValue.PulledByTime.Should().Be(new TimeOnly(7, 45));
         }
         finally { await Save(OperationalSettings.PulledBy, "08:00"); }
@@ -253,7 +253,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         var toasts = r.Scope.ServiceProvider.GetRequiredService<ToastService>();
 
         await r.Click(c => c.PulledByBox!.OnChange(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = typed }));
-        await r.Click(c => c.SaveIntake());
+        await r.Click(c => c.SaveAll());
 
         var html = System.Net.WebUtility.HtmlDecode(await r.Html());
         html.Should().Contain("id=\"intake-pulled-by-error\"").And.Contain("Feeds pulled by is a 24-hour time such as 08:00.")
@@ -263,7 +263,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
 
         // Put right, it saves, and the message goes.
         await r.Click(c => c.PulledByBox!.OnChange(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "08:00" }));
-        await r.Click(c => c.SaveIntake());
+        await r.Click(c => c.SaveAll());
         (await r.Html()).Should().NotContain("intake-pulled-by-error");
         toasts.Toasts.Should().Contain(t => !t.IsError);
     }

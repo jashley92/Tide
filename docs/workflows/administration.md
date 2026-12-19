@@ -38,7 +38,14 @@ a new page is added in one place.
 The search at the top of the rail, and Ctrl+K for an administrator, finds any admin page, any setting changed in the
 app (going to its row on its page), any server setting, and the lists and sections a page holds (`AdminSearch`). A
 settings page shows each setting as a `SettingField` row, marked while it's changed and not saved, and saves them all
-at once from the bar at the bottom of the window (`PageSaveBar`, which asks before leaving with changes unsaved).
+at once from the bar at the bottom of the window (`PageSaveBar`, which asks before leaving with changes unsaved). No
+section has a Save of its own: Organization settings, Teams & SLA (the SLA targets, reminders, escalation and action
+files), Brief rotation's managers, Sources (polling to CVE enrichment), Opening metrics' drop folder, Access &
+distribution and Updates each have the one bar. The sections saved as operational settings are saved together, all or
+none (all of Sources; Teams & SLA's reminders, escalation and action files); the rest in turn, each changed one, and
+the bar stays if any is refused.
+Ctrl+Enter in a setting's box presses its Save. Lists (teams, sources, role mappings, holidays) still save as they're
+changed.
 
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
@@ -85,8 +92,8 @@ which shows theirs. Adding or taking off members and moving a team up or down do
 **Escalation** (on Teams & SLA) is the escalation ladder: a switch (off until turned on), which actions it climbs (all,
 only parts of a split, or only external teams'), and its steps in order, each a number of business days before, on or
 after the due date and what it does (remind the team, copy its escalation contact, raise priority, flag). Steps are
-added, removed and moved up or down here; *Use the defaults* puts back the four it starts with. *Save escalation*
-checks them all (at most 8 steps, 0 to 60 business days, each doing something, no two the same) and saves the three
+added, removed and moved up or down here; *Use the defaults* puts back the four it starts with. Saving (the
+page's save bar) checks them all (at most 8 steps, 0 to 60 business days, each doing something, no two the same) and saves the three
 settings together, or none, saying why. A last run whose steps didn't read (a hand-edited server value) says so, and
 the section warns that they can't be read, saying why: saving the switch or the scope then leaves them as they are, until
 steps are added, the defaults put back, or they're cleared on purpose. Each internal team's escalation contact (a name and email) is set in its

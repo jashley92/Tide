@@ -1,6 +1,7 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Abstractions;
+using Tide.Application.Files;
 using Tide.Application.Operations;
 using Tide.Application.Settings;
 using Tide.Domain.Enums;
@@ -93,7 +94,85 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
 
         foreach (var s in SettingsCatalog.InApp.Where(s => s.EditedIn == "admin/organization"))
             html.Should().Contain($"id=\"{SettingField.Anchor(s.Key)}\"", $"\"{s.Label}\" has a row the search can link to");
-        html.Should().Contain("class=\"tide-setrow\"").And.NotContain("tide-savebar", "nothing's changed yet");
+        html.Should().Contain("class=\"tide-setrow\"").And.Contain("class=\"tide-savebar\" hidden", "nothing's changed yet");
+    }
+
+    // Every setting the search finds, on the page it links to: a row with the anchor its link ends in.
+    [Fact]
+    public async Task EverySettingInTheApp_HasARow_WhereTheSearchLinks()
+    {
+        var client = app.CreateClient();
+        foreach (var page in SettingsCatalog.InApp.GroupBy(s => s.EditedIn!))
+        {
+            var html = await client.GetStringAsync("/" + page.Key);
+            foreach (var s in page)
+                html.Should().Contain($"id=\"{SettingField.Anchor(s.Key)}\"", $"\"{s.Label}\" has a row on {page.Key} the search can link to");
+        }
+    }
+
+    // Teams & SLA: its sections share the one save bar, which counts a change in each and discards them together.
+    [Fact]
+    public async Task TeamsAndSla_CountsChangesInEverySection_AndDiscardsThemTogether()
+    {
+        await using var r = await ComponentHarness.RenderAsync<TeamsAdmin>(app, "/admin/teams");
+        r.Component.ChangedCount.Should().Be(0);
+        (await r.Html()).Should().Contain("class=\"tide-savebar\" hidden").And.NotContain("Save reminders").And.NotContain("Save escalation");
+
+        await r.Click(c =>
+        {
+            c.Zip = c.Zip == ZipDownloads.Always ? ZipDownloads.Never : ZipDownloads.Always;
+            c.Escalation.On = !c.Escalation.On;
+            return Task.CompletedTask;
+        });
+        r.Component.ChangedCount.Should().Be(2);
+        (await Drawn(r)).Should().Contain("2 changes not saved").And.Contain("tide-setrow tide-setrow-changed");
+
+        await r.Click(c => c.DiscardChanges());
+        r.Component.ChangedCount.Should().Be(0);
+        (await Drawn(r)).Should().Contain("class=\"tide-savebar\" hidden");
+    }
+
+    // Sources: every section counts on the one save bar from the start (its settings are loaded as a whole, not section
+    // by section), and Discard puts them back.
+    [Fact]
+    public async Task Sources_CountsAChangedSetting_ShowsTheSaveBar_AndDiscardsIt()
+    {
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
+        r.Component.ChangedCount.Should().Be(0);
+        var original = r.Component.IgnoredWords;
+
+        await r.Click(c => { c.IgnoredWords = "framewordunsaved"; return Task.CompletedTask; });
+        r.Component.ChangedCount.Should().Be(1);
+        (await Drawn(r)).Should().Contain("1 change not saved").And.Contain("tide-setrow tide-setrow-changed");
+
+        await r.Click(c => { c.DiscardChanges(); return Task.CompletedTask; });
+        r.Component.ChangedCount.Should().Be(0);
+        r.Component.IgnoredWords.Should().Be(original);
+        (await Drawn(r)).Should().Contain("class=\"tide-savebar\" hidden");
+    }
+
+    // A cleared time box counts as a change; Discard makes the box afresh, and the render that does so already shows
+    // nothing changed (not the old box's count until some later render).
+    [Fact]
+    public async Task AClearedTimeBox_CountsAsAChange_AndDiscard_ClearsTheBarInTheSameRender()
+    {
+        await using var r = await ComponentHarness.RenderAsync<TeamsAdmin>(app, "/admin/teams");
+        await r.Click(c => c.ReminderBox!.OnChange(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "" }));
+        r.Component.ChangedCount.Should().Be(1);
+        (await Drawn(r)).Should().Contain("1 change not saved");
+
+        await r.Click(c => c.DiscardChanges());
+        (await Drawn(r)).Should().Contain("class=\"tide-savebar\" hidden").And.NotContain("change not saved");
+        r.Component.ChangedCount.Should().Be(0);
+        r.Component.ReminderBox!.Whole.Should().BeTrue("the box is made afresh, showing the saved time");
+    }
+
+    // The page as drawn now: a change made straight, not from a click, doesn't render it again on its own.
+    private static async Task<string> Drawn<T>(ComponentHarness.Rendered<T> r) where T : Microsoft.AspNetCore.Components.IComponent
+    {
+        await r.Renderer.Dispatcher.InvokeAsync(() => typeof(Microsoft.AspNetCore.Components.ComponentBase)
+            .GetMethod("StateHasChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(r.Component, null));
+        return await r.Html();
     }
 
     [Fact]
@@ -129,7 +208,7 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
     public async Task TheSaveBar_ShowsWhileThereAreChanges_SayingHowMany()
     {
         Func<Task<bool>> save = () => Task.FromResult(true);
-        (await Render<PageSaveBar>(new() { ["Changed"] = 0, ["Save"] = save })).Should().NotContain("tide-savebar");
+        (await Render<PageSaveBar>(new() { ["Changed"] = 0, ["Save"] = save })).Should().Contain("class=\"tide-savebar\" hidden").And.NotContain("not saved");
         var two = await Render<PageSaveBar>(new() { ["Changed"] = 2, ["Save"] = save });
         two.Should().Contain("class=\"tide-savebar\" role=\"region\" aria-label=\"Unsaved changes\"").And.Contain("2 changes not saved")
             .And.Contain(">Discard</button>").And.Contain(">Save changes</button>");

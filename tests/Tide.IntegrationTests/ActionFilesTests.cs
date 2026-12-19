@@ -923,7 +923,7 @@ public class ActionFilePageTests(TideApp app) : IClassFixture<TideApp>
         html.Should().Contain("Action files").And.Contain("Files that can run (the default)").And.Contain("Never: every file downloads as it is");
         try
         {
-            await page.Click(p => { p.Zip = ZipDownloads.Always; return p.SaveZip(); });
+            await page.Click(p => { p.Zip = ZipDownloads.Always; return p.SaveAll(); });
             (await As(sp => Task.FromResult(sp.GetRequiredService<ActionFileService>().ZipMode))).Should().Be(ZipDownloads.Always);
         }
         finally { await SetZip(ZipDownloads.RiskyOnly); }

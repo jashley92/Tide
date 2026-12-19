@@ -36,26 +36,22 @@
             <p class="small mb-2">For a scheduled export to feed the metrics: CSV files left in this folder on the server are imported, then moved
                 to its <code>processed</code> (or <code>rejected</code>) folder and kept there for @MetricDropFolder.KeepFor.Days days.</p>
             <div class="tide-data small text-break mb-2">@DropFolder.Inbox</div>
-            <div class="row g-2 align-items-end">
-                <div class="col-sm-6" id="@SettingField.Anchor(OperationalSettings.DropFolderEnabled)">
-                    <div class="form-check form-switch mb-1">
-                        <input class="form-check-input" type="checkbox" role="switch" id="drop-on" @bind="_dropOn" />
-                        <label class="form-check-label" for="drop-on">Read the drop folder</label>
-                    </div>
-                </div>
-                <div class="col-sm-6" id="@SettingField.Anchor(OperationalSettings.DropFolderPollMinutes)">
-                    <label class="tide-field-label" for="drop-every">Every (minutes)</label>
-                    <input id="drop-every" type="number" min="1" max="60" class="form-control form-control-sm" @bind="_dropMinutes" />
-                </div>
-            </div>
-            <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="SaveDropFolder">Save drop folder</button>
             <h3 class="h6 mt-3"><label for="metric-csv">Upload a file</label></h3>
             <InputFile id="metric-csv" class="form-control form-control-sm" accept=".csv,text/csv" OnChange="Upload" disabled="@_busy" />
             <div class="form-text">Imported as soon as it's chosen.</div>
         </div>
     </div>
 
-    <div>
+    <SettingField Id="drop-on" Label="Read the drop folder" Key="@OperationalSettings.DropFolderEnabled" Draft="_draft" Help="The folder above, for a scheduled export.">
+        <div class="form-check form-switch">
+            <input class="form-check-input" type="checkbox" role="switch" id="drop-on" @bind="_dropOn" aria-describedby="drop-on-help" />
+        </div>
+    </SettingField>
+    <SettingField Id="drop-every" Label="Read it every (minutes)" Key="@OperationalSettings.DropFolderPollMinutes" Draft="_draft" Help="1 to 60.">
+        <input id="drop-every" type="number" min="1" max="60" class="form-control form-control-sm tide-maxw-xs" @bind="_dropMinutes" aria-describedby="drop-every-help" />
+    </SettingField>
+
+    <div class="mt-4">
         <h3 class="h6" id="metric-imports-recent">Recent imports</h3>
         @if (_recent is null)
         {
@@ -111,6 +107,8 @@
     </div>
 </section>
 
+<PageSaveBar Changed="_draft.Count" Save="SaveDropFolder" Discard="ReadSettings" Busy="_busy" />
+
 @code {
     private IReadOnlyList<MetricImport>? _recent;
     private bool _busy, _dropOn;
@@ -118,21 +116,22 @@
 
     protected override async Task OnInitializedAsync()
     {
+        _draft = new(DropFolderValues);
         ReadSettings();
         _recent = await Imports.RecentAsync();
     }
 
-    // The drop folder settings in force: saved here, else the server's Metrics:Import values.
+    // The drop folder settings in force: saved here, else the server's Metrics:Import values. The save bar's Discard too.
     private void ReadSettings()
     {
         _dropOn = Options.CurrentValue.DropFolderEnabled;
         _dropMinutes = Options.CurrentValue.PollMinutes;
-        _loaded = DropFolderValues();
+        _draft.Load();
     }
 
-    // The drop folder settings as the page showed them: a save sends only what was changed here, and one someone else
-    // has changed since is refused rather than put back.
-    private Dictionary<string, string?> _loaded = [];
+    // The drop folder settings as the page showed them beside what's typed, the page's only settings: the rows' marks and
+    // the save bar. A save sends only what was changed here, and one someone else has changed since is refused.
+    private SettingsDraft _draft = default!;
 
     private Dictionary<string, string?> DropFolderValues() => new()
     {
@@ -140,17 +139,18 @@
         [OperationalSettings.DropFolderPollMinutes] = _dropMinutes.ToString(System.Globalization.CultureInfo.InvariantCulture),
     };
 
-    internal async Task SaveDropFolder()
+    internal async Task<bool> SaveDropFolder()
     {
-        if (_busy) return;
+        if (_busy) return false;
         _busy = true;
         try
         {
-            await Settings.SaveAsync(DropFolderValues(), loaded: _loaded);
+            await Settings.SaveAsync(DropFolderValues(), loaded: _draft.Loaded);
             ReadSettings();
             Toasts.Show(_dropOn ? "The drop folder is on. It's read within a minute." : "The drop folder is off.");
+            return true;
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _busy = false; }
     }
 

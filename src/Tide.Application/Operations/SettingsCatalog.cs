@@ -113,9 +113,9 @@ public static class SettingsCatalog
         new("Distribution", "Organization's email domains", OperationalSettings.OrganizationDomains, EditedIn: "admin/access"),
         new("Distribution", "Review required before send", ReviewService.RuleKey, EditedIn: "admin/access"),
         .. Enum.GetValues<Priority>().Select(p =>
-            new SettingInfo("Action SLA", $"{p} target (business days)", "Actions:Sla:Priority:" + p, EditedIn: "admin/teams")),
+            new SettingInfo("Action SLA", $"{p} target (business days)", SlaSettings.PriorityKey(p), EditedIn: "admin/teams")),
         .. Enum.GetValues<ActionKind>().Select(k =>
-            new SettingInfo("Action SLA", $"{ActionService.KindName(k)} target (business days)", "Actions:Sla:Kind:" + k, EditedIn: "admin/teams")),
+            new SettingInfo("Action SLA", $"{ActionService.KindName(k)} target (business days)", SlaSettings.KindKey(k), EditedIn: "admin/teams")),
         new("Brief rotation", "Managers told about swaps", "Rotation:ManagerEmails", EditedIn: "admin/rotation"),
         new("Updates", "Check for new releases", UpdateCheckKey, EditedIn: "admin/system/updates"),
         new("Updates", "Check every (hours)", OperationalSettings.UpdateIntervalHours, EditedIn: "admin/system/updates"),
@@ -203,11 +203,9 @@ public static class SettingsCatalog
     /// migration moves saved rows; this reads a bundle exported before it.
     /// </summary>
     public static string? Renamed(string key) =>
-        key.StartsWith(SlaKindPrefix, StringComparison.OrdinalIgnoreCase) && ActionService.FormerKind(key[SlaKindPrefix.Length..]) is { } kind
-            ? SlaKindPrefix + kind
+        key.StartsWith(SlaSettings.KindPrefix, StringComparison.OrdinalIgnoreCase) && ActionService.FormerKind(key[SlaSettings.KindPrefix.Length..]) is { } kind
+            ? SlaSettings.KindKey(kind)
             : null;
-
-    private const string SlaKindPrefix = "Actions:Sla:Kind:";
 
     /// <summary>Whether a saved setting row is one an administrator sets (and so travels in a configuration bundle), as
     /// opposed to the app's own bookkeeping (when CVE data was last refreshed).</summary>

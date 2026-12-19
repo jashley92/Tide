@@ -1358,8 +1358,9 @@ See [ADR 0016](../decisions/0016-api-tokens-scopes-and-signed-webhooks.md).
 
 **Route:** `/admin` and the pages under it · **Workflow:** [administration](../workflows/administration.md)
 
-One Administration entry in the sidebar opens every setting page, grouped into tabs, with a getting-started
-checklist read from the live configuration. It covers:
+One Administration entry in the sidebar opens every setting page, listed by group in a rail beside it, with a
+getting-started checklist read from the live configuration. A page's settings are rows (what it is, then its control),
+saved together from one save bar at the bottom of the window rather than a Save per section. It covers:
 
 - the teams, their members and the SLA targets;
 - card rules, and the deleted actions (restored from there);

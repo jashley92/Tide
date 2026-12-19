@@ -165,7 +165,7 @@ public class EmailCopiesPageTests(TideApp app) : IClassFixture<TideApp>
     {
         await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.EmailTemplatesAdmin>(app, "/admin/email-templates");
         var html = System.Net.WebUtility.HtmlDecode(await r.Html());
-        html.Should().Contain("id=\"etpl-archive\"").And.Contain("Archive copy").And.Contain("every</strong> email TIDE sends")
+        html.Should().Contain("id=\"etpl-archive\"").And.Contain("Archive copy").And.Contain("blind-copied on every email TIDE sends")
             .And.Contain("id=\"etpl-cc\"").And.Contain("id=\"etpl-bcc\"").And.Contain("aren't carried in a configuration bundle");
     }
 }

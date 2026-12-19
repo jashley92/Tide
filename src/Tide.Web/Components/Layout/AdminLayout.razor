@@ -63,7 +63,10 @@
             }
         </div>
     </div>
-    <div class="tide-admin-pane">@Body</div>
+    @* A Ctrl+Enter scope for the boxes of settings' rows (a SettingField with a Key, which gives the row its set- id): a
+       page's save bar (PageSaveBar) holds its button, so Ctrl+Enter in a setting's box saves. Other boxes on the page
+       (a new group's name, a title to test) aren't its, and a form on the page with its own scope keeps its own. *@
+    <div class="tide-admin-pane" data-submit-scope data-submit-boxes=".tide-setrow[id^=set-]">@Body</div>
 </div></div>
 
 @code {

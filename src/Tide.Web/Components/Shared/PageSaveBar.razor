@@ -1,17 +1,17 @@
 @* An administration page's one save: while anything on the page is changed and not saved, a bar stays at the bottom of
    the window saying how much, with Discard and Save, and leaving the page asks first (UnsavedGuard: Save and leave,
-   Discard and leave, or Stay). Save says whether it worked, so a refused save keeps the page and the bar.
+   Discard and leave, or Stay). Save says whether it worked, so a refused save keeps the page and the bar. Ctrl+Enter in
+   a setting's box presses Save: the bar is always drawn, hidden with Save disabled while nothing's changed, and Save is
+   the [data-submit] button of the admin pane's scope (AdminLayout), so submitkeys.js presses it once what was typed
+   lets it go. A form with its own scope on the page (Add a source) keeps its own button.
        <PageSaveBar Changed="_draft.Count" Save="SaveAll" Discard="Reset" Busy="_busy" /> *@
 
-@if (Changed > 0)
-{
-    <div class="tide-savebar" role="region" aria-label="Unsaved changes">
-        <span class="bi bi-pencil-square" aria-hidden="true"></span>
-        <span role="status">@Ui.Plural(Changed, "change") not saved</span>
-        <button type="button" class="btn btn-outline-light btn-sm ms-auto" disabled="@Busy" @onclick="Discard">Discard</button>
-        <button type="button" class="btn btn-primary btn-sm" disabled="@Busy" @onclick="() => Save()">Save changes</button>
-    </div>
-}
+<div class="tide-savebar" hidden="@(Changed == 0)" role="region" aria-label="Unsaved changes">
+    <span class="bi bi-pencil-square" aria-hidden="true"></span>
+    <span role="status">@(Changed > 0 ? Ui.Plural(Changed, "change") + " not saved" : "")</span>
+    <button type="button" class="btn btn-outline-light btn-sm ms-auto" disabled="@(Busy || Changed == 0)" @onclick="Discard">Discard</button>
+    <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || Changed == 0)" data-submit @onclick="() => Save()">Save changes</button>
+</div>
 <UnsavedGuard Dirty="Changed > 0" Message="You've changed settings on this page and not saved them." Save="Save" Discard="Discard" />
 
 @code {

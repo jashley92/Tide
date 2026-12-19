@@ -171,7 +171,13 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
 {
     private const string Prefix = "Actions:Sla:";
     private const string PriorityPrefix = Prefix + "Priority:";
-    private const string KindPrefix = Prefix + "Kind:";
+    internal const string KindPrefix = Prefix + "Kind:";
+
+    /// <summary>The setting a priority's target is saved under: "Actions:Sla:Priority:P1".</summary>
+    public static string PriorityKey(Priority p) => PriorityPrefix + p;
+
+    /// <summary>The setting a kind's target is saved under: "Actions:Sla:Kind:Block".</summary>
+    public static string KindKey(ActionKind k) => KindPrefix + k;
 
     public async Task<SlaTargets> GetAsync(CancellationToken ct = default)
     {
@@ -186,13 +192,13 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
         var byPriority = new Dictionary<Priority, int>();
         foreach (var p in Enum.GetValues<Priority>())
         {
-            var v = saved.TryGetValue(PriorityPrefix + p, out var s) ? Parse(s) : defaults.Value.Priority.GetValueOrDefault(p.ToString());
+            var v = saved.TryGetValue(PriorityKey(p), out var s) ? Parse(s) : defaults.Value.Priority.GetValueOrDefault(p.ToString());
             if (v > 0) byPriority[p] = Math.Min(v, ActionSla.MaxDays);
         }
         var byKind = new Dictionary<ActionKind, int>();
         foreach (var k in Enum.GetValues<ActionKind>())
         {
-            var v = saved.TryGetValue(KindPrefix + k, out var s) ? Parse(s) : DefaultFor(k);
+            var v = saved.TryGetValue(KindKey(k), out var s) ? Parse(s) : DefaultFor(k);
             if (v > 0) byKind[k] = Math.Min(v, ActionSla.MaxDays);
         }
         return new SlaTargets(byPriority, byKind);
@@ -211,8 +217,8 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
             throw new ArgumentException($"A target is 0 to {ActionSla.MaxDays} business days.");
         // Each target by its key; zero or blank is no target, as the targets in force leave it out.
         var mine = new Dictionary<string, int?>();
-        foreach (var (p, v) in byPriority) mine[PriorityPrefix + p] = v is > 0 ? v : null;
-        foreach (var (k, v) in byKind) mine[KindPrefix + k] = v is > 0 ? v : null;
+        foreach (var (p, v) in byPriority) mine[PriorityKey(p)] = v is > 0 ? v : null;
+        foreach (var (k, v) in byKind) mine[KindKey(k)] = v is > 0 ? v : null;
         var was = loaded is null ? null : Flat(loaded);
         if (was is not null)
             foreach (var key in mine.Keys.Where(key => mine[key] == was.GetValueOrDefault(key)).ToList()) mine.Remove(key);
@@ -246,8 +252,8 @@ public sealed class SlaSettings(IAppDbContextFactory dbs, ICurrentUser user, IOp
     private static Dictionary<string, int?> Flat(SlaTargets t)
     {
         var d = new Dictionary<string, int?>();
-        foreach (var p in Enum.GetValues<Priority>()) d[PriorityPrefix + p] = t.ByPriority.TryGetValue(p, out var v) ? v : null;
-        foreach (var k in Enum.GetValues<ActionKind>()) d[KindPrefix + k] = t.ByKind.TryGetValue(k, out var v) ? v : null;
+        foreach (var p in Enum.GetValues<Priority>()) d[PriorityKey(p)] = t.ByPriority.TryGetValue(p, out var v) ? v : null;
+        foreach (var k in Enum.GetValues<ActionKind>()) d[KindKey(k)] = t.ByKind.TryGetValue(k, out var v) ? v : null;
         return d;
     }
 

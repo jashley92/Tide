@@ -20,10 +20,10 @@
 
 <section class="tide-card" aria-labelledby="org-title">
     <h2 id="org-title"><span class="bi bi-building" aria-hidden="true"></span> Organization</h2>
-    <SettingField Id="org-name" Label="Team name" Help="Shown in the header, on slides and in the brief's email." Key="@OperationalSettings.TeamName" Draft="_settings">
+    <SettingField Id="org-name" Label="Team name" Help="Shown in the header, on slides and in the brief's email." Key="@OperationalSettings.TeamName" Draft="_draft">
         <input id="org-name" class="form-control form-control-sm" maxlength="@OperationalSettings.MaxTeamName" @bind="_teamName" aria-describedby="org-name-help" />
     </SettingField>
-    <SettingField Id="org-zone" Label="Time zone" Help="Used for all dates and times in TIDE." Key="@OperationalSettings.TimeZone" Draft="_settings">
+    <SettingField Id="org-zone" Label="Time zone" Help="Used for all dates and times in TIDE." Key="@OperationalSettings.TimeZone" Draft="_draft">
         <select id="org-zone" class="form-select form-select-sm" @bind="Zone" aria-describedby="org-zone-help">
             @foreach (var (id, label) in _zones)
             {
@@ -35,32 +35,32 @@
 
 <section class="tide-card" aria-labelledby="meeting-title">
     <h2 id="meeting-title"><span class="bi bi-clock" aria-hidden="true"></span> The brief and its meeting</h2>
-    <SettingField Id="org-meeting" Label="The brief meets at" Help="The brief-not-ready nudge stops at this time." Key="@OperationalSettings.MeetingTime" Draft="_settings">
-        <TimeBox @ref="MeetingBox" @key="_discards" Id="org-meeting" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_meeting" Invalid="@(_meetingProblem is not null)"
+    <SettingField Id="org-meeting" Label="The brief meets at" Help="The brief-not-ready nudge stops at this time." Key="@OperationalSettings.MeetingTime" Draft="_draft">
+        <TimeBox @ref="MeetingBox" @key="_draft.Generation" Id="org-meeting" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_meeting" Invalid="@(_meetingProblem is not null)"
                  DescribedBy="@(_meetingProblem is null ? "org-meeting-help" : "org-meeting-error org-meeting-help")" />
         @if (_meetingProblem is { } problem) { <div class="invalid-feedback d-block" id="org-meeting-error">@problem</div> }
     </SettingField>
     <SettingField Id="org-meeting-minutes" Label="The meeting takes" Help="@("Present mode's footer shows the time gone against it, as \"4 of 30 min\". 5 to 180.")"
-                Key="@OperationalSettings.MeetingMinutes" Draft="_settings">
+                Key="@OperationalSettings.MeetingMinutes" Draft="_draft">
         <div class="input-group input-group-sm tide-maxw-xs">
             <input id="org-meeting-minutes" type="number" class="form-control" min="@OrgOptions.MinMeetingMinutes" max="@OrgOptions.MaxMeetingMinutes" step="1"
                    @bind="MeetingMinutes" aria-describedby="org-meeting-minutes-help" />
             <span class="input-group-text">minutes</span>
         </div>
     </SettingField>
-    <SettingField Id="org-sent-by" Label="The brief is due sent by" Key="@OperationalSettings.SentBy" Draft="_settings"
+    <SettingField Id="org-sent-by" Label="The brief is due sent by" Key="@OperationalSettings.SentBy" Draft="_draft"
                 Help="Both editions out by this time on each business day, or the day's analyst is late (Reports, Brief timeliness). A test copy doesn't count.">
-        <TimeBox @ref="SentByBox" @key="_discards" Id="org-sent-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_sentBy" Invalid="@(_sentByProblem is not null)"
+        <TimeBox @ref="SentByBox" @key="_draft.Generation" Id="org-sent-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_sentBy" Invalid="@(_sentByProblem is not null)"
                  DescribedBy="@(_sentByProblem is null ? "org-sent-by-help" : "org-sent-by-error org-sent-by-help")" />
         @if (_sentByProblem is { } sentProblem) { <div class="invalid-feedback d-block" id="org-sent-by-error">@sentProblem</div> }
     </SettingField>
-    <SettingField Id="org-posted-by" Label="Its SharePoint copy is due posted by" Key="@OperationalSettings.PostedBy" Draft="_settings"
+    <SettingField Id="org-posted-by" Label="Its SharePoint copy is due posted by" Key="@OperationalSettings.PostedBy" Draft="_draft"
                 Help="Only where posting to SharePoint is required (Access & distribution). Both times judge every day in the report, earlier ones too.">
-        <TimeBox @ref="PostedByBox" @key="_discards" Id="org-posted-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_postedBy" Invalid="@(_postedByProblem is not null)"
+        <TimeBox @ref="PostedByBox" @key="_draft.Generation" Id="org-posted-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_postedBy" Invalid="@(_postedByProblem is not null)"
                  DescribedBy="@(_postedByProblem is null ? "org-posted-by-help" : "org-posted-by-error org-posted-by-help")" />
         @if (_postedByProblem is { } postedProblem) { <div class="invalid-feedback d-block" id="org-posted-by-error">@postedProblem</div> }
     </SettingField>
-    <SettingField Id="org-beside" Label="In a meeting, an action opens beside the slide" Key="@OperationalSettings.ActionBesideSlide" Draft="_settings"
+    <SettingField Id="org-beside" Label="In a meeting, an action opens beside the slide" Key="@OperationalSettings.ActionBesideSlide" Draft="_draft"
                 Help="The slide narrows so the room reads it and the action together; off, the action opens over the slide. Try it in a rehearsal in the meeting room before turning it on.">
         <div class="form-check form-switch">
             <input id="org-beside" type="checkbox" role="switch" class="form-check-input" @bind="ActionBeside" aria-describedby="org-beside-help" />
@@ -70,7 +70,7 @@
 
 <section class="tide-card" aria-labelledby="review-title">
     <h2 id="review-title"><span class="bi bi-hourglass-split" aria-hidden="true"></span> Actions the meeting reviews</h2>
-    <SettingField Id="org-stale-open" Label="An open action needs review after" Key="@OperationalSettings.StaleOpenDays" Draft="_settings"
+    <SettingField Id="org-stale-open" Label="An open action needs review after" Key="@OperationalSettings.StaleOpenDays" Draft="_draft"
                 Help="An Open or In progress action nobody has updated for this long is on the meeting's Actions that need review slide. A comment, a status change, a checklist tick or any other edit is an update; reminders and escalations aren't. An external team's action is listed only once it's overdue. 1 to 30.">
         <div class="input-group input-group-sm tide-maxw-xs">
             <input id="org-stale-open" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
@@ -78,7 +78,7 @@
             <span class="input-group-text">business days</span>
         </div>
     </SettingField>
-    <SettingField Id="org-stale-blocked" Label="A blocked action needs review after" Key="@OperationalSettings.StaleBlockedDays" Draft="_settings"
+    <SettingField Id="org-stale-blocked" Label="A blocked action needs review after" Key="@OperationalSettings.StaleBlockedDays" Draft="_draft"
                 Help="The same for a Blocked action, which usually waits on someone else. Weekends and the holidays below don't count. 1 to 30.">
         <div class="input-group input-group-sm tide-maxw-xs">
             <input id="org-stale-blocked" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
@@ -86,7 +86,7 @@
             <span class="input-group-text">business days</span>
         </div>
     </SettingField>
-    <SettingField Id="org-roll" Label="Go through the other open actions" Key="@OperationalSettings.OpenActionsReview" Draft="_settings"
+    <SettingField Id="org-roll" Label="Go through the other open actions" Key="@OperationalSettings.OpenActionsReview" Draft="_draft"
                 Help="Lists the other open actions after Actions that need review, ten per slide. The presenter can skip it for a meeting.">
         <select id="org-roll" class="form-select form-select-sm tide-maxw-xs" @bind="RollWhen" aria-describedby="org-roll-help">
             <option value="@RollOff">Never</option>
@@ -111,7 +111,7 @@
 
 <section class="tide-card" aria-labelledby="guides-title">
     <h2 id="guides-title"><span class="bi bi-signpost" aria-hidden="true"></span> Guides</h2>
-    <SettingField Id="org-guide-link-days" Label="Show me around links show for" Key="@OperationalSettings.GuideLinkDays" Draft="_settings"
+    <SettingField Id="org-guide-link-days" Label="Show me around links show for" Key="@OperationalSettings.GuideLinkDays" Draft="_draft"
                 Help="A page's Show me around link, under its title, shows for this long after someone's first sign-in, and after a release changes the page, until they run its guide or close the link. The ? menu always has it. 1 to 90.">
         <div class="input-group input-group-sm tide-maxw-xs">
             <input id="org-guide-link-days" type="number" class="form-control" min="@OrgOptions.MinGuideLinkDays" max="@OrgOptions.MaxGuideLinkDays" step="1"
@@ -128,7 +128,7 @@
     <p class="small tide-muted">What analysts choose from in the editor, and what readers see beside each bottom line, on the slide and in
         both editions ("Confidence: High"). ICD 203's words until you change them here. Each label must differ from the others.
         Exports keep the level itself: STIX gives Low 15, Moderate 50 and High 85, whatever they're called.</p>
-    <SettingField Label="Labels" Id="conf-labels" Group Key="@OperationalSettings.ConfidenceLabels" Draft="_confidence"
+    <SettingField Label="Labels" Id="conf-labels" Group Key="@OperationalSettings.ConfidenceLabels" Draft="_draft"
                   Help="@($"Each 1 to {ConfidenceLabels.MaxLabel} characters.")">
         <div class="d-flex flex-wrap gap-2" role="group" aria-labelledby="conf-labels-label" aria-describedby="conf-labels-help">
             @foreach (var level in Confidences.All)
@@ -142,7 +142,7 @@
     @foreach (var level in Confidences.All)
     {
         var key = level.ToString().ToLowerInvariant();
-        <SettingField @key="level" Id="@($"conf-desc-{key}")" Label="@($"What {level} means")" Key="@ConfidenceLabels.DescriptionKey(level)" Draft="_confidence"
+        <SettingField @key="level" Id="@($"conf-desc-{key}")" Label="@($"What {level} means")" Key="@ConfidenceLabels.DescriptionKey(level)" Draft="_draft"
                       Help="@($"On one line, 1 to {ConfidenceLabels.MaxDescription} characters. The editor shows the description of the level chosen.")">
             <textarea id="conf-desc-@key" class="form-control form-control-sm" rows="3" maxlength="@ConfidenceLabels.MaxDescription"
                       aria-describedby="@($"conf-desc-{key}-help")" value="@ConfidenceDescription[level]" @onchange="e => ConfidenceDescription[level] = Typed(e)"></textarea>
@@ -281,38 +281,44 @@
     internal Dictionary<Confidence, string> ConfidenceDescription { get; } = [];
 
     // The settings and the confidence levels as loaded beside what's typed: each row's mark and the save bar's count.
-    private SettingsDraft _settings = default!, _confidence = default!;
+    private SettingsDraft _draft = default!;
 
-    // A time box cleared or half typed: its time hasn't changed, but it isn't what's saved either.
-    private int HalfTyped => new[] { MeetingBox, SentByBox, PostedByBox }.Count(b => b is { Whole: false });
+    private Dictionary<string, string?> AllValues()
+    {
+        var values = Values();
+        foreach (var (key, value) in ConfidenceValues()) values[key] = value;
+        return values;
+    }
+
+    private Dictionary<string, TimeBox?> TimeBoxes() => new()
+    {
+        [OperationalSettings.MeetingTime] = MeetingBox,
+        [OperationalSettings.SentBy] = SentByBox,
+        [OperationalSettings.PostedBy] = PostedByBox,
+    };
 
     // How many settings on the page are changed and not saved (internal so a test can read it).
-    internal int ChangedCount => _settings.Count + HalfTyped + _confidence.Count;
+    internal int ChangedCount => _draft.Count;
 
     // The save bar's Save: the settings (whose check catches a half-typed time), then the confidence levels, each only if
     // changed; true if all of it saved.
-    internal async Task<bool> SaveAll() =>
-        (_settings.Count + HalfTyped == 0 || await Save()) && (_confidence.Count == 0 || await SaveConfidence());
-
-    // Discarding remakes the time boxes, so one cleared or half typed shows the saved time again.
-    private int _discards;
+    internal Task<bool> SaveAll() => _draft.SaveChangedAsync((Values().Keys, Save), (ConfidenceValues().Keys, SaveConfidence));
 
     // The save bar's Discard: every field back to what's saved.
     internal void DiscardChanges()
     {
-        _discards++;
-        Load();
-        LoadConfidence();
+        Read();
+        ReadConfidence();
+        _draft.Load();
         (_meetingProblem, _sentByProblem, _postedByProblem) = (null, null, null);
     }
 
     private static string Typed(ChangeEventArgs e) => e.Value?.ToString() ?? "";
 
-    private void LoadConfidence()
+    private void ReadConfidence()
     {
         var words = ConfidenceLabels.Of(ConfidenceOptionsMonitor);
         foreach (var level in Confidences.All) (ConfidenceLabel[level], ConfidenceDescription[level]) = (words.Label(level), words.Description(level));
-        _confidence.Load();
     }
 
     private Dictionary<string, string?> ConfidenceValues()
@@ -332,8 +338,9 @@
         _busy = true;
         try
         {
-            await Settings.SaveAsync(ConfidenceValues(), loaded: _confidence.Loaded);
-            LoadConfidence();
+            await Settings.SaveAsync(ConfidenceValues(), loaded: _draft.Loaded);
+            ReadConfidence();
+            _draft.Load(ConfidenceValues().Keys);
             Toasts.Show("Confidence levels saved.");
             return true;
         }
@@ -343,9 +350,10 @@
 
     protected override async Task OnInitializedAsync()
     {
-        (_settings, _confidence) = (new(Values), new(ConfidenceValues));
-        Load();
-        LoadConfidence();
+        _draft = new(AllValues, TimeBoxes);
+        Read();
+        ReadConfidence();
+        _draft.Load();
         _newDate = Clock.Today;
         await LoadHolidays();
     }
@@ -404,7 +412,7 @@
         finally { _busy = false; }
     }
 
-    private void Load()
+    private void Read()
     {
         _teamName = Clock.TeamName;
         Zone = Clock.Zone.Id;
@@ -419,10 +427,9 @@
         _zones = OperationalSettings.TimeZoneChoices(Zone);
         // A Windows id from the server (Eastern Standard Time) is shown as its IANA one, which is what's saved.
         if (!_zones.Any(z => z.Id == Zone) && TimeZoneInfo.TryConvertWindowsIdToIanaId(Zone, out var iana)) Zone = iana;
-        _settings.Load();
     }
 
-    // What the fields hold, by key. A save sends it with what the page loaded (_settings.Loaded), so another
+    // What the fields hold, by key. A save sends it with what the page loaded (_draft.Loaded), so another
     // administrator's change to the rest stands, and one to a setting changed here too is refused rather than put back.
     private Dictionary<string, string?> Values() => new()
     {
@@ -439,18 +446,14 @@
         [OperationalSettings.MeetingMinutes] = MeetingMinutes,
     };
 
-    // What's wrong with a time box: cleared or half typed, it would otherwise save the last whole time it held.
-    private static string? TimeProblem(TimeBox? box, string label, string example) =>
-        box is { Whole: false } ? $"{label} is a 24-hour time such as {example}." : null;
-
     // Changing the time zone asks first: brief dates and reminder times follow it.
     internal async Task<bool> Save()
     {
         if (_busy) return false;
         // A cleared box would otherwise save the last whole time, under "Saved.", as if it were what's shown.
-        _meetingProblem = TimeProblem(MeetingBox, "The brief meets at", "10:30");
-        _sentByProblem = TimeProblem(SentByBox, "The sent-by time", TimeBox.Format(OrgOptions.DefaultSentBy));
-        _postedByProblem = TimeProblem(PostedByBox, "The posted-by time", TimeBox.Format(OrgOptions.DefaultPostedBy));
+        _meetingProblem = TimeBox.Problem(MeetingBox, "The brief meets at", "10:30");
+        _sentByProblem = TimeBox.Problem(SentByBox, "The sent-by time", TimeBox.Format(OrgOptions.DefaultSentBy));
+        _postedByProblem = TimeBox.Problem(PostedByBox, "The posted-by time", TimeBox.Format(OrgOptions.DefaultPostedBy));
         StateHasChanged();
         if ((_meetingProblem ?? _sentByProblem ?? _postedByProblem) is { } problem)
         {
@@ -466,8 +469,9 @@
             if (zoneChanged && !await _confirm.Ask($"Change the time zone to {Zone}?",
                     "Brief dates, the meeting time and reminder times follow the time zone: \"today's\" brief, the reminder and digest " +
                     "times and the brief-not-ready nudge all move to it at once, and times already shown are shown in it.", "Change time zone")) return false;
-            await Settings.SaveAsync(Values(), loaded: _settings.Loaded);
-            Load();
+            await Settings.SaveAsync(Values(), loaded: _draft.Loaded);
+            Read();
+            _draft.Load(Values().Keys);
             Toasts.Show("Saved.");
             return true;
         }

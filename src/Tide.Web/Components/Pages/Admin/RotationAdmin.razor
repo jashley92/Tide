@@ -19,8 +19,8 @@
 
 <div class="tide-admin-cols">
     <div>
-        <div class="tide-card">
-            <h2>Roster <span class="tide-count">(@_members.Count(m => m.IsActive))</span></h2>
+        <section class="tide-card" aria-labelledby="roster-title">
+            <h2 id="roster-title">Roster <span class="tide-count">(@_members.Count(m => m.IsActive))</span></h2>
             <table class="tide-table mb-2">
                 <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
                     @foreach (var (m, i) in _members.Select((m, i) => (m, i)))
@@ -44,18 +44,21 @@
                 <button class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_add))" @onclick="Add">Add</button>
             </div>
             <div class="form-text">People appear here once they've signed in to TIDE.</div>
-        </div>
+        </section>
 
-        <div class="tide-card" data-submit-scope>
-            <h2>Managers to notify</h2>
-            <textarea class="form-control form-control-sm tide-data tide-autogrow tide-grow-2" maxlength="4000" rows="2" aria-label="Manager email addresses" placeholder="cti-manager@example.org" @bind="_managers"></textarea>
-            <button class="btn btn-primary btn-sm mt-2" disabled="@_busy" data-submit @onclick="() => SaveManagers()">Save</button>
-        </div>
+        <section class="tide-card" aria-labelledby="managers-title">
+            <h2 id="managers-title">Managers to notify</h2>
+            <SettingField Id="rotation-managers" Label="Manager email addresses" Key="@RotationService.ManagerEmailsKey" Draft="_draft" Wide
+                          Help="Told of each swap and cover. Separate addresses with commas, semicolons or line breaks.">
+                <textarea id="rotation-managers" class="form-control form-control-sm tide-data tide-autogrow tide-grow-2" maxlength="4000" rows="2"
+                          placeholder="cti-manager@example.org" aria-describedby="rotation-managers-help" @bind="_managers"></textarea>
+            </SettingField>
+        </section>
     </div>
 
     <div>
-        <div class="tide-card">
-            <h2>Weekly rota</h2>
+        <section class="tide-card" aria-labelledby="rota-title">
+            <h2 id="rota-title">Weekly rota</h2>
             <div class="d-flex gap-2 align-items-center mb-2">
                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => Shift(-Page)">&larr; Earlier weeks</button>
                 @if (_start != RotationService.WeekStart(Rotation.Today))
@@ -96,10 +99,11 @@
                     }
                 </tbody>
             </table>
-        </div>
+        </section>
     </div>
 </div>
 
+<PageSaveBar Changed="_draft.Count" Save="() => SaveManagers()" Discard="DiscardChanges" Busy="_busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
@@ -117,10 +121,24 @@
     protected override async Task OnInitializedAsync()
     {
         _from = RotationService.WeekStart(Rotation.Today);
+        // Before the first await: the save bar reads the draft at every render, the ones while this reads too.
+        _draft = new(() => new Dictionary<string, string?> { [RotationService.ManagerEmailsKey] = _managers ?? "" });
         _people = await Users.ListAsync();
-        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
+        await LoadManagers();
         await Load();
     }
+
+    // The managers as loaded beside what's typed: the row's mark and the save bar.
+    private SettingsDraft _draft = default!;
+
+    private async Task LoadManagers()
+    {
+        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
+        _draft.Load();
+    }
+
+    // The save bar's Discard: the managers as saved.
+    private Task DiscardChanges() => LoadManagers();
 
     // The rota shown: 16 weeks from _start, which pages back (to see or correct past weeks) and forward.
     private const int Page = 16;
@@ -180,9 +198,9 @@
     private static string Days(IEnumerable<DateOnly> days) => string.Join(", ", days.Select(Ui.ShortDay));
 
     // An address outside the organization added to the managers is asked about first.
-    internal async Task SaveManagers(bool confirmOutside = false)
+    internal async Task<bool> SaveManagers(bool confirmOutside = false)
     {
-        var ask = (string?)null;
+        var (ask, saved) = ((string?)null, false);
         await Run(async () =>
         {
             try { await Rotation.SaveManagerEmailsAsync(_managers, confirmOutside); }
@@ -191,9 +209,11 @@
                 ask = ex.Message;
                 return;
             }
+            await LoadManagers();
+            saved = true;
             Toasts.Show("Saved.");
         });
-        if (await _confirm.AskOutside(ask)) await SaveManagers(true);
+        return saved || (await _confirm.AskOutside(ask) && await SaveManagers(true));
     }
 
     /// <summary>The managers box, as a test types into it.</summary>

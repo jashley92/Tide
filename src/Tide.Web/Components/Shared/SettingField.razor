@@ -2,11 +2,12 @@
    right (under them on a narrow page). The control is the page's own (an input, a select, a TimeBox, a switch): give it
    Id as its id and Id + "-help" as its aria-describedby. Key is the setting's configuration key: the row's id, which the
    settings search links to (Anchor), and, with the page's Draft, whether it's changed and not saved. A Group row holds
-   several controls: its label is text with the id Id + "-label", for the group's aria-labelledby.
+   several controls: its label is text with the id Id + "-label", for the group's aria-labelledby. A Wide row's control
+   (a list of addresses, a table of steps) takes the row's whole width, under its label.
        <SettingField Id="org-name" Label="Team name" Help="Shown in the header." Key="@OperationalSettings.TeamName" Draft="_draft">
            <input id="org-name" class="form-control form-control-sm" maxlength="100" @bind="_teamName" aria-describedby="org-name-help" />
        </SettingField> *@
-<div class="tide-setrow@(Changed ? " tide-setrow-changed" : "")" id="@(Key is null ? null : Anchor(Key))">
+<div class="@RowClass" id="@(Key is null ? null : Anchor(Key))">
     <div class="tide-setrow-text">
         @if (Group) { <span class="tide-field-label" id="@(Id + "-label")">@Label</span> }
         else { <label class="tide-field-label" for="@Id">@Label</label> }
@@ -26,6 +27,9 @@
     /// <summary>Several controls, labelled together by the label's id (Id + "-label").</summary>
     [Parameter] public bool Group { get; set; }
 
+    /// <summary>The control takes the row's whole width, under the label and help.</summary>
+    [Parameter] public bool Wide { get; set; }
+
     /// <summary>The help, under the label; its id is Id + "-help".</summary>
     [Parameter] public string? Help { get; set; }
 
@@ -36,6 +40,8 @@
     [Parameter] public SettingsDraft? Draft { get; set; }
 
     [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private string RowClass => "tide-setrow" + (Wide ? " tide-setrow-wide" : "") + (Changed ? " tide-setrow-changed" : "");
 
     private bool Changed => Key is not null && Draft?.IsChanged(Key) == true;
 

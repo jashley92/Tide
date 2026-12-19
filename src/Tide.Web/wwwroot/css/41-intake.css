@@ -320,10 +320,14 @@
 /* An admin page in two columns (Teams & SLA, Brief rotation): side by side where the page beside the rail has room for
    both, one under the other where it hasn't. */
 .tide-admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--tide-space-4); align-items: start; }
-/* An admin page's sections are flat: no box, a rule under each heading, and space between them. A card inside a
-   section (one item of a list, as a team) keeps its box. A little room either side holds a Bootstrap row's gutters. */
-.tide-admin-pane > .tide-card { background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8); }
-.tide-admin-pane > .tide-card > h2 { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+/* An admin page's sections are flat: no box, a rule under each heading, and space between them; so are each column's
+   sections, and the cards of a grid or pane marked tide-admin-flat (Diagnostics' facts, an email template's parts, the
+   query templates). A card inside a section, or in a column of a list (one item of a list, as a team), keeps its box. A
+   little room either side holds a Bootstrap row's gutters. Nested, so the sections are named once for both rules. */
+:is(.tide-admin-pane > .tide-card, .tide-admin-pane > .tide-admin-cols > * > section.tide-card, .tide-admin-pane .tide-admin-flat > .tide-card) {
+    background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8);
+    & > h2 { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+}
 /* SettingField: what a setting is, and its help, on the left; its control on the right; a rule between rows. Where both
    don't fit, the control wraps under. A changed one is marked by a bar at its left and a "changed" flag until it's saved. */
 .tide-setrow { display: flex; flex-wrap: wrap; gap: var(--tide-space-2) var(--tide-space-6); align-items: center;
@@ -335,11 +339,13 @@
 .tide-setrow .form-text { margin-top: var(--tide-space-1); }
 .tide-setrow-changed { box-shadow: inset 3px 0 0 var(--tide-accent); padding-left: var(--tide-space-3); }
 .tide-setrow-text .tide-tabbar-new { margin-left: var(--tide-space-2); }
+.tide-setrow-wide .tide-setrow-text, .tide-setrow-wide .tide-setrow-control { flex-basis: 100%; }
 /* Organization settings: the confidence levels' three labels, side by side in one row. */
 .tide-conf-label { flex: 1 1 6rem; }
-/* PageSaveBar: the page's unsaved changes, at the bottom of the window while there are any; what's scrolled to or
-   focused (a setting the search went to) stops clear of it. */
-html:has(.tide-savebar) { scroll-padding-bottom: 5rem; }
+/* PageSaveBar: the page's unsaved changes, at the bottom of the window while there are any (drawn hidden while there
+   are none); what's scrolled to or focused (a setting the search went to) stops clear of it. */
+html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
+.tide-savebar[hidden] { display: none; }
 .tide-savebar { position: sticky; bottom: var(--tide-space-3); z-index: var(--tide-z-panel); display: flex; flex-wrap: wrap; align-items: center;
     gap: var(--tide-space-3); margin-top: var(--tide-space-6); padding: var(--tide-space-3) var(--tide-space-4); border-radius: var(--tide-radius-lg);
     background: var(--tide-text); color: var(--tide-bg); box-shadow: var(--tide-elev-3); }

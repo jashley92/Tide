@@ -13,7 +13,7 @@
         @DiagnosticsAdmin.FormatBytes(GC.GetGCMemoryInfo().HeapSizeBytes) is the .NET heap. Thread pool: @ThreadPool.ThreadCount threads,
         @ThreadPool.PendingWorkItemCount waiting.
     </p>
-    <div class="tide-card-scroll">
+    <TableScroll LabelledBy="diag-perf">
         <table class="tide-table tide-perf" aria-labelledby="diag-perf">
             <thead>
                 <tr>
@@ -49,7 +49,7 @@
                 }
             </tbody>
         </table>
-    </div>
+    </TableScroll>
     <p class="small tide-muted mt-2">
         Times are estimates within about 40%. Requests are pages and files the browser asks for; page events are clicks and
         typing on an open page. A database command over @Threshold(Options.CurrentValue.SlowSqlMs) is logged as a
