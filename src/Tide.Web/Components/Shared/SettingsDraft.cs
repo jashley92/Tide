@@ -30,6 +30,7 @@ public sealed class SettingsDraft(Func<IReadOnlyDictionary<string, string?>> val
     /// <summary>Takes what the fields hold now as the loaded values: after a load or a save.</summary>
     public void Load()
     {
+        _drawn = null;
         Loaded = new Dictionary<string, string?>(values());
         Generation++;
         _replaced = [.. (timeBoxes?.Invoke().Values ?? []).OfType<TimeBox>()];
@@ -43,6 +44,7 @@ public sealed class SettingsDraft(Func<IReadOnlyDictionary<string, string?>> val
     /// of the page is saved, so what's typed and not saved in another still counts as changed.</summary>
     public void Load(IEnumerable<string> keys)
     {
+        _drawn = null;
         var now = Now;
         var loaded = new Dictionary<string, string?>(Loaded ?? now);
         foreach (var key in keys) loaded[key] = now.GetValueOrDefault(key);
@@ -51,6 +53,23 @@ public sealed class SettingsDraft(Func<IReadOnlyDictionary<string, string?>> val
 
     /// <summary>Whether <paramref name="key"/> is changed and not saved.</summary>
     public bool IsChanged(string key) => Loaded is { } loaded && Changed(key, Now.GetValueOrDefault(key), loaded, timeBoxes?.Invoke());
+
+    // The fields as this render draws them, read once for all its rows rather than once a row: the values only change in
+    // an event handler, between renders. PageSaveBar starts each render's afresh (NewRender), as the page that draws the
+    // rows draws it too.
+    private (IReadOnlyDictionary<string, string?> Values, IReadOnlyDictionary<string, TimeBox?>? Boxes)? _drawn;
+
+    /// <summary>A render of the page is starting: the rows read the fields afresh.</summary>
+    public void NewRender() => _drawn = null;
+
+    /// <summary>Whether <paramref name="key"/> is changed and not saved, as the fields were when this render began: a
+    /// SettingField's mark. Elsewhere (a save, a count in a handler) use <see cref="IsChanged"/>.</summary>
+    public bool IsChangedAsDrawn(string key)
+    {
+        if (Loaded is not { } loaded) return false;
+        var (values, boxes) = _drawn ??= (Now, timeBoxes?.Invoke());
+        return Changed(key, values.GetValueOrDefault(key), loaded, boxes);
+    }
 
     /// <summary>How many of the values are changed and not saved.</summary>
     public int Count

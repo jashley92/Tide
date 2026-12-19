@@ -558,7 +558,9 @@ internal static class AuditRecords
             case nameof(Source):
                 return Named(await db.Sources.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/sources");
             case nameof(Team):
-                return Named(await db.Teams.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/teams");
+                // Each team opens in its own inspector on Teams & SLA (TeamsAdmin.TeamHref).
+                return (await db.Teams.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
+                    .ToDictionary(x => x.Id, x => (x.Name, (string?)$"admin/teams?item={x.Id}"));
             case nameof(ScorecardTag):
                 return Named(await db.ScorecardTags.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/scorecard");
             case nameof(ScorecardCategory):

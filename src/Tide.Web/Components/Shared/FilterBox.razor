@@ -1,0 +1,55 @@
+@* A list's filter box: a search box ("/" goes to it, data-find) that narrows as you type, an × to clear it while
+   something's typed, Escape to clear it too, and Enter for a list that waits for typing to pause (DataTable). Bound
+   with @bind:get/@bind:set rather than value= with @oninput: Blazor then keeps its copy of the box's value in step with
+   what's typed, so a render after a keystroke never sends older text over newer typing, while a clear or a new value
+   from outside still reaches the box.
+       <FilterBox Label="Filter teams" Placeholder="Filter teams" @bind-Value="_filter" /> *@
+@using Microsoft.AspNetCore.Components.Web
+
+<div class="tide-dt-filter@(Class is null ? "" : " " + Class)" role="search" aria-label="@Region">
+    <span class="bi bi-search" aria-hidden="true"></span>
+    <label class="visually-hidden" for="@_id">@Label</label>
+    <input id="@_id" type="search" data-find class="form-control form-control-sm" maxlength="200" autocomplete="off"
+           placeholder="@Placeholder" @bind:get="Value" @bind:set="Typed" @bind:event="oninput" @onkeydown="Key" />
+    @if (Value.Length > 0)
+    {
+        <button type="button" class="tide-dt-clear" aria-label="Clear the filter" title="Clear the filter" @onclick="Clear"><span class="bi bi-x-lg" aria-hidden="true"></span></button>
+    }
+</div>
+
+@code {
+    /// <summary>What's typed in the box.</summary>
+    [Parameter] public string Value { get; set; } = "";
+
+    /// <summary>Each keystroke, with the box's text.</summary>
+    [Parameter] public EventCallback<string> ValueChanged { get; set; }
+
+    /// <summary>The × or Escape: the list shows everything again. Without it, the box is emptied through ValueChanged.</summary>
+    [Parameter] public EventCallback Cleared { get; set; }
+
+    /// <summary>Enter, for a list that otherwise waits for typing to pause.</summary>
+    [Parameter] public EventCallback Entered { get; set; }
+
+    /// <summary>The box's name ("Filter teams").</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    [Parameter] public string? Placeholder { get; set; }
+
+    /// <summary>The search region's own name, where a page has more than one (Administration's rail has one too).</summary>
+    [Parameter] public string? Region { get; set; }
+
+    /// <summary>Classes for where it sits.</summary>
+    [Parameter] public string? Class { get; set; }
+
+    private readonly string _id = Ui.NewId("filter");
+
+    private Task Typed(string? text) => ValueChanged.InvokeAsync(text ?? "");
+
+    private async Task Key(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter") await Entered.InvokeAsync();
+        else if (e.Key == "Escape" && Value.Length > 0) await Clear();
+    }
+
+    private Task Clear() => Cleared.HasDelegate ? Cleared.InvokeAsync() : ValueChanged.InvokeAsync("");
+}

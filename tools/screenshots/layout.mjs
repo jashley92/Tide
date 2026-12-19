@@ -1614,6 +1614,16 @@ async function openMeeting(page) {
   await idle(page);
 }
 
+/** A ListInspector page's first item (after the pinned row) chosen in its list, its inspector open: its name. */
+async function firstItem(page) {
+  const row = page.locator('.tide-li-row:not(.tide-li-row-pinned)').first();
+  const team = (await row.locator('.tide-li-name').innerText()).trim();
+  await row.click();
+  await page.locator('.tide-li-inspect-name', { hasText: team }).waitFor();
+  await idle(page);
+  return team;
+}
+
 /**
  * Setup: a colleague takes the action whose Take it has focus in the rail's queue. The demo's dev analyst and a second
  * person (Olive, an action owner) go on the first team, with two actions nobody has; focus goes to the first one's
@@ -1628,6 +1638,7 @@ async function colleagueTakesFocusedRow(page) {
     await her.goto(`${new URL(page.url()).origin}/?as=Olive&roles=ActionOwner`, { waitUntil: 'load' });
     await page.goto(new URL('/admin/teams', page.url()).href, { waitUntil: 'load' });
     await settle(page);
+    await firstItem(page);
     const pick = page.locator('select[aria-label^="Person to add to"]').first();
     const team = (await pick.getAttribute('aria-label')).replace('Person to add to ', '');
     for (const who of ['Dev Analyst', 'Olive']) {
@@ -1668,17 +1679,14 @@ async function overLimitCancelled(page, demo) {
   const to = route => new URL(route, page.url()).href;
   await page.goto(to('/admin/teams'), { waitUntil: 'load' });
   await settle(page);
-  const card = page.locator('.tide-card').filter({ has: page.getByRole('button', { name: 'Edit', exact: true }) }).first();
-  const team = (await card.locator('.tide-card-title').innerText()).trim();
-  await card.getByRole('button', { name: 'Edit', exact: true }).click();
-  await idle(page);
-  const form = page.locator('.tide-card').filter({ has: page.getByLabel('Active limit') });   // one team's at a time
+  const team = await firstItem(page);
+  const form = page.locator('.tide-li-inspector');   // one team's at a time
   await form.getByLabel('Active limit').fill('1');
   await form.getByLabel('Active limit').press('Tab');
   await form.getByLabel('At the limit').selectOption({ label: 'Warn, and ask why' });
   await idle(page);
-  await form.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText('Limit: 1 active, warn, and ask why').waitFor();
+  await form.getByRole('button', { name: `Save ${team}`, exact: true }).click();
+  await page.locator('.tide-li-row[aria-current] .tide-badge', { hasText: 'Limit 1' }).waitFor({ state: 'attached' });
   await page.goto(to(`/present/${demo.Today}`), { waitUntil: 'load' });
   await settle(page);
   await page.keyboard.press('Escape');   // an action the last page left open for the room
@@ -3394,6 +3402,7 @@ const headingsOverColumns = {
 async function analystOnATeam(page) {
   await page.goto(new URL('/admin/teams', page.url()).href, { waitUntil: 'load' });
   await settle(page);
+  await firstItem(page);
   const pick = page.locator('select[aria-label^="Person to add to"]').first();
   if (await pick.locator('option', { hasText: 'Dev Analyst' }).count()) {
     await pick.selectOption({ label: 'Dev Analyst' });
@@ -5000,6 +5009,13 @@ const pages = [
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'), visible('#org-sent-by'), visible('#org-posted-by'),
       oneRow('.input-group:has(#org-stale-open)'), oneRow('.input-group:has(#org-stale-blocked)')] },
+  // Teams & SLA: the list beside the inspector where there's room, one under the other where there isn't; the defaults
+  // (every team's settings) shown with no team chosen, and the first team's inspector once it's chosen (alone on a narrow
+  // page, with its way back to the list).
+  { name: 'admin-teams-defaults', route: '/admin/teams', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#sla-priority-P1'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-teams-inspector', route: '/admin/teams', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#team-name'), visible('.tide-li-foot .btn-primary')] },
   // Sources: the user agent card with Custom chosen (the choice and the custom box side by side, stacking narrow) and what
   // it sends wrapping within the card; and a new source's form with a custom user agent of its own. Wider letters too.
   { name: 'admin-sources-user-agent', route: '/admin/sources', setup: userAgentCustom, widths: [1920, 1440, 1100, 780, 400],

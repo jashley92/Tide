@@ -3408,7 +3408,7 @@ else
                 @if (MembersOf(r.TeamId).Count == 0)
                 {
                     <span class="tide-present-help tide-assign-none">No one is on @r.TeamName yet.
-                        @if (CurrentUser.Has(Permission.Administer)) { <a href="admin/teams">Add them</a> }</span>
+                        @if (CurrentUser.Has(Permission.Administer)) { <a href="@Tide.Web.Components.Pages.Admin.TeamsAdmin.TeamHref(r.TeamId)">Add them</a> }</span>
                 }
                 }
                 @* Taken only by a member of its team, as it's only given to one; an external team has none. *@

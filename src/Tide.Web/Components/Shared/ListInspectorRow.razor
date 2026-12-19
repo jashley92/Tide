@@ -1,0 +1,33 @@
+@* One row of a ListInspector's list: a link to the item (its address with ?item=), its name and a line about it, and
+   at its end a status chip or two. The chosen one is aria-current; the pinned one (what applies to every item) is
+   shaded, first in the list. *@
+<li>
+    <a class="tide-li-row@(Pinned ? " tide-li-row-pinned" : "")" href="@Href" aria-current="@(Current ? "true" : null)">
+        <span class="tide-li-name">@if (Icon is not null) { <span class="bi @Icon" aria-hidden="true"></span> }@Title</span>
+        @if (ChildContent is not null) { <span class="tide-li-end">@ChildContent</span> }
+        @if (!string.IsNullOrEmpty(Meta)) { <span class="tide-li-meta">@Meta</span> }
+    </a>
+</li>
+
+@code {
+    /// <summary>Where the row goes: the page's address with the item chosen, or without one for the pinned row.</summary>
+    [Parameter, EditorRequired] public string Href { get; set; } = "";
+
+    /// <summary>The item's name.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>A line about it, under its name ("4 members").</summary>
+    [Parameter] public string? Meta { get; set; }
+
+    /// <summary>A Bootstrap icon before the name (the pinned row's).</summary>
+    [Parameter] public string? Icon { get; set; }
+
+    /// <summary>It's the one the inspector shows.</summary>
+    [Parameter] public bool Current { get; set; }
+
+    /// <summary>The row for what applies to every item, first in the list.</summary>
+    [Parameter] public bool Pinned { get; set; }
+
+    /// <summary>Status chips, at the row's end.</summary>
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+}

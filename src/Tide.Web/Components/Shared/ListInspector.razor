@@ -1,0 +1,85 @@
+@* An administration page of things (teams, sources, rules): a list of them beside an inspector for the one chosen,
+   edited one at a time. The list has a head (its title and an Add), a filter box ("/" goes to it) and chips, then its
+   rows (ListInspectorRow), the first of them pinned: what applies to every item (a "Defaults" row), chosen while no item
+   is. Where the admin pane is wide enough the two sit side by side, the list sticky beside the inspector; narrower, it's
+   one pane: the list with the pinned row's inspector under it, or the chosen item alone with a way back to the list.
+   The choice is the page's address (ListSelection: ?item=), so it can be bookmarked and Back goes to the last one; the
+   rows are links, so leaving an item with unsaved edits asks first (ListInspectorForm's guard sees the navigation).
+   The inspector starts with a ListInspectorHead, and an item's own fields save from a ListInspectorForm.
+       <ListInspector Title="Teams" Selection="_chosen" Chosen="_team is not null" FilterLabel="Filter teams" @bind-Filter="_filter"
+                      Count="listed.Count" EmptyText="No teams here yet.">
+           <Actions><a class="btn btn-primary btn-sm" href="@_chosen.NewHref">Add team</a></Actions>
+           <Chips><TabBar Level="TabLevel.Sub" ... /></Chips>
+           <Rows><ListInspectorRow Href="@_chosen.BaseHref" Current="_team is null" Pinned Title="Defaults for every team" /> ...</Rows>
+           <Inspector>...</Inspector>
+       </ListInspector> *@
+
+<div class="tide-li@(Chosen ? " tide-li-chosen" : "")">
+    <div class="tide-li-list">
+        <div class="tide-li-head">
+            <div class="tide-li-headline">
+                <h2 class="tide-li-title" id="@_titleId">@Title</h2>
+                @Actions
+            </div>
+            <FilterBox Class="tide-li-filter" Label="@FilterLabel" Placeholder="@FilterLabel" Region="@Title" Value="@Filter" ValueChanged="FilterChanged" />
+            @Chips
+        </div>
+        <ul class="tide-li-rows" aria-labelledby="@_titleId">
+            @Rows
+            @if (Count == 0)
+            {
+                <li class="tide-li-note">@(string.IsNullOrWhiteSpace(Filter) ? EmptyText : $"Nothing matches ‘{Filter.Trim()}’.")</li>
+            }
+            @if (Note is not null) { <li class="tide-li-note">@Note</li> }
+        </ul>
+    </div>
+    <div class="tide-li-inspector tide-admin-flat">
+        @if (Chosen)
+        {
+            <a class="tide-li-back" href="@Selection.BaseHref"><span class="bi bi-arrow-left" aria-hidden="true"></span> Back to the list</a>
+        }
+        @Inspector
+    </div>
+</div>
+
+@code {
+    /// <summary>What the list is of ("Teams"): its heading, and the rows' accessible name.</summary>
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+
+    /// <summary>The page's choice, from its address: Back to the list goes to its BaseHref.</summary>
+    [Parameter, EditorRequired] public ListSelection Selection { get; set; } = default!;
+
+    /// <summary>An item is shown (not the pinned row): a narrow page shows it alone, with Back to the list.</summary>
+    [Parameter] public bool Chosen { get; set; }
+
+    /// <summary>The filter box's placeholder and name.</summary>
+    [Parameter, EditorRequired] public string FilterLabel { get; set; } = "";
+
+    /// <summary>What's typed in the filter box, as typed.</summary>
+    [Parameter] public string Filter { get; set; } = "";
+    [Parameter] public EventCallback<string> FilterChanged { get; set; }
+
+    /// <summary>How many items the list shows, the pinned row aside: at none, it says why (EmptyText, or that nothing
+    /// matches the filter).</summary>
+    [Parameter] public int Count { get; set; }
+
+    /// <summary>What the list says when it has no items and nothing's typed in the filter.</summary>
+    [Parameter] public string EmptyText { get; set; } = "Nothing here yet.";
+
+    /// <summary>Beside the list's title: its Add.</summary>
+    [Parameter] public RenderFragment? Actions { get; set; }
+
+    /// <summary>Under the filter box: chips that choose which items the list shows.</summary>
+    [Parameter] public RenderFragment? Chips { get; set; }
+
+    /// <summary>The rows: a ListInspectorRow each, the pinned one first.</summary>
+    [Parameter, EditorRequired] public RenderFragment Rows { get; set; } = default!;
+
+    /// <summary>A note after the rows (where the items the list doesn't edit are kept).</summary>
+    [Parameter] public RenderFragment? Note { get; set; }
+
+    /// <summary>The chosen item's inspector, or the pinned row's while no item is chosen.</summary>
+    [Parameter, EditorRequired] public RenderFragment Inspector { get; set; } = default!;
+
+    private readonly string _titleId = Ui.NewId("li");
+}

@@ -1318,7 +1318,7 @@ The teams tracked here that work outside TIDE: each one's name, what they do, it
 to engage them, its reminder emails (on or off, how many business days before the due date, and how often while
 overdue), and its escalation contact (who the escalation ladder copies when its actions slip). Whoever works actions
 adds, edits and retires them; everyone else who reads actions reads them; an
-administrator also sets their active limits. Teams & SLA lists the internal teams.
+administrator also sets their active limits. Teams & SLA lists the internal teams, and these under its External chip.
 
 ## My notifications
 
@@ -1385,7 +1385,7 @@ go to the section, keeping any query:
 |---|---|---|---|
 | Overview | Overview | `/admin` | What's left to set up, and where everything is set. |
 | Organization | Organization settings | `/admin/organization` | The team's name, its time zone, when the brief meets, and its holidays. |
-| Organization | Teams & SLA | `/admin/teams` | The teams that own actions, their members and escalation contacts, SLA targets, when reminder emails go, and the escalation ladder: the steps that run by themselves on an action as it slips. |
+| Organization | Teams & SLA | `/admin/teams` | The teams that own actions, as a list beside the chosen one's inspector (its details, members, place and retirement; `?item=` in the address). The list's first row, *Defaults for every team*, holds the SLA targets, when reminder emails go, and the escalation ladder: the steps that run by themselves on an action as it slips. Chips list the internal, external or retired teams; an external team links to External teams. On a narrow page, a chosen team shows alone with *Back to the list*. |
 | Organization | Brief rotation | `/admin/rotation` | Who presents the brief, the weekly rota (a week's days already presented keep their presenter unless *Correct past days* is ticked), and who's told about swaps and cover. |
 | Actions | Card rules | `/admin/card-rules` | Which actions are coloured and labelled on the board and list, and which rules the Actions filter bar offers. |
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |

@@ -71,7 +71,7 @@ public class AuditLogServiceTests : IDisposable
         a.Should().Match<AuditRow>(r => r.Kind == "Article" && r.Record == "Edge VPN zero-day" && r.Href == $"articles/{article}"
                                        && r.Action == AuditAction.Created && r.UserName == "Test Analyst");
         a.Changes.Should().Contain(new HistoryChange("Title", null, "Edge VPN zero-day"));
-        page.Rows.Single(r => r.EntityType == nameof(Team)).Should().Match<AuditRow>(r => r.Record == "Vulnerability Management" && r.Href == "admin/teams");
+        page.Rows.Single(r => r.EntityType == nameof(Team)).Should().Match<AuditRow>(r => r.Record == "Vulnerability Management" && r.Href == $"admin/teams?item={r.EntityKey}");
         var setting = page.Rows.Single(r => r.EntityType == nameof(AppSetting));
         setting.Should().Match<AuditRow>(r => r.Kind == "Setting" && r.Record == "Distribution: Company-wide edition recipients" && r.Href == "admin/access");
         setting.Changes.Should().ContainSingle().Which.Should().Be(new HistoryChange("Value", null, "all@example.org"), "the stamps are bookkeeping");

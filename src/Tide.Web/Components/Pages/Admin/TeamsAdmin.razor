@@ -10,105 +10,76 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject ActionFileService FileSvc
+@inject NavigationManager Nav
 @inject Tide.Application.Preferences.NotificationPreferenceService NotifyPrefs
 @using Tide.Application.Settings
 @using Tide.Application.Distribution
 @using Tide.Application.Preferences
 
+@* Teams & SLA: the teams as a list beside an inspector (ListInspector). Its first row, "Defaults for every team", holds
+   what applies to them all (SLA targets, reminders and digests, the escalation ladder, action files), saved from the
+   page's save bar; a team's own details, members, place and retirement are in its inspector, its details saved from
+   the inspector's Save. An external team is listed too, and edited on External teams by whoever works actions. *@
 <PageTitle>Teams &amp; SLA · TIDE</PageTitle>
 
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Teams &amp; SLA</h1>
     </div>
-    <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="show-retired" @bind="_showRetired" @bind:after="Load" />
-        <label class="form-check-label" for="show-retired">Show retired</label>
-    </div>
 </div>
 
-<div class="tide-admin-cols">
-    @* Moved up or down, a team glides to its place, carried over the others (flip.js). *@
-    <div data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
-        @foreach (var (t, i) in _teams.Select((t, i) => (t, i)))
+@{ var listed = Listed; }
+<ListInspector Title="Teams" Selection="_chosen" Chosen="@(Chosen is not null || _chosen.IsNew)" FilterLabel="Filter teams" @bind-Filter="_filter"
+               Count="listed.Count" Note="@(_view == External ? ExternalNote : null)" EmptyText="@(_view == Retired ? "No retired teams." : "No teams here yet.")">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add team</a>
+    </Actions>
+    <Chips>
+        <TabBar Level="TabLevel.Sub" Label="Which teams" Class="tide-li-chips" Items="ViewItems" Active="@_view" OnSelect="v => _view = v ?? Internal" />
+    </Chips>
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every team" Meta="@DefaultsMeta" />
+        @foreach (var t in listed)
         {
-            <div class="tide-card @(t.IsRetired ? "tide-retired" : "")" @key="t.Id" data-submit-scope>
-                @if (_editing == t.Id)
-                {
-                    <ChangedElsewhere By="@_changedBy" What="team" OnReload="ReloadTheirs" />
-                    <div class="row g-2 mb-2">
-                        <div class="col-md-5"><input class="form-control form-control-sm" maxlength="100" @bind="_form.Name" aria-label="Team name" /></div>
-                        <div class="col-md-7"><input class="form-control form-control-sm" maxlength="256" @bind="_form.Email" placeholder="Team mailbox (optional)" aria-label="Team mailbox" /></div>
-                        <div class="col-12"><input class="form-control form-control-sm" maxlength="500" @bind="_form.Description" placeholder="What the team does (optional)" aria-label="Team description" /></div>
-                        <div class="col-12"><EscalationContactFields Id="@($"esc-contact-{t.Id}")" @bind-Name="_form.EscalationName" @bind-Email="_form.EscalationEmail" /></div>
-                        <div class="col-12"><ActiveLimitFields Id="@($"limit-{t.Id}")" @bind-Limit="_form.ActiveLimit" @bind-Mode="_form.LimitMode" /></div>
-                    </div>
-                    <div class="d-flex gap-2 mb-2">
-                        <button class="btn btn-primary btn-sm" disabled="@_busy" data-submit @onclick="() => Save(t.Id)">Save</button>
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => (_editing, _changedBy) = (null, null)">Cancel</button>
-                    </div>
-                }
-                else
-                {
-                    <div class="d-flex gap-2 align-items-start mb-2">
-                        <div class="flex-grow-1">
-                            <h2 class="tide-card-title mb-0">@t.Name @if (t.IsRetired) { <Badge>Retired</Badge> }</h2>
-                            <div class="tide-muted small">@t.Description @if (t.Email is not null) { <span class="tide-data ms-1">@t.Email</span> }</div>
-                            @if (t.ActiveLimit is { } limit) { <div class="small">@ActiveLimitFields.Summary(limit, t.LimitMode)</div> }
-                            @if (t.EscalationEmail is not null) { <div class="small">Escalation contact: @t.EscalationName <span class="tide-data">@t.EscalationEmail</span></div> }
-                        </div>
-                        <button class="tide-icon-btn" title="Move up" aria-label="Move @t.Name up" disabled="@(i == 0)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                        <button class="tide-icon-btn" title="Move down" aria-label="Move @t.Name down" disabled="@(i == _teams.Count - 1)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                        <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(t)">Edit</button>
-                        <button class="btn btn-outline-secondary btn-sm" title="A team that never owned an action is deleted; otherwise it's retired"
-                                aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => Retire(t.Name, t.IsRetired, () => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))">@(t.IsRetired ? "Bring back" : "Retire")</button>
-                    </div>
-                }
-                <div>
-                    @foreach (var m in t.Members)
-                    {
-                        <span class="tide-chip">@m.DisplayName
-                            <button type="button" aria-label="Take @m.DisplayName off @t.Name" @onclick="() => RemoveMember(t.Name, t.Id, m.UserId, m.DisplayName)"><span class="bi bi-x" aria-hidden="true"></span></button>
-                        </span>
-                    }
-                    @if (t.Members.Count == 0) { <span class="small tide-muted">No members yet.</span> }
-                </div>
-                @if (!t.IsRetired)
-                {
-                    <div class="d-flex gap-2 mt-2">
-                        <select class="tide-maxw-md form-select form-select-sm" aria-label="Person to add to @t.Name" value="@_add.GetValueOrDefault(t.Id)" @onchange="e => _add[t.Id] = e.Value?.ToString() ?? string.Empty">
-                            <option value="">Add a person&hellip;</option>
-                            @foreach (var p in _people.Where(p => t.Members.All(m => m.UserId != p.Sid)))
-                            {
-                                <option value="@p.Sid">@p.DisplayName</option>
-                            }
-                        </select>
-                        <button class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_add.GetValueOrDefault(t.Id)))" @onclick="() => AddMember(t.Id)">Add</button>
-                    </div>
-                    <div class="form-text">People appear here once they've signed in to TIDE.</div>
-                }
-            </div>
+            <ListInspectorRow @key="t.Id" Href="@_chosen.Href(t.Id)" Current="@(_editing == t.Id)" Title="@t.Name" Meta="@RowMeta(t)">
+                @if (t.IsRetired) { <Badge>Retired</Badge> }
+                else if (t.IsExternal) { <Badge Tone="@(t.RemindersOn ? BadgeTone.Ok : BadgeTone.Neutral)">@(t.RemindersOn ? "Reminders on" : "Reminders off")</Badge> }
+                else if (t.ActiveLimit is { } limit) { <Badge Tone="BadgeTone.Info" Title="@ActiveLimitFields.Summary(limit, t.LimitMode)">@($"Limit {limit}")</Badge> }
+            </ListInspectorRow>
         }
+    </Rows>
+    <Inspector>
+        @if (_chosen.IsNew) { @NewTeamInspector }
+        else if (Chosen is { IsExternal: true } ext) { @ExternalInspector(ext) }
+        else if (Chosen is { } team) { @TeamInspector(team) }
+        else { @DefaultsInspector }
+    </Inspector>
+</ListInspector>
 
-        <div class="tide-card">
-            <h2>External teams</h2>
-            <p class="small tide-muted mb-2">Teams tracked here that work outside TIDE: no members, reminded by email at their contact address. Anyone who works actions keeps them; set their limits there too.</p>
-            <a class="btn btn-outline-secondary btn-sm" href="teams/external"><span class="bi bi-building" aria-hidden="true"></span> Manage external teams</a>
-        </div>
+<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
+<ConfirmDialog @ref="_confirm" />
 
-        <div class="tide-card" data-submit-scope>
-            <h2>New team</h2>
-            <div class="row g-2">
-                <div class="col-md-5"><input class="form-control form-control-sm" maxlength="100" placeholder="Name (e.g. Vulnerability Management)" aria-label="New team name" @bind="_newName" /></div>
-                <div class="col-md-5"><input class="form-control form-control-sm" maxlength="256" placeholder="Team mailbox (optional)" aria-label="New team mailbox" @bind="_newEmail" /></div>
-                <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" disabled="@_busy" data-submit @onclick="() => AddTeam()">Add team</button></div>
-            </div>
-        </div>
-    </div>
+@code {
+    // Under the External chip: where those teams are kept.
+    private static readonly RenderFragment ExternalNote = __builder =>
+    {
+        <text>Teams that work outside TIDE: no members, reminded by email at their contact address. Whoever works actions keeps them.</text>
+        <a href="teams/external"><span class="bi bi-building" aria-hidden="true"></span> Manage external teams</a>
+    };
 
-    <div>
+    // What applies to every team: its settings' rows, as the settings search links to them (#set-...).
+    private RenderFragment DefaultsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Defaults for every team"
+                           Meta="The SLA targets, reminders and digests, escalation ladder and action files every team works to. Saved together, from the bar at the bottom." />
+        <nav class="tide-li-jump" aria-label="Defaults">
+            <a href="@_chosen.Here(Nav, "sla-title")">SLA targets</a>
+            <a href="@_chosen.Here(Nav, "rem-title")">Reminders and digests</a>
+            <a href="@_chosen.Here(Nav, "esc-title")">Escalation</a>
+            <a href="@_chosen.Here(Nav, "files-title")">Action files</a>
+        </nav>
         <section class="tide-card" aria-labelledby="sla-title">
-            <h2 id="sla-title">SLA targets</h2>
+            <h3 id="sla-title">SLA targets</h3>
             <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.</p>
             @foreach (var p in Enum.GetValues<Priority>())
             {
@@ -133,7 +104,7 @@
         </section>
 
         <section class="tide-card" aria-labelledby="rem-title">
-            <h2 id="rem-title">Reminders and digests</h2>
+            <h3 id="rem-title">Reminders and digests</h3>
             <p class="small tide-muted">All off by default but the personal digest's offer; each is sent once. Times in @Clock.Zone.Id
                 (<a href="admin/organization">Organization settings</a>). Until saved here, the server's <span class="tide-data">Notifications</span> values apply.
                 People choose for themselves in My notifications (the account menu): they can turn off what's on here, and take a personal digest. The counts below are read-only.</p>
@@ -152,7 +123,7 @@
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" role="switch" id="@id" checked="@_rem.On.GetValueOrDefault(kind)" @onchange="e => _rem.On[kind] = e.Value is true" aria-describedby="@(id + "-help")" />
                         </div>
-                        <button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_busy" aria-label="Run @KindText(kind) now" @onclick="() => RunNow(kind)">Run now</button>
+                        <button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_busy" aria-label="@($"Run now: {KindText(kind)}")" @onclick="() => RunNow(kind)">Run now</button>
                     </div>
                     @if (PreferenceOf(kind) is { } pref) { @Count(pref, kind) }
                 </SettingField>
@@ -223,7 +194,7 @@
         </section>
 
         <section class="tide-card" aria-labelledby="esc-title">
-            <h2 id="esc-title">Escalation</h2>
+            <h3 id="esc-title">Escalation</h3>
             <p class="small tide-muted">Steps that run by themselves on an open action as it slips (Tracking included), at the reminder time on business days.
                 Each runs once per action and due date, and is kept in the action's history; a new due date starts the ladder again, and a closed action gets none.
                 Off until it's turned on here.</p>
@@ -232,7 +203,7 @@
                     <div class="form-check form-switch mb-0">
                         <input class="form-check-input" type="checkbox" role="switch" id="esc-on" checked="@_esc.On" @onchange="e => _esc.On = e.Value is true" />
                     </div>
-                    <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="Run the escalation ladder now" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
+                    <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="Run now: the escalation ladder" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
                 </div>
                 @if (Reminders.LastRun(ReminderKind.Escalation) is { } run)
                 {
@@ -316,7 +287,7 @@
         </section>
 
         <section class="tide-card" aria-labelledby="files-title">
-            <h2 id="files-title">Action files</h2>
+            <h3 id="files-title">Action files</h3>
             <p class="small tide-muted">@FileSvc.LimitsText These limits are set on the server (<span class="tide-data">Files:MaxEvidenceMB</span>, <span class="tide-data">Files:MaxImageMB</span>).</p>
             <SettingField Id="zip" Group Label="Download in a password-protected zip" Key="@OperationalSettings.ZipDownloads" Draft="_draft"
                           Help="@("Which files on actions and their comments download in a zip with the password \"infected\" by default, so a double-click can't run one and antivirus doesn't remove it on arrival. The file as it is stays a second link. A file can run when its name, its declared type or its first bytes say so: programs, scripts, installers, shortcuts, Office files with macros and the like.")">
@@ -332,22 +303,121 @@
                 </div>
             </SettingField>
         </section>
-    </div>
-</div>
+    };
 
-<PageSaveBar Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
-<ConfirmDialog @ref="_confirm" />
+    // An internal team: its details (saved by the inspector's own Save), its members (each added or taken off at once),
+    // its place in the list, and retiring it.
+    private RenderFragment TeamInspector(Team t) => __builder =>
+    {
+        var active = ActiveInternal;
+        var i = active.FindIndex(a => a.Id == t.Id);
+        <ListInspectorHead Title="@t.Name" Meta="@RowMeta(t)">
+            <Badges>@if (t.IsRetired) { <Badge>Retired</Badge> } else { <Badge Tone="BadgeTone.Info">Internal</Badge> }</Badges>
+            <Actions>
+                @if (!t.IsRetired)
+                {
+                    <button type="button" class="tide-icon-btn" title="Move up" aria-label="Move @t.Name up" disabled="@(i <= 0)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+                    <button type="button" class="tide-icon-btn" title="Move down" aria-label="Move @t.Name down" disabled="@(i < 0 || i == active.Count - 1)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                }
+                <button type="button" class="btn btn-outline-secondary btn-sm" title="A team that never owned an action is deleted; otherwise it's retired"
+                        aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => Retire(t)">@(t.IsRetired ? "Bring back" : "Retire")</button>
+            </Actions>
+        </ListInspectorHead>
+        <ChangedElsewhere By="@_changedBy" What="team" OnReload="ReloadTheirs" />
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_busy" SaveText="@($"Save {t.Name}")" Save="async s => s.Saved = await Save(t.Id)"
+                           Discard="DiscardTeam" LeaveMessage="@($"You've changed {t.Name} and not saved it.")">
+            <SettingField Id="team-name" Label="Name">
+                <input id="team-name" class="form-control form-control-sm" maxlength="100" @bind="_form.Name" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="team-email" Label="Team mailbox" Help="Optional. Reminders and the digest go here, else to its members.">
+                <input id="team-email" class="form-control form-control-sm" maxlength="256" aria-describedby="team-email-help" @bind="_form.Email" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="team-description" Label="What the team does" Help="Optional.">
+                <input id="team-description" class="form-control form-control-sm" maxlength="500" aria-describedby="team-description-help" @bind="_form.Description" @bind:event="oninput" />
+            </SettingField>
+            <div class="tide-setrow tide-setrow-wide">
+                <div class="tide-setrow-control"><EscalationContactFields Id="@($"esc-contact-{t.Id}")" @bind-Name="_form.EscalationName" @bind-Email="_form.EscalationEmail" /></div>
+            </div>
+            <div class="tide-setrow tide-setrow-wide">
+                <div class="tide-setrow-control"><ActiveLimitFields Id="@($"limit-{t.Id}")" @bind-Limit="_form.ActiveLimit" @bind-Mode="_form.LimitMode" /></div>
+            </div>
+        </ListInspectorForm>
+        <section class="tide-card" aria-labelledby="team-members-title">
+            <h3 id="team-members-title">Members</h3>
+            <div class="tide-team-members">
+                @foreach (var m in t.Members)
+                {
+                    <span class="tide-chip">@m.DisplayName
+                        <button type="button" aria-label="Take @m.DisplayName off @t.Name" @onclick="() => RemoveMember(t.Name, t.Id, m.UserId, m.DisplayName)"><span class="bi bi-x" aria-hidden="true"></span></button>
+                    </span>
+                }
+                @if (t.Members.Count == 0) { <span class="small tide-muted">No members yet.</span> }
+            </div>
+            @if (!t.IsRetired)
+            {
+                <div class="d-flex gap-2 mt-3">
+                    <select class="tide-maxw-md form-select form-select-sm" aria-label="Person to add to @t.Name" aria-describedby="team-members-help" value="@_addSid" @onchange="e => _addSid = e.Value?.ToString()">
+                        <option value="">Add a person&hellip;</option>
+                        @foreach (var p in _people.Where(p => t.Members.All(m => m.UserId != p.Sid)))
+                        {
+                            <option value="@p.Sid">@p.DisplayName</option>
+                        }
+                    </select>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_addSid))" @onclick="() => AddMember(t.Id)">Add</button>
+                </div>
+                <div class="form-text" id="team-members-help">People appear here once they've signed in to TIDE. Taking someone off hands their open actions back to the team.</div>
+            }
+        </section>
+    };
 
-@code {
+    // An external team, as whoever works actions keeps it on External teams: what it is, and a way there to change it.
+    private RenderFragment ExternalInspector(Team t) => __builder =>
+    {
+        <ListInspectorHead Title="@t.Name" Meta="@(t.Description ?? "Works outside TIDE: no members, reminded by email at its contact address.")">
+            <Badges>@if (t.IsRetired) { <Badge>Retired</Badge> } else { <Badge>External</Badge> }</Badges>
+            <Actions><a class="btn btn-outline-secondary btn-sm" href="@($"teams/external?edit={t.Id}")"><span class="bi bi-pencil" aria-hidden="true"></span> Edit on External teams</a></Actions>
+        </ListInspectorHead>
+        <section class="tide-card" aria-labelledby="ext-title">
+            <h3 id="ext-title">How it's reached</h3>
+            <dl class="tide-meta-grid my-3">
+                <dt>Contact</dt>
+                <dd>@(t.ContactName ?? "No contact named") @if (t.ContactEmail is not null) { <span class="tide-data ms-1">@t.ContactEmail</span> }</dd>
+                <dt>Reminders</dt>
+                <dd>@ExternalTeams.Cadence(t)@(t.RemindersOn && !Reminders.IsEnabled(ReminderKind.ExternalReminder) ? "; external reminders are off for every team, under Defaults" : "")</dd>
+                <dt>Escalation contact</dt>
+                <dd>@if (t.EscalationEmail is not null) { @t.EscalationName <span class="tide-data ms-1">@t.EscalationEmail</span> } else { <span class="tide-muted">None</span> }</dd>
+                <dt>Active limit</dt>
+                <dd>@(t.ActiveLimit is { } limit ? ActiveLimitFields.Summary(limit, t.LimitMode) : "None")</dd>
+            </dl>
+            <p class="small tide-muted mb-0">Whoever works actions adds, edits and retires external teams, and sets their limits there too.</p>
+        </section>
+    };
+
+    // A new team: its name and mailbox; the rest is set in its inspector once it's added.
+    private RenderFragment NewTeamInspector => __builder =>
+    {
+        <ListInspectorHead Title="New team" Meta="Its members, escalation contact and limit are set once it's added." />
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_busy" SaveText="Add team" Save="async s => s.Saved = await AddTeam(go: !s.Leaving)"
+                           Discard="DiscardTeam" LeaveMessage="The new team isn't added yet.">
+            <SettingField Id="new-team-name" Label="Name">
+                <input id="new-team-name" class="form-control form-control-sm" maxlength="100" placeholder="Vulnerability Management" @bind="_newName" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="new-team-email" Label="Team mailbox" Help="Optional.">
+                <input id="new-team-email" class="form-control form-control-sm" maxlength="256" aria-describedby="new-team-email-help" @bind="_newEmail" @bind:event="oninput" />
+            </SettingField>
+        </ListInspectorForm>
+    };
+
     private ConfirmDialog _confirm = default!;
-    private IReadOnlyList<Team> _teams = [];
+    private ListInspectorForm? _teamForm;
+    private IReadOnlyList<Team> _all = [];
     private IReadOnlyList<AppUser> _people = [];
-    private bool _showRetired, _busy;
-    private Guid? _editing;
+    private bool _busy;
     private string? _newName, _newEmail;
     private TeamForm _form = new();
 
-    private readonly Dictionary<Guid, string> _add = [];
+    // The person chosen to add to the team shown; cleared as another is chosen.
+    private string? _addSid;
     private readonly Dictionary<Priority, int?> _byPriority = [];
     private readonly Dictionary<ActionKind, int?> _byKind = [];
 
@@ -420,6 +490,102 @@
         _draft.Load();
         await Load();
     }
+
+    /// <summary>The item chosen, by address (ListSelection): a team's id, "new" for a new team, none for the defaults. An
+    /// id that isn't one, or a team gone, shows the defaults.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private const string Internal = "internal", External = "external", Retired = "retired";
+
+    private const string PageHref = "admin/teams";
+    private readonly ListSelection _chosen = new(PageHref);
+
+    /// <summary>A team's own inspector on this page, for a link to it from elsewhere (Present's "Add them").</summary>
+    public static string TeamHref(Guid id) => new ListSelection(PageHref).Href(id);
+    private Guid? _editing;
+    private string _view = Internal, _filter = "";
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        _addSid = null;
+        if (_chosen.Id is { } id && TeamOf(id) is { } team)
+        {
+            Edit(team);
+            // Opened by its address (a bookmark), a team the list's chip leaves out shows the chip it's under.
+            _view = ViewOf(team);
+        }
+        else (_editing, _changedBy) = (null, null);
+    }
+
+    private Team? TeamOf(Guid id) => _all.FirstOrDefault(t => t.Id == id);
+
+    /// <summary>The team the inspector shows; null for the defaults (or a new team).</summary>
+    internal Team? Chosen => _chosen.IsNew || _editing is not { } id ? null : TeamOf(id);
+
+    private static string ViewOf(Team t) => t.IsRetired ? Retired : t.IsExternal ? External : Internal;
+
+    // The internal teams in service, in their order: what Move up and Move down move among.
+    private List<Team> ActiveInternal => _all.Where(t => !t.IsExternal && !t.IsRetired).ToList();
+
+    private IReadOnlyList<TabBarItem> ViewItems =>
+    [
+        new("Internal", "", Key: Internal, Count: _all.Count(t => ViewOf(t) == Internal)),
+        new("External", "", Key: External, Count: _all.Count(t => ViewOf(t) == External)),
+        new("Retired", "", Key: Retired, Count: _all.Count(t => ViewOf(t) == Retired)),
+    ];
+
+    /// <summary>The teams the list shows: the chip's, with every word of the filter in their name, description, mailbox
+    /// or contact.</summary>
+    internal List<Team> Listed
+    {
+        get
+        {
+            var words = TableView.Words(_filter);
+            return _all.Where(t => ViewOf(t) == _view && words.All(w => SearchText(t).Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
+        }
+    }
+
+    private static string SearchText(Team t) => string.Join('\n', t.Name, t.Description, t.Email, t.ContactName, t.ContactEmail);
+
+    // A row's line under the name: an internal team's members and mailbox, an external one's contact.
+    private static string RowMeta(Team t) => t.IsExternal
+        ? t.ContactEmail ?? t.ContactName ?? "No contact email"
+        : Ui.Plural(t.Members.Count, "member") + (t.Email is null ? "" : " · " + t.Email);
+
+    // The defaults' row, from what's saved: the SLA by priority, and when the reminders and the digest go.
+    private string DefaultsMeta
+    {
+        get
+        {
+            var o = Reminders.Options;
+            var sla = string.Join(" / ", Enum.GetValues<Priority>().Select(p => _slaLoaded?.ByPriority.TryGetValue(p, out var d) == true && d > 0
+                ? d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–"));
+            return $"SLA {sla} days · reminders {o.ReminderTime ?? "08:00"} · digest {o.Digest.Day} {o.Digest.Time ?? "08:00"}";
+        }
+    }
+
+    /// <summary>The inspector holds edits not saved: a team's details changed, or a new team's name or mailbox typed.</summary>
+    internal bool TeamDirty => _chosen.IsNew
+        ? !string.IsNullOrWhiteSpace(_newName) || !string.IsNullOrWhiteSpace(_newEmail)
+        : Chosen is { IsExternal: false } t && Differs(_form, t);
+
+    // The form's fields against the team's: blank and none are the same.
+    private static bool Differs(TeamForm f, Team t) =>
+        !Same(f.Name, t.Name) || !Same(f.Email, t.Email) || !Same(f.Description, t.Description) || f.ActiveLimit != t.ActiveLimit
+        || f.LimitMode != t.LimitMode || !Same(f.EscalationName, t.EscalationName) || !Same(f.EscalationEmail, t.EscalationEmail);
+
+    private static bool Same(string? a, string? b) => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.Ordinal);
+
+    /// <summary>The inspector's Discard, and the leave question's: the team as saved, or the new team's boxes emptied.</summary>
+    internal void DiscardTeam()
+    {
+        if (_chosen.IsNew) _newName = _newEmail = null;
+        else if (Chosen is { } t) Edit(t);
+    }
+
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? TeamGuard => _teamForm?.Guard;
 
     // The settings as loaded beside what's typed: each row's mark, the save bar's count, and the loaded values a save
     // sends, so another administrator's change to the rest stands, and one to a setting changed here too is refused
@@ -509,7 +675,8 @@
     }
 
     // The internal teams: the external ones are kept on their own page, by whoever works actions.
-    private async Task Load() => _teams = (await TeamSvc.ListAsync(_showRetired)).Where(t => !t.IsExternal).ToList();
+    // Every team, retired and external ones too: the chips choose which the list shows.
+    private async Task Load() => _all = await TeamSvc.ListAsync(includeRetired: true);
 
     private static int? ParseDays(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? v : null;
 
@@ -687,7 +854,7 @@
         return (saved && ask is null) || (await _confirm.AskOutside(ask) && await SaveSettings(true));
     }
 
-    internal void Edit(Team t)
+    private void Edit(Team t)
     {
         (_editing, _changedBy) = (t.Id, null);
         _form = TeamForm.From(t);
@@ -702,12 +869,13 @@
     internal string? ChangedBy => _changedBy;
 
     // One save, on the version the form opened on: another administrator's change since is refused, not overwritten. An
-    // escalation contact outside the organization is asked about first.
-    internal async Task Save(Guid id, bool confirmOutside = false)
+    // escalation contact outside the organization is asked about first. Saved, the form shows the team as it's saved;
+    // refused, it stays as typed. True if it saved.
+    internal async Task<bool> Save(Guid id, bool confirmOutside = false)
     {
         var ask = (string?)null;
         _form.ConfirmOutside = confirmOutside;
-        await Run(async () =>
+        var saved = await Run(async () =>
         {
             try { await TeamSvc.UpdateAsync(id, _form); }
             catch (Tide.Application.Articles.StaleEditException)
@@ -719,11 +887,18 @@
             catch (OutsideAddressesException ex)
             {
                 ask = ex.Message;
-                return;
             }
-            (_editing, _changedBy) = (null, null);
         });
-        if (await _confirm.AskOutside(ask)) await Save(id, true);
+        if (saved && ask is null)
+        {
+            if (TeamOf(id) is { } now)
+            {
+                Edit(now);
+                Toasts.Show($"{now.Name} saved.");
+            }
+            return true;
+        }
+        return ask is not null && await _confirm.AskOutside(ask) && await Save(id, true);
     }
 
     // The banner's Reload: the team as it is now (the list is read again), and what was typed goes.
@@ -731,28 +906,27 @@
     {
         var id = _editing;
         await Load();
-        if (_teams.FirstOrDefault(t => t.Id == id) is { } now)
+        if (id is { } shown && TeamOf(shown) is { } now)
         {
             Edit(now);
             Toasts.Show("Reloaded. Your unsaved changes were dropped.");
         }
         else
         {
-            (_editing, _changedBy) = (null, null);
+            Gone();
             Toasts.Show("That team no longer exists.");
         }
     }
 
-    /// <summary>The internal teams listed.</summary>
-    internal IReadOnlyList<Team> Shown => _teams;
-
-    // A mailbox outside the organization is asked about first.
-    internal async Task AddTeam(bool confirmOutside = false)
+    // A mailbox outside the organization is asked about first. Added from its inspector (go), the new team's inspector
+    // opens; added as the leave question's Save and leave, the page goes where it was going.
+    internal async Task<bool> AddTeam(bool confirmOutside = false, bool go = false)
     {
         var ask = (string?)null;
-        await Run(async () =>
+        var added = (Guid?)null;
+        var ran = await Run(async () =>
         {
-            try { await TeamSvc.AddAsync(_newName ?? "", null, _newEmail, confirmOutside); }
+            try { added = await TeamSvc.AddAsync(_newName ?? "", null, _newEmail, confirmOutside); }
             catch (OutsideAddressesException ex)
             {
                 ask = ex.Message;
@@ -760,18 +934,20 @@
             }
             _newName = _newEmail = null;
         });
-        if (await _confirm.AskOutside(ask)) await AddTeam(true);
+        if (ran && added is { } id)
+        {
+            if (go) Nav.NavigateTo(_chosen.Href(id));
+            return true;
+        }
+        return ask is not null && await _confirm.AskOutside(ask) && await AddTeam(true, go);
     }
-
-    /// <summary>The add-a-team boxes, as a test types into them.</summary>
-    internal (string? Name, string? Email) NewTeam { get => (_newName, _newEmail); set => (_newName, _newEmail) = value; }
 
     private Task AddMember(Guid teamId) => Run(async () =>
     {
-        var sid = _add.GetValueOrDefault(teamId);
+        var sid = _addSid;
         var person = _people.FirstOrDefault(p => p.Sid == sid) ?? throw new ArgumentException("Choose a person.");
         await TeamSvc.AddMemberAsync(teamId, person.Sid, person.DisplayName);
-        _add.Remove(teamId);
+        _addSid = null;
     });
 
     internal Task<bool> SaveSla() => Run(async () =>
@@ -795,9 +971,27 @@
         finally { _busy = false; }
     }
 
-    private async Task Retire(string name, bool isRetired, Func<Task> action)
+    // Retiring (or bringing back) moves the team's edit version, and a team that never owned an action is deleted
+    // instead: details changed and not saved are asked about first (Save, Discard or Stay), so the form is the team as
+    // saved when it goes, and takes the new version after. A team deleted leaves its inspector for the defaults.
+    private async Task Retire(Team t)
     {
-        if (await Retiring.ConfirmAsync(_confirm, name, isRetired)) await Run(action);
+        if (TeamGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await Retiring.ConfirmAsync(_confirm, t.Name, t.IsRetired)) return;
+        if (!await Run(() => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))) return;
+        if (TeamOf(t.Id) is { } now)
+        {
+            Edit(now);
+            _view = ViewOf(now);
+        }
+        else Gone();
+    }
+
+    // The team shown no longer exists: back to the defaults, by address, so the address doesn't name it.
+    private void Gone()
+    {
+        (_editing, _changedBy) = (null, null);
+        Nav.NavigateTo(_chosen.BaseHref);
     }
 
     // Taking someone off hands their open actions for the team back to it, unassigned: asked first, and said after.

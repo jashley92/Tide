@@ -156,7 +156,7 @@ public class EscalationPagesTests(TideApp app) : IClassFixture<TideApp>
         var html = await r.Html();
         html.Should().Contain("id=\"esc-title\"").And.Contain("id=\"esc-on\"").And.Contain("id=\"esc-scope-PartsOnly\"")
             .And.Contain("id=\"esc-days-1\"").And.Contain("id=\"esc-when-1\"").And.Contain("id=\"esc-1-remind\"").And.Contain("id=\"esc-4-flag\"")
-            .And.Contain("Add step").And.Contain("Use the defaults").And.Contain($"id=\"{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.EscalationSteps)}\"").And.Contain("aria-label=\"Run the escalation ladder now\"");
+            .And.Contain("Add step").And.Contain("Use the defaults").And.Contain($"id=\"{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.EscalationSteps)}\"").And.Contain("aria-label=\"Run now: the escalation ladder\"");
         html.Should().NotContain("id=\"rem-on-Escalation\"", "the ladder has its own section, not a reminder switch");
 
         // Saved off (the shared app's sweep mustn't climb other tests' actions), with its scope and steps.
@@ -184,18 +184,13 @@ public class EscalationPagesTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<TeamService>().AddAsync("Escalation Page Team", null, null);
         var team = await TeamNamed("Escalation Page Team");
 
-        await using var r = await RenderAsync<TeamsAdmin>(app, "/admin/teams");
-        await r.Click(c =>
-        {
-            c.Edit(c.Shown.Single(t => t.Id == team.Id));
-            return Task.CompletedTask;
-        });
+        await using var r = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={team.Id}");
         (r.Component.EditForm.EscalationName, r.Component.EditForm.EscalationEmail) = ("Pat Lee", "pat.lee@example.org");
         await r.Click(c => c.Save(team.Id));
 
         (await TeamNamed("Escalation Page Team")).Should().Match<Team>(t => t.EscalationName == "Pat Lee" && t.EscalationEmail == "pat.lee@example.org");
-        await using var again = await RenderAsync<TeamsAdmin>(app, "/admin/teams");
-        (await again.Html()).Should().Contain("Escalation contact: Pat Lee <span class=\"tide-data\">pat.lee@example.org</span>");
+        await using var again = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={team.Id}");
+        (await again.Html()).Should().Contain($"id=\"esc-contact-{team.Id}-name\"").And.Contain("value=\"Pat Lee\"").And.Contain("value=\"pat.lee@example.org\"");
     }
 
     [Fact]

@@ -295,7 +295,7 @@ public class PresentRailTests(TideApp app) : IClassFixture<TideApp>
         staffedRow = staffedRow[..staffedRow.IndexOf("</select>", StringComparison.Ordinal)];
         staffedRow.Should().Contain(">Asa Assignee</option>").And.NotContain("Bo Outsider", "AssignAsync takes only the team's members")
             .And.NotContain("Everyone else");
-        rail.Should().Contain("No one is on Rail empty team yet").And.Contain("href=\"admin/teams\"", "an administrator can add them");
+        rail.Should().Contain("No one is on Rail empty team yet").And.Contain("href=\"admin/teams?item=", "an administrator can add them, on the team's own inspector");
 
         // What it offers, the service takes.
         ActionItem a;

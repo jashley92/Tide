@@ -3,8 +3,10 @@
    Discard and leave, or Stay). Save says whether it worked, so a refused save keeps the page and the bar. Ctrl+Enter in
    a setting's box presses Save: the bar is always drawn, hidden with Save disabled while nothing's changed, and Save is
    the [data-submit] button of the admin pane's scope (AdminLayout), so submitkeys.js presses it once what was typed
-   lets it go. A form with its own scope on the page (Add a source) keeps its own button.
-       <PageSaveBar Changed="_draft.Count" Save="SaveAll" Discard="Reset" Busy="_busy" /> *@
+   lets it go. A form with its own scope on the page (Add a source) keeps its own button. Given the page's Draft, it
+   starts each of the page's renders afresh for the rows' marks (SettingsDraft.NewRender): it's drawn by the page that
+   draws them, so its parameters are set as the page renders, before the rows are drawn.
+       <PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="Reset" Busy="_busy" /> *@
 
 <div class="tide-savebar" hidden="@(Changed == 0)" role="region" aria-label="Unsaved changes">
     <span class="bi bi-pencil-square" aria-hidden="true"></span>
@@ -26,4 +28,9 @@
 
     /// <summary>A save is under way: the buttons wait.</summary>
     [Parameter] public bool Busy { get; set; }
+
+    /// <summary>The page's settings, whose rows read the fields once a render.</summary>
+    [Parameter] public SettingsDraft? Draft { get; set; }
+
+    protected override void OnParametersSet() => Draft?.NewRender();
 }

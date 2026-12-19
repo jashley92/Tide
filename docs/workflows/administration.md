@@ -47,6 +47,17 @@ the bar stays if any is refused.
 Ctrl+Enter in a setting's box presses its Save. Lists (teams, sources, role mappings, holidays) still save as they're
 changed.
 
+Teams & SLA is a list beside an inspector (`ListInspector`): the teams on the left, filtered by their name and by a chip
+(Internal, External, Retired), and the one chosen on the right, edited one at a time. The list's first row, **Defaults
+for every team**, is chosen when no team is: the SLA targets, reminders and digests, escalation ladder and action files,
+saved from the page's bar. A team's inspector holds its name, mailbox, description, escalation contact and active
+limit (saved by the inspector's own Save), its members (added or taken off at once), Move up and down, and Retire or
+Bring back; **Add team** opens a new team's. The choice is in the address (`?item=<team id>`, `?item=new`), so it can be
+bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
+or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
+beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
+with **Back to the list**.
+
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
 ([ADR 0002](../decisions/0002-permissions-as-code.md), [security.md](../architecture/security.md)).
@@ -57,7 +68,7 @@ role holds it; an administrator also holds every other permission
 |---|---|---|---|---|
 | Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
 | Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
-| Organization › Teams & SLA | `/admin/teams` | internal teams, members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
+| Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
 | Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
@@ -81,7 +92,8 @@ addresses go to the section, keeping any query (`AdminRedirects`): `/admin/ai-qu
 
 **External teams** (`/teams/external`) isn't under Administration: anyone with `WorkActions` keeps the teams that work
 outside TIDE there (contact, how to engage them, their reminders' cadence, their escalation contact), and an
-administrator also sets their active limits there. Internal teams stay on Teams & SLA, the administrators'. See
+administrator also sets their active limits there. Internal teams stay on Teams & SLA, the administrators'; it lists the
+external ones too, each linking here. See
 [actions-and-hunting.md](actions-and-hunting.md#external-teams).
 
 A team's edit form, on either page, carries the team's edit version. When another person changed that team since it

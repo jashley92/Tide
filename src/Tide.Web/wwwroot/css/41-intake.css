@@ -317,16 +317,76 @@
 .tide-admin-found .tide-admin-navlink { align-items: flex-start; padding-block: .35rem; }
 .tide-admin-found .bi { margin-top: .15rem; }
 .tide-admin-where { font-size: var(--tide-text-xs); color: var(--tide-text-muted); }
-/* An admin page in two columns (Teams & SLA, Brief rotation): side by side where the page beside the rail has room for
-   both, one under the other where it hasn't. */
+/* An admin page in two columns (Brief rotation): side by side where the page beside the rail has room for both, one
+   under the other where it hasn't. */
 .tide-admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--tide-space-4); align-items: start; }
+/* ListInspector: an admin page of things (Teams & SLA) as a list beside an inspector for the one chosen. One pane by
+   default: the list, with the pinned row's inspector under it, or the chosen item alone with Back to the list. Side by
+   side where the pane beside the rail has room for both (a window from 1200px, or 1100px with the sidebar folded to
+   icons), the list sticky as the inspector scrolls: the media queries at the end set the --tide-li-* switches the rules
+   read. (By the window, not a container query, as the frame is.) */
+.tide-li { display: grid; grid-template-columns: var(--tide-li-cols, minmax(0, 1fr)); gap: var(--tide-space-4) var(--tide-space-5); align-items: start; }
+.tide-li-list, .tide-li-inspector { background: var(--tide-surface); border: 1px solid var(--tide-border); border-radius: var(--tide-radius-lg); }
+.tide-li-list { display: flex; flex-direction: column; overflow: hidden; position: var(--tide-li-stick, static);
+    top: calc(var(--tide-height-top) + var(--tide-space-4)); max-height: var(--tide-li-max, none); }
+.tide-li-chosen > .tide-li-list { display: var(--tide-li-chosen-list, none); }
+.tide-li-head { padding: var(--tide-space-3) var(--tide-space-4); border-bottom: 1px solid var(--tide-border); }
+.tide-li-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--tide-space-3); margin-bottom: var(--tide-space-2); }
+.tide-li-title { font-size: var(--tide-text-md); margin: 0; }
+.tide-li-filter { max-width: none; }
+.tide-li-head .tide-tabbar { margin-top: var(--tide-space-2); flex-wrap: wrap; }
+.tide-li-chips > .tide-tabbar-item { padding: .2rem .5rem; font-size: var(--tide-text-xs); }
+.tide-li-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; }
+.tide-li-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem var(--tide-space-3); align-items: center;
+    padding: .6rem var(--tide-space-4); border-bottom: 1px solid var(--tide-border); color: var(--tide-text); text-decoration: none;
+    transition: background-color var(--tide-dur-fast) var(--tide-ease-out); }
+.tide-li-rows > li:last-child > .tide-li-row { border-bottom: 0; }
+.tide-li-row:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-li-row:focus-visible { outline: 2px solid var(--tide-accent); outline-offset: -2px; }
+.tide-li-row-pinned { background: var(--tide-surface-2); }
+.tide-li-row[aria-current] { background: var(--tide-accent-soft); box-shadow: inset 3px 0 0 var(--tide-accent); }
+.tide-li-name { font-weight: var(--tide-weight-semibold); font-size: var(--tide-text-sm); overflow-wrap: anywhere; }
+.tide-li-name .bi { margin-right: .4rem; color: var(--tide-accent-text); }
+.tide-li-meta { grid-column: 1 / -1; font-size: var(--tide-text-xs); color: var(--tide-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tide-li-row-pinned .tide-li-meta { white-space: normal; }
+.tide-li-end { display: flex; gap: var(--tide-space-1); }
+.tide-li-note { padding: var(--tide-space-3) var(--tide-space-4); font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+.tide-li-note a { display: inline-block; margin-top: var(--tide-space-1); }
+.tide-li-inspector { padding: var(--tide-space-4) var(--tide-space-5) var(--tide-space-2); min-width: 0; }
+.tide-li-back { display: var(--tide-li-back, inline-flex); align-items: center; gap: .35rem; margin-bottom: var(--tide-space-3); font-size: var(--tide-text-sm); }
+/* ListInspectorHead: the item's name and a line about it, its actions at the right. */
+.tide-li-inspect-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--tide-space-3);
+    padding-bottom: var(--tide-space-3); margin-bottom: var(--tide-space-4); border-bottom: 1px solid var(--tide-border); }
+.tide-li-inspect-what { flex: 1 1 16rem; min-width: 0; }
+.tide-li-inspect-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); font-size: var(--tide-text-lg); margin: 0; overflow-wrap: anywhere; }
+.tide-li-inspect-meta { margin: var(--tide-space-1) 0 0; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+.tide-li-inspect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); }
+.tide-li-jump { display: flex; flex-wrap: wrap; gap: var(--tide-space-1) var(--tide-space-4); margin: 0 0 var(--tide-space-6); font-size: var(--tide-text-sm); }
+/* ListInspectorForm's footer: "Changes not saved" at the left, Discard and Save at the right. */
+.tide-li-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tide-space-2);
+    padding-top: var(--tide-space-3); margin-top: var(--tide-space-2); border-top: 1px solid var(--tide-border); }
+.tide-li-foot-note { margin-right: auto; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+/* Its settings' rows take less room for the label than a page's own, so the control stays beside it in the narrower
+   inspector. */
+.tide-li-inspector .tide-setrow-text { flex-basis: 12rem; }
+.tide-li-inspector .tide-setrow-control { flex-basis: 16rem; }
+/* A team's members, as chips (Teams & SLA). */
+.tide-team-members { display: flex; flex-wrap: wrap; gap: var(--tide-space-1); }
+@media (min-width: 1100px) {
+    .tide-li { --tide-li-cols: 17rem minmax(0, 1fr); --tide-li-chosen-list: flex; --tide-li-stick: sticky; --tide-li-back: none;
+        --tide-li-max: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); }
+}
+/* With the sidebar open, the pane beside the rail has room for both only from 1200px. */
+@media (min-width: 1100px) and (max-width: 1199.98px) {
+    html:not([data-nav="collapsed"]) .tide-li { --tide-li-cols: initial; --tide-li-chosen-list: initial; --tide-li-stick: initial; --tide-li-back: initial; --tide-li-max: initial; }
+}
 /* An admin page's sections are flat: no box, a rule under each heading, and space between them; so are each column's
    sections, and the cards of a grid or pane marked tide-admin-flat (Diagnostics' facts, an email template's parts, the
-   query templates). A card inside a section, or in a column of a list (one item of a list, as a team), keeps its box. A
+   query templates, an inspector's sections). A card inside a section, or one item of a list, keeps its box. A
    little room either side holds a Bootstrap row's gutters. Nested, so the sections are named once for both rules. */
 :is(.tide-admin-pane > .tide-card, .tide-admin-pane > .tide-admin-cols > * > section.tide-card, .tide-admin-pane .tide-admin-flat > .tide-card) {
     background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8);
-    & > h2 { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+    & > :is(h2, h3) { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
 }
 /* SettingField: what a setting is, and its help, on the left; its control on the right; a rule between rows. Where both
    don't fit, the control wraps under. A changed one is marked by a bar at its left and a "changed" flag until it's saved. */

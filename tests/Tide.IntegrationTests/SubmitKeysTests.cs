@@ -26,9 +26,9 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         { "Today/MeetingCard.razor", 1 },
         { "Pages/ExternalTeams.razor", 2 },
         { "Pages/Admin/SourcesAdmin.razor", 1 },  // the source's form: the settings below it press the save bar's Save
-        { "Pages/Admin/TeamsAdmin.razor", 2 },    // a team, and the new team
         { "Pages/Admin/EmailTemplatesAdmin.razor", 3 },   // the template, its copies, and the archive copy
         { "Pages/Admin/QueryTemplatesAdmin.razor", 1 },
+        { "Shared/ListInspectorForm.razor", 1 },   // an item's own fields in an admin inspector (a team's, a new team)
         { "Shared/OutreachPanel.razor", 1 },
         { "Shared/HuntPanel.razor", 2 },
         { "Shared/ActionFilesPanel.razor", 2 },
@@ -105,11 +105,11 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task AMarkedForm_RendersItsMarks()
     {
-        var html = await app.CreateClient().GetStringAsync("/admin/teams");
-        var newTeam = html.IndexOf("<h2>New team</h2>", StringComparison.Ordinal);
+        var html = await app.CreateClient().GetStringAsync("/admin/teams?item=new");
+        var newTeam = html.IndexOf("id=\"new-team-name\"", StringComparison.Ordinal);
         newTeam.Should().BePositive();
-        var card = html[html.LastIndexOf("<div", newTeam, StringComparison.Ordinal)..];
-        card.Should().StartWith("<div class=\"tide-card\" data-submit-scope");
+        var card = html[html.LastIndexOf("<section", newTeam, StringComparison.Ordinal)..];
+        card.Should().MatchRegex("^<section class=\"tide-card\" aria-labelledby=\"form-[^\"]+\" data-submit-scope");
         AddTeamSubmitButton().IsMatch(card).Should().BeTrue();
     }
 

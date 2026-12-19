@@ -43,7 +43,7 @@
 
     private string RowClass => "tide-setrow" + (Wide ? " tide-setrow-wide" : "") + (Changed ? " tide-setrow-changed" : "");
 
-    private bool Changed => Key is not null && Draft?.IsChanged(Key) == true;
+    private bool Changed => Key is not null && Draft?.IsChangedAsDrawn(Key) == true;
 
     /// <summary>The id of a setting's row, from its configuration key: "Actions:Sla:Priority:P1" is
     /// "set-actions-sla-priority-p1".</summary>

@@ -113,7 +113,7 @@
     </section>
 }
 
-<PageSaveBar Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_saving" />
+<PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_saving" />
 
 @code {
     private bool _checking, _saving;

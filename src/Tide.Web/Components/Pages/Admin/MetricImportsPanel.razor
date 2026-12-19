@@ -107,7 +107,7 @@
     </div>
 </section>
 
-<PageSaveBar Changed="_draft.Count" Save="SaveDropFolder" Discard="ReadSettings" Busy="_busy" />
+<PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveDropFolder" Discard="ReadSettings" Busy="_busy" />
 
 @code {
     private IReadOnlyList<MetricImport>? _recent;
