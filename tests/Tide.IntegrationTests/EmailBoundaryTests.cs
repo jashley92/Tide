@@ -49,12 +49,8 @@ public class EmailBoundaryTests : IDisposable
     }
 
     // Sets an internal team's escalation contact as Teams & SLA does: its form, saved.
-    private async Task Contact(Guid id, string name, string email, bool confirmOutside = false)
-    {
-        var form = TeamForm.From((await _db.Teams().ListAsync()).Single(t => t.Id == id));
-        (form.EscalationName, form.EscalationEmail, form.ConfirmOutside) = (name, email, confirmOutside);
-        await _db.Teams().UpdateAsync(id, form);
-    }
+    private Task Contact(Guid id, string name, string email, bool confirmOutside = false) =>
+        _db.EditTeamAsync(id, f => (f.EscalationName, f.EscalationEmail, f.ConfirmOutside) = (name, email, confirmOutside));
 
     private Task<Guid> Red() => _db.Articles().CreateAsync("Partner RED report", "Partner", null, TlpLevel.Red);
 

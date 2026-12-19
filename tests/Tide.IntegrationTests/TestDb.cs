@@ -641,6 +641,27 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public TeamService Teams(ReminderOptions? options = null) => new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary);
 
+    /// <summary>Changes an internal team's form as Teams &amp; SLA does (opened on the team as it is), and saves it.</summary>
+    public async Task EditTeamAsync(Guid id, Action<TeamForm> change)
+    {
+        var form = TeamForm.From((await Teams().ListAsync(includeRetired: true)).Single(t => t.Id == id));
+        change(form);
+        await Teams().UpdateAsync(id, form);
+    }
+
+    /// <summary>A new P3 action on <paramref name="team"/>, then its due date (and anything else) set straight on its row,
+    /// past what the form allows (a date in the past): as saved.</summary>
+    public async Task<Domain.Entities.ActionItem> ActionDueAsync(Guid team, string title, DateOnly? due, Action<Domain.Entities.ActionItem>? set = null)
+    {
+        var number = await Actions().CreateAsync(new ActionForm { Title = title, TeamId = team, Priority = Priority.P3 });
+        await using var ctx = Context();
+        var row = await ctx.Actions.SingleAsync(x => x.Number == number);
+        row.DueDate = due;
+        set?.Invoke(row);
+        await ctx.SaveChangesAsync();
+        return row;
+    }
+
     public SlaSettings Sla() => new(this, User, Options.Create(new SlaOptions()));
 
     public HuntQueryBuilder Queries() => new(this, User);

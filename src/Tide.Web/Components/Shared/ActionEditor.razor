@@ -203,9 +203,12 @@
         if (_playbooks.All(p => p.Id != Form.PlaybookId)) Form.PlaybookId = null;
     }
 
+    // A team may have its own SLA target for the priority, so the date suggested (or offered, once one is) follows the
+    // team too.
     private async Task TeamChangedAsync()
     {
         TeamChanged();
+        if (IsNew || _offer is not null) await PriorityChanged();
         await CheckDuplicates();
     }
 
@@ -220,13 +223,13 @@
 
     private async Task Suggest()
     {
-        if (IsNew && !_dueTouched) Form.DueDate = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind);
+        if (IsNew && !_dueTouched) Form.DueDate = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind, Form.TeamId);
     }
 
     private async Task PriorityChanged()
     {
         if (IsNew) await Suggest();
-        else _offer = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind);
+        else _offer = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind, Form.TeamId);
     }
 
     private void UseOffer()

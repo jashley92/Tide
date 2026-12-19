@@ -58,12 +58,8 @@ public class EscalationTests : IDisposable
     }
 
     // Sets an internal team's escalation contact as Teams & SLA does: its form, saved.
-    private async Task Contact(Guid id, string? name, string? email, bool confirmOutside = false)
-    {
-        var form = TeamForm.From((await _db.Teams().ListAsync()).Single(t => t.Id == id));
-        (form.EscalationName, form.EscalationEmail, form.ConfirmOutside) = (name, email, confirmOutside);
-        await _db.Teams().UpdateAsync(id, form);
-    }
+    private Task Contact(Guid id, string? name, string? email, bool confirmOutside = false) =>
+        _db.EditTeamAsync(id, f => (f.EscalationName, f.EscalationEmail, f.ConfirmOutside) = (name, email, confirmOutside));
 
     private Task<Guid> External(string name = "Network Engineering", string? contact = "duty-manager@network.example", bool remindersOn = true) =>
         _db.Teams().AddExternalAsync(new ExternalTeamForm
@@ -72,16 +68,7 @@ public class EscalationTests : IDisposable
             EscalationName = contact is null ? null : "Morgan", EscalationEmail = contact,
         });
 
-    private async Task<ActionItem> Due(Guid team, string title, DateOnly? due, Action<ActionItem>? set = null)
-    {
-        var number = await _db.Actions().CreateAsync(new ActionForm { Title = title, TeamId = team, Priority = Priority.P3 });
-        await using var ctx = _db.Context();
-        var row = await ctx.Actions.SingleAsync(x => x.Number == number);
-        row.DueDate = due;
-        set?.Invoke(row);
-        await ctx.SaveChangesAsync();
-        return row;
-    }
+    private Task<ActionItem> Due(Guid team, string title, DateOnly? due, Action<ActionItem>? set = null) => _db.ActionDueAsync(team, title, due, set);
 
     private async Task<ActionItem> Read(ActionItem a)
     {
@@ -594,9 +581,7 @@ public class EscalationTests : IDisposable
         using var db = new TestDb();
         (db.User.UserId, db.User.DisplayName, db.User.Roles) = ("S-1-5-21-TEST-1", "Test Analyst", new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin });
         var team = await db.Teams().AddAsync("Network Engineering", null, "network-team@example.org");
-        var form = TeamForm.From((await db.Teams().ListAsync()).Single(t => t.Id == team));
-        (form.EscalationName, form.EscalationEmail, form.ConfirmOutside) = ("Pat Lee", "pat.lee@example.org", true);
-        await db.Teams().UpdateAsync(team, form);
+        await db.EditTeamAsync(team, f => (f.EscalationName, f.EscalationEmail, f.ConfirmOutside) = ("Pat Lee", "pat.lee@example.org", true));
         for (var i = 0; i < actions; i++)
             await db.Actions().CreateAsync(new ActionForm { Title = $"Block domain {i}", TeamId = team, Priority = Priority.P3 });
         await using (var ctx = db.Context())

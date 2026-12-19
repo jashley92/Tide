@@ -3,6 +3,7 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
+using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Web.Components.Pages.Admin;
 using Tide.Web.Components.Shared;
@@ -132,6 +133,53 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
         (await page.Html()).Should().NotContain("Leave with unsaved changes?");
         page.Component.EditForm.Name.Should().Be(name + " (typed)");
     }
+
+    [Fact]
+    public async Task ATeamsDefaults_ShowAsDefault_AnOverrideSaysWhatItOverrides_CountsAsUnsaved_AndResetPutsItBack()
+    {
+        var name = Named("Inspector Overrides");
+        var id = await NewTeam(name);
+        int p2;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            p2 = (await scope.ServiceProvider.GetRequiredService<SlaSettings>().GetAsync()).ByPriority[Domain.Enums.Priority.P2];
+        await using var page = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={id}");
+
+        var html = WebUtility.HtmlDecode(await page.Html());
+        html.Should().Contain(">SLA and reminders</h4>").And.Contain("0 members · uses defaults")
+            .And.Contain($"value=\"{p2}\"", "a priority shows the default target")
+            .And.NotContain("overrides default");
+        foreach (var field in new[] { "team-sla-P1", "team-rem-time", "team-digest-day", "team-digest-time", "team-esc-on" })
+            html.Should().Contain($"<span class=\"small tide-muted\" id=\"{field}-note\">default</span>", $"{field} follows the default");
+
+        await page.Set(p => p.EditForm.Sla[Domain.Enums.Priority.P2] = p2 + 1);
+        page.Component.TeamDirty.Should().BeTrue("an override is a change like any other field's");
+        (await page.AskedAndStayed(p => p.TeamGuard!)).Should().Contain($"You've changed {name} and not saved it.");
+        await page.Set(p => p.ResetSla(Domain.Enums.Priority.P2));
+        page.Component.TeamDirty.Should().BeFalse("reset: the default again, as saved");
+
+        int p1;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            p1 = (await scope.ServiceProvider.GetRequiredService<SlaSettings>().GetAsync()).ByPriority[Domain.Enums.Priority.P1];
+        await page.Set(p => (p.EditForm.Sla[Domain.Enums.Priority.P1], p.EditForm.Sla[Domain.Enums.Priority.P2], p.EditForm.EscalationOn) = (p1, p2 + 1, true));
+        var saved = false;
+        await page.Click(async p => saved = await p.Save(id));
+        saved.Should().BeTrue();
+        page.Component.Chosen!.SlaP2Days.Should().Be(p2 + 1);
+        page.Component.TeamDirty.Should().BeFalse();
+
+        await using var again = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={id}");
+        html = WebUtility.HtmlDecode(await again.Html());
+        html.Should().Contain("0 members · overrides 3 defaults", "the row and the head count what the team overrides")
+            .And.Contain($"overrides default {Words.Plural(p1, "day")}, the same for now · ", "a value the same as the default is kept, and said so")
+            .And.Contain($"value=\"{p2 + 1}\"").And.Contain($"overrides default {Words.Plural(p2, "day")} · ")
+            .And.Contain($"aria-label=\"Reset to the default, {Words.Plural(p2, "day")}\">reset</button>");
+        html.Should().MatchRegex("id=\"team-esc-on-note\">overrides default (on|off) · ");
+    }
+
+    [Fact]
+    public void TheOverridesLine_SaysUsesDefaults_OrHowMany() =>
+        new[] { TeamsAdmin.OverridesText(0), TeamsAdmin.OverridesText(1), TeamsAdmin.OverridesText(3) }
+            .Should().Equal("uses defaults", "overrides 1 default", "overrides 3 defaults");
 
     [Fact]
     public async Task ExternalTeams_OpenedForARetiredTeam_ShowsTheRetiredOnes_WithItsForm()

@@ -51,13 +51,29 @@ Teams & SLA is a list beside an inspector (`ListInspector`): the teams on the le
 (Internal, External, Retired), and the one chosen on the right, edited one at a time. The list's first row, **Defaults
 for every team**, is chosen when no team is: the SLA targets, reminders and digests, escalation ladder and action files,
 saved from the page's bar. A team's inspector holds its name, mailbox, description, escalation contact and active
-limit (saved by the inspector's own Save), its members (added or taken off at once), Move up and down, and Retire or
+limit, and under **SLA and reminders** the defaults it may override (saved by the inspector's own Save, and counted in
+its unsaved-changes question), its members (added or taken off at once), Move up and down, and Retire or
 Bring back; **Add team** opens a new team's. The choice is in the address (`?item=<team id>`, `?item=new`), so it can be
 bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
 or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
 beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
 with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view. Chips with nothing
 under them are left out (but the first and the current one), and the chips scroll sideways on one line in a narrow list.
+
+**SLA and reminders** on an internal team's inspector: the SLA target for each priority, when its due-soon and overdue
+reminders go, the team digest's day and time, and whether the escalation ladder climbs its actions. Each shows the
+default and says "default" until changed; a changed one says "overrides default 3 days · reset" (", the same for now"
+when it matches today's default: it's kept all the same, so it stays when the default changes), and only reset makes it
+follow the default again, so a later change under Defaults reaches it. A blank or 0 SLA target follows the default. The team's
+row says "uses defaults" or "overrides 2 defaults". How each is read: a kind's SLA target still wins over the team's for
+the priority; the reminder and digest scans run as soon as any team's time has come and send to only the teams whose
+own time it is, each once (the same marks as ever stop repeats); a personal digest keeps the organization's day and
+time; the ladder's switch on a team wins over the organization's either way (on with it off, or off with it on), and its
+steps and scope stay the organization's, as does its time (it climbs at the organization's reminder time, whatever a
+team's own). My notifications lets a team's people choose about the ladder's reminders when their team turned it on.
+"Run now" under Defaults sends to every team whatever its time, and climbs every team but one turned off. An external
+team has none of these: its own reminder schedule is on External teams. A retired team keeps its values, for if it comes
+back, but its open actions follow the defaults.
 
 Sources is laid out the same way. Its chips are All (every source in service), Failing (polling on and the last poll
 failed), Worth pausing, Catalogs (the KEV catalog; API sources are under All) and Retired, each with its count, and the filter
@@ -106,7 +122,7 @@ role holds it; an administrator also holds every other permission
 |---|---|---|---|---|
 | Overview | `/admin` | nothing: the checklist and the index | (reads several) | |
 | Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
-| Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
+| Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), the defaults each overrides (SLA per priority, reminder time, digest day and time, escalation on or off), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | a list of the rules in order beside an inspector (`?item=`): a rule's label, colour, conditions, whether it's offered as a filter and on, its place, Delete; New rule (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
 | Intelligence › Sources | `/admin/sources` | a list of the feeds and catalogs (all, failing, worth pausing, catalogs, retired) beside an inspector (`?item=`): a source's fields, Poll now, retire, its last poll and health; Add source with the starter list; under Defaults: polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |

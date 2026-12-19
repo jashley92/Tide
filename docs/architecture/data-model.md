@@ -355,6 +355,9 @@ erDiagram
         bool IsExternal
         int ActiveLimit
         string EscalationEmail
+        int SlaP1Days "null: the default"
+        time ReminderTime "null: the default"
+        bool EscalationOn "null: the default"
     }
     TeamMembers {
         uuid TeamId PK
@@ -1044,7 +1047,7 @@ action on (`Actions.HandedFromTeamId`) counts as having owned one, so it's retir
 
 `EditVersion` (uniqueidentifier, concurrency token, from `TeamEditVersion`) moves on every change someone makes to the
 team's own fields: its name, description and mailbox, an external team's profile and reminders, its limit, its
-escalation contact, and retiring or bringing it back. Moving it in the list (`SortOrder`) and adding or taking off
+escalation contact, the defaults it overrides, and retiring or bringing it back. Moving it in the list (`SortOrder`) and adding or taking off
 members don't, since no form saves them; nothing in the background writes a team. A form opened before any of those
 changes is refused. Rows from before the column have the empty Guid.
 
@@ -1068,6 +1071,18 @@ The escalation contact (EP-88 part C), on any team, internal or external:
 |---|---|---|---|
 | `EscalationName` | nvarchar(200) | yes | Who the escalation ladder copies when the team's actions slip: a manager, a duty lead. |
 | `EscalationEmail` | nvarchar(256) | yes | Where a step that copies the escalation contact emails; null copies no one. An internal team's is set by an administrator, an external team's by anyone with `WorkActions` (the team's form: `TeamService.UpdateAsync`, `UpdateExternalAsync`). The migration left existing rows null. |
+
+The defaults an internal team overrides (set on its inspector on Teams & SLA, with its form: `TeamService.UpdateAsync`;
+an external team's are never set; a retired team's are kept but not read: `Team.HasOwnDefaults`). Each is null to follow the organization-wide setting, and the migration left existing rows
+null, so every team started on the defaults:
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `SlaP1Days` … `SlaP4Days` | int | yes | Business days a new action of that priority gets on the team, 1 to 260 (`ActionSla.MaxDays`; 0 on the form is saved as null), in place of `Actions:Sla:Priority:<p>`. A kind's target (`Actions:Sla:Kind:<k>`) still wins over it (`SlaTargets.DaysFor`). |
+| `ReminderTime` | time (SQLite: text) | yes | When the team's due-soon and overdue reminders go, in place of `Notifications:ReminderTime`. The escalation ladder keeps the organization's time. Kept to the minute. |
+| `DigestDay` | int | yes | `DayOfWeek` (0 Sunday … 6 Saturday): the day the team digest goes, in place of `Notifications:Digest:Day`. A personal digest keeps the organization's. |
+| `DigestTime` | time (SQLite: text) | yes | When the team digest goes, in place of `Notifications:Digest:Time`. |
+| `EscalationOn` | bit | yes | Whether the escalation ladder climbs the team's actions, whatever `Notifications:Escalation:Enabled` says. Its steps and scope stay the organization's. |
 
 `TeamMembers` has key `(TeamId, UserId)` and is cascade-deleted with its team. Columns: `UserId`/`DisplayName`
 nvarchar(256) and `AddedAtUtc`. `UserId` is indexed. Members are the people who may work the team's actions, with

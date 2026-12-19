@@ -75,7 +75,8 @@
         </nav>
         <section class="tide-card" aria-labelledby="sla-title">
             <h3 id="sla-title">SLA targets</h3>
-            <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.</p>
+            <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.
+                A team can set its own for a priority, in its inspector.</p>
             @foreach (var p in Enum.GetValues<Priority>())
             {
                 var id = "sla-priority-" + p;
@@ -101,7 +102,7 @@
         <section class="tide-card" aria-labelledby="rem-title">
             <h3 id="rem-title">Reminders and digests</h3>
             <p class="small tide-muted">All off by default but the personal digest's offer; each is sent once. Times in @Clock.Zone.Id
-                (<a href="admin/organization">Organization settings</a>). Until saved here, the server's <span class="tide-data">Notifications</span> values apply.
+                (<a href="admin/organization">Organization settings</a>). Until saved here, the server's <span class="tide-data">Notifications</span> values apply. A team can have its own reminder time and team digest day and time, in its inspector.
                 People choose for themselves in My notifications (the account menu): they can turn off what's on here, and take a personal digest. The counts below are read-only.</p>
             <SettingField Id="rem-time" Label="Due-soon and overdue reminders go at" Key="@OperationalSettings.ReminderTime" Draft="_draft"
                           Help="On business days; the brief rotation reminder goes then too.">
@@ -192,7 +193,7 @@
             <h3 id="esc-title">Escalation</h3>
             <p class="small tide-muted">Steps that run by themselves on an open action as it slips (Tracking included), at the reminder time on business days.
                 Each runs once per action and due date, and is kept in the action's history; a new due date starts the ladder again, and a closed action gets none.
-                Off until it's turned on here.</p>
+                Off until it's turned on here. A team can turn it on or off for its own actions, in its inspector.</p>
             <SettingField Id="esc-on" Label="Climb the escalation ladder" Key="@OperationalSettings.Escalation" Draft="_draft">
                 <div class="d-flex gap-3 align-items-center flex-wrap">
                     <div class="form-check form-switch mb-0">
@@ -334,6 +335,7 @@
             <div class="tide-setrow tide-setrow-wide">
                 <div class="tide-setrow-control"><ActiveLimitFields Id="@($"limit-{t.Id}")" @bind-Limit="_form.ActiveLimit" @bind-Mode="_form.LimitMode" /></div>
             </div>
+            @TeamDefaults
         </ListInspectorForm>
         <section class="tide-card" aria-labelledby="team-members-title">
             <h3 id="team-members-title">Members</h3>
@@ -361,6 +363,80 @@
                 <div class="form-text" id="team-members-help">People appear here once they've signed in to TIDE. Taking someone off hands their open actions back to the team.</div>
             }
         </section>
+    };
+
+    // The defaults a team may override, saved with its details: each shows the default until changed, then what it
+    // overrides and a way back to it (reset, after which the team follows the default again).
+    private RenderFragment TeamDefaults => __builder =>
+    {
+        var o = Reminders.Options;
+        <h4 class="h6 mt-3" id="team-defaults-title">SLA and reminders</h4>
+        <p class="small tide-muted" id="team-defaults-help">Defaults for every team unless changed here; a value changed is kept until reset, even when the default changes.
+            A blank or 0 target follows the default. A kind's own SLA target still wins over the priority's.
+            Times in @Clock.Zone.Id.</p>
+        @foreach (var p in Enum.GetValues<Priority>())
+        {
+            var id = "team-sla-" + p;
+            var org = OrgSla(p);
+            var own = _form.Sla.GetValueOrDefault(p);
+            <SettingField @key="p" Id="@id" Label="@($"Priority {p}")">
+                <div class="d-flex gap-2 align-items-center flex-wrap">
+                    <div class="input-group input-group-sm tide-maxw-xs">
+                        <input id="@id" type="number" min="1" max="@ActionSla.MaxDays" class="form-control" value="@(own ?? org)" placeholder="None"
+                               aria-describedby="@(id + "-note")" @onchange="e => _form.Sla[p] = ParseDays(e) is > 0 and var days ? days : null" />
+                        <span class="input-group-text">business days</span>
+                    </div>
+                    @Inherited(id, own, org, org is { } d ? Ui.Plural(d, "day") : "none", () => ResetSla(p))
+                </div>
+            </SettingField>
+        }
+        <SettingField Id="team-rem-time" Label="Due-soon and overdue reminders go at">
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <TimeBox @ref="TeamReminderBox" @key="_boxes" Id="team-rem-time" Class="tide-maxw-xs form-control form-control-sm" DescribedBy="team-rem-time-note"
+                         Value="@(_form.ReminderTime ?? OrgReminderTime)" ValueChanged="v => _form.ReminderTime = v" />
+                @Inherited("team-rem-time", _form.ReminderTime, OrgReminderTime, TimeBox.Format(OrgReminderTime), () => { _form.ReminderTime = null; _boxes++; })
+            </div>
+        </SettingField>
+        <SettingField Id="team-digest-day" Label="Team digest goes on">
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <select id="team-digest-day" class="form-select form-select-sm tide-maxw-xs" aria-describedby="team-digest-day-note"
+                        value="@(_form.DigestDay ?? o.Digest.Day)" @onchange="e => _form.DigestDay = Enum.Parse<DayOfWeek>(e.Value?.ToString() ?? nameof(DayOfWeek.Monday))">
+                    @foreach (var d in Week) { <option value="@d">@d</option> }
+                </select>
+                @Inherited("team-digest-day", _form.DigestDay, o.Digest.Day, o.Digest.Day.ToString(), () => _form.DigestDay = null)
+            </div>
+        </SettingField>
+        <SettingField Id="team-digest-time" Label="Team digest goes at">
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <TimeBox @ref="TeamDigestBox" @key="_boxes" Id="team-digest-time" Class="tide-maxw-xs form-control form-control-sm" DescribedBy="team-digest-time-note"
+                         Value="@(_form.DigestTime ?? OrgDigestTime)" ValueChanged="v => _form.DigestTime = v" />
+                @Inherited("team-digest-time", _form.DigestTime, OrgDigestTime, TimeBox.Format(OrgDigestTime), () => { _form.DigestTime = null; _boxes++; })
+            </div>
+        </SettingField>
+        <SettingField Id="team-esc-on" Label="Climb the escalation ladder" Help="Its steps and which actions it climbs are the defaults'.">
+            <div class="d-flex gap-2 align-items-center flex-wrap">
+                <div class="form-check form-switch mb-0">
+                    <input class="form-check-input" type="checkbox" role="switch" id="team-esc-on" aria-describedby="team-esc-on-help team-esc-on-note"
+                           checked="@(_form.EscalationOn ?? o.Escalation.Enabled)" @onchange="e => _form.EscalationOn = e.Value is true" />
+                </div>
+                @Inherited("team-esc-on", _form.EscalationOn, o.Escalation.Enabled, o.Escalation.Enabled ? "on" : "off", () => _form.EscalationOn = null)
+            </div>
+        </SettingField>
+    };
+
+    // Beside a team's value: "default" while it follows the default, else "overrides default 3 days · reset".
+    // A value the team set is kept, even one the same as the default now, so it stays when the default changes; only
+    // reset makes the team follow the default again.
+    private RenderFragment Inherited<T>(string id, T? own, T? org, string orgText, Action reset) where T : struct => __builder =>
+    {
+        <span class="small tide-muted" id="@(id + "-note")">
+            @if (own is null) { <text>default</text> }
+            else
+            {
+                <text>overrides default @orgText@(Nullable.Equals(own, org) ? ", the same for now" : "") · </text>
+                <button type="button" class="btn btn-link btn-sm p-0 align-baseline" aria-label="@("Reset to the default, " + orgText)" @onclick="reset">reset</button>
+            }
+        </span>
     };
 
     // An external team, as whoever works actions keeps it on External teams: what it is, and a way there to change it.
@@ -453,8 +529,8 @@
             var o = r.Options;
             var form = new ReminderForm
             {
-                ReminderTime = Time(o.ReminderTime, 8), DigestDay = o.Digest.Day, DigestTime = Time(o.Digest.Time, 8),
-                BriefNotReadyTime = Time(o.BriefNotReady.Time, 10), Recipients = string.Join(Environment.NewLine, o.BriefNotReady.Recipients ?? []),
+                ReminderTime = o.ReminderTimeOfDay, DigestDay = o.Digest.Day, DigestTime = o.Digest.TimeOfDay,
+                BriefNotReadyTime = o.BriefNotReady.TimeOfDay, Recipients = string.Join(Environment.NewLine, o.BriefNotReady.Recipients ?? []),
                 FollowUpDays = ReminderOptions.FollowUpOptions.Clamp(o.OutreachFollowUp.Days),
                 ActiveDays = o.ActiveDays,
                 NewExternalTeamsOn = o.ExternalReminders.NewTeamsOn,
@@ -463,9 +539,6 @@
             foreach (var kind in Enum.GetValues<ReminderKind>()) form.On[kind] = r.IsEnabled(kind);
             return form;
         }
-
-        private static TimeOnly Time(string? text, int fallbackHour) =>
-            TimeOnly.TryParse(text, System.Globalization.CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(fallbackHour, 0);
     }
 
     protected override async Task OnInitializedAsync()
@@ -530,10 +603,18 @@
 
     private static string SearchText(Team t) => string.Join('\n', t.Name, t.Description, t.Email, t.ContactName, t.ContactEmail);
 
-    // A row's line under the name: an internal team's members and mailbox, an external one's contact.
+    // A row's line under the name: an internal team's members, mailbox and how many defaults it overrides; an external
+    // one's contact.
     private static string RowMeta(Team t) => t.IsExternal
         ? t.ContactEmail ?? t.ContactName ?? "No contact email"
-        : Ui.Plural(t.Members.Count, "member") + (t.Email is null ? "" : " · " + t.Email);
+        : Ui.Plural(t.Members.Count, "member") + (t.Email is null ? "" : " · " + t.Email) + " · " + OverridesText(OverrideCount(t));
+
+    /// <summary>"uses defaults", "overrides 2 defaults".</summary>
+    internal static string OverridesText(int n) => n == 0 ? "uses defaults" : "overrides " + Ui.Plural(n, "default");
+
+    // How many of the defaults a team overrides (a digest's day and time count apart).
+    internal static int OverrideCount(Team t) =>
+        new object?[] { t.SlaP1Days, t.SlaP2Days, t.SlaP3Days, t.SlaP4Days, t.ReminderTime, t.DigestDay, t.DigestTime, t.EscalationOn }.Count(v => v is not null);
 
     // The defaults' row, from what's saved: the SLA by priority, and when the reminders and the digest go.
     private string DefaultsMeta
@@ -543,7 +624,7 @@
             var o = Reminders.Options;
             var sla = string.Join(" / ", Enum.GetValues<Priority>().Select(p => _slaLoaded?.ByPriority.TryGetValue(p, out var d) == true && d > 0
                 ? d.ToString(System.Globalization.CultureInfo.InvariantCulture) : "–"));
-            return $"SLA {sla} days · reminders {o.ReminderTime ?? "08:00"} · digest {o.Digest.Day} {o.Digest.Time ?? "08:00"}";
+            return $"SLA {sla} days · reminders {TimeBox.Format(o.ReminderTimeOfDay)} · digest {o.Digest.Day} {TimeBox.Format(o.Digest.TimeOfDay)}";
         }
     }
 
@@ -555,7 +636,23 @@
     // The form's fields against the team's: blank and none are the same.
     private static bool Differs(TeamForm f, Team t) =>
         !Same(f.Name, t.Name) || !Same(f.Email, t.Email) || !Same(f.Description, t.Description) || f.ActiveLimit != t.ActiveLimit
-        || f.LimitMode != t.LimitMode || !Same(f.EscalationName, t.EscalationName) || !Same(f.EscalationEmail, t.EscalationEmail);
+        || f.LimitMode != t.LimitMode || !Same(f.EscalationName, t.EscalationName) || !Same(f.EscalationEmail, t.EscalationEmail)
+        || Enum.GetValues<Priority>().Any(p => f.Sla.GetValueOrDefault(p) != t.SlaDaysFor(p))
+        || f.ReminderTime != t.ReminderTime || f.DigestDay != t.DigestDay || f.DigestTime != t.DigestTime || f.EscalationOn != t.EscalationOn;
+
+    /// <summary>A priority's reset: the team follows the default target again.</summary>
+    internal void ResetSla(Priority p) => _form.Sla[p] = null;
+
+    // The defaults a team's value is shown against: as saved, not as the Defaults form holds them unsaved.
+    private int? OrgSla(Priority p) => _slaLoaded?.ByPriority.TryGetValue(p, out var d) == true && d > 0 ? d : null;
+    private TimeOnly OrgReminderTime => Reminders.Options.ReminderTimeOfDay;
+    private TimeOnly OrgDigestTime => Reminders.Options.Digest.TimeOfDay;
+
+    // A team's time boxes, to refuse a save while one is cleared or half typed (internal so a test can type into them).
+    // New boxes once the form is the team as saved, or a time is reset, so one left cleared doesn't still refuse.
+    private int _boxes;
+    internal TimeBox? TeamReminderBox { get; private set; }
+    internal TimeBox? TeamDigestBox { get; private set; }
 
     private static bool Same(string? a, string? b) => string.Equals((a ?? "").Trim(), (b ?? "").Trim(), StringComparison.Ordinal);
 
@@ -765,18 +862,16 @@
         StateHasChanged();
     }
 
-    private static string Hm(TimeOnly t) => t.ToString("HH:mm", System.Globalization.CultureInfo.InvariantCulture);
-
     private static string Switch(bool on) => on ? "true" : "false";
 
     private Dictionary<string, string?> ReminderValues()
     {
         var values = new Dictionary<string, string?>
         {
-            [OperationalSettings.ReminderTime] = Hm(_rem.ReminderTime),
+            [OperationalSettings.ReminderTime] = TimeBox.Format(_rem.ReminderTime),
             [OperationalSettings.DigestDay] = _rem.DigestDay.ToString(),
-            [OperationalSettings.DigestTime] = Hm(_rem.DigestTime),
-            [OperationalSettings.BriefNotReadyTime] = Hm(_rem.BriefNotReadyTime),
+            [OperationalSettings.DigestTime] = TimeBox.Format(_rem.DigestTime),
+            [OperationalSettings.BriefNotReadyTime] = TimeBox.Format(_rem.BriefNotReadyTime),
             [OperationalSettings.BriefNotReadyRecipients] = _rem.Recipients,
             [OperationalSettings.OutreachFollowUpDays] = _rem.FollowUpDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
             [OperationalSettings.ActiveWithinDays] = _rem.ActiveDays.ToString(System.Globalization.CultureInfo.InvariantCulture),
@@ -840,6 +935,7 @@
     {
         (_editing, _changedBy) = (t.Id, null);
         _form = TeamForm.From(t);
+        _boxes++;
     }
 
     /// <summary>The form of the team being edited.</summary>
@@ -855,6 +951,11 @@
     // refused, it stays as typed. True if it saved.
     internal async Task<bool> Save(Guid id, bool confirmOutside = false)
     {
+        if ((TimeBox.Problem(TeamReminderBox, "The reminder time", "08:00") ?? TimeBox.Problem(TeamDigestBox, "The digest time", "08:00")) is { } problem)
+        {
+            Toasts.Error("Nothing was saved: " + problem);
+            return false;
+        }
         var ask = (string?)null;
         _form.ConfirmOutside = confirmOutside;
         var saved = await _gate.Run(async () =>

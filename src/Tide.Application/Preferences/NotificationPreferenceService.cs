@@ -52,8 +52,17 @@ public sealed class NotificationPreferenceService(IAppDbContextFactory dbs, ICur
         return (kind.Title, kind.About);
     }
 
-    /// <summary>Whether an administrator has the kind on for everyone (rotation requests have no switch: always on).</summary>
-    public bool IsOnForEveryone(string name) => NotificationKinds.Find(name)?.IsOnForEveryone(reminders.CurrentValue) ?? true;
+    // Whether the kind is on for the signed-in person: an administrator has it on for everyone (rotation requests have no
+    // switch: always on), or one of their teams does (a team that turned the escalation ladder on for itself sends its
+    // people the ladder's reminders, so they can choose about them).
+    private bool IsOnForMe(string name, IReadOnlyList<Domain.Entities.Team> myTeams) =>
+        NotificationKinds.Find(name)?.IsOnFor(reminders.CurrentValue, myTeams) ?? true;
+
+    private async Task<IReadOnlyList<Domain.Entities.Team>> MyTeamsAsync(CancellationToken ct)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        return await db.Teams.AsNoTracking().Where(t => !t.IsRetired && t.Members.Any(m => m.UserId == user.UserId)).ToListAsync(ct);
+    }
 
     /// <summary>The signed-in person's choices, with what an administrator has off and where their mail goes.</summary>
     public async Task<MyNotificationChoices> GetMineAsync(CancellationToken ct = default)
@@ -61,13 +70,14 @@ public sealed class NotificationPreferenceService(IAppDbContextFactory dbs, ICur
         Require();
         var kinds = NotificationKinds.All.Where(k => k.IsSwitch && user.Has(k.Needs)).ToList();
         var mine = await preferences.GetAsync(kinds.Select(k => k.Name).Append(NotifyDigest), ct);
+        var teams = await MyTeamsAsync(ct);
         var list = kinds.Select(k =>
         {
-            var everyone = IsOnForEveryone(k.Name);
+            var everyone = IsOnForMe(k.Name, teams);
             return new NotificationSwitch(k.Name, k.Title, k.About, k.Note, everyone && mine[k.Name] == On, !everyone);
         }).ToList();
         var address = await OwnAddress.ForAsync(user, dbs, ct);
-        return new MyNotificationChoices(address, list, mine[NotifyDigest], IsOnForEveryone(NotifyDigest));
+        return new MyNotificationChoices(address, list, mine[NotifyDigest], IsOnForMe(NotifyDigest, teams));
     }
 
     /// <summary>
@@ -78,7 +88,7 @@ public sealed class NotificationPreferenceService(IAppDbContextFactory dbs, ICur
     {
         Require();
         NotificationKinds.For(name);
-        if (!IsOnForEveryone(name)) throw new InvalidOperationException($"{Describe(name).Title}: {OffForEveryoneText}.");
+        if (!IsOnForMe(name, await MyTeamsAsync(ct))) throw new InvalidOperationException($"{Describe(name).Title}: {OffForEveryoneText}.");
         await preferences.SetAsync(name, value, ct);
     }
 

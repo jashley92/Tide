@@ -252,9 +252,15 @@ send. See [integrations.md](integrations.md#smtp-relay) for behaviour.
 A key saved under a kind's earlier name (`Actions:Sla:Kind:VendorInquiry`, ADR 0019) is moved by a migration, and
 `SettingsCatalog.Renamed` reads it from an older bundle.
 
+These are the defaults for every team. An internal team can override the priority targets on its own inspector on
+Teams & SLA (1 to 260 business days, blank or 0 following the default, kept on the team, not here); a kind's target still wins over a team's.
+
 ### Notifications
 
-All are in app on **Teams & SLA** and take effect at once. Times are in `Org:TimeZone`. Each scan is off until enabled
+All are in app on **Teams & SLA** and take effect at once. Times are in `Org:TimeZone`. An internal team can override
+`ReminderTime`, the digest's `Day` and `Time` (its team digest only) and `Escalation:Enabled` on its own inspector there,
+kept on the team (`Teams`), not as settings: its due-soon and overdue reminders and its digest then go at its own time
+(the escalation ladder keeps the organization's). Each scan is off until enabled
 except the personal digest's offer. What each sends is in [INSTALL.md](../INSTALL.md#reminders-and-digests) and
 [actions-and-hunting.md](../workflows/actions-and-hunting.md).
 

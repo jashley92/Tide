@@ -44,14 +44,16 @@ public enum ActionUrgency
 }
 
 /// <summary>
-/// How long each kind of action gets, in business days. A kind's target, when set, wins over the priority's; with
-/// neither, an action has no default due date.
+/// How long each kind of action gets, in business days. A kind's target, when set, wins over the priority's; an internal
+/// team's own target for the priority (<see cref="Team.SlaDaysFor"/>) stands in for the organization's, but not for a
+/// kind's, which says how urgent that work is wherever it lands. With none, an action has no default due date.
 /// </summary>
 public sealed record SlaTargets(IReadOnlyDictionary<Priority, int> ByPriority, IReadOnlyDictionary<ActionKind, int> ByKind)
 {
-    /// <summary>Business days for an action of this priority and kind, or null for no target.</summary>
-    public int? DaysFor(Priority priority, ActionKind kind) =>
+    /// <summary>Business days for an action of this priority and kind on <paramref name="team"/>, or null for no target.</summary>
+    public int? DaysFor(Priority priority, ActionKind kind, Team? team = null) =>
         ByKind.TryGetValue(kind, out var k) && k > 0 ? k
+        : team is { HasOwnDefaults: true } && team.SlaDaysFor(priority) is int own and > 0 ? own
         : ByPriority.TryGetValue(priority, out var p) && p > 0 ? p
         : null;
 }

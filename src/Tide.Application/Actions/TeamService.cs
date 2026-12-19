@@ -104,7 +104,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     public NotEmailedReason? NotEmailed(Team team)
     {
         var o = reminders.CurrentValue;
-        return ExternalCadence.NotEmailed(team, o.ExternalReminders.Enabled || o.Escalation.RemindsExternalTeams);
+        return ExternalCadence.NotEmailed(team, o.ExternalReminders.Enabled || o.Escalation.RemindsExternalTeam(team));
     }
 
     /// <summary>
@@ -163,14 +163,16 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     }
 
     /// <summary>
-    /// Saves an internal team's form (Teams &amp; SLA): its name, description, mailbox, limit and escalation contact.
-    /// Refused when someone else changed the team since <paramref name="form"/> opened (its
-    /// <see cref="TeamForm.EditVersion"/>). One save: all or none, one audit entry, one change heard.
+    /// Saves an internal team's form (Teams &amp; SLA): its name, description, mailbox, limit, escalation contact, and the
+    /// defaults it overrides (its SLA targets, reminder time, digest day and time, and escalation switch). Refused when
+    /// someone else changed the team since <paramref name="form"/> opened (its <see cref="TeamForm.EditVersion"/>). One
+    /// save: all or none, one audit entry, one change heard.
     /// </summary>
     public async Task UpdateAsync(Guid id, TeamForm form, CancellationToken ct = default)
     {
         RequireAdmin();
         CheckLimit(form.ActiveLimit, form.LimitMode);
+        CheckOverrides(form);
         var (name, description, email) = (AdminLists.Name(form.Name), AdminLists.Description(form.Description), Email(form.Email));
         var escalation = EscalationContact(form.EscalationName, form.EscalationEmail);
         await using var db = await dbs.CreateAsync(ct);
@@ -181,7 +183,19 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         (team.Name, team.Description, team.Email) = (name, description, email);
         (team.ActiveLimit, team.LimitMode) = (form.ActiveLimit, form.LimitMode);
         (team.EscalationName, team.EscalationEmail) = escalation;
+        // An external team has no defaults of its own to set (its form, on External teams, has none).
+        if (!team.IsExternal) form.ApplyOverridesTo(team);
         await SaveMovedAsync(db, team, ct, nameWas);
+    }
+
+    // A team's own values have the organization-wide settings' limits: an SLA target of up to ActionSla.MaxDays business
+    // days, where blank or 0 follows the default (as 0 is none on the defaults' form; a team can't take a priority's
+    // target away), and a day of the week.
+    private static void CheckOverrides(TeamForm form)
+    {
+        if (form.Sla.Values.Any(v => v is < 0 or > ActionSla.MaxDays))
+            throw new ArgumentException($"A team's SLA target is 1 to {ActionSla.MaxDays} business days; blank or 0 follows the default.");
+        if (form.DigestDay is { } day && !Enum.IsDefined(day)) throw new ArgumentException("The digest day is a day of the week, such as Monday.");
     }
 
     /// <summary>Sets a team's active limit (null: none) and what happens at it. Administrators only, for any team.</summary>
@@ -424,11 +438,34 @@ public sealed class TeamForm
     /// <summary>The mailbox or escalation contact is meant to be outside the organization (the page asked, and was told so).</summary>
     public bool ConfirmOutside { get; set; }
 
+    // The defaults the team overrides, each null (or left out of Sla) to follow the organization's.
+
+    /// <summary>The team's own SLA target per priority, in business days.</summary>
+    public Dictionary<Priority, int?> Sla { get; set; } = [];
+    public TimeOnly? ReminderTime { get; set; }
+    public DayOfWeek? DigestDay { get; set; }
+    public TimeOnly? DigestTime { get; set; }
+    public bool? EscalationOn { get; set; }
+
     public static TeamForm From(Team t) => new()
     {
         EditVersion = t.EditVersion, Name = t.Name, Description = t.Description, Email = t.Email, ActiveLimit = t.ActiveLimit, LimitMode = t.LimitMode,
         EscalationName = t.EscalationName, EscalationEmail = t.EscalationEmail,
+        Sla = Enum.GetValues<Priority>().ToDictionary(p => p, t.SlaDaysFor),
+        ReminderTime = t.ReminderTime, DigestDay = t.DigestDay, DigestTime = t.DigestTime, EscalationOn = t.EscalationOn,
     };
+
+    /// <summary>Copies the overrides onto <paramref name="team"/>, times to the minute (as the organization's are kept).</summary>
+    internal void ApplyOverridesTo(Team team)
+    {
+        (team.SlaP1Days, team.SlaP2Days, team.SlaP3Days, team.SlaP4Days) = (Days(Priority.P1), Days(Priority.P2), Days(Priority.P3), Days(Priority.P4));
+        (team.ReminderTime, team.DigestDay, team.DigestTime, team.EscalationOn) = (Minute(ReminderTime), DigestDay, Minute(DigestTime), EscalationOn);
+    }
+
+    // A priority's target as kept: 0, like blank, follows the default.
+    private int? Days(Priority p) => Sla.GetValueOrDefault(p) is > 0 and var d ? d : null;
+
+    private static TimeOnly? Minute(TimeOnly? t) => t is { } v ? new TimeOnly(v.Hour, v.Minute) : null;
 }
 
 /// <summary>An external team's profile, reminders and limit, as its form edits them (the limit is an administrator's).</summary>

@@ -23,10 +23,17 @@ public sealed record NotificationKind(string Name, string Title, string About, I
 
     /// <summary>Whether an administrator has it on for everyone: one of its scans is, or the escalation ladder's Remind step
     /// sends it (the due-soon and overdue reminders), honoring the same choice.</summary>
-    public bool IsOnForEveryone(ReminderOptions options) =>
-        Scans.Count == 0 || Scans.Any(options.IsEnabled)
-        || (Scans.Contains(ReminderKind.DueSoon) && options.Escalation.RemindsPeople(late: false))
-        || (Scans.Contains(ReminderKind.Overdue) && options.Escalation.RemindsPeople(late: true));
+    public bool IsOnForEveryone(ReminderOptions options) => IsOnFor(options, []);
+
+    /// <summary>Whether it's on for someone on <paramref name="teams"/>: on for everyone, or the escalation ladder reminds one
+    /// of their teams' people (a team may turn the ladder on for itself), honoring the same choice.</summary>
+    public bool IsOnFor(ReminderOptions options, IEnumerable<Domain.Entities.Team> teams)
+    {
+        if (Scans.Count == 0 || Scans.Any(options.IsEnabled)) return true;
+        var late = Scans.Contains(ReminderKind.Overdue);
+        if (!late && !Scans.Contains(ReminderKind.DueSoon)) return false;
+        return options.Escalation.RemindsPeople(late) || teams.Any(t => options.Escalation.RemindsPeople(late, t));
+    }
 }
 
 /// <summary>
