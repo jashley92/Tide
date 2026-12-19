@@ -57,7 +57,8 @@ const actionBesideSlide = on => async page => {
   const box = page.getByLabel('In a meeting, an action opens beside the slide');
   if ((await box.isChecked()) === on) return;
   await box.setChecked(on);
-  await page.locator('.tide-card').filter({ has: box }).getByRole('button', { name: 'Save', exact: true }).click();
+  // Saved from the page's save bar, which shows once the switch has changed.
+  await page.locator('.tide-savebar').getByRole('button', { name: 'Save changes', exact: true }).click();
   await idle(page);
 };
 
@@ -119,8 +120,8 @@ export const shots = [
     ] },
   { name: 'doc-admin-settings', route: '/admin/organization', viewport: desktop,
     annotate: [
-      ['.tide-admin-tabs', 1, 'l'], ['.tide-admin-subtabs', 2, 'l'], ['.tide-admin-pane .tide-card:nth-of-type(1)', 3, 'l'],
-      ['.tide-admin-pane .tide-card:has(h2:has-text("Holidays"))', 4, 'l'],
+      ['.tide-admin-find', 1, 'r'], ['.tide-admin-pane .tide-setrow-control', 2, 'r'],
+      ['.tide-admin-pane .tide-card:has(h2:has-text("The brief and its meeting"))', 3, 'l'],
     ] },
   { name: 'doc-api-tokens', route: '/admin/api', viewport: desktop,
     setup: async page => {

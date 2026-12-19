@@ -24,10 +24,11 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 
 ![Administration: organization settings](../screenshots/doc-admin-settings.png)
 
-1. The rail: every admin page under its group, with the settings search at its top.
-2. The page's settings, one row each: what it is and its help, then the control.
-3. Operational settings. Until one is saved here, the server's value is used, and each save is audited.
-4. Holidays, added one at a time or imported from an .ics calendar. They count as weekends do.
+1. The rail's settings search; under it, every admin page by its group.
+2. A setting's row: what it is and its help, then its control.
+3. A section of operational settings. Until one is saved here, the server's value is used, and each save is audited.
+
+Further down the page, holidays are added one at a time or imported from an .ics calendar; they count as weekends do.
 
 One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): a rail
 of every page by group, beside the page. Where the two don't fit side by side (a window under 1100px, or 900px with the
