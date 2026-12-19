@@ -703,7 +703,7 @@ else
                                             {
                                                 <li>
                                                     @ActionTitle(r.Number, r.Title)
-                                                    <span class="tide-present-help">@r.TeamName@if (r.Holder("") is { Kind: not HolderKind.Nobody } who) { @(" · ")<HolderText Label="who" Short="true" Links="!_visitor" /> }@(r.DueDate is { } due ? " · due " + Ui.ShortDay(due) : "")</span>
+                                                    <span class="tide-present-help">@r.TeamName@if (r.Holder("") is { Kind: not HolderKind.Nobody } who) { @(" · ")<HolderText Label="who" Short="true" Links="!_visitor" /> } &middot; <span class="text-nowrap">@ActionService.StatusName(r.Status)</span>@(r.DueDate is { } due && !ActionItem.IsClosedStatus(r.Status) ? " · due " + Ui.ShortDay(due) : "")</span>
                                                 </li>
                                             }
                                         </ul>
@@ -1005,7 +1005,15 @@ else
                         {
                             <div class="tide-present-rail-action" @key="r.Id">
                                 <div class="tide-present-rail-row">@ActionNum(r.Number)<span class="tide-present-rail-grow">@r.Title</span></div>
-                                @ActionControls(r)
+                                @* A closed action has no due date to meet or holder to change: what became of it instead. *@
+                                @if (ActionItem.IsClosedStatus(r.Status))
+                                {
+                                    <span class="tide-present-help">@ActionService.StatusName(r.Status)</span>
+                                }
+                                else
+                                {
+                                    @ActionControls(r)
+                                }
                             </div>
                         }
                         @if (CanRaise)

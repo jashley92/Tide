@@ -3,6 +3,7 @@
 @using Tide.Web.Components.SearchRail
 @attribute [Authorize(Policy = Policies.ReadTeamEdition)]
 @inject SearchService SearchSvc
+@inject Tide.Application.Intake.CveService CveSvc
 @inject ActionService ActionSvc
 @inject HuntQueryBuilder Hunts
 @inject NavigationManager Nav
@@ -131,7 +132,48 @@ else if (_results is { Terms.Count: > 0 } r)
             <h2 class="d-flex gap-2 align-items-center flex-wrap"><CveChip CveId="@cve.CveId" Record="cve.Record" /></h2>
             @SummaryLine(cve.Summary, cve.Summary.Unseen, cve.Actions.More, cve.CveId)
             @if (cve.Record?.Description is { } desc) { <p>@desc</p> }
-            @if (cve.Record is null) { <p class="small tide-muted">Not enriched yet: CVSS, EPSS and KEV are fetched for CVEs that are on an article.</p> }
+            @if (cve.WeRun.Count > 0)
+            {
+                @* Do we run it: Our stack's products in use that the record's vendor and product name. *@
+                <p id="cve-we-run" class="tide-lookup-we-run"><span class="bi bi-hdd-stack" aria-hidden="true"></span> We run @for (var i = 0; i < cve.WeRun.Count; i++)
+                    {
+                        var product = cve.WeRun[i];
+                        @(i == 0 ? "" : ", ")<a href="@($"stack/{product.Id}")">@product.Name</a>
+                    }<span class="tide-muted">, by its affected product in Our stack.</span></p>
+            }
+            @if (cve.Record is { NvdCheckedAtUtc: not null } record)
+            {
+                <CveFacts Record="record" />
+            }
+            else
+            {
+                @* Refreshed on its own only while it's on an article or a recent feed item; an analyst can look it up any time. *@
+                <p class="small tide-muted d-flex gap-2 align-items-center flex-wrap" id="cve-lookup">
+                    <span>@(cve.Record is null ? "Not enriched yet" : "Only CISA's KEV listing so far"): TIDE refreshes the CVEs on articles and recent feed items.</span>
+                    @if (_canLookUp)
+                    {
+                        <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_lookingUp" @onclick="() => LookUp(cve.CveId)">@(_lookingUp ? "Looking up…" : "Look up now")</button>
+                    }
+                </p>
+            }
+            @if (cve.InTriage.Count > 0)
+            {
+                @* The newest new items naming it, for someone who triages: often all TIDE has of a CVE nobody wrote up yet. *@
+                <div id="lookup-triage" class="tide-lookup-part">
+                    <h3 class="tide-card-title">New in Triage@(cve.Summary.NewInTriageOlder ? ", in Older" : "")</h3>
+                    <ul class="list-unstyled mb-0 tide-lookup-triage">
+                        @foreach (var item in cve.InTriage)
+                        {
+                            <li @key="item.Id"><a href="@(TriageUrl(cve.CveId, cve.Summary.NewInTriageOlder) + "&at=" + item.Id)">@item.Title</a>
+                                <span class="small tide-muted">&middot; @item.Source &middot; @Ui.When(Clock, item.At)</span></li>
+                        }
+                    </ul>
+                    @if (cve.Summary.NewInTriage > cve.InTriage.Count)
+                    {
+                        <p class="small tide-muted mt-2 mb-0">Showing the newest @cve.InTriage.Count. <a href="@TriageUrl(cve.CveId, cve.Summary.NewInTriageOlder)">All of them in Triage</a></p>
+                    }
+                </div>
+            }
             @if (cve.Articles.Items.Count > 0)
             {
                 <div class="tide-lookup-part">
@@ -263,7 +305,7 @@ else if (_results is { Terms.Count: > 0 } r)
     private string? _text, _query, _searched;
     private SearchResults? _results;
     private IReadOnlyList<string> _forms = [];
-    private bool _loading, _failed, _more, _withRelated, _withTravels, _canOpenActions, _taking;
+    private bool _loading, _failed, _more, _withRelated, _withTravels, _canOpenActions, _taking, _canLookUp, _lookingUp;
     // A lookup's articles are listed with the lookup, so the article hits leave them out.
     private static readonly SearchPages FirstPages = SearchPages.First with { LookupOnce = true };
     private SearchPages _pages = FirstPages;
@@ -281,6 +323,7 @@ else if (_results is { Terms.Count: > 0 } r)
     protected override async Task OnParametersSetAsync()
     {
         _canOpenActions = CurrentUser.Has(Permission.ReadActions);
+        _canLookUp = CurrentUser.Has(Permission.WriteArticles);
         // A render with the same words (the rail, a live change) keeps the results, or the failure; Search pressed again
         // re-runs them (Go). Back or Forward between pages of the same search reads that page in place.
         if (Q == _searched && (_results is not null || _failed))
@@ -431,6 +474,22 @@ else if (_results is { Terms.Count: > 0 } r)
         await Task.WhenAll(workers, rows);
         var takeable = (await rows).Where((await workers).CanTake).Select(r => r.Id).ToHashSet();
         if (q == Q) _takeable = takeable;
+    }
+
+    // Look up now (CveService.LookupAsync), then the card read again to show what came back.
+    internal async Task LookUp(string cveId)
+    {
+        _lookingUp = true;
+        try
+        {
+            var found = await CveSvc.LookupAsync(cveId);
+            if (found.Record is null) Toasts.Warn(found.Error!);
+            else if (found.Error is { } error) Toasts.Warn($"Looked {cveId} up, but not everything answered. {error}");
+            else Toasts.Show($"Looked {cveId} up.");
+        }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        finally { _lookingUp = false; }
+        await Read(_pages);
     }
 
     /// <summary>

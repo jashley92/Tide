@@ -55,6 +55,19 @@ public class ApiServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task OurStacksNotes_AreLeftOut_WhenTheTeamEditionsCeilingIsBelowAmber()
+    {
+        // A token's ceiling is the lower of its own and the team edition's: an AMBER token, with the team edition at GREEN,
+        // reads at GREEN, and our notes are AMBER.
+        await _db.Stack().SaveAsync(new Tide.Application.Stack.StackForm { Name = "GitLab", Notes = "Two hosts." });
+        (await _db.Api().StackAsync(TlpLevel.Amber)).Single().Notes.Should().Be("Two hosts.");
+
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        (await _db.Api().StackAsync(TlpLevel.Amber)).Single().Notes.Should().BeNull();
+        (await _db.Api().StackAsync(null)).Single().Notes.Should().Be("Two hosts.", "a person signed in reads what Our stack's page shows them");
+    }
+
+    [Fact]
     public async Task ABrief_IsCutAsTheTeamEditionIs_AtTheLowerCeiling()
     {
         var id = await _db.Articles().CreateAsync("VPN flaws chained", "Vendor", "https://vendor.example.com/a");
@@ -127,6 +140,36 @@ public class ApiServiceTests : IDisposable
             .Status.Should().Be("InProgress", "the outcome is ignored for an open status");
         (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Blocked", "NoHits", null), null))!.Status.Should().Be("Blocked");
         (await _db.Api().UpdateActionAsync(hits, new ApiActionUpdate("Open", "NoHits", null), null))!.Outcome.Should().BeNull();
+    }
+
+    // The worked example: a SOAR swept outside TIDE and closes the sweep Done with no hits. Its token's report is taken with
+    // no query on record, and the history says whose report it was. A query on record must still have run clean, and a
+    // person still closes no hits from the Hunt queries card.
+    [Fact]
+    public async Task AToken_ClosesASweepDoneWithNoHits_ItRanOutsideTide_AsReportedByIt_ButNotOverAQueryOnRecord()
+    {
+        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
+        var sweep = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep DNS for the C2 domains", TeamId = team, Kind = ActionKind.IocSweep });
+        var unrun = await _db.Actions().CreateAsync(new ActionForm { Title = "Sweep for the loader's hashes", TeamId = team, Kind = ActionKind.IocSweep });
+        var hits = await _db.Actions().CreateAsync(new ActionForm { Title = "Hunt for the beacon", TeamId = team, Kind = ActionKind.ThreatHunt });
+        await using (var ctx = _db.Context())
+        {
+            var ids = await ctx.Actions.Where(a => a.Number == unrun || a.Number == hits).ToDictionaryAsync(a => a.Number, a => a.Id);
+            ctx.HuntQueries.AddRange(Hunt(ids[unrun], HuntResult.NotRun), Hunt(ids[hits], HuntResult.Hits));
+            await ctx.SaveChangesAsync();
+        }
+        var done = new ApiActionUpdate("Done", "NoHits", "Swept 30 days of DNS logs in Sentinel: no hits. XSOAR incident 4411.");
+
+        await _db.Api().Invoking(s => s.UpdateActionAsync(sweep, done, null)).Should().ThrowAsync<InvalidOperationException>("a person closes no hits from the query card");
+        _db.User.DisplayName = "XSOAR playbooks";
+        var closed = (await _db.Api().UpdateActionAsync(sweep, done, TlpLevel.Green))!;
+
+        (closed.Status, closed.Outcome).Should().Be(("Done", "NoHits"));
+        await using (var ctx = _db.Context())
+            (await ctx.ActionEvents.Where(e => ctx.Actions.Any(a => a.Id == e.ActionId && a.Number == sweep)).Select(e => e.Text).ToListAsync())
+                .Should().Contain(t => t.Contains("reported by the API token \"XSOAR playbooks\"") && t.Contains("XSOAR incident 4411"));
+        await _db.Api().Invoking(s => s.UpdateActionAsync(unrun, done, TlpLevel.Green)).Should().ThrowAsync<InvalidOperationException>("its query on record hasn't been run");
+        await _db.Api().Invoking(s => s.UpdateActionAsync(hits, done, TlpLevel.Green)).Should().ThrowAsync<InvalidOperationException>("its query on record found hits");
     }
 
     private static HuntQuery Hunt(Guid action, HuntResult result) =>
@@ -1328,12 +1371,67 @@ public class WebhookDeliveryTests : IDisposable
         await using (var ctx = _db.Context())
         {
             await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
-            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+            await ctx.Actions.Where(a => a.Number == reopened).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.DueAfreshAtUtc, yesterday));
             await ctx.Actions.Where(a => a.Number == untouched).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo));
         }
 
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(1);
         JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32().Should().Be(reopened);
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnOverdueActionEditedYesterday_WithoutBeingReopenedOrRedated_IsntPostedAgain(string provider)
+    {
+        _db = _db.On(provider);
+        await _db.Webhooks().AddAsync("https://teams.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team, DueDate = today.AddDays(-20) });
+        Guid id;
+        await using (var ctx = _db.Context()) id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        // Long overdue and already announced; yesterday someone moved it to In progress, which isn't it becoming overdue again.
+        await _db.Actions().SetStatusAsync(id, ActionStatus.InProgress, ActionOutcome.None, null);
+        var yesterday = _db.Clock.StartOfDay(today.AddDays(-1)).AddHours(9);
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-2)));
+            await ctx.Actions.Where(a => a.Number == number).ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.ModifiedAtUtc, yesterday));
+        }
+
+        (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+        _db.Posts.Posted.Should().BeEmpty();
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnAction_BecomesDueAfresh_WhenItsDueDateMovesOrItReopens_NotWhenItsOtherwiseChanged(string provider)
+    {
+        _db = _db.On(provider);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var number = await _db.Actions().CreateAsync(new ActionForm { Title = "Patch the gateways", TeamId = team, DueDate = _db.Clock.Today.AddDays(3) });
+        Guid id;
+        await using (var ctx = _db.Context()) id = await ctx.Actions.Where(a => a.Number == number).Select(a => a.Id).SingleAsync();
+        async Task<DateTimeOffset?> Afresh()
+        {
+            await using var ctx = _db.Context();
+            return await ctx.Actions.Where(a => a.Id == id).Select(a => a.DueAfreshAtUtc).SingleAsync();
+        }
+
+        await _db.Actions().SetStatusAsync(id, ActionStatus.InProgress, ActionOutcome.None, null);
+        (await Afresh()).Should().BeNull();
+
+        await _db.Actions().SetDueAsync(id, _db.Clock.Today.AddDays(5));
+        var moved = await Afresh();
+        moved.Should().NotBeNull();
+
+        await _db.Actions().SetStatusAsync(id, ActionStatus.Cancelled, ActionOutcome.None, null);
+        (await Afresh()).Should().Be(moved);
+        await _db.Actions().SetStatusAsync(id, ActionStatus.Open, ActionOutcome.None, null);
+        (await Afresh()).Should().BeOnOrAfter(moved!.Value);
+        await using (var ctx = _db.Context())
+            (await ctx.Actions.Where(a => a.Id == id).Select(a => a.DueAfreshAtUtc == a.ModifiedAtUtc).SingleAsync()).Should().BeTrue();
     }
 }

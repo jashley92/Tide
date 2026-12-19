@@ -374,6 +374,9 @@ System › Configuration bundle has two parts:
 removed. Every item is checked as the app's own editor checks it, and one that isn't valid is skipped with the reason.
 The page shows a preview of everything first (`PreviewAsync`, nothing written); *Import* then saves the changes together,
 all or nothing, audited like any change (`ImportAsync`), and reloads the saved settings, email templates and holidays.
+A source is updated as saving it on the Sources page would: its filters stored the same way (feeds only), a new address
+or filter forgetting the feed's ETag and Last-Modified so the next poll reads it whole, and a new address or a source
+turned back on dropping its backoff.
 
 **Warnings.** Some changes are marked in the preview for a careful look, with the reason beside them, because they
 change who uses TIDE or widen what leaves the organization:

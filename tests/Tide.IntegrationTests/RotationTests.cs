@@ -51,6 +51,28 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SavingTheManagers_AfterAColleagueRemovedOneSince_IsRefused_NotPutBack()
+    {
+        var r = _db.Rotation();
+        await r.SaveManagerEmailsAsync("manager@example.org; deputy@example.org");
+        var opened = string.Join(Environment.NewLine, await r.ManagerEmailsAsync());   // the page shows the list
+
+        // Meanwhile a colleague takes the deputy off.
+        await r.SaveManagerEmailsAsync("manager@example.org", loaded: string.Join(Environment.NewLine, await r.ManagerEmailsAsync()));
+
+        // The first adds a lead to the list as it was shown: refused, rather than putting the deputy back.
+        var save = () => r.SaveManagerEmailsAsync(opened + Environment.NewLine + "lead@example.org", loaded: opened);
+        await save.Should().ThrowAsync<Tide.Application.Articles.StaleEditException>();
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org");
+
+        // Saving the page unchanged changes nothing; from the list as it is now, the lead is added.
+        await r.SaveManagerEmailsAsync(opened, loaded: opened);
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org");
+        await r.SaveManagerEmailsAsync("manager@example.org\nlead@example.org", loaded: "manager@example.org");
+        (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org", "lead@example.org");
+    }
+
+    [Fact]
     public async Task Generate_FillsEmptyWeeksInRosterOrder_CarryingOnAfterTheLastAssigned()
     {
         await Roster();
@@ -446,6 +468,38 @@ public class RotationServiceTests : IDisposable
 
         var future = () => _db.Rotation(later).RecordPastCoverAsync(later.Today.AddDays(1));
         await future.Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task APastDaysCover_IsRecordedForWhoeverRanItsMeeting_NotTheBriefsNamedPresenter()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Robin);
+        var later = Later();
+        var (tuesday, wednesday) = (_week1.AddDays(1), _week1.AddDays(2));
+        As(Robin);
+        _db.User.DisplayName = "Robin";
+        var briefs = new BriefService(_db, _db.User, later, _db.Rotation(later));
+        await briefs.GetOrStartAsync(tuesday);   // started naming the rota's analyst, as a carry-over does
+        await briefs.GetOrStartAsync(wednesday);
+        await using (var ctx = _db.Context())
+        {
+            // Sam ran both days' live meetings; Wednesday's brief had been set by hand to name Test Analyst.
+            foreach (var b in await ctx.Briefs.Where(b => b.BriefDate == tuesday || b.BriefDate == wednesday).ToListAsync())
+                (b.Status, b.PresentedByName) = (BriefStatus.Presented, "Sam");
+            var wed = await ctx.Briefs.SingleAsync(b => b.BriefDate == wednesday);
+            (wed.AnalystId, wed.AnalystName) = (Me, "Test Analyst");
+            await ctx.SaveChangesAsync();
+        }
+
+        As(Sam);
+        _db.User.DisplayName = "Sam";
+        var brief = (await briefs.GetAsync(tuesday))!;
+        (await _db.Rotation(later).PresenterOfAsync(brief)).Should().Be((Sam, "Sam"), "the brief page offers the cover for whoever presented");
+        var change = await _db.Rotation(later).RecordPastCoverAsync(tuesday);
+        (change!.RequesterName, change.PartnerName).Should().Be(("Robin", "Sam"), "Sam presented the day, though the brief names Robin");
+        (await _db.Rotation(later).RecordPastCoverAsync(wednesday))!.PartnerId.Should().Be(Sam, "the one who presented, not the brief's named presenter");
+        (await _db.Rotation(later).CalendarAsync(tuesday, wednesday)).Select(d => d.AnalystName).Should().Equal("Sam", "Sam");
     }
 
     [Fact]

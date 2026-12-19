@@ -493,7 +493,8 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         RequirePresent();
         await using var db = await dbs.CreateAsync(ct);
         var brief = await db.Briefs.AsNoTracking().FirstOrDefaultAsync(b => b.Id == briefId, ct) ?? throw new KeyNotFoundException("That brief no longer exists.");
-        return Plan(brief, await CarriedOnAsync(db, briefId, ct), await SendPendingAsync(db, briefId, ct), _meetings.IsLive(briefId));
+        var later = await CarriedOnAsync(db, briefId, ct);
+        return Plan(brief, later, await SendPendingAsync(db, briefId, ct), await SendingOfAsync(db, later, ct), _meetings.IsLive(briefId));
     }
 
     /// <summary>
@@ -502,7 +503,7 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
     /// was (one presented before, on an earlier brief, is left alone); and the articles it carried come off the next
     /// brief and are this one's again. Something a colleague put on that brief by hand stays, as do that brief and its
     /// note. Refused once the brief is sent or finished as not sent, and once the brief the articles were carried to
-    /// has been presented or sent. The meeting's attendees, notes and discussed ticks are kept for when it resumes.
+    /// has been presented or sent, or has an edition being sent. The meeting's attendees, notes and discussed ticks are kept for when it resumes.
     /// </summary>
     public async Task<Reopening> ReopenAsync(Guid briefId, CancellationToken ct = default)
     {
@@ -522,7 +523,7 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         var brief = await db.Briefs.Include(b => b.Items).ThenInclude(i => i.Article).FirstOrDefaultAsync(b => b.Id == briefId, ct)
                     ?? throw new KeyNotFoundException("That brief no longer exists.");
         var later = await CarriedOnAsync(db, briefId, ct);
-        var plan = Plan(brief, later, await SendPendingAsync(db, briefId, ct), _meetings.IsLive(briefId));
+        var plan = Plan(brief, later, await SendPendingAsync(db, briefId, ct), await SendingOfAsync(db, later, ct), _meetings.IsLive(briefId));
         if (plan.Blocked is { } why) throw new InvalidOperationException(why);
         if (plan.Carried > 0) RequireWrite();
 
@@ -569,8 +570,19 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
     internal static Task<bool> SendPendingAsync(IAppDbContext db, Guid briefId, CancellationToken ct) =>
         db.BriefSends.AnyAsync(s => s.BriefId == briefId && !s.IsTest && (s.Status == SendStatus.Sending || s.Status == SendStatus.Unknown), ct);
 
+    // The first of the briefs the meeting carried to that has a send pending (as SendPendingAsync): taking the carried
+    // articles off it now would leave them missing from the brief that emailed them.
+    private static async Task<Brief?> SendingOfAsync(IAppDbContext db, IReadOnlyList<Brief> later, CancellationToken ct)
+    {
+        if (later.Count == 0) return null;
+        var ids = later.Select(b => (Guid?)b.Id).ToList();
+        var pending = await db.BriefSends.Where(s => ids.Contains(s.BriefId) && !s.IsTest && (s.Status == SendStatus.Sending || s.Status == SendStatus.Unknown))
+            .Select(s => s.BriefId).Distinct().ToListAsync(ct);
+        return later.FirstOrDefault(b => pending.Contains(b.Id));
+    }
+
     // What reopening would bring back, or why it can't be done.
-    private static Reopening Plan(Brief brief, IReadOnlyList<Brief> later, bool sendPending, bool live)
+    private static Reopening Plan(Brief brief, IReadOnlyList<Brief> later, bool sendPending, Brief? laterSending, bool live)
     {
         var carried = later.Sum(b => b.Items.Count(i => i.CarriedFromBriefId == brief.Id));
         var to = later.Select(b => (DateOnly?)b.BriefDate).FirstOrDefault();
@@ -586,6 +598,9 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
             _ when moved is not null =>
                 $"The brief for {moved.BriefDate.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture)} has been "
                 + $"{(moved.Status == BriefStatus.Sent ? "sent" : "presented")}, so the articles carried to it can't come back and the meeting can't be reopened.",
+            _ when laterSending is not null =>
+                $"An edition of the brief for {laterSending.BriefDate.ToString("ddd MMM d", System.Globalization.CultureInfo.InvariantCulture)} is being sent, "
+                + "or whether it went isn't known yet, so the articles carried to it can't come back and the meeting can't be reopened. Check the send log first.",
             _ => null,
         };
         return new Reopening(carried, to, blocked);

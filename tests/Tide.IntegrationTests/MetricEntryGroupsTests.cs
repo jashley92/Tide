@@ -1,7 +1,10 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Briefs;
+using Tide.Application.Distribution;
 using Tide.Application.Metrics;
 using Tide.Domain.Entities;
+using Tide.Domain.Enums;
 using Tide.Web.Components.Shared;
 
 namespace Tide.IntegrationTests;
@@ -179,19 +182,24 @@ public class MetricEntryGroupsTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task TheEditionsNumbers_ShowADaysNote_UnderItsValue_AndNothingWithoutOne()
+    public async Task TheEditionsNumbers_LeaveADaysNoteOut_AsTheTeamEmailDoes()
     {
         var group = new MetricGroup { Name = "Email triage" };
         var noted = new MetricTile(new MetricDefinition { Name = "Reported", Group = group }, 14, "Two campaigns from the same sender", null, MetricLevel.Normal, []);
         var plain = new MetricTile(new MetricDefinition { Name = "Clicked", Group = group }, 2, null, null, MetricLevel.Normal, []);
         var day = new MetricDay(new DateOnly(2027, 4, 13), [new MetricGroupDay(group, [noted, plain])]);
+        var brief = new Brief { BriefDate = day.Date, AnalystName = "Robin" };
+        var article = new Article { Title = "Noted day", AuthorId = "x", AuthorName = "X", Tlp = TlpLevel.Clear, Bluf = "Patch." };
+        brief.Items.Add(new BriefItem { Article = article, ArticleId = article.Id });
+        var edition = BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict);
+        var context = new BriefRenderContext("CTI", day, null, _ => "");
 
-        await using var r = await ComponentHarness.RenderAsync<EditionNumbers>(app, "/", new() { ["Day"] = day });
+        // The preview is the renderer's copy, and the copies leave a day's note in TIDE (the slides and the history show it).
+        await using var r = await ComponentHarness.RenderAsync<ReadersCopy>(app, "/", new() { ["Copy"] = new EditionCopy(edition, context, []) });
         var html = await r.Html();
 
-        html.Should().Contain("<div class=\"tide-ed-numbers-note\" title=\"Two campaigns from the same sender\"><span aria-hidden=\"true\">Two campaigns from the same sender</span><span class=\"visually-hidden\">Note: Two campaigns from the same sender</span></div>");
-        var clicked = html[html.IndexOf(">Clicked<", StringComparison.Ordinal)..];
-        clicked[..clicked.IndexOf("</tr>", StringComparison.Ordinal)].Should().NotContain("tide-ed-numbers-note");
-        html.Split("tide-ed-numbers-note").Length.Should().Be(2, "one note, on one row");
+        html.Should().Contain("<li>Reported: <strong>14</strong> · no earlier value</li>").And.Contain("<li>Clicked: <strong>2</strong>")
+            .And.NotContain("Two campaigns from the same sender");
+        app.Services.GetRequiredService<BriefRenderer>().Render(edition, context).EmailHtml.Should().NotContain("Two campaigns from the same sender");
     }
 }

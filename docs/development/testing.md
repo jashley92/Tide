@@ -26,13 +26,13 @@ change.
 
 Both projects use xUnit 2 and AwesomeAssertions (the Apache-2.0 fork of FluentAssertions, which became a paid
 licence for commercial use at v8; the `.Should()` API is the same), collect coverage with coverlet, and compile `tests/Shared` in
-(`TestClock`, `ShiftedClock`, `ManualClock`, `StaticOptionsMonitor<T>`). Test doubles are hand-written; there is no
-mocking library.
+(`TestClock`, `ShiftedClock`, `ManualClock`, `StaticOptionsMonitor<T>`). The integration tests also use bUnit 2 (MIT)
+for [component tests](#component-tests-bunit). Test doubles are hand-written; there is no mocking library.
 
 | Project | References | Size | Covers |
 |---|---|---|---|
 | `tests/Tide.UnitTests` | Domain, Application, Infrastructure | About 1,450 tests (about 20 s) | Pure logic, no database and no host. |
-| `tests/Tide.IntegrationTests` | Every `src` project, `Microsoft.AspNetCore.Mvc.Testing` | About 2,350 tests (about 3 minutes on a developer machine) | Services against SQLite with the real migrations; the whole app over HTTP; components rendered in the app's services; a few on real SQL Server. |
+| `tests/Tide.IntegrationTests` | Every `src` project, `Microsoft.AspNetCore.Mvc.Testing`, bUnit | About 2,350 tests (about 3 minutes on a developer machine) | Services against SQLite with the real migrations; the whole app over HTTP; components rendered in the app's services; a few on real SQL Server. |
 
 ### What the unit tests cover
 
@@ -147,6 +147,10 @@ flowchart TD
         A --> C["ComponentHarness<br/>render a component<br/>in the app's services"]
         A --> P["PresentHarness<br/>present mode steps"]
     end
+    subgraph Bunit["Component tests (bUnit)"]
+        CT["ComponentTest"] --> DB2["TestDb<br/>real services"]
+        CT --> K["type, click, press keys;<br/>read the markup"]
+    end
 ```
 
 ### `TestDb`: services on SQLite
@@ -208,13 +212,65 @@ a sub-path. Use it as a class fixture
 
 `ComponentHarness` renders one component in the real app's services, signed in as someone (`SignIn`), and hands the
 component over so a test can do what a button would and read the markup after. It uses ASP.NET Core's own
-`HtmlRenderer`, not a third-party component-testing library. `PresentHarness` wraps it for present mode. Its
+`HtmlRenderer` over the whole app; for a component's own logic, typed and clicked into as a user would, prefer a
+[component test](#component-tests-bunit). `PresentHarness` wraps it for present mode. Its
 `baseUri` argument (`http://localhost/tide/`) renders the component as if TIDE ran under a sub-path.
 
 A page that listens for changes elsewhere (`LiveChanges`) reloads 600 ms after it hears one, on a real timer. A test
 that needs a page *not* to have heard something yet mustn't race that timer. `MeetingClockApp`, the fixture of the
 present-mode tests, gives the app a `ManualClock`, so present mode's reloads never fire on their own: the test hands
 the page a change with `OnChangedElsewhere` when it wants it heard.
+
+### Component tests (bUnit)
+
+A component test renders one `.razor` component with bUnit, types, clicks and presses keys in it as a user would, and
+checks what it draws and what it calls back. Use one for logic that lives in the component: a search that waits for
+typing to pause, a guard that drops a slower, older answer, a choice made before the search for what's typed has run, a
+key that acts at once. Skip components that are only layout, and pages that need the whole app (use `ComponentHarness`).
+
+They live in `tests/Tide.IntegrationTests/Components/`, in the integration project because it references Web and has
+`TestDb`. Derive from `ComponentTest` (`Components/ComponentTest.cs`). Its services are a `TestDb` (`Db`), opened when
+first asked for: its `FakeUser` (`User`, an analyst) as `ICurrentUser`, its `OrgClock`, and the real `StoryService` and
+`SearchService` over it; besides those, `ToastService` (`Toasts`, on a `ManualClock` so a confirmation stays until
+read), `PrerenderHandoff`, `PaletteCommands`, logging, bUnit's fake `NavigationManager` and `IJSRuntime` in loose mode
+(every call answers the default). `Render<T>` draws as an interactive circuit does. A component that injects something
+else fails on its first render naming the missing service: add it to the base, from `TestDb`'s factory methods, if
+other components will want it, or register it in the test's constructor.
+
+```csharp
+public sealed class MyPickerTests : ComponentTest
+{
+    [Fact]
+    public async Task Typing_FindsAStory()
+    {
+        await Db.Stories().CreateAsync("Ransomware cartel", null);
+        var cut = Render<MyPicker>(p => p.Add(x => x.Limit, 5));
+        cut.Find("input").Input("ransom");
+        cut.WaitForAssertion(() => cut.FindAll("li").Should().ContainSingle());   // once the typing pause has passed
+    }
+}
+```
+
+- **Fake a service** by registering your own in the test's constructor, `Services.AddSingleton(...)`: the last
+  registration wins. Do it before the first `Render` or `Services.GetRequiredService`, since bUnit locks the services
+  once one is resolved. Change the user with `User.Roles`.
+- **Wait for the typing pause** with `await Type(cut, "#box", "...")`: it finishes once the component's pause and the
+  search after it have. To test what happens mid-pause (Enter, a click, the markup before the search),
+  `await await TypeAndThen(cut, "#box", "...", () => ...)`: the step starts in the same call on the renderer's thread as
+  the keystroke, so the real pause can't run out between them on a slow machine. Otherwise
+  `cut.WaitForAssertion(...)` (15 seconds here, not bUnit's default one).
+- **Make one query slow** to test a guard against an older answer landing last: `Db.Held.Arm("text in the SQL")`
+  (`HeldReads`), start the first search without awaiting it, await `Db.Held.Reached`, type and await the newer search,
+  then `Db.Held.Release()` and check the newer results stayed (`StoryPickerTests`). It awaits rather than blocking its
+  thread, so the renderer stays free. **Make one query fail** with `Db.Commands.Before(sql => ..., () => throw ...)`,
+  which fires once (`CommandPaletteTests`).
+- **Use the async event forms** (`ClickAsync(new MouseEventArgs())`, `KeyDownAsync`, `InputAsync`) once the component
+  awaits anything: they finish when the handler and its render have. Find elements again rather than holding one across a
+  render.
+- **A key a script sends** (palette.js's arrows and Enter) is the component's `[JSInvokable]` method:
+  `cut.InvokeAsync(() => cut.Instance.OnKey("enter"))`. Where a click went is the fake `NavigationManager`'s `Uri`.
+- `RecordingRenderer` is a hand-written renderer for the typing tests that check what the server sends the browser's box
+  keystroke by keystroke (`AttackMatrixPickerTypingTests`); bUnit doesn't show that. Use bUnit for other new tests.
 
 ### Conventions for tests
 
@@ -238,6 +294,17 @@ the page a change with `OnChangedElsewhere` when it wants it heard.
   later the test that set something up, so a test sets up what it needs itself (a reminder turned on, say) rather than relying on a sibling having done it. Nor does
   it rely on a background job having run since start-up: the screenshot folder, for one, is made when the file store
   is first used, which the intake job's first pass usually does but a fast test can beat.
+- The app's background jobs run in every `TideApp`, and they read the same tables a page does (the statistics job
+  reads every table as the app starts). A test helper that catches "the next read of X" on the whole app must not catch
+  theirs: `HeldReads` skips any read made by work that started with the host (`HeldMeetingReadApp.CreateHost` marks it
+  with `HeldReads.StartingBackgroundJobs`); a new app that holds reads does the same.
+- `Rendered.Click` runs a handler on the renderer's thread but doesn't render after it, as a browser's click does. A
+  test that clicks and then reads the markup renders first (`PresentHarness.Do` on the present page) or waits for what
+  it expects (`HtmlOnce`, `Until`); otherwise it reads whatever the last unrelated render left
+  (`PresentActionsReviewTests`, 2026-12).
+- A test that acts on a day and then looks again uses the day it acted on (a send's `BriefDate`, the day it rendered),
+  not the org's today read a second time. CI's runs reach 05:00 UTC, midnight in New York, and a test that reads today
+  twice looks for its send on the next day (`CorrectionRenderTests`, 2026-11-30).
 - In `TideApp`, a confirmation toast stays until something dismisses it (its `ToastService` runs on a `ManualClock`), so a test can read it after a step that took more than its four seconds on a loaded machine. `ToastServiceTests` holds the four and ten seconds themselves.
 
 ## SQL Server tests
@@ -314,7 +381,8 @@ TIDE's central promise is that nothing leaves the app above the ceiling of the a
 | The edition cut itself | `BriefEditionTests` (`Build_Public_LeavesOutArticlesAboveTheCeiling`, `…RestrictedBulletsAndScreenshots_IncludingCaptions`, `Build_APartCountsAtItsArticlesTlp_WhenThatsHigher`, `Build_WhyItMatters_HasItsOwnTlp_AndIsWithheldAboveTheCeiling`, the opening note, the golden file) |
 | The confidence's "based on" line | `ConfidenceTests` (unit: the cut, the email, its text and the SharePoint copy; integration: the API and the SharePoint copy and email preview through `DistributionService`); `CorrectionTests.CompanyWideCorrection_NeverRepeatsAConfidenceBasisRaisedToAmberSinceTheSend_OnEitherSide` (a line that went at GREEN and was raised to AMBER is in neither side of a company-wide correction); `PresentConfidenceTests` (the company-wide slide shows the confidence, not an AMBER line) |
 | The email and SharePoint copy | `BriefRendererTests` (`Email_Public_CarriesNothingAboveTheCeiling`, `SharePoint_Public_IsPlainSemanticHtml_WithNothingRestricted`, `ARestrictedWhyItMatters_IsLeftOutOfThePublicEdition`, `Email_AnOpeningNoteAboveTheCeiling_IsNotInTheEmailTextOrSharePointCopy`), `DistributionTests.Send_Public_EmailsOnlyWhatTheCeilingAllows_AsCidImages`, `Audit/AdversarialTests.TheCompanyWideEdition_NeverCarriesAnArticleAboveTheCeiling` |
-| Previews and the published archive | `BriefPreviewTests`, `ReaderPreviewTests`, `PublishedTests` (a Reader never sees an AMBER or unpublished article, not even through the filter) |
+| Previews and the published archive | `BriefPreviewTests`, `ReaderPreviewTests`, `PublishedTests` (a Reader never sees an AMBER or unpublished article, not even through the filter). A brief's or a flash's preview is the renderer's output: `PreviewIsWhatIsSentTests` checks the send dialog's, the flash dialog's and the brief page's against `BriefRenderer.WebCopy` and against the copy a real send freezes; `Components/ReadersCopyTests` (bUnit) the component that draws it |
+| The three copies agree | `RenderedCopiesAgreeTests` (unit): over team and company-wide editions, briefs and flashes, with and without numbers, confidence and a flash's reason, and with parts the ceiling leaves out, every fact in the email, its plain text or the web copy is in all three or none |
 | Corrections after a send | `CorrectionTests` (a company-wide correction never repeats a part raised above the ceiling, on either side, even after the ceiling is lowered) |
 | Flashes (ADR 0032) | `FlashTests.AFlash_EmailsOnlyThatArticle_CutToEachEditionsCeiling_InHtmlTextAndImages_AndIsFrozen` (per edition: nothing above its ceiling in the HTML, text, images or web copy, and no other article), `AnArticleAboveTheCompanyCeiling_HasNothingInTheCompanyWideEdition_AndCantBeFlashedThere`, `ACorrectionOfAFlash_DiffsAgainstTheFlashAsSent_AndGoesToTheFlashsRecipients`, `ACompanyWideFlash_IsListedOnItsDay_AsAFlash_BesideTheEdition_AndATeamFlashIsNot`, `ATlpSlipOfAFlash_WithdrawsIt_AsABriefWouldBe_AndItsImagesStopReachingReaders`; `FlashRenderTests.APublishedFlash_IsListedAsAFlash_AndShownOnItsDay_ForAReader` |
 | Exports | `ExportTests` (integration and unit) |
@@ -675,7 +743,7 @@ On Windows, if the app can't listen ("access permissions" on bind), its port is 
 | IIS hosting, the installer and the upgrader end to end | `DeployScriptTests` parses every script and runs the pure functions in PowerShell; the IIS and SQL steps aren't run. `ReleaseSigningTests` runs the bundle checks and `Test-TideBundle.ps1` with throwaway keys, on Windows PowerShell 5.1 and PowerShell 7 where each is installed, and signs with openssl when it's on PATH; `Upgrade-Tide.ps1` itself is checked only for the order it does things in. |
 | A real SMTP relay with TLS or sign-in | `FakeSmtpServer` speaks plain SMTP on loopback; the relay is checked from Diagnostics after install. |
 | Real feeds, CVE services, GitHub releases, Azure OpenAI, a local model server | `FakeHttp` and `FakeAssistant` answer from canned responses; `FakeChatServer` is an OpenAI-compatible server on loopback, so the local provider is tested through its real handler with no model or GPU. A model's quality is scored by hand, with the [AI evaluation set](#the-ai-evaluation-set) on a developer's machine. |
-| Browser behaviour: the JavaScript in `wwwroot/js`, layout, focus, keyboard, drag and drop | Only the layout check runs a browser in CI, and it checks layout rules, not script behaviour. Component tests check markup and semantics (`AccessibilityTests`, `MarkdownToolbarTests`), not script behaviour. Three scripts' logic runs in Node over a small stand-in for the page (`FilterMenuKeysTests` for `filters.js`, `AutogrowTests` for `autogrow.js`, `DialogTabTests` for `dialog.js`'s Tab cycle; Node must be on the PATH); the rest of the JavaScript has no tests, and none has coverage. |
+| Browser behaviour: the JavaScript in `wwwroot/js`, layout, focus, keyboard, drag and drop | Only the layout check runs a browser in CI, and it checks layout rules, not script behaviour. Component tests check markup, semantics and the C# side of typing and keys (`AccessibilityTests`, `MarkdownToolbarTests`, `Components/`), not script behaviour. Three scripts' logic runs in Node over a small stand-in for the page (`FilterMenuKeysTests` for `filters.js`, `AutogrowTests` for `autogrow.js`, `DialogTabTests` for `dialog.js`'s Tab cycle; Node must be on the PATH); the rest of the JavaScript has no tests, and none has coverage. |
 | How the email looks in mail clients | Render tests check its structure; open the `.eml` from development in Outlook. |
 | Long polling, reconnection after sleep, several server processes | Not simulated. TIDE runs as one process ([reference/known-issues.md](../reference/known-issues.md)). |
 | Performance on SQL Server at volume | The scale harness runs on SQLite and is opt-in. The query budget runs on both providers on every change, but counts reads, saves, parameters and rows, not time. See [reference/performance.md](../reference/performance.md). |

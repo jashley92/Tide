@@ -239,32 +239,132 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
-### Unreleased
+### v1.19.1
 
-Notes for the next release, kept here until it's tagged.
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations, no new settings, and no new outbound hosts.
 
-- **AI settings move under `Ai:Providers` (epic 17).** Azure OpenAI's `Ai:Endpoint` and `Ai:Deployment` are now
-  `Ai:Providers:Azure:Endpoint` and `Ai:Providers:Azure:Deployment`. The old keys are still read for this release where
-  the new ones are blank, and **Diagnostics** says to move them; move them before the next. Azure's key may stay as it
-  is: a key saved in **Administration › Secrets**, or `Ai__ApiKey`, is still read (`Ai:Providers:Azure:ApiKey` wins
-  when set).
-- **A local model can draft (epic 17.1).** `Ai:Providers:Local` points TIDE at an OpenAI-compatible server of your own
-  (`BaseUrl`, `Model`, an optional `ApiKey`, and `InternalHosts`). `Ai:Provider` now names the preferred provider
-  (`AzureOpenAI` or `Local`); with it blank, nothing is sent, as before. Nothing to do unless you want one: see
-  [integrations.md](operations/integrations.md#a-local-model-server).
-- **The local model's health (epic 17.4).** With a local model set up, Diagnostics shows a *Local model host* line,
-  checked every 5 minutes. The host guide is in [integrations.md](operations/integrations.md#running-a-local-model-host).
-- **A ceiling per provider (epic 17.2).** `Ai:Providers:Azure:MaxTlp` and `Ai:Providers:Local:MaxTlp` lower
-  `Ai:MaxTlp` for one provider; they never raise it. **AMBER+STRICT now goes only to a provider on our network**, so an
-  install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI now sends Azure AMBER at most: AMBER+STRICT drafts are refused
-  there with a note to copy a prompt, and **Diagnostics** says so. A local model takes AMBER+STRICT only with
-  `Ai:Providers:Local:OnOurNetwork` on and its host loopback or in `InternalHosts`.
-- **Article drafts are held to the team edition's ceiling too.** An article is drafted only at or under the lower of
-  `Ai:MaxTlp`, the provider's own ceiling and the team edition's ceiling (`Distribution:TeamMaxTlp`, Administration ›
-  Access), as report assessments and the title slide line already were. **An install with a GREEN team edition can no
-  longer draft AMBER articles**, whatever `Ai:MaxTlp` says: the Draft panel says the article is above the team
-  edition's ceiling, and *Copy a prompt* is refused too. Our stack's notes (AMBER) go with a draft only when that
-  ceiling is AMBER or above. Nothing to do unless you want AMBER drafts back: raise the team edition's ceiling.
+**Fixes**
+- **Add a bullet** takes you into the bullet it added, so typing goes there. Before, focus stayed on the button, and
+  each space typed pressed it again.
+- **A closed action reads as closed in Present mode.** On the slide, an action raised by hand shows its status, and its
+  due date only while it's open. In the presenter's rail, a closed action shows its status instead of its due date
+  and assignee controls.
+
+### v1.19.0
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds eight migrations: `ApiTokenLimits` (two columns on
+`ApiTokens`: the addresses a token may call from and the teams it's held to), `AiDraftRoute` (two on `AiDrafts`: the
+ceiling a draft was sent under and whether its provider was on our network), `WebhookCeiling` (five on `Webhooks`: a
+hook's own ceiling, what it does above it, its format and teams, and a mark that its ceiling was carried over for
+review), `AddAiDraftCheckCounts` (four counts on `AiDrafts` from the checks each draft passed through),
+`FlashAlerts` (a flash's article and reason on `BriefSends`; `BriefId` on `BriefSends` and `BriefCorrections` becomes
+nullable), `ArticleConfidence` (three columns on `Articles`: the confidence level, its "based on" line and that line's
+marking), `ActionDueAfresh` (a column on `Actions`: when an action's due date last moved or it was reopened) and
+`BriefEditionsWithNothing` (two columns on `Briefs`: whether each edition had nothing in it when the brief went). None
+of the earlier ones change. On a DbaApplies install, the DBA applies them first.
+
+**Before upgrading**
+- **Upgrade-Tide installs IIS Application Initialization** (`Web-AppInit`) and turns on the application's
+  `preloadEnabled`, so the background jobs start after a reboot or recycle without waiting for a request. It also
+  registers the `TIDE` source in the Application event log for security events. Both need the elevated session the
+  upgrade already runs in; `Verify-Install.ps1` now fails without them.
+- **No new outbound hosts.** A local model server, if you set one up, is a host of your own; a Teams Workflows or
+  Slack webhook address is one you choose, as any webhook's is.
+- **Move the Azure OpenAI settings** to `Ai:Providers:Azure` (below) before the next release.
+
+**New settings** ([configuration](operations/configuration.md))
+- **AI providers.** `Ai:Endpoint` and `Ai:Deployment` are now `Ai:Providers:Azure:Endpoint` and
+  `Ai:Providers:Azure:Deployment`. The old keys are still read for this release where the new ones are blank, and
+  **Diagnostics** says to move them. Azure's key may stay as it is: a key saved in **Administration › Secrets**, or
+  `Ai__ApiKey`, is still read (`Ai:Providers:Azure:ApiKey` wins when set). `Ai:Provider` now names the preferred
+  provider (`AzureOpenAI` or `Local`); with it blank, nothing is sent, as before.
+- **A local model** (`Ai:Providers:Local:BaseUrl`, `Model`, an optional `ApiKey`, `Name`, `OnOurNetwork` (`false`) and
+  `InternalHosts`) points TIDE at an OpenAI-compatible server of your own: Ollama, vLLM, llama.cpp or LM Studio
+  ([integrations](operations/integrations.md#a-local-model-server)). It's never reached through `Intake:Proxy`.
+- **A ceiling per provider.** `Ai:Providers:Azure:MaxTlp` and `Ai:Providers:Local:MaxTlp` lower `Ai:MaxTlp` for one
+  provider; they never raise it. `Ai:MaxTlp` `Red` is read as `AmberStrict`.
+- **Flashes.** `Distribution:TeamUrgentRecipients` and `Distribution:PublicUrgentRecipients` (`[]`): who else gets
+  each edition's flashes, set on **Access & distribution**.
+- **Confidence.** `Intake:ConfidenceByGrade` (set on Sources), and the level names and descriptions,
+  `Confidence:Labels` and `Confidence:{Low,Moderate,High}Description` (set in **Organization settings**). Until saved,
+  ICD 203's words hold.
+- **Security events.** `SecurityEvents:EventLogSource` (`TIDE`). With `Telemetry:OtlpEndpoint` set, TIDE's own
+  counters (meter `Tide`: emails sent and failed, poll and webhook failures, job durations, token sign-ins) are exported
+  too.
+
+**Changes**
+- **AMBER+STRICT goes only to a provider on our network.** An install with `Ai:MaxTlp` `AmberStrict` and Azure OpenAI
+  now sends Azure AMBER at most: AMBER+STRICT drafts are refused there with a note to copy a prompt, and
+  **Diagnostics** says so. A local model takes AMBER+STRICT only with `OnOurNetwork` on and its host loopback or in
+  `InternalHosts`. Diagnostics shows a *Local model host* line, checked every 5 minutes.
+- **Article drafts are held to the team edition's ceiling too**, as report assessments already were. **An install
+  with a GREEN team edition can no longer draft AMBER articles**, whatever `Ai:MaxTlp` says, and *Copy a prompt* is
+  refused too. Raise the team edition's ceiling to have them back. A TLP marking written in pasted or fetched text
+  raises what the draft is sent at, each paste has a TLP picker of its own, and TLP:RED is never sent to a model.
+- **AI quality** (Intelligence, administrators): how many suggestions analysts accept and what the checks caught, by
+  provider, model and prompt version, with a CSV. The draft prompt is now v4: it walks ATT&CK from reconnaissance and
+  resource development, so techniques there are offered.
+- **Flash alerts.** *Send as flash…* on a ready article sends it at once to each edition's list and urgent list, with
+  the analyst's reason under "Why it's a flash". The flash is listed in Published, can be corrected, and goes on the
+  next brief whose meeting hasn't been held, marked "First sent as a flash". Every preview, a flash's and the send
+  dialog's, is now the copy readers get.
+- **Confidence on the page.** An article carries Low, Moderate or High confidence with a "based on" line, suggested
+  from its sources' grades. It shows on the slide, in both editions and in STIX, and the monthly report counts it.
+- **Webhooks with their own ceiling.** Each webhook has a TLP ceiling (GREEN for new ones), posts an event above it
+  without its content or not at all, can be limited to some teams' actions, and can post as a Microsoft Teams card or
+  Slack blocks. **Existing webhooks keep the team edition's ceiling** and are marked for review on API access until
+  saved.
+- **API tokens.** A token expires (1 to 366 days; 90 proposed) and can be renewed; administrators are emailed 14 and 3
+  days before a used token expires. A token can be limited to addresses and to teams: one held to teams works their
+  actions with `actions:write` alone. `GET /api/v1/audit` (`audit:read`) reads the audit log for a SIEM.
+- **Security events** go to the Windows Application log under `TIDE`, with fixed event ids, as well as the app's log.
+- **CVE lookup.** Searching a CVE shows its facts (product, CVSS, EPSS, KEV listing, SSVC), the Our stack products
+  "We run" that it names and the newest items "New in Triage". **Look up now** fetches one TIDE has no record of, and
+  Sources says how many CVEs are stored and how many are due a check.
+- **Releases** carry a signed CycloneDX SBOM beside the zip, and the repository has a `SECURITY.md` for reporting
+  vulnerabilities. Deploy scripts are signed once there's a code-signing certificate; until then, unblock the zip as
+  before.
+
+**Fixes**
+- **TLP and editions.** Raising only the team edition's ceiling no longer lifts the company-wide one unseen. AI
+  suggestions from AMBER text go into the article at AMBER. A Detection gap action names only articles within its own
+  marking. Our stack's notes stay off the meeting's product card and API tokens when the team edition is below AMBER.
+  Attaching a report, or a stricter report joining a group being promoted, raises the article's TLP. A team send or
+  flash a TLP slip covers can't be corrected, and a slip of a flash doesn't repeat its headline in the subject.
+- **Saving over a colleague's change.** Saving a webhook, a closed action's outcome or the rotation's managers no
+  longer undoes a newer change. Autosave keeps a bullet's marking when bullets are removed or swapped, and an autosave
+  finishing after *Discard and leave* no longer makes the next article stale. **Adding a hunt query now changes the
+  action**, so an edit form or list opened before it is refused as stale, and a sweep can't close "No hits" while a query is
+  added.
+- **Triage and CVE enrichment.** An item put back in New stays in New and isn't pruned at once, also after an undo.
+  *Missed this week?* sees an article covering a KEV CVE named late in a long item. A CVE refresh isn't lost when a KEV
+  poll stores its CVE first, and a KEV poll overlapping a refresh keeps every listing. Searching a CVE id lists only
+  the items it counted; a host or process indicator is found. An outreach CVE's exploitation stays blank until its
+  CVE.org record is read. A bundle that changes a source's filter or address takes effect at its next poll.
+- **The brief, meeting and flashes.** Your own actions on the brief page keep the opening note, presenter and title
+  slide line you haven't saved. A flash sent after the meeting goes on the next working day's brief, and one sent
+  before the day's brief is started goes on that day's. Correcting a brief that carried a flash no longer lists its
+  flash line as removed. *Back to ready* waits while the brief is being sent. A past day's cover is offered for
+  whoever ran its meeting, and a rota week that isn't saved goes back to its presenter.
+- **Actions, hunts and webhooks.** **An API token may close a sweep or hunt Done as NoHits when no hunt query is on
+  record**, as the SOAR example does; its history names the token. A person still needs a query run with no hits.
+  `action.overdue` no longer posts again after every edit, only when the due date moves or the action reopens. Raise
+  action refuses a technique a rule now covers. A meeting note whose action was deleted can be raised again. AI
+  suggestion counts are right when Adds are clicked quickly; a suggested bullet can be kept at the bullet limit.
+- **Reports and timeliness.** **`Briefs.TeamHadNothing` and `PublicHadNothing` judge timeliness on what was due when
+  the brief went**, for briefs sent from now on, so a later ceiling or marking change no longer rewrites a past day;
+  older briefs are read from today's settings as before. A day isn't "not sent" when a marking raised later emptied
+  the other edition. The period report leaves out retired metric groups and no longer counts days before a metric
+  existed, or today before its meeting, as missing.
+- **Today and navigation.** Today left open overnight moves to the new day, and *Go to*'s "Present today's brief"
+  opens today's after midnight. The Escalated card counts every escalated action and opens the ones it counts. A
+  rotation decision heard while Today saves shows when the save is done. Similar articles says "Briefed" only for a
+  presented or sent brief. A guide's step shows as soon as its page settles. *Try again* on the reconnect dialog
+  offers Reload when the server has restarted. Action links among plain text are underlined.
+- **Operations.** API access no longer calls a token issued or renewed in the last 30 days unused, nor does
+  Diagnostics. Diagnostics' *Data & retention* shows the retention in force, the audit log and removed files
+  included. A failed weekly stored-files check is tried again in 15 minutes. Security-event failure counts still in
+  their minute are written when TIDE stops. Search no longer errors when a matching article is deleted mid-search.
 
 ### v1.18.2
 

@@ -64,13 +64,13 @@ lookup above the hits:
 
 | Query | The lookup shows |
 |---|---|
-| An IP, domain, URL, hash or email address (defanged or not) | every article carrying it (exact, case-insensitive, on the stored live value in its type family) and when it was briefed; indicators on the same host (`SearchText.HostOf`: subdomains, URLs and email addresses on the domain, a URL's domain); the actions raised from those articles, or carrying the indicator themselves (`ActionIndicator`), with how their hunts went; the hunt query from `HuntQueryBuilder` |
-| A CVE | its `CveRecord` (CVSS, EPSS, KEV), the articles about it (newest first), and the actions raised from them |
+| An IP, domain, URL, hash or email address (defanged or not) | every article carrying it (exact, case-insensitive, on the stored live value in its type family; a domain is also looked for as a host and a file name as a process, as those are never detected) and when it was briefed; indicators on the same host (`SearchText.HostOf`: subdomains, URLs and email addresses on the domain, a URL's domain); the actions raised from those articles, or carrying the indicator themselves (`ActionIndicator`), with how their hunts went; the hunt query from `HuntQueryBuilder` |
+| A CVE | its `CveRecord` set out in full once NVD has answered (`CveFacts`: affected product, CVSS and vector, EPSS and percentile, KEV dates and ransomware use, CISA's SSVC exploitation, NVD's publish date), **We run** for the Our stack products in use that the record's vendor and product name (`CveLookup.WeRun`, matched as Triage matches a title), the newest `SearchService.MaxTriageShown` (5) new items in Triage naming it for someone who triages (`CveLookup.InTriage`, each opening Triage at that item), the articles about it (newest first), and the actions raised from them; with no NVD data yet, **Look up now** for an analyst ([CVE enrichment](intake-and-triage.md#cve-enrichment)). Only stored records are read: the page calls no outside service |
 
 Both lookups open with one line (`LookupSummary`): how many articles the value is on, the last brief any of them
 was on, how many of the actions are open, and for an indicator how the hunts went. For someone who triages, a CVE's
 line also counts the new items in Triage's inbox that name it ("Not on any article yet · no action raised · 1 new in
-triage", linked to Triage). "Not seen before" is said only to someone who triages, and only when no article has the
+triage", linked to Triage's search for the id, which lists the same items). "Not seen before" is said only to someone who triages, and only when no article has the
 value, no action was raised and nothing new in Triage names it; anyone else reads "Not on any article yet", since
 Triage may have it. "Briefed" counts only a brief that was presented or sent
 (`Lookups.BriefsAsync`); an article on a brief that hasn't been reads "on today's brief, not presented yet" or "on
@@ -141,8 +141,11 @@ page links them (`PaletteEntries.FromSearch`). It also runs the page's own comma
 
 The article editor's Similar articles (folded under the threat story, `RelatedPanel.razor`) asks
 `RelatedService.ForArticleAsync`. It lists other articles that share a CVE, a link (the source or another report,
-compared as stored and canonical) or the story, newest first and at most five, with a search for the rest. Each shows
-why it's related, the briefs it was on, its story, and its open actions with how late they are. It reuses Search's
+compared as stored and canonical) or the story, newest first and at most five. With more, it says how many in all
+and links a search for one shared CVE (or the story's name), worded as what it searches for ("Search for
+CVE-2026-0101"), since that search needn't find every related article. Each shows why it's related, when it was last
+briefed (as Search's lookup says it: only a brief that was presented or sent; one it's only planned for reads "Not
+briefed yet"), its story, and its open actions with how late they are. It reuses Search's
 queries (`Search/Lookups`). "Mention" puts an action's number and "(open)" into "why it matters", and only when that
 part is TLP:AMBER or higher, since action status is internal. Open to the team edition, like Search.
 
@@ -248,9 +251,9 @@ column.
 **Changing profiles** (analysts, `WriteArticles`): save (a name no other live profile uses), add by name from the
 picker (`AddByNameAsync`), watch (triage marks items naming a watched profile), retire or bring back, and merge one into
 another (`MergeAsync`: its tags move, its name and aliases become the other's aliases, and it's retired pointing at
-it). A merge, a tag and a link each run in one serializable transaction, so a colleague tagging an article with the old
-profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page still
-showing a merged profile goes there too. A profile's form opened before a colleague's save, a merge into it, watching it
+it). A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
+the old profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page
+still showing a merged profile goes there too, and an untag there takes the tag off the profile it was merged into. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged
 names aren't saved away. A merge into a profile a colleague retired or merged since it was chosen is refused: the page
 says so, keeps what's typed, and Merge waits for another choice.
@@ -302,7 +305,9 @@ rules; the upload, each source's latest import and the pushed sets are under its
 **The page.** Gaps first: techniques with no enabled rule, those a watched adversary uses at the top, each with how many
 articles showed it. *Raise action* (`DetectionService.RaiseAsync`) opens a Config change action titled "Detection gap:
 {technique}" for the chosen team, P2 when a watched adversary uses it and P3 otherwise, linked to the latest article that
-shows it, and remembers it on the row (`DetectionGap`) until it's closed. A second one is refused while the first is
+shows it on a brief up to today (one only on a later day's brief isn't counted, as Coverage doesn't count it), and remembers it on the row (`DetectionGap`) until it's closed. Its details list up to five of the articles'
+titles, only those within the linked article's TLP: the action is marked by that article wherever it goes (an external
+team's reminders, the API, a Visitor's meeting), so a TLP:RED title doesn't go out on an action marked CLEAR. A second one is refused while the first is
 open; the gap is checked and remembered in the save that adds the action, one create at a time, so of two analysts
 raising it at once the second is refused and raises nothing. A team at its active limit that warns asks why first (`OverLimitDialog`, the reason going in the action's
 history), as raising any action does; one that refuses refuses. The editor's technique chips and a profile's techniques say "2 rules", "1 disabled" or "no rule". Rule names and
@@ -318,7 +323,8 @@ retired). Analysts keep it; the team edition reads it.
   product's names, `StackEntry`). An article is tagged with products through the We run picker (`ArticleProduct`).
 - **A product's page** (`GetAsync`) lists the articles tagged with it and the actions raised from them, but names only
   articles at or below the team edition's ceiling and counts the rest ("2 articles above TLP:AMBER"). Present mode's
-  product card (`CardAsync`) follows the same rule. The list's counts name no titles, so they count every article.
+  product card (`CardAsync`) follows the same rule, and leaves out the notes (AMBER) when the team edition's ceiling is
+  below AMBER ("Left out: above the meeting's TLP."). The list's counts name no titles, so they count every article.
 - **The list** (`OverviewAsync`) puts the products that need a look first, the most pressing at the top
   (`StackService.MostPressingFirst`, by `StackRow.Urgency`: a CVE on KEV, any other CVE named or counted, new triage
   items, then housekeeping; within those the worst CVSS score, then the more triage items, then the name). `StackRow.NeedsLook` is the one
@@ -387,6 +393,7 @@ The picker waits 200 ms after a keystroke (`TypingPause.SearchMs`) and drops a s
 | MITRE's server unreachable | The import says so and offers the upload instead. |
 | Two profiles turn out to be one | Merge; the merged one is retired and points at the other. |
 | A coverage gap closed and the technique still uncovered | It can be raised again. |
+| *Raise action* on a page read before a rule for the technique was imported | Refused: it isn't a gap now, and the message says to reload Coverage. |
 | An article tagged with a retired product | Shown muted; the picker asks before tagging a retired one. |
 
 ## Where it lives in code

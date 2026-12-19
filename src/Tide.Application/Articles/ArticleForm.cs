@@ -131,7 +131,7 @@ public sealed class ArticleForm
             WhyItMattersKeptHash = WhyItMattersKeptHash,
         };
         a.Bullets = ArticleService.KeptBullets(Bullets)
-            .Select((b, i) => new ArticleBullet { ArticleId = a.Id, SortOrder = i, Text = b.Text, Tlp = b.Tlp }).ToList();
+            .Select((b, i) => new ArticleBullet { Id = b.Form.Id, ArticleId = a.Id, SortOrder = i, Text = b.Text, Tlp = b.Tlp }).ToList();
         a.Screenshots = Screenshots.Select((s, i) => new ArticleScreenshot
         {
             Id = s.Id, ArticleId = a.Id, FileId = s.FileId, SortOrder = i,
@@ -185,7 +185,7 @@ public sealed class ArticleForm
         RecommendedActions = a.RecommendedActions,
         Sectors = a.Sectors,
         WhyItMattersKeptHash = a.WhyItMattersKeptHash,
-        Bullets = a.Bullets.OrderBy(b => b.SortOrder).Select(b => new BulletForm { Text = b.Text, Tlp = b.Tlp }).ToList(),
+        Bullets = a.Bullets.OrderBy(b => b.SortOrder).Select(b => new BulletForm { Id = b.Id, Text = b.Text, Tlp = b.Tlp }).ToList(),
         Screenshots = a.Screenshots.OrderBy(s => s.SortOrder)
             .Select(ScreenshotForm.From).ToList(),
         TagIds = a.Tags.Select(t => t.TagId).ToHashSet(),
@@ -198,6 +198,11 @@ public sealed class ArticleForm
 
 public sealed class BulletForm
 {
+    /// <summary>
+    /// The saved bullet this one is (<see cref="Guid.Empty"/> for one not saved yet), so a save updates that bullet
+    /// wherever it has moved, and a change to its marking is seen as one (<see cref="ArticleService.NeedsExplicitSave"/>).
+    /// </summary>
+    public Guid Id { get; set; }
     public string Text { get; set; } = "";
     public TlpLevel Tlp { get; set; } = TlpLevel.Clear;
 }

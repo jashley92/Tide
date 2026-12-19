@@ -359,26 +359,44 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     /// <summary>Who's told about every approved swap and cover (they don't approve them). An address outside the
     /// organization that the list didn't have is refused (<see cref="OutsideAddressesException"/>, naming it) unless
-    /// <paramref name="confirmOutside"/>.</summary>
-    public async Task SaveManagerEmailsAsync(string? addresses, bool confirmOutside = false, CancellationToken ct = default)
+    /// <paramref name="confirmOutside"/>. A page passes the list it showed when it loaded as <paramref name="loaded"/>:
+    /// then a list left as it was isn't saved, and one changed here that someone else has changed since is refused
+    /// (<see cref="Articles.StaleEditException"/>) rather than putting back an address they took off.</summary>
+    public async Task SaveManagerEmailsAsync(string? addresses, bool confirmOutside = false, string? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        var list = (addresses ?? "").Split([';', ',', '\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+        var list = SplitManagers(addresses);
         var bad = list.Where(a => !MailAddress.TryCreate(a, out var p) || !p.Address.Equals(a, StringComparison.OrdinalIgnoreCase)).ToList();
         if (bad.Count > 0) throw new ArgumentException("Not an email address: " + string.Join(", ", bad.Take(3)));
         var value = string.Join("; ", list.Distinct(StringComparer.OrdinalIgnoreCase));
         // The setting's column holds 4,000 characters; SQL Server refuses more, SQLite would keep it.
         if (value.Length > 4000) throw new ArgumentException("That's too many addresses; use a distribution list instead.");
-        await using var db = await dbs.CreateAsync(ct);
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ManagerEmailsKey, ct);
-        boundary.CurrentOrUnknown().CheckAdded(list, Settings.OperationalSettings.SplitAddresses(row?.Value), confirmOutside,
-            "Every approved swap and cover, with who presents when, is emailed there.");
-        if (row is null) db.Settings.Add(row = new AppSetting { Key = ManagerEmailsKey });
-        row.Value = value;
-        row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        row.UpdatedBy = user.UserId;
-        await db.SaveChangesAsync(ct);
+        var was = loaded is null ? null : StoredManagers(loaded);
+        if (was == value) return;
+        // The check and the save in one serializable transaction, as the other settings pages' lists are saved.
+        await Settings.StaleSave.SerializedAsync(dbs, StaleManagers(), async db =>
+        {
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == ManagerEmailsKey, ct);
+            if (was is not null && Settings.StaleMerge.Conflicts(was, value, StoredManagers(row?.Value))) throw StaleManagers();
+            boundary.CurrentOrUnknown().CheckAdded(list, Settings.OperationalSettings.SplitAddresses(row?.Value), confirmOutside,
+                "Every approved swap and cover, with who presents when, is emailed there.");
+            if (row is null) db.Settings.Add(row = new AppSetting { Key = ManagerEmailsKey });
+            row.Value = value;
+            row.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            row.UpdatedBy = user.UserId;
+        }, ct);
     }
+
+    private static List<string> SplitManagers(string? addresses) =>
+        (addresses ?? "").Split([';', ',', '\n', '\r', ' ', '\t'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
+
+    // The managers' list as it's stored and shown (ManagerEmailsAsync), to compare what a page showed, what it sends and
+    // what's saved now.
+    private static string StoredManagers(string? addresses) =>
+        string.Join("; ", SplitManagers(addresses).Where(a => MailAddress.TryCreate(a, out _)).Distinct(StringComparer.OrdinalIgnoreCase));
+
+    private static Articles.StaleEditException StaleManagers() => new("Someone else changed the managers to notify since you " +
+        "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     // --- swaps and cover -----------------------------------------------------------------------------------------
 
@@ -485,8 +503,24 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     }
 
     /// <summary>
+    /// Who presented <paramref name="brief"/>, for the rotation: whoever held its live meeting's presenter's seat
+    /// (<see cref="Brief.PresentedByName"/>) when that names one person on the roster (the meeting keeps only names),
+    /// else the presenter it was given. A brief started early by carry-over names the rota's analyst, whoever ran it.
+    /// </summary>
+    public async Task<(string Id, string Name)> PresenterOfAsync(Brief brief, CancellationToken ct = default)
+    {
+        if (brief.PresentedByName is { } name && name != brief.AnalystName)
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            var named = await db.RotationMembers.AsNoTracking().Where(m => m.DisplayName == name).ToListAsync(ct);
+            if (named.Count == 1) return (named[0].UserId, named[0].DisplayName);
+        }
+        return (brief.AnalystId, brief.AnalystName);
+    }
+
+    /// <summary>
     /// Records, after the fact, that a past day's brief was presented by someone other than the analyst the rotation
-    /// named: an approved cover from the rota's analyst to the brief's presenter. The brief is the evidence, so there's
+    /// named: an approved cover from the rota's analyst to whoever presented it (<see cref="PresenterOfAsync"/>). The brief is the evidence, so there's
     /// nothing left to approve (ADR 0010 covers days to come); the brief's presenter, the rota's analyst or an
     /// administrator records it, and the other analyst and the manager are told as for any change.
     /// </summary>
@@ -503,13 +537,14 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
                         ?? throw new KeyNotFoundException("There's no brief for that day.");
             var day = (await DaysAsync(date, date, ct)).FirstOrDefault(d => d.Date == date);
             if (day?.AnalystId is null) throw new InvalidOperationException("The rotation names nobody for that day.");
-            if (day.AnalystId == brief.AnalystId) return null;
-            if (user.UserId != brief.AnalystId && user.UserId != day.AnalystId && !user.Has(Permission.Administer))
-                throw new ForbiddenException($"Only {brief.AnalystName}, {day.AnalystName} or an administrator can record this.");
+            var (presenterId, presenterName) = await PresenterOfAsync(brief, ct);
+            if (day.AnalystId == presenterId) return null;
+            if (user.UserId != presenterId && user.UserId != day.AnalystId && !user.Has(Permission.Administer))
+                throw new ForbiddenException($"Only {presenterName}, {day.AnalystName} or an administrator can record this.");
             var now = DateTimeOffset.UtcNow;
             change = new RotationChange
             {
-                Kind = RotationChangeKind.Cover, RequesterId = day.AnalystId, RequesterName = day.AnalystName!, PartnerId = brief.AnalystId, PartnerName = brief.AnalystName,
+                Kind = RotationChangeKind.Cover, RequesterId = day.AnalystId, RequesterName = day.AnalystName!, PartnerId = presenterId, PartnerName = presenterName,
                 GiveFrom = date, GiveTo = date, Note = "Recorded after the fact from the day's brief.", Status = RotationChangeStatus.Approved,
                 CreatedById = user.UserId, CreatedByName = user.DisplayName, CreatedAtUtc = now, DecidedAtUtc = now, DecidedByName = user.DisplayName,
             };

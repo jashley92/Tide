@@ -126,7 +126,7 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         (await As(async sp => await sp.GetRequiredService<AppDbContext>().AuditLog.CountAsync(e => e.EntityKey == id.ToString()))).Should().Be(audit);
     }
 
-    public static TheoryData<string> MarkingChanges => ["article", "bullet", "why"];
+    public static TheoryData<string> MarkingChanges => ["article", "bullet", "bullet lowered, one at that marking taken out", "bullets swapped", "why"];
 
     [Theory]
     [MemberData(nameof(MarkingChanges))]
@@ -140,6 +140,10 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         {
             case "article": form.SetTlp(TlpLevel.Green); break;
             case "bullet": form.Bullets[1].Tlp = TlpLevel.Clear; break;   // lowered: the bullet would go to everyone
+            // The same lowering, with the CLEAR bullet taken out: no more bullets at each marking than were saved.
+            case "bullet lowered, one at that marking taken out": form.Bullets[1].Tlp = TlpLevel.Clear; form.Bullets.RemoveAt(0); break;
+            // The two markings traded: as many at each marking as before, but "Two" would now go to everyone.
+            case "bullets swapped": (form.Bullets[0].Tlp, form.Bullets[1].Tlp) = (TlpLevel.Amber, TlpLevel.Clear); break;
             default: form.WhyItMattersTlp = TlpLevel.Red; break;            // raised: still a marking, still waits
         }
 
@@ -148,6 +152,24 @@ public class ArticleAutosaveTests(TideApp app) : IClassFixture<TideApp>
         result.Should().Be(new AutosaveResult(null, AutosaveHold.Markings));
         var saved = await Saved(id);
         (saved.EditVersion, saved.Bluf, saved.Tlp, saved.WhyItMattersTlp).Should().Be((before.EditVersion, before.Bluf, before.Tlp, before.WhyItMattersTlp));
+    }
+
+    // Each bullet is saved as itself, wherever it moved, and the form learns the id of a bullet saved for the first time:
+    // later in the same session, a change to either's marking is still seen as one.
+    [Fact]
+    public async Task ABulletMovedOrAdded_AndSaved_StillHasItsMarkingChangeHeldLater()
+    {
+        var id = await NewArticle();
+        var form = await Form(id);
+        (form.Bullets[0], form.Bullets[1]) = (form.Bullets[1], form.Bullets[0]);
+        form.Bullets.Add(new BulletForm { Text = "Three", Tlp = TlpLevel.Amber });
+        form.EditVersion = await As(sp => sp.GetRequiredService<ArticleService>().SaveAsync(form));
+        (await Saved(id)).Bullets.OrderBy(b => b.SortOrder).Select(b => (b.Text, b.Tlp))
+            .Should().Equal(("Two", TlpLevel.Amber), ("One", TlpLevel.Clear), ("Three", TlpLevel.Amber));
+
+        (form.Bullets[1].Tlp, form.Bullets[2].Tlp) = (TlpLevel.Amber, TlpLevel.Clear);   // "One" and "Three" trade markings
+
+        (await Autosave(form)).Should().Be(new AutosaveResult(null, AutosaveHold.Markings));
     }
 
     public static TheoryData<string> Widenings => ["new public bullet", "why written", "bottom line written"];

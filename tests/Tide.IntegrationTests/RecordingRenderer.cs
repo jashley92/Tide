@@ -163,6 +163,30 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
         await handled;
     }
 
+    /// <summary>Picks <paramref name="value"/> in the select labelled <paramref name="label"/>, as the browser sends the
+    /// change: by the select's handler id with the chosen value. Hands back the handler.</summary>
+    public async Task<Task> Choose(string label, string value)
+    {
+        Task handled = Task.CompletedTask;
+        await Dispatcher.InvokeAsync(() =>
+        {
+            var frames = Frames();
+            for (var i = 0; i < frames.Count; i++)
+            {
+                var (component, frame) = frames[i];
+                if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "select") continue;
+                var attributes = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute)
+                    .ToDictionary(f => f.Frame.AttributeName, f => f.Frame);
+                if (!attributes.TryGetValue("aria-label", out var named) || named.AttributeValue as string != label) continue;
+                handled = DispatchEventAsync(attributes["onchange"].AttributeEventHandlerId,
+                    new EventFieldInfo { ComponentId = component, FieldValue = value }, new ChangeEventArgs { Value = value });
+                return;
+            }
+            throw new InvalidOperationException($"No select labelled {label}.");
+        });
+        return handled;
+    }
+
     /// <summary>Whether anything drawn (text, markup or an attribute's value) contains <paramref name="text"/>.</summary>
     public bool Shows(string text) => Dispatcher.InvokeAsync(() => Frames().Any(f => f.Frame.FrameType switch
     {

@@ -377,6 +377,27 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ChangingAHookSetToPostNothing_ShowsPostNothing_InAboveThat()
+    {
+        var url = $"https://hooks.example.org/post-nothing-{Guid.NewGuid():N}";
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised],
+                new WebhookSetup(TlpLevel.Green, SkipAboveCeiling: true));
+
+        // The form's "Above that" is drawn for a new webhook, and for one chosen in the list (Change fills it).
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api?item=new-webhook");
+        WebhookRow row;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            row = (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Url == url);
+        (await Drawn(r)).Should().MatchRegex("<option value=\"[^\"]*\" selected[^>]*>Post it without its title or subject<",
+            "a new hook posts without the title by default");
+
+        await r.Click(c => { c.Change(row); return Task.CompletedTask; });
+        (await Drawn(r)).Should().MatchRegex("<option value=\"[^\"]*\" selected[^>]*>Post nothing<",
+            "the select shows how the hook is set, not a blank");
+    }
+
+    [Fact]
     public async Task AHookFilteredToARetiredOrRemovedTeam_SaysSo_AndOffersItToUntick()
     {
         const string url = "https://hooks.example.org/retired-team";
@@ -404,5 +425,48 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
         var html = await Drawn(r);
         html.Should().Contain($"id=\"hook-team-{retired:N}\"").And.Contain($"id=\"hook-team-{gone:N}\"",
             "both can be unticked; neither is dropped unseen, which would widen the filter to every team");
+    }
+
+    private static void Set<T>(ComponentHarness.Rendered<Tide.Web.Components.Pages.Admin.ApiAdmin> r, string field, T value) =>
+        typeof(Tide.Web.Components.Pages.Admin.ApiAdmin).GetField(field, System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(r.Component, value);
+
+    [Fact]
+    public async Task SavingAHookFromAPageOpenedEarlier_KeepsAColleaguesChangeToTheRest_AndRefusesOneToTheSameSetting()
+    {
+        const string url = "https://hooks.example.org/stale-setup";
+        Guid id, network;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            network = await scope.ServiceProvider.GetRequiredService<TeamService>().AddAsync("Network " + Guid.NewGuid().ToString("N")[..6], null, null);
+            id = (await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised], new WebhookSetup(TlpLevel.Amber))).Id;
+        }
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        WebhookRow row;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var hooks = scope.ServiceProvider.GetRequiredService<WebhookService>();
+            row = (await hooks.ListAsync()).Single(h => h.Id == id);
+            // A colleague narrows it: the receiver is a partner's channel.
+            await hooks.UpdateAsync(id, new WebhookSetup(TlpLevel.Green, SkipAboveCeiling: true, Teams: [network]));
+        }
+
+        // This page, still showing AMBER, every team, changes only the format.
+        await r.Click(c => { c.Change(row); return Task.CompletedTask; });
+        Set(r, "_hookFormat", WebhookFormat.Slack);
+        await r.Click(c => c.SaveHook(row));
+        WebhookRow now;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            now = (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Id == id);
+        (now.Ceiling, now.SkipAboveCeiling, now.Format, now.Teams.Single()).Should().Be((TlpLevel.Green, true, WebhookFormat.Slack, network),
+            "the colleague's narrower setup stands; only the format changed here is saved");
+
+        // A change here to a setting the colleague also changed is refused, not put back over theirs.
+        await r.Click(c => { c.Change(row); return Task.CompletedTask; });
+        Set(r, "_hookTlp", TlpLevel.Clear);
+        await r.Click(c => c.SaveHook(row));
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Id == id).Ceiling.Should().Be(TlpLevel.Green);
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should().Contain(t => t.IsError && t.Message.Contains("Someone else changed"));
     }
 }

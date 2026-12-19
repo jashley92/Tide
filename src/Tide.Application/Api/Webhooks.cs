@@ -9,6 +9,7 @@ using Tide.Application.Actions;
 using Tide.Application.Distribution;
 using Tide.Application.Org;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -102,16 +103,35 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         return new AddedWebhook(hook.Id, secret);
     }
 
-    /// <summary>Changes how a webhook posts. Saved by an administrator, a ceiling carried over on upgrade counts as reviewed.</summary>
-    public async Task UpdateAsync(Guid id, WebhookSetup setup, CancellationToken ct = default)
+    /// <summary>Changes how a webhook posts. Saved by an administrator, a ceiling carried over on upgrade counts as reviewed.
+    /// A page passes the setup it showed as <paramref name="loaded"/>: then only a setting changed on it is saved, so
+    /// another administrator's change to the rest stands, and one changed here that someone else has changed since is
+    /// refused (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task UpdateAsync(Guid id, WebhookSetup setup, WebhookSetup? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
-        await ApplyAsync(db, hook, setup, ct);
-        hook.CeilingCarriedOver = false;
-        await db.SaveChangesAsync(ct);
+        await dbs.SerializedAsync(async db =>
+        {
+            var hook = await db.Webhooks.FirstOrDefaultAsync(w => w.Id == id, ct) ?? throw new KeyNotFoundException("That webhook no longer exists.");
+            if (loaded is not null)
+            {
+                // The ceiling as the page showed it: held to the team edition's.
+                var (_, team) = await editions.ReadAsync(ct);
+                var stale = false;
+                setup = new WebhookSetup(
+                    StaleMerge.Pick(setup.Ceiling, loaded.Ceiling, hook.MaxTlp.Lower(team), ref stale),
+                    StaleMerge.Pick(setup.SkipAboveCeiling, loaded.SkipAboveCeiling, hook.SkipAboveCeiling, ref stale),
+                    StaleMerge.Pick(setup.Format, loaded.Format, hook.Format, ref stale),
+                    TeamsOf(StaleMerge.Pick(TeamsKey(setup.Teams), TeamsKey(loaded.Teams), TeamsKey(TeamsOf(hook.Teams)), ref stale)));
+                if (stale) throw new Articles.StaleEditException("Someone else changed this webhook since this page loaded it. Choose Change again to start from theirs.");
+            }
+            await ApplyAsync(db, hook, setup, ct);
+            hook.CeilingCarriedOver = false;
+        }, ct);
     }
+
+    // A team filter as one value to compare: the same teams in any order are the same filter.
+    private static string TeamsKey(IEnumerable<Guid>? teams) => string.Join(' ', (teams ?? []).Distinct().Order());
 
     /// <summary>The highest ceiling a webhook may be set to now: the team edition's, and never RED (named recipients only).</summary>
     public async Task<TlpLevel> HighestCeilingAsync(CancellationToken ct = default)
@@ -312,8 +332,8 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
 
             // Then the newly overdue, a day at a time and by number within one, so a backlog of those drains too. An action
             // is newly overdue on its due date, or, when it was already past that date, on the day it was last changed
-            // (reopened, its due date moved back, raised with a past one): of the days before today not yet sent. One
-            // changed again while overdue is posted again, under the same id. A day's done once all of it went; inside one,
+            // (reopened, its due date moved back, raised with a past one): of the days before today not yet sent. Other
+            // changes (assigned, moved between open statuses, escalated) don't post it again. A day's done once all of it went; inside one,
             // the overdue cursor says how far a run got, and the next goes on from the action after it. At most MaxPerRun a
             // run, and never past the hook's share of the budget.
             if (ok && events.Contains(ActionOverdue) && hook.OverdueSentFor != today.AddDays(-1) && !Spent())
@@ -322,9 +342,9 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                 var (changedFrom, changedBefore) = (clock.StartOfDay(overdueFrom), clock.StartOfDay(today));
                 var within = OverdueCursorOf(hook.OverdueCursor);
                 var days = (await Chosen(Rows(db.Actions.WhereOpen())
-                    .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.ChangedAtUtc >= changedFrom && a.ChangedAtUtc < changedBefore))))
+                    .Where(a => a.DueDate < today && (a.DueDate >= overdueFrom || (a.AfreshAtUtc >= changedFrom && a.AfreshAtUtc < changedBefore))))
                     .ToListAsync(ct))
-                    .Select(a => (Day: a.DueDate >= overdueFrom ? a.DueDate!.Value : clock.DayOf(a.ChangedAtUtc), Action: a))
+                    .Select(a => (Day: a.DueDate >= overdueFrom ? a.DueDate!.Value : clock.DayOf(a.AfreshAtUtc), Action: a))
                     .Where(d => within is not (var day, var number) || d.Day != day || d.Action.Number > number)
                     .OrderBy(d => d.Day).ThenBy(d => d.Action.Number).GroupBy(d => d.Day, d => d.Action).ToList();
                 var left = MaxPerRun;
@@ -371,15 +391,15 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         public TlpLevel? Tlp { get; init; }
         public DateTimeOffset CreatedAtUtc { get; init; }
 
-        /// <summary>When it was last changed, or raised when it never has been.</summary>
-        public DateTimeOffset ChangedAtUtc { get; init; }
+        /// <summary>When it last became due afresh (its due date set or moved, or reopened), or raised when it never has.</summary>
+        public DateTimeOffset AfreshAtUtc { get; init; }
     }
 
     private static IQueryable<ActionRow> Rows(IQueryable<ActionItem> actions) => actions.Select(a => new ActionRow
     {
         Id = a.Id, Number = a.Number, Title = a.Title, Priority = a.Priority, Status = a.Status, Team = a.Team == null ? null : a.Team.Name, TeamId = a.TeamId,
         DueDate = a.DueDate, Tlp = a.Article == null ? null : a.Article.Tlp, CreatedAtUtc = a.CreatedAtUtc,
-        ChangedAtUtc = a.ModifiedAtUtc ?? a.CreatedAtUtc,
+        AfreshAtUtc = a.DueAfreshAtUtc ?? a.CreatedAtUtc,
     });
 
     // The sends a hook that posts brief.sent may post or wait for: sent or still going after its watermark, or marked Sent

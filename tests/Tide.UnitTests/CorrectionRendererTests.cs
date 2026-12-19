@@ -105,6 +105,18 @@ public class CorrectionRendererTests
     }
 
     [Fact]
+    public void AFlashsSubject_WithoutHeadline_KeepsTheTeamDayEditionAndMarking()
+    {
+        var day = new DateOnly(2026, 12, 15);
+        CorrectionRenderer.WithoutHeadline("CTI flash, Tue Dec 15: Ransomware hits Acme [Corp] payroll [TLP:CLEAR]", day)
+            .Should().Be("CTI flash, Tue Dec 15 [TLP:CLEAR]");
+        CorrectionRenderer.WithoutHeadline("CTI flash, Tue Dec 15: Acme: payroll (security team) [TLP:AMBER]", day)
+            .Should().Be("CTI flash, Tue Dec 15 (security team) [TLP:AMBER]");
+        CorrectionRenderer.WithoutHeadline("CTI daily brief, Tue Dec 15 [TLP:CLEAR]", day)
+            .Should().Be("CTI daily brief, Tue Dec 15 [TLP:CLEAR]", "there's no headline to leave out");
+    }
+
+    [Fact]
     public void PublishedContent_WithCorrections_MatchesTheirWordsToo()
     {
         var day = PublishedContent.Parse("<h2>1. Day</h2><p>alpha</p>").With([PublishedContent.Parse("<p>beta</p>")]);

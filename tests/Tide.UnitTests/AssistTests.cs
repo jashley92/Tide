@@ -3,6 +3,7 @@ using System.Text;
 using AwesomeAssertions;
 using Tide.Application.Assist;
 using Tide.Application.Content;
+using Tide.Application.Mitre;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -537,6 +538,16 @@ public class DraftPromptTests
 
         numbered.Select(n => n.Name).Should().Equal("A", "B");
         numbered[0].Text.Length.Should().Be(DraftPrompt.MaxTotalChars / 2);
+    }
+
+    [Fact]
+    public void TheTechniqueWalk_NamesEveryTactic_InMatrixOrder()
+    {
+        // A tactic missing from the walk is a tactic the model never maps (reconnaissance and resource development were).
+        var walk = DraftPrompt.Instructions.Split("tactics in order (")[1].Split(')')[0].ReplaceLineEndings(" ");
+        var names = AttackMatrix.Tactics.Select(t => AttackMatrix.TacticName(t).ToLowerInvariant()).ToList();
+
+        string.Join(", ", walk.Split(',', StringSplitOptions.TrimEntries)).Should().Be(string.Join(", ", names));
     }
 
     [Fact]

@@ -58,12 +58,12 @@ public static class ApiScopes
 
 /// <summary>A token as the API page lists it: never the token itself.</summary>
 public sealed record ApiTokenRow(Guid Id, string Name, string Hint, IReadOnlyList<string> Scopes, TlpLevel MaxTlp, DateTimeOffset ExpiresAtUtc,
-    DateTimeOffset? RevokedAtUtc, DateTimeOffset? LastUsedAtUtc, long Calls, string CreatedBy)
+    DateTimeOffset? RevokedAtUtc, DateTimeOffset? LastUsedAtUtc, long Calls, string CreatedBy, DateTimeOffset CreatedAtUtc)
 {
     public bool Active(DateTimeOffset now) => RevokedAtUtc is null && ExpiresAtUtc > now;
 
     /// <summary>A live token not used in <see cref="TokenExpiry.InUseWithin"/>: listed as unused, never warned about.</summary>
-    public bool Unused(DateTimeOffset now) => Active(now) && !TokenExpiry.InUse(LastUsedAtUtc, now);
+    public bool Unused(DateTimeOffset now) => Active(now) && TokenExpiry.Unused(CreatedAtUtc, LastUsedAtUtc, now);
 
     /// <summary>The warning it's due (14 or 3 days before it expires), or null; see <see cref="TokenExpiry.Stage"/>.</summary>
     public int? ExpiryStage(DateTimeOffset now) => TokenExpiry.Stage(ExpiresAtUtc, RevokedAtUtc, LastUsedAtUtc, now);
@@ -132,6 +132,9 @@ public static class TokenExpiry
 
     public static bool InUse(DateTimeOffset? lastUsedUtc, DateTimeOffset now) => lastUsedUtc is { } u && now - u <= InUseWithin;
 
+    /// <summary>Not called in the last 30 days, and issued before them: one issued or renewed since has had no time to be used.</summary>
+    public static bool Unused(DateTimeOffset createdUtc, DateTimeOffset? lastUsedUtc, DateTimeOffset now) => !InUse(lastUsedUtc ?? createdUtc, now);
+
     /// <summary>The nearest warning a token is within (3 inside 3 days, else 14 inside 14), when it's live and in use; null otherwise.</summary>
     public static int? Stage(DateTimeOffset expiresUtc, DateTimeOffset? revokedUtc, DateTimeOffset? lastUsedUtc, DateTimeOffset now)
     {
@@ -177,7 +180,7 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         await using var db = await dbs.CreateAsync(ct);
         var tokens = await db.ApiTokens.AsNoTracking().ToListAsync(ct);
         return tokens.OrderBy(t => t.RevokedAtUtc is not null).ThenBy(t => t.Name)
-            .Select(t => new ApiTokenRow(t.Id, t.Name, t.Hint, ApiScopes.Parse(t.Scopes), t.MaxTlp, t.ExpiresAtUtc, t.RevokedAtUtc, t.LastUsedAtUtc, t.Calls, t.CreatedBy)
+            .Select(t => new ApiTokenRow(t.Id, t.Name, t.Hint, ApiScopes.Parse(t.Scopes), t.MaxTlp, t.ExpiresAtUtc, t.RevokedAtUtc, t.LastUsedAtUtc, t.Calls, t.CreatedBy, t.CreatedAtUtc)
                 { Addresses = TokenLimits.Addresses(t.AllowedAddresses), Teams = TokenLimits.Teams(t.TeamIds) })
             .ToList();
     }

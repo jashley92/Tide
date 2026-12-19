@@ -59,8 +59,10 @@ above the ceiling (an article, a bullet, a screenshot, a caption) is left out, n
 - **email HTML**: tables and inline styles (colours from `EmailComposer.Palette`, which mirrors the light theme's
   tokens), screenshots as `cid:` linked resources at their real width, so Outlook shows it as intended without
   fetching anything; plus a plain-text part;
-- **semantic web HTML**: plain headings and paragraphs, each article's heading carrying a `data-article` attribute.
-  It's what the archive, the SharePoint copy and corrections read.
+- **semantic web HTML**: plain headings, paragraphs and lists, each article's heading carrying a `data-article`
+  attribute. It says what the email says (the team edition's numbers and overdue actions as lists, under the same
+  headings), and `RenderedCopiesAgreeTests` holds the three copies to that. It's what the archive, the SharePoint copy,
+  corrections and the send previews read.
 
 The subject is `BriefRenderer.Subject(cut, teamName)`.
 
@@ -77,7 +79,11 @@ The subject is `BriefRenderer.Subject(cut, teamName)`.
 - **Preview** (`DistributionService.PreviewEmailAsync`): the email exactly as it would go now, served at
   `/briefs/{day}/email/{edition}` with its images from the inline endpoint. Like the frozen-email endpoints, it has its
   own CSP: `default-src 'none'`, no script, `sandbox`, framable by the app only (`frame-ancestors 'self'`).
-- **What readers get**: the Send dialog shows the edition as `EditionToSendAsync` cuts it, read with the plan.
+- **What readers get**: the Send dialog shows the edition as `EditionToSendAsync` cuts it, read with the plan, and as
+  the send would render it: `BriefRenderer`'s web copy (`ReadersCopy`), the copy the send freezes and the published page
+  shows, with its images read from TIDE. The brief page's *Preview both editions* shows the same copy of each edition
+  (`DistributionService.CopyAsync`), and so does the flash dialog. See ADR
+  [0033](../decisions/0033-a-preview-is-the-renderers-copy.md).
 - **Test send** (`SendTestAsync`): to the sender's own address only (`OwnAddress`: the directory's mail attribute this
   session, or the one saved from an earlier visit), subject prefixed `[TEST]`. Logged as a `BriefSend` with
   `IsTest = true` and no frozen copy. It isn't archived, doesn't mark the brief and can't be corrected.
@@ -246,8 +252,8 @@ stateDiagram-v2
 - finishes the brief's Draft and Ready articles as Presented. After a meeting, that's an article added since it ended;
   without one, it's every article, so they aren't offered on every later brief. An article the meeting carried to a
   later unsent brief keeps its status, as that brief's to present;
-- sets `SharePointRequired` from `Distribution:RequireSharePoint` the first time (or when a brief finished as not sent
-  is emailed after all).
+- sets `SharePointRequired` from `Distribution:RequireSharePoint`, and `TeamHadNothing`/`PublicHadNothing` from the
+  ceilings and the articles' markings, the first time (or when a brief finished as not sent is emailed after all).
 
 Once Sent, a day's numbers lock for everyone but administrators (`MetricsService.IsLockedAsync`), and the running order,
 presenter, title slide line and opening note are fixed.
@@ -371,10 +377,13 @@ quoted, headline included: each article is given as it is now.
 - Its recipients are the original send's. Nobody is added; the plan counts how the list differs now (`NewOnList`,
   `OffList`).
 - Refused if anything confirmed changed, as a send is.
-- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`.
+- The subject is `CorrectionRenderer.Subject(original, originalMarking, marking)`. A flash's subject carries its
+  article's headline, so it's left out (`CorrectionRenderer.WithoutHeadline`) whenever the body leaves the headline out:
+  a slip without `NameHeadline`, and any correction or slip after the ceiling was lowered.
 - Its outcomes and settling are a send's (`CorrectionService.SettleAsync`).
-- A send a TLP slip withdrew can't be corrected, only slipped again: a correction's "as sent" side would repeat what
-  slipped.
+- A send a TLP slip covers can't be corrected, only slipped again: a correction's "as sent" side would repeat what
+  slipped to the people the slip asked to delete it. That holds for a security-team edition or team flash too, though
+  a team slip withdraws nothing from Readers (`DistributionService.Slipped`).
 
 ## TLP slips
 
@@ -455,7 +464,9 @@ flowchart LR
   (HTML and text) and its web copy, wherever the edition may carry it (below). Each edition shows its plan
   (`FlashPlan`): marking, subject ("<team> flash, Wed Dec 9: <title> [TLP:…]"), every recipient, parts left out, the checked version, a
   preview as readers get it and the email in a new tab (`/articles/{id}/flash/{edition}/email`), then a tick and
-  "Flash to N". An edition the article is above shows "Nothing in this edition" and has no tick.
+  "Flash to N". The preview is the flash's web copy (`FlashEditionToSendAsync`, then `BriefRenderer.WebCopy` with the
+  reason as typed), so it's what the flash freezes. An edition the article is above shows "Nothing in this edition"
+  and has no tick.
 - **The reason in the flash** (`BriefEditions.WithFlashReason`). It's free analyst text: trimmed, cut at 500
   characters, HTML-encoded, its line breaks kept, never read as Markdown. It has no marking of its own, so it counts as
   text given to the assistant does (`TlpMarkings`): at the article's TLP, or the highest marking written in it
@@ -478,10 +489,12 @@ flowchart LR
   `Distribution:PublicUrgentRecipients`), each address once. With no urgent list, the edition's list alone. A daily
   brief never goes to the urgent list. An administrator sets both on Access.
 - **Carried onto the next brief.** Once the relay takes it (or it's settled as sent), the article is put on the
-  earliest brief dated today or later that hasn't gone, or on the next working day's, started if need be, unless it's
-  on one already. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
+  earliest brief dated today or later whose meeting hasn't been held, or on the next working day's, started if need
+  be, unless it's on one already. A brief whose meeting has ended but that hasn't been emailed yet is skipped, as the
+  meeting's own carry skips one, so a flash after today's meeting goes on the next working day's brief. That's done once, at the send: a presenter who takes it off doesn't get it back. The running order
   says "Flashed Tue 15:04" beside the title, and each edition flashed adds "First sent as a flash on Tue Dec 9 at
-  15:04." under the article's bottom line, so readers see it once and not as new.
+  15:04." under the article's bottom line, so readers see it once and not as new. A correction of that edition leaves
+  the line out of the article as sent: it's a note on the edition, not the article's text.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
   went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.

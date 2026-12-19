@@ -58,7 +58,8 @@ public interface ISecurityEventSink
 /// to one event a minute for each burst key (a user, a token's hint, an origin): the first is written at once and the
 /// rest in that minute are counted. The count is written with the first failure after the minute, which starts the next
 /// one, or, when none comes, as an event of its own at the next event of any kind or <see cref="Flush"/>, which the web
-/// app calls every 15 seconds and as it stops (SecurityEventFlushHostedService). Singleton.
+/// app calls every 15 seconds; as it stops it calls <see cref="FlushAll"/>, which writes every held count, its minute
+/// over or not (SecurityEventFlushHostedService). Singleton.
 /// </summary>
 public sealed class SecurityEventLog(TimeProvider time, ILoggerFactory loggers, IEnumerable<ISecurityEventSink> sinks)
 {
@@ -119,6 +120,15 @@ public sealed class SecurityEventLog(TimeProvider time, ILoggerFactory loggers, 
     {
         var written = new List<SecurityEvent>();
         lock (_lock) Expire(time.GetUtcNow(), written, except: null);
+        foreach (var w in written) Write(w);
+    }
+
+    /// <summary>Writes the count of every burst, its minute over or not, and forgets them all: for when the app stops,
+    /// so a recycle doesn't lose a count still held.</summary>
+    public void FlushAll()
+    {
+        var written = new List<SecurityEvent>();
+        lock (_lock) Expire(DateTimeOffset.MaxValue, written, except: null);
         foreach (var w in written) Write(w);
     }
 

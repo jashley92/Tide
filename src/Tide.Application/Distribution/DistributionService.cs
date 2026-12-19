@@ -87,12 +87,34 @@ public sealed partial class DistributionService(
 
     /// <summary>
     /// The edition as <see cref="PlanAsync"/> cuts it now, for the send dialog's "as readers get it" preview: read with the
-    /// plan, so the preview beside a confirmation is the edition that would go.
+    /// plan, so the preview beside a confirmation is the edition that would go, rendered as it would go.
     /// </summary>
-    public Task<BriefEdition> EditionToSendAsync(DateOnly date, Edition edition, CancellationToken ct = default)
+    public async Task<EditionCopy> EditionToSendAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        return EditionAsync(date, edition, ct);
+        return await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+    }
+
+    /// <summary>
+    /// <paramref name="edition"/> of <paramref name="brief"/>, cut at the administered ceiling as a send cuts it, ready to
+    /// render as readers get it (<see cref="BriefRenderer.WebCopy"/>): the brief page's preview of both editions, of the
+    /// brief the page has.
+    /// </summary>
+    public async Task<EditionCopy> CopyAsync(Brief brief, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
+    {
+        RequireRead();
+        BriefEdition cut;
+        await using (var db = await dbs.CreateAsync(ct)) cut = await CutAsync(db, brief, edition, ct);
+        return await CopyOfAsync(cut, imageUrl, ct);
+    }
+
+    // The edition with what a send renders it with: the same context and screenshots, but its images pointed at
+    // imageUrl for a browser instead of at the email's cid: parts.
+    private async Task<EditionCopy> CopyOfAsync(BriefEdition cut, Func<Guid, string> imageUrl, CancellationToken ct)
+    {
+        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
+        var sizes = SizesOf(files);
+        return new EditionCopy(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
     }
 
     private async Task<SendPlan> PlanForAsync(BriefEdition cut, IReadOnlyList<string> recipients, CancellationToken ct)
@@ -127,10 +149,8 @@ public sealed partial class DistributionService(
     public async Task<string> PreviewEmailAsync(DateOnly date, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireRead();
-        var cut = await EditionAsync(date, edition, ct);
-        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
-        var sizes = SizesOf(files);
-        return renderer.Email(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
+        var copy = await CopyOfAsync(await EditionAsync(date, edition, ct), imageUrl, ct);
+        return renderer.Email(copy.Edition, copy.Context, copy.Images);
     }
 
     /// <summary>
@@ -429,10 +449,17 @@ public sealed partial class DistributionService(
     // it would have (nothing is carried over, and no meeting is recorded), or they'd be offered on every later brief.
     // After a meeting, so is an article added since it ended: it went out with the brief, but no meeting marked it. One
     // the meeting carried to a later brief not yet sent is that brief's to present, and keeps its status.
-    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does.
+    // A brief finished as not sent and then emailed after all waits for its SharePoint copy as a sent one does. Which
+    // editions had nothing in them is kept as it went, for brief timeliness.
     private async Task FinishAsync(IAppDbContext db, Brief brief, CancellationToken ct)
     {
-        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null) brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+        if (brief.Status != BriefStatus.Sent || brief.NotSentAtUtc is not null)
+        {
+            brief.SharePointRequired = options.CurrentValue.RequireSharePoint;
+            var (publicMax, teamMax) = await settings.ReadAsync(ct);
+            var nothingIn = BriefSteps.NothingToSend(brief, teamMax, publicMax);
+            (brief.TeamHadNothing, brief.PublicHadNothing) = (nothingIn.Contains(Edition.Team), nothingIn.Contains(Edition.Public));
+        }
         var open = brief.Items.Select(i => i.Article).OfType<Article>().Where(a => a.Status is ArticleStatus.Draft or ArticleStatus.Ready).ToList();
         if (open.Count > 0 && (brief.MeetingHeldAtUtc is not null || brief.PresentedAtUtc is not null))
         {
@@ -532,6 +559,13 @@ public sealed partial class DistributionService(
         await using var db = await dbs.CreateAsync(ct);
         var brief = await BriefService.Load(db.Briefs.AsNoTracking()).FirstOrDefaultAsync(b => b.BriefDate == date, ct)
                     ?? throw new KeyNotFoundException("There's no brief for that day.");
+        return await CutAsync(db, brief, edition, ct);
+    }
+
+    // The edition a send of brief carries: cut at the administered ceiling for it, the team's with its actions and the
+    // overdue ones.
+    private async Task<BriefEdition> CutAsync(IAppDbContext db, Brief brief, Edition edition, CancellationToken ct)
+    {
         var (publicMax, teamMax) = await settings.GetAsync(ct);
         if (edition == Edition.Public) return BriefEditions.Build(brief, edition, publicMax);
         var cut = BriefEditions.Build(brief, edition, teamMax, await BriefEditions.ActionsAsync(db, brief, ct));
@@ -784,8 +818,10 @@ public sealed partial class DistributionService(
     // A flash (ADR 0032) is withdrawn as a send is: by a slip of it, or of an earlier flash of its article that day, and
     // by a slip of the day's edition (which doesn't say which article slipped). A slip of a flash names one article, so it
     // withdraws only that article's flashes, not the day's edition or another article's flash.
-    private static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
-        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == Edition.Public && c.BriefDate == s.BriefDate
+    // A team send or flash is covered by a team slip the same way: nothing is published to withdraw, but no correction of
+    // it may follow (CorrectionService), since its "as sent" side would repeat what slipped.
+    internal static Expression<Func<BriefSend, bool>> Slipped(IAppDbContext db) => s =>
+        db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == s.Edition && c.BriefDate == s.BriefDate
             && c.SentAtUtc > s.SentAtUtc
             && (c.CorrectsSend!.FlashArticleId == null || c.CorrectsSend.FlashArticleId == s.FlashArticleId));
 

@@ -140,7 +140,8 @@ Beside the brief, in the context rail:
   first, up to 8, with *Take it* on those nobody has (a colleague who took one meanwhile is named, and yours isn't
   taken);
 - **Escalated**, when the escalation ladder has flagged any of their actions (theirs, their teams', or a part of one of
-  theirs): each one's priority, team, holder and how late it is;
+  theirs): each one's priority, team, holder and how late it is, the soonest due 8 under a count of them all, with
+  *All escalated* (the Actions list's Escalated filter) for the rest;
 - **reviews asked of you**;
 - **the meeting**: its time and who presents, with *Change presenter* and *Title slide line*, edited in place (the
   line's form offers *Suggest a title slide line*, or *Copy a prompt* without an AI provider); then,
@@ -715,8 +716,10 @@ One box at the top of every page.
     result, *Open A-n*, and *Take it* for someone who may work that team's actions; or "Nobody has swept for it yet";
   - **Export** as STIX 2.1 or CSV: the articles it's on, with what it travels with, up to the TLP you choose.
 - **A CVE.** Paste a CVE for the same first line without a hunt result (a hunt searches for indicators, not a CVE),
-  its CVSS, EPSS and KEV status, the sweeps of the articles' indicators, **Seen with**, the articles about it (each
-  once) and what was done, with the same rail.
+  its facts (affected product, CVSS, EPSS and its percentile, KEV dates, CISA's exploitation rating, when NVD published
+  it), **We run** when Our stack has the affected product, the newest new items in Triage that name it (for someone who
+  triages), the sweeps of the articles' indicators, **Seen with**, the articles about it (each once) and what was done,
+  with the same rail.
 
 **Go to** (`Ctrl+K`) jumps to a page, starts an article or action, or opens one by title or number ("A-12"). It also
 does things: the page you're on offers its commands first, each only for someone allowed to use the button it stands
@@ -1139,7 +1142,9 @@ lines are the same for everyone.
 Each business day's brief against its deadlines: both editions sent by the *sent by* time (11:30 unless an
 administrator changes it on Organization settings) and, where posting to SharePoint is required, the copy confirmed
 posted by the *posted by* time (12:00), in the organization's time zone. Holidays don't count, test copies don't count,
-and an edition with nothing in it isn't waited for. The day belongs to its brief's presenter (the rotation's analyst,
+and an edition with nothing in it when the brief went isn't waited for (a ceiling or marking changed since doesn't
+change that), nor is one that hasn't gone and has nothing in it now (an article raised past its ceiling after the
+other edition went). The day belongs to its brief's presenter (the rotation's analyst,
 or whoever it was handed or covered to); with no brief, to the rotation's analyst. Every brief already sent is in it,
 judged from the send log.
 

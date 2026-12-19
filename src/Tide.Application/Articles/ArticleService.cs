@@ -342,7 +342,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
                 item.Status = FeedItemStatus.New;
                 item.ArticleId = null;
                 item.StatusByName = null;
-                item.StatusAtUtc = null;
+                item.StatusAtUtc = DateTimeOffset.UtcNow;   // put back now: in New, not aged into Older (IntakeService)
             }
         await db.SaveChangesAsync(ct);
     }
@@ -503,9 +503,13 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     internal static bool NeedsExplicitSave(Article before, Article after, TlpLevel companyCeiling)
     {
         if (before.Tlp != after.Tlp || before.WhyItMattersTlp != after.WhyItMattersTlp || before.ConfidenceBasisTlp != after.ConfidenceBasisTlp) return true;
-        // Bullets have no identity across a save: their markings may only lose members (a bullet taken out), never change.
-        var left = before.Bullets.GroupBy(b => b.Tlp).ToDictionary(g => g.Key, g => g.Count());
-        foreach (var b in after.Bullets)
+        // A saved bullet keeps its marking, wherever it has moved and whatever else was taken out or added. A new bullet may
+        // only take the marking of one taken out (much as retyping that bullet would); any other is a new marking.
+        var saved = before.Bullets.Where(b => b.Id != Guid.Empty).DistinctBy(b => b.Id).ToDictionary(b => b.Id);
+        if (after.Bullets.Any(b => saved.TryGetValue(b.Id, out var was) && was.Tlp != b.Tlp)) return true;
+        var still = after.Bullets.Select(b => b.Id).Where(saved.ContainsKey).ToHashSet();
+        var left = before.Bullets.Where(b => !still.Contains(b.Id)).GroupBy(b => b.Tlp).ToDictionary(g => g.Key, g => g.Count());
+        foreach (var b in after.Bullets.Where(b => !saved.ContainsKey(b.Id)))
             if (left.TryGetValue(b.Tlp, out var n) && n > 0) left[b.Tlp] = n - 1;
             else return true;
         if (after.Screenshots.Any(s => before.Screenshots.FirstOrDefault(x => x.Id == s.Id) is not { } was || was.Tlp != s.Tlp)) return true;
@@ -657,7 +661,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             item.Status = FeedItemStatus.New;
             item.ArticleId = null;
             item.StatusByName = null;
-            item.StatusAtUtc = null;
+            item.StatusAtUtc = DateTimeOffset.UtcNow;   // as RemoveLinkAsync
         }
         db.Articles.Remove(a);
         try { await db.SaveChangesAsync(ct); }
@@ -733,32 +737,36 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     /// <summary>The bullets a save keeps, in order: trimmed, with the blank ones dropped.</summary>
-    internal static List<(string Text, TlpLevel Tlp)> KeptBullets(IEnumerable<BulletForm> bullets) =>
-        bullets.Select(b => (Text: (b.Text ?? "").Trim(), Tlp: Tlp.Checked(b.Tlp))).Where(b => b.Text.Length > 0).ToList();
+    internal static List<(BulletForm Form, string Text, TlpLevel Tlp)> KeptBullets(IEnumerable<BulletForm> bullets) =>
+        bullets.Select(b => (Form: b, Text: (b.Text ?? "").Trim(), Tlp: Tlp.Checked(b.Tlp))).Where(b => b.Text.Length > 0).ToList();
 
+    // Each bullet the form knows (BulletForm.Id) updates that saved bullet, wherever it has moved to; the rest take the
+    // saved bullets no longer on the form, in order, then new ones. Unchanged bullets aren't rewritten. The form learns the
+    // id of each bullet it saved, so its next save, and the autosave check, still know which bullet is which.
     private static void SaveBullets(IAppDbContext db, Article a, List<BulletForm> bullets)
     {
         var kept = KeptBullets(bullets);
         if (kept.Count > Article.MaxBullets) throw new ArgumentException($"An article can have at most {Article.MaxBullets} bullets.");
         if (kept.Any(b => b.Text.Length > MaxBullet)) throw new ArgumentException($"A bullet can be at most {MaxBullet} characters.");
         var existing = a.Bullets.OrderBy(b => b.SortOrder).ToList();
-        // Update in place where a bullet is still there, so an unchanged bullet isn't rewritten.
+        var known = existing.Where(e => kept.Any(k => k.Form.Id == e.Id)).ToHashSet();
+        var spare = new Queue<ArticleBullet>(existing.Where(e => !known.Contains(e)));
         for (var i = 0; i < kept.Count; i++)
         {
-            if (i < existing.Count)
+            var b = known.FirstOrDefault(e => e.Id == kept[i].Form.Id) is { } mine && known.Remove(mine) ? mine
+                : spare.TryDequeue(out var reused) ? reused : null;
+            if (b is null)
             {
-                if (existing[i].Text != kept[i].Text) existing[i].Text = kept[i].Text;
-                if (existing[i].Tlp != kept[i].Tlp) existing[i].Tlp = kept[i].Tlp;
-                existing[i].SortOrder = i;
-            }
-            else
-            {
-                var b = new ArticleBullet { ArticleId = a.Id, SortOrder = i, Text = kept[i].Text, Tlp = kept[i].Tlp };
+                b = new ArticleBullet { ArticleId = a.Id, SortOrder = i, Text = kept[i].Text, Tlp = kept[i].Tlp };
                 a.Bullets.Add(b);
                 db.ArticleBullets.Add(b);
             }
+            if (b.Text != kept[i].Text) b.Text = kept[i].Text;
+            if (b.Tlp != kept[i].Tlp) b.Tlp = kept[i].Tlp;
+            if (b.SortOrder != i) b.SortOrder = i;
+            kept[i].Form.Id = b.Id;
         }
-        foreach (var gone in existing.Skip(kept.Count))
+        foreach (var gone in spare)
         {
             a.Bullets.Remove(gone);
             db.ArticleBullets.Remove(gone);

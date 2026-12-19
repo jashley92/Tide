@@ -154,6 +154,23 @@ public class SearchServiceTests : IDisposable
         return made.Select(a => a.Id).ToList();
     }
 
+    [Fact]
+    public async Task Text_LeavesOutAnArticleDeleted_BetweenFindingTheMatchesAndReadingThem()
+    {
+        var kept = await Article("Wombat sighting, kept");
+        var deleted = await Article("Wombat sighting, deleted");
+        // The read of the picked articles in full: the matches were found by id and title alone.
+        _db.Held.Arm("\"Classification\"");
+        var search = Search().SearchAsync("wombat");
+        (await Task.WhenAny(_db.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(_db.Held.Reached);
+        try { await _db.Articles().DeleteAsync(deleted); }
+        finally { _db.Held.Release(); }
+
+        var r = await search.WaitAsync(TimeSpan.FromSeconds(30));
+
+        r.Articles.Items.Select(a => a.Id).Should().Equal(kept);
+    }
+
     [Theory]
     [InlineData(SearchService.MaxTake - 1, SearchService.MaxTake - 1, false)]
     [InlineData(SearchService.MaxTake, SearchService.MaxTake, false)]
@@ -192,6 +209,19 @@ public class SearchServiceTests : IDisposable
         ind.Sightings.Items.Should().NotContain(s => s.Value == "203.0.113.46", "another address isn't the same host");
         ind.Actions.Items.Single().Hunted.Should().Be(HuntResult.NoHits);
         r.Articles.Items.Select(x => x.Id).Should().BeEquivalentTo([a, b]);
+    }
+
+    [Theory]
+    [InlineData(IndicatorType.Host, "dc01.corp.local")]
+    [InlineData(IndicatorType.Process, "mimikatz.exe")]
+    public async Task Lookup_FindsAHostOrProcess_TypedAsSuch_ThoughItsValueReadsAsADomainOrFileName(IndicatorType type, string value)
+    {
+        var a = await Article("Lateral movement", indicators: [(type, value)]);
+
+        var r = await Search().SearchAsync(value);
+
+        r.Indicator!.Sightings.Items.Where(s => !s.Related).Select(s => s.ArticleId).Should().Equal(a);
+        r.Articles.Items.Select(x => x.Id).Should().Equal(a);
     }
 
     [Fact]
@@ -383,6 +413,80 @@ public class SearchServiceTests : IDisposable
         summary.Articles.Should().Be(many, "every article about it, not only the newest listed");
         summary.LastBriefed.Should().Be(new DateOnly(2025, 3, 3));
         summary.NewInTriage.Should().Be(1, "items naming a longer id don't use up the count");
+        (await Search().SearchAsync(cve, Once)).Cve!.InTriage.Select(i => (i.Title, i.Source)).Should().Equal(("Item -1", "Lookup feed"));
+    }
+
+    [Fact]
+    public async Task Lookup_Cve_TriageCount_MatchesTheTriageSearchItLinksTo_NotItemsAboutALongerId()
+    {
+        const string cve = "CVE-2024-1234";
+        var now = DateTimeOffset.UtcNow;
+        await using (var db = _db.Context())
+        {
+            var feed = new Source { Name = "Advisories", Url = "https://advisories.example.net/rss" };
+            FeedItem Item(string title, string cves) => new()
+            {
+                Source = feed, Title = title, Url = $"https://{cves.ToLowerInvariant()}.example.net/{title.Length}", UrlHash = $"h-{title}", Cves = cves,
+                Status = FeedItemStatus.New, PublishedAtUtc = now, FetchedAtUtc = now,
+            };
+            db.FeedItems.AddRange(
+                Item($"Patch for {cve}", cve),
+                Item("Patch for CVE-2024-12345", "CVE-2024-12345"),
+                Item("Exploit for CVE-2024-12345 seen", "CVE-2024-12345"));
+            await db.SaveChangesAsync();
+        }
+
+        var summary = (await Search().SearchAsync(cve, Once)).Cve!.Summary;
+        var linked = await _db.Intake().InboxPageAsync(new InboxFilter(Search: cve, Older: summary.NewInTriageOlder));
+
+        summary.NewInTriage.Should().Be(1);
+        linked.Total.Should().Be(summary.NewInTriage, "Triage's search for a CVE id lists the items the count is of");
+        linked.Rows.Select(r => r.Item.Title).Should().Equal($"Patch for {cve}");
+    }
+
+    [Fact]
+    public async Task Lookup_Cve_ListsTheNewestTriageItems_ForSomeoneWhoTriages_AndTheProductsWeRun()
+    {
+        const string cve = "CVE-2026-4242";
+        var start = DateTimeOffset.UtcNow.AddHours(-30);
+        await using (var db = _db.Context())
+        {
+            db.CveRecords.Add(new CveRecord { CveId = cve, Vendor = "Ivanti", Product = "connect_secure" });   // not on KEV, so its old items can age
+            db.StackProducts.AddRange(
+                new StackProduct { Name = "Connect Secure", OtherNames = "Pulse Secure" },
+                new StackProduct { Name = "Secure Access Client" },             // not named by the record
+                new StackProduct { Name = "Ivanti EPMM", IsRetired = true });  // no longer run
+            var feed = new Source { Name = "Advisories", Url = "https://advisories.example.net/rss" };
+            db.FeedItems.AddRange(Enumerable.Range(0, SearchService.MaxTriageShown + 2).Select(i => new FeedItem
+            {
+                Source = feed, Title = $"Report {i}", Url = $"https://r{i}.example.net/", UrlHash = $"r-{i}", Cves = cve,
+                Status = FeedItemStatus.New, PublishedAtUtc = start.AddHours(i), FetchedAtUtc = start,
+            }));
+            // Aged into Older (untouched past Intake:AgeDays), though published later: not in the New tab the count is of.
+            db.FeedItems.AddRange(Enumerable.Range(0, 2).Select(i => new FeedItem
+            {
+                Source = feed, Title = $"Old report {i}", Url = $"https://o{i}.example.net/", UrlHash = $"o-{i}", Cves = cve,
+                Status = FeedItemStatus.New, PublishedAtUtc = start.AddDays(1), FetchedAtUtc = start.AddDays(-10),
+            }));
+            db.FeedItems.Add(new FeedItem
+            {
+                Source = feed, Title = "Dismissed", Url = "https://d.example.net/", UrlHash = "d", Cves = cve,
+                Status = FeedItemStatus.Dismissed, PublishedAtUtc = start.AddDays(1), FetchedAtUtc = start,
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var lookup = (await Search().SearchAsync(cve, Once)).Cve!;
+
+        lookup.Summary.NewInTriage.Should().Be(SearchService.MaxTriageShown + 2);
+        lookup.InTriage.Select(i => i.Title).Should().Equal(
+            Enumerable.Range(2, SearchService.MaxTriageShown).Reverse().Select(i => $"Report {i}"), "the newest in New, not aged or dismissed ones");
+        lookup.WeRun.Select(p => p.Name).Should().Equal("Connect Secure");
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Viewer };
+        lookup = (await Search().SearchAsync(cve, Once)).Cve!;
+        lookup.InTriage.Should().BeEmpty("a Viewer doesn't triage, and is told nothing of it");
+        lookup.WeRun.Should().ContainSingle("Our stack is open to the team, as search is");
     }
 
     [Fact]
@@ -783,6 +887,19 @@ public partial class SearchLookupPageTests(TideApp app) : IClassFixture<TideApp>
         Summary(await Page(cve)).Should().Be("Not seen before");
         await Article("Lookup CVE article", [], cves: [cve]);
         Summary(await Page(cve)).Should().Be("On 1 article · not on a brief yet · no action raised");
+    }
+
+    // A CVE TIDE has no NVD data for (on no article, or only on KEV) says why, and an analyst can look it up then and there.
+    [Fact]
+    public async Task ACveNotEnriched_SaysWhatTideRefreshes_AndOffersAnAnalystLookUpNow()
+    {
+        var cve = NewCve();
+
+        var html = await Page(cve);
+        Text(html, "cve-lookup").Should().Contain("Not enriched yet: TIDE refreshes the CVEs on articles and recent feed items.")
+            .And.Contain("Look up now");
+
+        Text(await Page(cve, Person("Viewer")), "cve-lookup").Should().NotContain("Look up now", "looking up is an analyst's");
     }
 
     [Fact]

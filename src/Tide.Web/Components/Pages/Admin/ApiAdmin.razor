@@ -282,9 +282,11 @@
             <TlpSelect Id="hook-tlp" Value="@_hookTlp" ValueChanged="v => _hookTlp = v" Ceiling="@_hookTlpMax" Label="The highest TLP whose content it carries" />
         </SettingField>
         <SettingField Id="hook-above" Label="Above that">
-            <select id="hook-above" class="form-select form-select-sm" @bind="_hookSkip">
-                <option value="False">Post it without its title or subject</option>
-                <option value="True">Post nothing</option>
+            @* Not @bind to the bool: Blazor renders a bool attribute as present or absent, not as the option's value, so
+               the select showed no option. *@
+            <select id="hook-above" class="form-select form-select-sm" value="@(_hookSkip ? SkipNothing : SkipUntitled)" @onchange="e => _hookSkip = SkipNothing.Equals(e.Value)">
+                <option value="@SkipUntitled">Post it without its title or subject</option>
+                <option value="@SkipNothing">Post nothing</option>
             </select>
         </SettingField>
         <SettingField Id="hook-format" Label="Format">
@@ -569,6 +571,7 @@
     private readonly HashSet<string> _events = [];
     private TlpLevel _hookTlp, _hookTlpMax = TlpLevel.AmberStrict;
     private bool _hookSkip;
+    private const string SkipUntitled = "untitled", SkipNothing = "nothing";
     private WebhookFormat _hookFormat;
     private readonly HashSet<Guid> _hookTeams = [];
 
@@ -620,12 +623,21 @@
         Fill(NewHook);
     }
 
+    // Saved against the row the form opened on: a colleague's change since to what's left alone here stands, and one to
+    // what's changed here too is refused, said, and the form shows theirs.
     internal async Task<bool> SaveHook(WebhookRow h)
     {
-        if (!await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup()))) return false;
-        Toasts.Show($"Saved the webhook for {h.Url}.");
-        if (_hooks.FirstOrDefault(x => x.Id == h.Id) is { } now) Change(now);
-        return true;
+        var stale = false;
+        var saved = await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup(), SetupOf(h)), ex =>
+        {
+            if (ex is not Tide.Application.Articles.StaleEditException) return false;
+            Toasts.Error(ex.Message);
+            return stale = true;
+        });
+        if (stale) await _gate.ReadAgain();
+        else if (saved) Toasts.Show($"Saved the webhook for {h.Url}.");
+        if ((saved || stale) && _hooks.FirstOrDefault(x => x.Id == h.Id) is { } now) Change(now);
+        return saved;
     }
 
     private static string FormatName(WebhookFormat f) => f switch
@@ -664,10 +676,10 @@
     // shown again). The list is read again after the change, or after finding the webhook gone (never when another
     // change was running, which reads it itself), and a webhook shown that's gone leaves its inspector for how it works,
     // by address. True if the change was made.
-    private async Task<bool> OnHook(WebhookRow h, Func<Task> change)
+    private async Task<bool> OnHook(WebhookRow h, Func<Task> change, Func<Exception, bool>? handled = null)
     {
         var gone = false;
-        var done = await _gate.Run(change, handled: ex => gone = ex is KeyNotFoundException && Removed(h));
+        var done = await _gate.Run(change, handled: ex => (gone = ex is KeyNotFoundException && Removed(h)) || handled?.Invoke(ex) == true);
         if (gone) await _gate.ReadAgain();
         if (_shown == h.Id && Chosen is null)
         {

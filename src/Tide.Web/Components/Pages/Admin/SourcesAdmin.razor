@@ -264,6 +264,13 @@
             {
                 <p class="small mt-2">Last run @Ui.When(Clock, run.AtUtc): @run.Kev on KEV, @run.Epss EPSS scores, @run.Nvd from NVD, @run.Ssvc from CVE.org.@if (run.Error is not null) { @(" ")<span class="text-danger">@run.Error</span> }</p>
             }
+            @if (_coverage is { } c)
+            {
+                @* What's stored, which the runs' counts don't say: a run counts only what it fetched. *@
+                <p class="small" id="cve-coverage">Stored: @N(c.Stored) CVE@(c.Stored == 1 ? "" : "s"): @N(c.OnKev) on KEV, @N(c.WithCvss) with a CVSS, @N(c.WithEpss) with an EPSS score,
+                    @N(c.SsvcChecked) read from CVE.org. Of the @N(c.Followed) CVE@(c.Followed == 1 ? "" : "s") on articles and recent feed items, @N(c.NvdDue) @(c.NvdDue == 1 ? "is" : "are")
+                    due their weekly NVD check and @N(c.SsvcDue) their CVE.org check.</p>
+            }
         </section>
 
         <SourceHealthPanel Rows="_health" Busy="_gate.Busy" Pause="r => Pause(r.Source)" />
@@ -1074,13 +1081,25 @@
     // refresh).
     private BusyGate _gate = default!;
 
-    protected override Task OnInitializedAsync()
+    protected override async Task OnInitializedAsync()
     {
         _gate = new(Toasts, Load);
         _draft = new(Values, () => new Dictionary<string, TimeBox?> { [OperationalSettings.PulledBy] = PulledByBox });
         ReadSettings();
-        return Load();
+        await Load();
+        await ReadCoverage();
     }
+
+    // What's stored about CVEs, under CVE enrichment; the page still works without it.
+    private CveCoverage? _coverage;
+
+    private async Task ReadCoverage()
+    {
+        try { _coverage = await Cves.CoverageAsync(); }
+        catch (Exception ex) when (ex is not OperationCanceledException) { /* the line is left out */ }
+    }
+
+    private static string N(int n) => n.ToString("N0", CultureInfo.InvariantCulture);
 
     // The sources, and their records: read again after each change, so the list, the inspector and Source health match a
     // source just saved, polled, paused, retired or deleted. Source health is read once for the rows and the table both.
@@ -1106,11 +1125,16 @@
         _ => "can't be judged",
     };
 
-    private Task Refresh() => _gate.Run(async () =>
+    // The refresh, then what's stored read again, whatever the refresh did.
+    private async Task Refresh()
     {
-        var run = await Cves.EnrichNowAsync();
-        if (run is null) Toasts.Show("A refresh is already running.");
-        else if (run.Error is null) Toasts.Show($"CVE data refreshed: {run.Kev} on KEV, {run.Epss} EPSS, {run.Nvd} NVD, {run.Ssvc} CVE.org.");
-        else Toasts.Error(run.Error);
-    }, reload: false, on: "refresh", text: "Refreshing the CVE data…");
+        await _gate.Run(async () =>
+        {
+            var run = await Cves.EnrichNowAsync();
+            if (run is null) Toasts.Show("A refresh is already running.");
+            else if (run.Error is null) Toasts.Show($"CVE data refreshed: {run.Kev} on KEV, {run.Epss} EPSS, {run.Nvd} NVD, {run.Ssvc} CVE.org.");
+            else Toasts.Error(run.Error);
+        }, reload: false, on: "refresh", text: "Refreshing the CVE data…");
+        await ReadCoverage();
+    }
 }

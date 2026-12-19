@@ -1,5 +1,6 @@
-@* One article as an edition shows it: the brief's edition preview (EditionView) and the editor's reader preview
-   (ReaderPreview) both draw it with this, so they never disagree. It draws only what the cut carries. The two slots are
+@* One article as an edition shows it, for the article's own pages: the editor's reader preview (ReaderPreview) and the
+   review page draw it with this. A brief's or a flash's preview is the renderer's copy instead (ReadersCopy), which is
+   what's sent. It draws only what the cut carries. The two slots are
    for the editor's preview alone and draw nothing unless given: LeftOut stands in place of a part the edition leaves
    out (and replaces the count of them), Missing in place of a bottom line, bullets or recommended actions not written
    yet. Whatever those slots say stays in the editor: the email and SharePoint copies have their own renderer. *@

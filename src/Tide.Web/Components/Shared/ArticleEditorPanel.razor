@@ -309,7 +309,7 @@ else
                 @if (_canWrite)
                 {
                     <div class="d-flex gap-2 mt-2 flex-wrap">
-                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_form.Bullets.Count >= Article.MaxBullets)" @onclick="AddBullet"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a bullet</button>
+                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_form.Bullets.Count >= Article.MaxBullets)" @onclick="AddBulletAndGo"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add a bullet</button>
                         <button type="button" class="btn btn-outline-secondary btn-sm" @onclick="() => _showPasteBullets = !_showPasteBullets"><span class="bi bi-list-ul" aria-hidden="true"></span> Paste several</button>
                     </div>
                     @if (_showPasteBullets)
@@ -1106,13 +1106,15 @@ else
             return;
         }
         _busy = true;
-        var edits = _edits;
+        var (form, edits) = (_form, _edits);
         _autosaveNote = "Saving…";
         StateHasChanged();
         var saved = false;
         try
         {
-            var result = await ArticleSvc.AutosaveAsync(_form);
+            var result = await ArticleSvc.AutosaveAsync(form);
+            // Another article opened meanwhile (Discard and leave, the stepper): what came back is about the one left.
+            if (form != _form) return;
             if (result.EditVersion is { } version)
             {
                 saved = true;
@@ -1122,13 +1124,14 @@ else
                 ? "On a sent brief, so not saved automatically: Save to correct it."
                 : "A marking changed, or something now reaches everyone: Save to keep it.";
         }
-        catch (StaleEditException)
+        catch (StaleEditException) when (form == _form)
         {
             // Refused before any notice arrived: who saved it last says whether it was this person, elsewhere.
             if (_changedBy is null) _changedByMe = (await ArticleSvc.GetAsync(Id))?.ModifiedBy == CurrentUser.UserId;
             _changedBy ??= "Someone else";
         }
-        catch (Exception ex) { _autosaveNote = $"Not saved automatically: {UserFacingError.For(ex)}"; }
+        // Not said about an article left meanwhile: nothing on screen is about it now.
+        catch (Exception ex) { if (form == _form) _autosaveNote = $"Not saved automatically: {UserFacingError.For(ex)}"; }
         finally
         {
             _busy = false;
@@ -1335,6 +1338,13 @@ else
 
     private Task SetShotTlp(ScreenshotForm s, TlpLevel t) { s.Tlp = t; return Touch(); }
 
+    // The button's: into the new bullet, so typing goes there and a space doesn't press the button again.
+    internal async Task AddBulletAndGo()
+    {
+        await AddBullet();
+        await Jump(ArticlePart.Bullets, $"f-bullet-{_form!.Bullets.Count - 1}");
+    }
+
     private Task AddBullet()
     {
         _form!.Bullets.Add(new BulletForm { Tlp = _form.Tlp });
@@ -1486,14 +1496,17 @@ else
         }
         _busy = true;
         _autosavePause.Now();
-        var edits = _edits;
+        var (form, edits) = (_form!, _edits);
         try
         {
-            var version = await ArticleSvc.SaveAsync(_form!);
+            var version = await ArticleSvc.SaveAsync(form);
             // The save went through, so whatever was heard meanwhile didn't make it stale: the banner saying it would
-            // be refused goes.
-            _changedBy = null;
-            await Saved(version, edits, null);
+            // be refused goes. Unless another article opened meanwhile: the version is the one left's, and stays with it.
+            if (form == _form)
+            {
+                _changedBy = null;
+                await Saved(version, edits, null);
+            }
             Toasts.Show("Saved.");
             return true;
         }

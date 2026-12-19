@@ -858,7 +858,7 @@ public sealed class ServiceWorld : IDisposable
             ("Distribution.Plan", () => db.Distribution().PlanAsync(db.SendDay, Edition.Public)),
             ("Distribution.Send", () => db.Distribution().SendAsync(plan)),
             ("Distribution.SendTest", () => db.Distribution().SendTestAsync(db.SendDay, Edition.Team)),
-            ("Distribution.EditionToSend", () => db.Distribution().EditionToSendAsync(db.SendDay, Edition.Team)),
+            ("Distribution.EditionToSend", () => db.Distribution().EditionToSendAsync(db.SendDay, Edition.Team, f => f.ToString())),
             ("Settings.SaveCeilings", () => db.Settings().SaveAsync(TlpLevel.Red, TlpLevel.Red)),
             ("Settings.SaveRecipients", () => db.Settings().SaveRecipientsAsync(Edition.Public, "eve@example.org")),
             ("Actions.Create", () => db.Actions().CreateAsync(new ActionForm { Title = "x", TeamId = TeamA })),

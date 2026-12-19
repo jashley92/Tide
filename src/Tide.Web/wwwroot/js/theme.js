@@ -521,6 +521,20 @@ window.tideCopy = async function (text) {
     catch (e) { return false; }
 };
 
+// The reconnect dialog's Try again, as Blazor's own dialog does it. Blazor moves a custom dialog between its panels only
+// in its own retries, so this says what came of the attempt: back on the circuit (Blazor hides the dialog), resumed on
+// a server that lost it, or else the session is gone and the Reload panel shows. A server that's still unreachable
+// leaves the failed panel as it is.
+async function tideReconnectRetry() {
+    var b = window.Blazor, modal = document.getElementById('components-reconnect-modal');
+    if (!b || !b.reconnect || !modal) return;
+    try {
+        if (await b.reconnect() || (b.resumeCircuit && await b.resumeCircuit())) return;
+    } catch (err) { return; }
+    modal.classList.remove('components-reconnect-show', 'components-reconnect-failed');
+    modal.classList.add('components-reconnect-rejected');
+}
+
 // Delegated handlers, attached from an external file so they satisfy the strict CSP that blocks inline handlers.
 document.addEventListener('click', function (e) {
     if (!e.target || !e.target.closest) return;
@@ -536,10 +550,7 @@ document.addEventListener('click', function (e) {
     // Choosing a link closes the phone menu, so the page it opens is what you see.
     if (window.tideNav.isOpen() && e.target.closest('#tide-nav-links a')) window.tideNav.setOpen(false);
     // The circuit-disconnect modal: retry the connection, or reload when the server lost the session.
-    if (e.target.closest('#components-reconnect-retry')) {
-        if (window.Blazor && window.Blazor.reconnect) window.Blazor.reconnect();
-        return;
-    }
+    if (e.target.closest('#components-reconnect-retry')) { void tideReconnectRetry(); return; }   // it handles its own failure
     if (e.target.closest('#components-reconnect-reload')) { location.reload(); return; }
     // The error bar's dismiss button (a button, so the keyboard reaches it); Blazor wires it too once the bar shows.
     if (e.target.closest('#blazor-error-ui .dismiss')) {

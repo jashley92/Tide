@@ -446,6 +446,49 @@ public class EscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task Today_CountsEveryEscalatedActionOfTheirs_ThoughItListsEight_AndTheEscalatedFilterListsThemAll()
+    {
+        var today = _db.Clock.Today;
+        var network = await Internal();
+        await _db.Teams().AddMemberAsync(network, "S-1-5-21-NET", "Nat");
+        var flagged = new List<ActionItem>();
+        for (var i = 1; i <= 12; i++) flagged.Add(await Due(network, $"Escalated {i}", today.AddDays(i % 2 == 0 ? -i : i)));
+        await Due(network, "Overdue, not escalated", today.AddDays(-5));
+        foreach (var a in flagged) await Flag(a);
+
+        As("S-1-5-21-NET", "Nat", AppRole.ActionOwner);
+        var queue = await _db.Actions().TeamQueueAsync(ladderOn: true);
+        queue.Escalated.Should().HaveCount(ActionService.EscalatedSize, "Today lists the soonest due");
+        queue.EscalatedTotal.Should().Be(12, "and counts them all, as the team queue does");
+        var all = await _db.Actions().PageAsync(new ActionFilter(ActionView.Open) { Due = ActionDue.Escalated, ToChase = true });
+        all.Rows.Select(r => r.Title).Should().BeEquivalentTo(flagged.Select(a => a.Title),
+            "the card's link (on=me) lists every escalated action of theirs, those not yet due too, and no overdue one the ladder hasn't flagged");
+    }
+
+    [Fact]
+    public async Task TodaysEscalatedLink_ListsTheSameActionsTheCardCounts_NotOtherTeams()
+    {
+        var today = _db.Clock.Today;
+        var network = await Internal();
+        var other = await Internal("Identity", contact: null);
+        await _db.Teams().AddMemberAsync(network, "S-1-5-21-ROBIN", "Robin");
+        var flagged = new List<ActionItem>();
+        for (var i = 1; i <= 10; i++) flagged.Add(await Due(network, $"Network's {i}", today.AddDays(-i)));
+        flagged.Add(await Due(other, "Robin's on Identity", today.AddDays(-3), x => (x.AssigneeId, x.AssigneeName) = ("S-1-5-21-ROBIN", "Robin")));
+        var parent = await Due(other, "Robin's parent", today.AddDays(5), x => (x.AssigneeId, x.AssigneeName) = ("S-1-5-21-ROBIN", "Robin"));
+        flagged.Add(await Due(other, "A part of it", today.AddDays(-2), x => x.ParentId = parent.Id));
+        var notTheirs = await Due(other, "Identity's", today.AddDays(-4));
+        foreach (var a in flagged.Append(notTheirs)) await Flag(a);
+
+        As("S-1-5-21-ROBIN", "Robin", AppRole.ActionOwner);
+        var queue = await _db.Actions().TeamQueueAsync(ladderOn: true);
+        queue.EscalatedTotal.Should().Be(12);
+        var linked = await _db.Actions().PageAsync(new ActionFilter(ActionView.Open) { Due = ActionDue.Escalated, ToChase = true });
+        linked.Rows.Select(r => r.Title).Should().BeEquivalentTo(flagged.Select(a => a.Title),
+            "\"N more\" and All escalated open the escalated actions the card counts: theirs, their teams', and parts of theirs, not another team's");
+    }
+
+    [Fact]
     public async Task TheMeeting_ListsTheEscalatedFirst_MarkedSo_EvenBeforeTheyreDue()
     {
         var today = _db.Clock.Today;

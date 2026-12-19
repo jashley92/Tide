@@ -95,7 +95,8 @@ public class ArticlesBugRound2Tests : IDisposable
         item.StatusAtUtc.Should().NotBeNull();
         await intake.RestoreAsync(ids[0]);
         item = await Item(ids[0]);
-        (item.Status, item.DismissReason, item.StatusByName, item.StatusAtUtc).Should().Be((FeedItemStatus.New, (string?)null, (string?)null, (DateTimeOffset?)null));
+        (item.Status, item.DismissReason, item.StatusByName).Should().Be((FeedItemStatus.New, (string?)null, (string?)null));
+        item.StatusAtUtc.Should().NotBeNull("when it was put back, so it doesn't age into Older at once");
         await FluentActions.Invoking(() => intake.DismissAsync(Guid.NewGuid(), null)).Should().ThrowAsync<KeyNotFoundException>();
     }
 

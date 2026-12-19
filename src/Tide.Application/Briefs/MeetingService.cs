@@ -257,8 +257,9 @@ public sealed class MeetingService(IAppDbContextFactory dbs, ICurrentUser user, 
     private static async Task NotRaised(IAppDbContext db, MeetingNote note, CancellationToken ct)
     {
         if (note.ActionId is not { } already) return;
-        var number = await db.Actions.AsNoTracking().Where(a => a.Id == already).Select(a => a.Number).FirstOrDefaultAsync(ct);
-        throw new InvalidOperationException($"That note was raised already, as A-{number}.");
+        // A deleted action (the query filter leaves it out) no longer counts: the note raises again, and links the new one.
+        var number = await db.Actions.AsNoTracking().Where(a => a.Id == already).Select(a => (int?)a.Number).FirstOrDefaultAsync(ct);
+        if (number is not null) throw new InvalidOperationException($"That note was raised already, as A-{number}.");
     }
 
     // An action's title from a note: its text on one line, cut to the longest title an action takes.

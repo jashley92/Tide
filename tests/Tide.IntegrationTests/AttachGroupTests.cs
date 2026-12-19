@@ -23,9 +23,9 @@ public class AttachGroupTests : IDisposable
     public void Dispose() => _db.Dispose();
 
     // Two new reports of one story, and a draft that covers it; the reports' ids, first then second.
-    private async Task<(List<FeedItem> Items, Guid Article)> Seed()
+    private async Task<(List<FeedItem> Items, Guid Article)> Seed(TlpLevel sourceTlp = TlpLevel.Clear)
     {
-        var source = await _db.Intake().SaveSourceAsync(new SourceForm { Name = "Group news", Url = FeedUrl, PollMinutes = 30 });
+        var source = await _db.Intake().SaveSourceAsync(new SourceForm { Name = "Group news", Url = FeedUrl, PollMinutes = 30, DefaultTlp = sourceTlp });
         _db.Http.Set(FeedUrl, "<rss version=\"2.0\"><channel><title>News</title>" +
             "<item><title>Wallet drained (CVE-2026-7101)</title><link>https://group.example/one</link><pubDate>Mon, 26 Oct 2026 09:00:00 GMT</pubDate></item>" +
             "<item><title>Wallet theft, day two (CVE-2026-7102)</title><link>https://group.example/two</link><pubDate>Mon, 26 Oct 2026 10:00:00 GMT</pubDate></item>" +
@@ -70,6 +70,30 @@ public class AttachGroupTests : IDisposable
         saved.Cves.Select(c => c.CveId).Should().BeEquivalentTo(["CVE-2026-7101", "CVE-2026-7102"]);
         saved.EditVersion.Should().NotBe(before, "an editor open on the article now holds a stale copy of its CVEs");
         (await AuditedLinks(article)).Should().Be(2, "each added link is in the audit log, as one attach's is");
+    }
+
+    [Fact]
+    public async Task ReportsFromAnAmberSource_RaiseAClearArticleToAmber_AsPromotingThemWould()
+    {
+        var (items, article) = await Seed(TlpLevel.Amber);
+        var before = (await _db.Articles().GetAsync(article))!.EditVersion;
+
+        await _db.Intake().AttachAsync(items[0].Id, article);
+
+        var saved = (await _db.Articles().GetAsync(article))!;
+        saved.Tlp.Should().Be(TlpLevel.Amber, "the article now carries an AMBER source's link, and goes out at that marking");
+        saved.EditVersion.Should().NotBe(before, "an editor open on the article holds the lower marking");
+    }
+
+    [Fact]
+    public async Task ReportsFromALowerTlpSource_LeaveTheArticlesMarkingAsItWas()
+    {
+        var (items, _) = await Seed(TlpLevel.Green);
+        var article = await _db.Articles().CreateAsync("Wallet theft", "Vendor", "https://first.example/wallet", TlpLevel.Red);
+
+        await _db.Intake().AttachAllAsync(items.Select(i => i.Id).ToList(), article);
+
+        (await _db.Articles().GetAsync(article))!.Tlp.Should().Be(TlpLevel.Red);
     }
 
     [Fact]

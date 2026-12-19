@@ -134,7 +134,7 @@ public partial class PresentSlideTagsTests(TideApp app) : IClassFixture<TideApp>
             foreach (var edition in new[] { BriefEditions.Build(brief, Edition.Public, TlpLevel.Green), BriefEditions.Build(brief, Edition.Team, TlpLevel.AmberStrict) })
             {
                 var sent = renderer.Render(edition, context);
-                await using var preview = await RenderAsync<EditionView>(app, "/", new() { ["Edition"] = edition });
+                await using var preview = await RenderAsync<ReadersCopy>(app, "/", new() { ["Copy"] = new EditionCopy(edition, context, BriefRenderer.ImagesOf(edition)) });
                 foreach (var copy in new[] { sent.EmailHtml, sent.WebHtml, await preview.Html() })
                 {
                     copy.Should().Contain("T1566.001", $"the {edition.Edition} copy lists the ATT&CK techniques: so does its slide");

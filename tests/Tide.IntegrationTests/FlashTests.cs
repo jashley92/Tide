@@ -37,9 +37,12 @@ public class FlashTests : IDisposable
 
     // A ready threat, CLEAR, with a CLEAR and an AMBER bullet, an open and a RED screenshot and an AMBER "why it matters";
     // today's brief already went with another article. Recipients set for both editions.
-    private async Task<Guid> ReadyArticle(TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited")
+    private Task<Guid> ReadyArticle(TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited") => ReadyArticle(_db, tlp, title);
+
+    // The same, in another database (one on a clock of its own).
+    private static async Task<Guid> ReadyArticle(TestDb db, TlpLevel tlp = TlpLevel.Clear, string title = "Edge VPN zero-day exploited")
     {
-        var articles = _db.Articles();
+        var articles = db.Articles();
         var id = await articles.CreateAsync(title, "Vendor", null, tlp);
         var form = ArticleForm.From((await articles.GetAsync(id))!);
         form.Bluf = "Patch the edge VPN now.";
@@ -47,7 +50,7 @@ public class FlashTests : IDisposable
         form.WhyItMatters = "our exposed gateways";
         form.WhyItMattersTlp = TlpLevel.Amber;
         await articles.SaveAsync(form);
-        var shots = await _db.Screenshots().AddAsync(id, [new ScreenshotUpload("a.png", TestDb.Png), new ScreenshotUpload("b.png", TestDb.Png)]);
+        var shots = await db.Screenshots().AddAsync(id, [new ScreenshotUpload("a.png", TestDb.Png), new ScreenshotUpload("b.png", TestDb.Png)]);
         form = ArticleForm.From((await articles.GetAsync(id))!);
         var open = form.Screenshots.Single(s => s.Id == shots[0].Id);
         open.Caption = "open caption";
@@ -57,14 +60,16 @@ public class FlashTests : IDisposable
         secret.Tlp = TlpLevel.Red;
         await articles.SaveAsync(form);
         await articles.SetStatusAsync(id, ArticleStatus.Ready);
-        await _db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org; soc@example.org");
-        await _db.Settings().SaveRecipientsAsync(Edition.Public, "everyone@example.org");
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org; soc@example.org");
+        await db.Settings().SaveRecipientsAsync(Edition.Public, "everyone@example.org");
         return id;
     }
 
-    private async Task<FlashSent> Flash(Guid article, Edition edition, string? reason = Reason)
+    private Task<FlashSent> Flash(Guid article, Edition edition, string? reason = Reason) => Flash(_db, article, edition, reason);
+
+    private static async Task<FlashSent> Flash(TestDb db, Guid article, Edition edition, string? reason = Reason)
     {
-        var svc = _db.Distribution();
+        var svc = db.Distribution();
         return await svc.SendFlashAsync(await svc.FlashPlanAsync(article, edition), reason);
     }
 
@@ -150,7 +155,7 @@ public class FlashTests : IDisposable
         var act = () => svc.SendFlashAsync(plan, Reason);
 
         plan.InEdition.Should().BeFalse();
-        (await svc.FlashEditionToSendAsync(id, Edition.Public)).Articles.Should().BeEmpty();
+        (await svc.FlashEditionToSendAsync(id, Edition.Public, f => f.ToString())).Edition.Articles.Should().BeEmpty();
         await act.Should().ThrowAsync<InvalidOperationException>().WithMessage("*above the company-wide edition's ceiling*");
         _db.Email.Sent.Should().BeEmpty();
         (await svc.FlashPlanAsync(id, Edition.Team)).InEdition.Should().BeTrue();
@@ -204,7 +209,7 @@ public class FlashTests : IDisposable
 
         await ((Func<Task>)(() => svc.FlashReadinessAsync(id))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.FlashPlanAsync(id, Edition.Team))).Should().ThrowAsync<ForbiddenException>();
-        await ((Func<Task>)(() => svc.FlashEditionToSendAsync(id, Edition.Team))).Should().ThrowAsync<ForbiddenException>();
+        await ((Func<Task>)(() => svc.FlashEditionToSendAsync(id, Edition.Team, f => f.ToString()))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.PreviewFlashEmailAsync(id, Edition.Team, f => f.ToString()))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => svc.SendFlashAsync(plan, Reason))).Should().ThrowAsync<ForbiddenException>();
         await ((Func<Task>)(() => _db.Settings().GetFlashRecipientsAsync(Edition.Team))).Should().ThrowAsync<ForbiddenException>();
@@ -361,6 +366,51 @@ public class FlashTests : IDisposable
     }
 
     [Fact]
+    public async Task AFlashAfterTodaysMeetingEnded_GoesOnTheNextWorkingDaysBrief_NotTodaysFinishedOne()
+    {
+        // Tuesday, Dec 8, 1 pm in the organization's time, after the 10:30 meeting: a working day whatever day the test runs
+        // (on a weekend there's no brief "today" to have held).
+        using var db = new TestDb(time: new TestClock(new DateTimeOffset(2026, 12, 8, 18, 0, 0, TimeSpan.Zero)));
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var id = await ReadyArticle(db);
+        var today = db.Clock.Today;
+        var held = await db.Briefs().GetOrStartAsync(today);
+        await using (var ctx = db.Context())
+            await ctx.Briefs.Where(b => b.Id == held.Id).ExecuteUpdateAsync(s => s
+                .SetProperty(b => b.Status, BriefStatus.Presented).SetProperty(b => b.MeetingHeldAtUtc, db.Clock.Now.ToUniversalTime()));
+
+        var sent = await Flash(db, id, Edition.Team);
+
+        var next = db.Clock.Days.Next(today);
+        sent.CarriedTo.Should().Be(next, "today's meeting is over, so it wouldn't discuss the article");
+        (await db.Briefs().GetAsync(today))!.Items.Should().NotContain(i => i.ArticleId == id);
+        (await db.Briefs().GetAsync(next))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+    }
+
+    [Fact]
+    public async Task AFlashBeforeTodaysBriefIsStarted_GoesOnTodaysBrief_NotTheNextWorkingDays()
+    {
+        // Tuesday, Dec 8, 7:30 am in the organization's time: nobody has started today's brief, and the meeting is at 10:30.
+        using var db = new TestDb(time: new TestClock(new DateTimeOffset(2026, 12, 8, 12, 30, 0, TimeSpan.Zero)));
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var today = db.Clock.Today;
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        var id = await db.Articles().CreateAsync("Overnight edge VPN zero-day", "Vendor");
+        var form = ArticleForm.From((await db.Articles().GetAsync(id))!);
+        form.Bluf = "Patch the edge VPN now.";
+        form.Bullets = [new() { Text = "public bullet" }];
+        await db.Articles().SaveAsync(form);
+        await db.Articles().SetStatusAsync(id, ArticleStatus.Ready);
+        var svc = db.Distribution();
+
+        var sent = await svc.SendFlashAsync(await svc.FlashPlanAsync(id, Edition.Team), Reason);
+
+        sent.CarriedTo.Should().Be(today, "today's meeting hasn't been held, so it should discuss the article");
+        (await db.Briefs().GetAsync(today))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+        (await db.Briefs().GetAsync(db.Clock.Days.Next(today))).Should().BeNull("no brief is started for tomorrow");
+    }
+
+    [Fact]
     public async Task TheNextBrief_CarriesTheFlashedArticleOnce_WithAFirstSentAsAFlashLine()
     {
         var id = await ReadyArticle();
@@ -383,6 +433,29 @@ public class FlashTests : IDisposable
         (pub.Html.Split("Edge VPN zero-day exploited").Length - 1).Should().Be(1, "the article appears once");
         _db.Email.Sent[^1].Html.Should().NotContain("First sent as a flash", "the team edition wasn't flashed");
         (await svc.GetPublishedAsync(day))!.WebHtml.Should().Contain(line);
+    }
+
+    [Fact]
+    public async Task ACorrectionOfTheBriefThatCarriedAFlash_DoesntCountTheFirstSentAsAFlashLineAsRemoved()
+    {
+        var id = await ReadyArticle();
+        var sent = await Flash(id, Edition.Public);
+        var next = sent.CarriedTo!.Value;
+        await using (var ctx = _db.Context())
+            await ctx.Briefs.Where(b => b.BriefDate == next).ExecuteUpdateAsync(s => s.SetProperty(b => b.BriefDate, _db.SendDay));
+        var day = _db.SendDay;
+        await _db.Briefs().MarkPresentedAsync((await _db.Briefs().GetAsync(day))!.Id);
+        var svc = _db.Distribution();
+        var daily = await svc.SendAsync(await svc.PlanAsync(day, Edition.Public));
+        var line = BriefRenderer.FlashedLine(_db.Clock.ToLocal(sent.Send.SentAtUtc).DateTime);
+        (await svc.GetPublishedAsync(day))!.WebHtml.Should().Contain(line);
+
+        var plan = await _db.Corrections().PlanAsync(new CorrectionRequest(daily.Id, false, [new CorrectedSection(1, id)], "A CVE number elsewhere was wrong."));
+
+        var diff = plan.Articles.Should().ContainSingle().Subject;
+        diff.Lines.Should().NotContain(l => l.Text.Contains("First sent as a flash"));
+        diff.State.Should().Be(CorrectedState.Unchanged, "nothing in the article changed");
+        plan.WebHtml.Should().NotContain("First sent as a flash");
     }
 
     // --- 01.4 Published briefs, Trends ----------------------------------------------------------------------------
@@ -434,6 +507,41 @@ public class FlashTests : IDisposable
         await using var ctx = _db.Context();
         var image = await ctx.BriefSendImages.SingleAsync(i => i.SendId == flash.Id);
         (await _db.Screenshots().OpenAsync(image.FileId)).Should().BeNull("Readers get only a published send's images");
+    }
+
+    [Fact]
+    public async Task ASlipOfAFlash_LeavesItsHeadlineOutOfTheSubject_UnlessTheWriterSaysTheHeadlineIsntWhatSlipped()
+    {
+        var id = await ReadyArticle(title: "Ransomware hits Acme Corp payroll");
+        var flash = (await Flash(id, Edition.Public)).Send;
+        var corrections = _db.Corrections();
+
+        var named = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null, NameHeadline: true));
+        var plan = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null));
+        var row = await corrections.SendAsync(plan, acknowledgedNoRecall: true);
+
+        flash.Subject.Should().Contain("Acme Corp");
+        named.Subject.Should().Be("Correction: " + flash.Subject);
+        var expected = "Correction: " + flash.Subject.Replace(": Ransomware hits Acme Corp payroll", "");
+        plan.Subject.Should().Be(expected).And.EndWith("[TLP:CLEAR]");
+        row.Subject.Should().Be(expected);
+        _db.Email.Sent[^1].Subject.Should().Be(expected);
+    }
+
+    [Fact]
+    public async Task ACorrectionOfAFlash_AfterTheCeilingIsLowered_LeavesTheHeadlineAsSentOutOfTheSubject()
+    {
+        var id = await ReadyArticle(TlpLevel.Amber, "Partner-only headline");
+        var flash = (await Flash(id, Edition.Team)).Send;
+        await _db.Settings().SaveAsync(TlpLevel.Green, TlpLevel.Green);
+        var corrections = _db.Corrections();
+
+        var plan = await corrections.PlanAsync(new CorrectionRequest(flash.Id, false, [new CorrectedSection(1, id)], "Read it again."));
+        var slip = await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null, NameHeadline: true));
+
+        flash.Subject.Should().Contain("Partner-only headline").And.EndWith("[TLP:AMBER]");
+        plan.Subject.Should().NotContain("Partner-only headline").And.Contain("(security team)").And.EndWith("[TLP:GREEN]");
+        slip.Subject.Should().NotContain("Partner-only headline").And.EndWith("[TLP:GREEN]");
     }
 
     [Fact]

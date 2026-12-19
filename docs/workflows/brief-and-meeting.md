@@ -55,7 +55,10 @@ left behind is Attention. Triage is never "done": the feed is never finished.
 
 Today (`/`, `Components/Pages/Home.razor`) is where the presenting analyst starts. It's the brief page drawn for the
 current brief date (`BriefPage` with `AsToday`, the date from `OrgClock.CurrentBriefDate` in the organization's time
-zone). Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
+zone). Left open overnight, it moves on to the new brief date at the organization's midnight (`BriefPage.DayMayHaveTurned`),
+so Start the brief, Add and Present act on that day's brief; while one of the page's own actions runs, or the opening
+note or the meeting's details are typed and not saved, it waits a minute at a time and shows the past-day note
+meanwhile. Someone without the team edition (a Reader, a Visitor) is sent to `/published` instead. It shows:
 
 - the step strip, with one main button for whichever step is next (`BriefSteps.Next`: Mark ready, Present, Send, Post
   to SharePoint, or read it as sent). The step it's on also shows in the top bar of every page, as a link back to
@@ -82,7 +85,8 @@ presenter, and the title slide line, changed in place with *Change presenter* an
 and the brief's **history**. From 1500px wide the rail is docked beside the brief and `]` hides it; below that it's
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
-elsewhere" notice shows beside the form instead.
+elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
+ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does.
 
 ## Starting a brief
 
@@ -111,7 +115,7 @@ with removal you can undo.
 | Remove | `RemoveItemAsync` | Undo puts it back at its old position as it came off (`PutBackAsync(…, removed, at)`: its discussed tick, where it was carried from, and its status before the meeting), on the brief it came off even if the page has since moved to another day. |
 | Move, reorder | `MoveItemAsync`, `ReorderAsync` | Positions are renumbered from 0. |
 | Add to today's brief from the editor | `ArticleEditorPanel.AddToTodaysBrief` | Saves the article first if it has unsaved edits, then `GetOrStartAsync` and `AddArticleAsync`. |
-| A flash went | `DistributionService.CarryFlashedAsync` | Once the relay takes a [flash](distribution.md#flashes), the article goes on the earliest brief dated today or later that hasn't gone, or the next working day's (started if need be), unless it's on one already. Once, at the send: taken off, it isn't put back. The row says "Flashed Tue 15:04" (`DistributionService.FlashedAsync`). |
+| A flash went | `DistributionService.CarryFlashedAsync` | Once the relay takes a [flash](distribution.md#flashes), the article goes on the earliest brief dated today or later whose meeting hasn't been held (one presented but not yet sent is skipped); with none, today's, started, on a working day before the meeting time, or else the next working day's, started, unless it's on one already. Once, at the send: taken off, it isn't put back. The row says "Flashed Tue 15:04" (`DistributionService.FlashedAsync`). |
 
 Every change to the brief or its items moves `Brief.EditVersion` (`BriefService.Touch`), which is how a send confirmed
 before the change is refused. Once the brief is Sent, its running order, presenter and title slide line are fixed
@@ -487,7 +491,8 @@ page (the Meeting card before the meeting ends, the recap after):
   if it's still in use, else the first internal team; held by whoever raises it when they're on that team; for the
   brief's day when it has gone. A team that warns at its limit asks why first (`OverLimitDialog`). The note keeps the
   action (`MeetingNote.ActionId`) and shows **Raised as A-14**, which opens it; it can't raise a second ("That note was
-  raised already, as A-14."). The note is checked and linked in the save that adds the action, one create at a time,
+  raised already, as A-14."). An action that's been deleted no longer counts: the note offers Raise again, and the new
+  action replaces the link. The note is checked and linked in the save that adds the action, one create at a time,
   so of two raises at once (two tabs) the second is refused and raises nothing. Only someone who may create actions
   raises (`MeetingService.CanRaiseNotes`: an analyst; a Viewer or an action owner takes notes but has no Raise).
 - **Mark done**, and **Reopen** once done (`MeetingService.MarkNoteDoneAsync`, `MeetingNote.DoneAtUtc`). Anyone who
@@ -537,6 +542,7 @@ It's refused (`BriefService.Plan`) when:
 | Its meeting runs in present mode (`IMeetingsInProgress.IsLive`) | "This brief's meeting is running in present mode. End the meeting first." The button is held with the reason, and redrawn as the meeting starts and ends. |
 | A real send is with the relay or its outcome is unknown (`BriefService.SendPendingAsync`) | "An edition of this brief is being sent, or whether it went isn't known yet…" That send would finish the brief when it lands. |
 | A brief it carried articles to has been presented or sent | Names that day. |
+| A brief it carried articles to has an edition being sent, or of unknown outcome (`BriefService.SendingOfAsync`) | Names that day. Taking the carried articles off it now would leave them missing from the brief that emailed them. |
 
 What it does:
 
@@ -554,7 +560,8 @@ and offer "Start the meeting" again.
 ## A past day's brief
 
 A brief can be written after the fact for a past working day. It's started by and presented by the analyst starting
-it, not the rota's choice; when the rota named someone else, `RotationService.RecordPastCoverAsync` records an
+it, not the rota's choice; when the rota named someone else, or someone else ran its live meeting,
+`RotationService.RecordPastCoverAsync` records an
 already-approved cover (see [rotation.md](rotation.md)). Ending its meeting defaults `MeetingHeldAtUtc` to that day's
 meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time on that day.
 
@@ -585,6 +592,7 @@ meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time 
 | Ending from present mode just after Back to ready on the brief page | Present mode re-reads the brief and asks again. |
 | Reopening while a send is with the relay | Refused; the send would finish the brief. |
 | Reopening after the next brief was presented | Refused, naming the day. |
+| Reopening while the brief it carried to has a send with the relay | Refused, naming the day; the carried articles stay on the brief being sent. |
 | An article carried and also put on the next brief by hand | `CarryAsync` adds it once; reopening takes off only the carried item. |
 | An article presented again on a later brief | Reopening leaves it Presented. |
 | A meeting time before the brief's day, or in the future | Refused. |

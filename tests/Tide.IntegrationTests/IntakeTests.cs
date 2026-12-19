@@ -296,6 +296,41 @@ public class IntakeServiceTests : IDisposable
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AnItemPutBackInNew_ShowsInNew_NotOlder_AndIsntPrunedStraightAway(string provider)
+    {
+        _db = _db.On(provider);
+        var source = await Source();
+        var fetched = DateTimeOffset.UtcNow.AddDays(-100);   // past both the 7 days to age and the 90 kept
+        Guid shortlisted, promoted;
+        await using (var ctx = _db.Context())
+        {
+            FeedItem Item(string t, FeedItemStatus s) => new()
+            {
+                SourceId = source, Title = t, Url = "https://x.example/" + t.Replace(' ', '-'), UrlHash = t,
+                PublishedAtUtc = fetched.AddHours(-1), FetchedAtUtc = fetched, Status = s,
+            };
+            var items = new[] { Item("long shortlisted", FeedItemStatus.Shortlisted), Item("promoted then deleted", FeedItemStatus.New), Item("untouched", FeedItemStatus.New) };
+            ctx.FeedItems.AddRange(items);
+            await ctx.SaveChangesAsync();
+            (shortlisted, promoted) = (items[0].Id, items[1].Id);
+        }
+        var intake = _db.Intake(new IntakeOptions { Enabled = true, MinPollMinutes = 5, AgeDays = 7 });
+        var draft = await intake.PromoteAsync(promoted);
+
+        await intake.RestoreAsync(shortlisted);
+        await _db.Articles().DeleteAsync(draft);
+
+        (await intake.InboxAsync(new InboxFilter())).Select(r => r.Item.Title).Should().BeEquivalentTo(["long shortlisted", "promoted then deleted"],
+            "an item just put back in New has been touched");
+        (await intake.InboxAsync(new InboxFilter(Older: true))).Select(r => r.Item.Title).Should().Equal("untouched");
+        (await intake.TallyAsync()).Older.Should().Be(1);
+        (await intake.PruneAsync()).Should().Be(1, "only the untouched item is past retention");
+        await using var check = _db.Context();
+        (await check.FeedItems.Select(i => i.Title).ToListAsync()).Should().BeEquivalentTo("long shortlisted", "promoted then deleted");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task TheSidebarsCount_ReadsTheAgedItemsOnce_UntilWhatsPastTheCutoffChanges_OrHalfAMinutePasses(string provider)
     {
         _db = _db.On(provider);
@@ -735,6 +770,40 @@ public class IntakeServiceTests : IDisposable
         known.Description.Should().Be("Known already, not yet as listed.");
         records["CVE-2026-0017"].IsKev.Should().BeTrue("a CVE nothing knew of yet is listed too");
         (await intake.KevRoundupAsync(null)).Cves.Should().Equal("CVE-2026-0019", "CVE-2026-0017");
+    }
+
+    [Fact]
+    public async Task KevSource_ARecordTheCveRefreshAddsDuringThePoll_KeepsThePollsListing_ForEveryCve()
+    {
+        var source = await Source(SourceKind.CisaKev, "https://kev.example.gov/kev.json");
+        _db.Http.Set("https://kev.example.gov/kev.json", """
+            {"vulnerabilities":[
+              {"cveID":"CVE-2026-0019","vendorProject":"Acme","product":"Router","vulnerabilityName":"Command injection","dateAdded":"2026-10-25"},
+              {"cveID":"CVE-2026-0017","vendorProject":"Acme","product":"Switch","vulnerabilityName":"Auth bypass","dateAdded":"2026-10-24"}]}
+            """);
+        await using (var ctx = _db.Context())
+        {
+            ctx.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0019" });
+            await ctx.SaveChangesAsync();
+        }
+        // The CVE refresh, from a catalog read before CISA listed CVE-2026-0017, stores its record between the poll's read
+        // of the records and its save.
+        _db.BeforeSave = saving =>
+        {
+            if (!saving.ChangeTracker.Entries<CveRecord>().Any(e => e.State == EntityState.Added)) return;
+            _db.BeforeSave = null;
+            using var refresh = _db.PlainContext();
+            refresh.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0017", Description = "Stored by the refresh.", KevCheckedAtUtc = DateTimeOffset.UtcNow });
+            refresh.SaveChanges();
+        };
+
+        await _db.Intake().PollNowAsync(source);
+
+        await using var db = _db.Context();
+        var records = await db.CveRecords.ToDictionaryAsync(c => c.CveId);
+        (records["CVE-2026-0017"].IsKev, records["CVE-2026-0017"].KevAddedDate).Should().Be((true, new DateOnly(2026, 10, 24)), "the refresh's catalog was older");
+        records["CVE-2026-0017"].Description.Should().Be("Stored by the refresh.");
+        records["CVE-2026-0019"].IsKev.Should().BeTrue("a record that didn't conflict keeps its listing too");
     }
 
     [Fact]
@@ -1735,6 +1804,32 @@ public class CveAndStoryTests : IDisposable
         (await _db.Cves(o).GetAsync(["CVE-2026-0008"]))["CVE-2026-0008"].KevCheckedAtUtc.Should().NotBeNull("the whole catalog was read, and it isn't on it");
     }
 
+    [Fact]
+    public async Task Enrich_ARecordTheKevPollAddsDuringTheRun_DoesntLoseTheRun_AndKeepsThePollsListing()
+    {
+        await ArticleWithCve("CVE-2026-0009");
+        var o = new CveOptions { Enabled = true, NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0009","epss":"0.4","percentile":"0.9"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0009","descriptions":[{"lang":"en","value":"Read."}]}}]}""");
+        _db.Http.Set(o.CveOrgUrl, CveRecordSaying("active"));
+        // CISA lists it while the refresh is under way: the KEV source's poll stores its record first.
+        _db.Http.During = async () =>
+        {
+            await using var poll = await _db.CreateAsync();
+            poll.CveRecords.Add(new CveRecord { CveId = "CVE-2026-0009", IsKev = true, KevAddedDate = new DateOnly(2026, 12, 17) });
+            await poll.SaveChangesAsync();
+        };
+
+        var run = (await _db.Cves(o).EnrichNowAsync())!;
+
+        run.Error.Should().BeNull();
+        var r = (await _db.Cves(o).GetAsync(["CVE-2026-0009"]))["CVE-2026-0009"];
+        (r.EpssScore, r.Description, r.SsvcExploitation).Should().Be((0.4m, "Read.", "active"), "the run's results are saved");
+        (r.IsKev, r.KevAddedDate).Should().Be((true, new DateOnly(2026, 12, 17)), "the poll's listing is newer than the catalog the run read");
+        r.KevCheckedAtUtc.Should().NotBeNull();
+    }
+
     // NVD's API is slow (8 to 15 seconds a request) and now and then answers 503: a timeout, a 5xx or a 429 is tried
     // again, twice, after 10 and then 30 seconds, before the NVD part stops for the run.
     private const string NvdAnswer = """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0007","descriptions":[{"lang":"en","value":"Slow."}]}}]}""";
@@ -1975,6 +2070,76 @@ public class CveAndStoryTests : IDisposable
 
         await FluentActions.Awaiting(() => run).Should().ThrowAsync<OperationCanceledException>();
         _db.CveLog.TryStart(DateTimeOffset.UtcNow).Should().BeTrue("a cancelled run doesn't hold the next one off");
+    }
+
+    [Fact]
+    public async Task Lookup_ACveOnNoArticle_IsAskedAboutAtOnce_AndStored_AsOffKevWhenTheCatalogWasRead()
+    {
+        await ArticleWithCve("CVE-2026-0001");
+        var o = new CveOptions { NvdDelayMs = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0001","dateAdded":"2026-10-24"}]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0099","epss":"0.42","percentile":"0.97"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0099","descriptions":[{"lang":"en","value":"Overflow."}],"metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":8.1,"baseSeverity":"HIGH","vectorString":"v"}}]}}}]}""");
+        _db.Http.Set(o.CveOrgUrl + "/CVE-2026-0099", CveRecordSaying("poc"));
+        await _db.Cves(o).EnrichNowAsync();   // KEV read once, before
+        _db.Http.Requests.Clear();
+
+        var found = await _db.Cves(o).LookupAsync("cve-2026-0099");
+
+        found.Error.Should().BeNull();
+        found.Record!.Should().Match<CveRecord>(r => r.CveId == "CVE-2026-0099" && r.EpssScore == 0.42m && r.CvssScore == 8.1m
+            && r.Description == "Overflow." && r.SsvcExploitation == "poc" && !r.IsKev && r.KevCheckedAtUtc != null);
+        _db.Http.Requests.Should().NotContain(r => r.Url.StartsWith(o.KevUrl, StringComparison.Ordinal), "the catalog as last read lists every KEV CVE");
+        (await _db.Cves(o).GetAsync(["CVE-2026-0099"])).Should().ContainKey("CVE-2026-0099");
+    }
+
+    [Fact]
+    public async Task Lookup_WhatASourceCantAnswer_IsSaid_AndTheRestIsKept()
+    {
+        var o = NvdOnly();
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"CVE-2026-0098","descriptions":[{"lang":"en","value":"Kept."}]}}]}""");
+        _db.Http.Responses[o.CveOrgUrl + "/CVE-2026-0098"] = new HttpFetch(FetchStatus.Failed, Error: "cveawg.mitre.org couldn't be found (DNS).");
+
+        var found = await _db.Cves(o).LookupAsync("CVE-2026-0098");
+
+        found.Error.Should().Contain("CVE.org: cveawg.mitre.org couldn't be found");
+        found.Record!.Description.Should().Be("Kept.");
+        found.Record.SsvcCheckedAtUtc.Should().BeNull("it's asked again next time");
+        found.Record.KevCheckedAtUtc.Should().BeNull("KEV has never been read, so whether it's on it isn't known");
+    }
+
+    [Fact]
+    public async Task Lookup_IsRefusedWhileARefreshRuns_AndIsForAnalysts()
+    {
+        var o = NvdOnly();
+        _db.CveLog.TryStart(DateTimeOffset.UtcNow).Should().BeTrue();
+        var busy = await _db.Cves(o).LookupAsync("CVE-2026-0097");
+        busy.Record.Should().BeNull();
+        busy.Error.Should().Contain("refresh or another lookup is running");
+        _db.Http.Requests.Should().BeEmpty();
+        _db.CveLog.Finished();
+
+        await FluentActions.Awaiting(() => _db.Cves(o).LookupAsync("not a cve")).Should().ThrowAsync<ArgumentException>();
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Reader };
+        await FluentActions.Awaiting(() => _db.Cves(o).LookupAsync("CVE-2026-0097")).Should().ThrowAsync<ForbiddenException>();
+    }
+
+    [Fact]
+    public async Task Coverage_CountsWhatsStored_AndWhatTideFollowsThatsDue()
+    {
+        await ArticleWithCve("CVE-2026-0001");
+        await ArticleWithCve("CVE-2026-0002");
+        var o = new CveOptions { NvdDelayMs = 0, MaxNvdPerRun = 1, MaxSsvcPerRun = 0 };
+        _db.Http.Set(o.KevUrl, """{"vulnerabilities":[{"cveID":"CVE-2026-0001","dateAdded":"2026-10-24"},{"cveID":"CVE-2020-0001","dateAdded":"2020-10-24"}]}""");
+        _db.Http.Set(o.EpssUrl, """{"data":[{"cve":"CVE-2026-0001","epss":"0.2","percentile":"0.9"}]}""");
+        _db.Http.Set(o.NvdUrl, """{"vulnerabilities":[{"cve":{"id":"x","metrics":{"cvssMetricV31":[{"cvssData":{"baseScore":7.5}}]}}}]}""");
+        await _db.Cves(o).EnrichNowAsync();
+
+        var c = await _db.Cves(o).CoverageAsync();
+
+        c.Should().Be(new CveCoverage(Stored: 3, OnKev: 2, WithCvss: 1, WithEpss: 1, SsvcChecked: 0, Followed: 2, NvdDue: 1, SsvcDue: 2));
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await FluentActions.Awaiting(() => _db.Cves(o).CoverageAsync()).Should().ThrowAsync<ForbiddenException>();
     }
 
     [Fact]

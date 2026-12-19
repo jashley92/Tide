@@ -320,7 +320,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
         // Retrying, as production's SQL Server is (EnableRetryOnFailure): a transaction the code opens itself must then run
         // inside the execution strategy, and one that doesn't fails here as it would there.
         _options = Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying)
-            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands)
+            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands, Held)
             .Options;
         if (_connection is not null)
         {
@@ -360,6 +360,9 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     /// <summary>Every SQL command the services run, for a test that counts queries or reads their text.</summary>
     public CommandLog Commands { get; } = new();
+
+    /// <summary>A read a test holds until it releases it, for a newer load to overtake.</summary>
+    public HeldReads Held { get; } = new();
 
     /// <summary>A context with no audit or change interceptors, for seeding a lot of rows quickly.</summary>
     public AppDbContext PlainContext() => new(Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying: false).Options);

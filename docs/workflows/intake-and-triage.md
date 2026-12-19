@@ -249,6 +249,16 @@ so the schedule survives a restart. An administrator can refresh now (`CveServic
 
 Which CVEs it looks at: every CVE on an article, and every CVE on a feed item from the last 14 days.
 
+**Look up now.** Searching for a CVE TIDE has no NVD data for (on no article, or only on KEV) shows its card with
+**Look up now** for an analyst (CveService.LookupAsync, WriteArticles). It asks EPSS, NVD and CVE.org about that one
+CVE at once, whatever the schedule, and stores the answers as a run does. KEV isn't fetched: every KEV CVE has a record
+from the catalog as last read, so a new record takes that read's KevCheckedAtUtc and isn't on KEV. What a source
+couldn't answer is said, and the rest is kept. While a refresh or another lookup runs, it is refused, as both would add the record.
+
+**What's stored.** Under the last run, **Sources** says what the records hold (CveService.CoverageAsync): how many,
+how many are on KEV, have a CVSS, have an EPSS score and were read from CVE.org, and of the CVEs above how many are due
+their weekly NVD and CVE.org checks. A run's counts say only what it fetched.
+
 | Step | Source | How |
 |---|---|---|
 | 1. KEV | `Cve:KevUrl` | The whole catalog, every run. A CVE on it is `IsKev`; one no longer on it is cleared. Once it is read, every record (those the run makes too) gets `KevCheckedAtUtc`; while it can't be fetched, a new record has none, and the outreach templates don't call it not on KEV. |
@@ -258,7 +268,10 @@ Which CVEs it looks at: every CVE on an article, and every CVE on a feed item fr
 
 An NVD answer for one CVE that can't be read is set aside and marked checked once the next reads fine, so it can't
 block the queue. Two unreadable answers in a row, or one that isn't JSON at all (a proxy's error page), stop the run.
-Pages only read `CveRecord`; nothing else writes it.
+Pages only read `CveRecord`. A KEV source's poll writes a newly listed CVE's listing too; if it stores a record the run
+added meanwhile (a CVE new to both), the run updates that record as it saves, keeping the poll's listing, rather than
+losing what it read. If the run stores that record first, between the poll's read and its save, the poll reads the
+records again and marks them, as the run's catalog may be older, rather than dropping the whole poll's listing.
 
 What triage does with it:
 
@@ -283,7 +296,8 @@ What triage does with it:
 ![The triage inbox with the reading pane open](../screenshots/doc-triage-reading.png)
 
 1. The tabs (New, Shortlisted, Promoted, Dismissed, Duplicates), each with its count.
-2. The filter bar (`FilterBar`): words in titles and CVEs, the pills *Since last brief* (`since=true`), *Names a CVE*
+2. The filter bar (`FilterBar`): words in titles and CVEs (a CVE id alone finds the items naming that id whole, so
+   `CVE-2024-1234` doesn't find `CVE-2024-12345`; `IntakeService.SearchMatch`), the pills *Since last brief* (`since=true`), *Names a CVE*
    (`cve=any`), *KEV* (`cve=kev`) and *We run it* (`named=true`), the source under *+ Filter* (`source=`, a chip
    while chosen), the *Newest* / *Likely used* order, and the count. *Names a CVE* and *KEV* are one filter, so they
    take turns. Over it, the person's own **saved views** (`SavedViewPills`, `SavedViewPage.Triage`), as on Actions:
@@ -328,7 +342,9 @@ Filters: source, words (matched with `LIKE` over title and CVEs, ADR
 meeting held), CVEs (`InboxCves`: `Any` keeps items naming a CVE, `Kev` those naming one that TIDE's CVE records mark
 KEV-listed), and *Names what we run* (`Named`: items naming a product on Our stack). They combine.
 
-**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. Items
+**Older.** A New item untouched for `Intake:AgeDays` (7) folds into Older: kept and searchable, out of the way. An item
+put back in New (Put back, Missed this week's Put back, its draft deleted or its attached link removed) counts its days
+from then (`StatusAtUtc`, stamped by no one), so it shows in New. Undo of a shortlist or dismissal leaves it as it was. Items
 naming a KEV-listed CVE, a CVE with EPSS ≥ 10%, or a product on Our stack never age. Older is a button under New, not a
 state: the items are still `New`.
 
@@ -411,7 +427,9 @@ Every triage decision publishes the `triage` topic on `ChangeFeed` with who made
 publishes it too. An open inbox re-reads and shows the difference through `LiveMarks`: arrivals slide in with a "New"
 marker, changed rows are highlighted, and a row a colleague took leaves a ghost line ("Sam dismissed …") before it
 folds away. The tab counts tick, and one toast (`TriageNews`) sums it up. The selected row stays selected (or the next
-one is, with a note). While a promote form or the attach picker is open, changes wait behind an "Updates waiting" pill.
+one is, with a note). While a promote form or the attach picker is open, changes wait behind an "Updates waiting" pill. Showing them
+keeps a group's form open when the group still holds its reports; a report that joined from a stricter source
+raises the form's TLP to that source's.
 See [architecture/collaboration.md](../architecture/collaboration.md).
 
 ## Triage decisions and the item lifecycle
@@ -459,7 +477,7 @@ Notes on the diagram:
 | Dismiss | `DismissAsync`, `DismissManyAsync` ("dismiss the rest", only items still New) | The reason (any short text; offered: Not relevant, Already covered, Out of scope, Low quality, Paywalled) in `DismissReason` |
 | Duplicate | `MarkDuplicateAsync(id, ofId)` | `DuplicateOfId`: the item named, or by default its `SimilarToId`. An item can't repeat itself. |
 | Restore | `RestoreAsync` | Back to New, the stamps cleared |
-| Undo a shortlist or dismissal | `UndoDecisionAsync(id, decided, at)` (the toast's Undo after S or X on a new item) | Back to New, the stamps cleared, only while the item still carries this person's decision stamped `at` (the `TriageDecision` that `ShortlistAsync` and `DismissAsync` return), so a colleague's decision since stands, the same one made again included. Offered only when the decision replaced New, which the service checks as it writes (`TriageDecision.FromNew`): a stale row may still show New after a colleague's decision, and putting that item in New would be wrong. |
+| Undo a shortlist or dismissal | `UndoDecisionAsync(id, decided, at, before)` (the toast's Undo after S or X on a new item) | Back to New as it was: no one's stamp, and the time it had in New (`TriageDecision.Before`: none, or when it was put back in New, so an old item put back doesn't drop into Older or get pruned), only while the item still carries this person's decision stamped `at` (the `TriageDecision` that `ShortlistAsync` and `DismissAsync` return), so a colleague's decision since stands, the same one made again included. Offered only when the decision replaced New, which the service checks as it writes (`TriageDecision.FromNew`): a stale row may still show New after a colleague's decision, and putting that item in New would be wrong. |
 | Dismiss the same story | `DismissSameCveAsync(id, shown)` | Dismisses as "Already covered" the rows shown as sharing a CVE, only those still New |
 
 Every decision is one `ExecuteUpdate` statement whose `WHERE` clause re-checks the state as it writes. A dismissal that
@@ -594,6 +612,9 @@ Attaching:
   address;
 - copies the item's CVEs the article doesn't have, up to 50 in all, and then bumps the article's `EditVersion`, so an
   editor open on it is told rather than saving over them;
+- raises the article's TLP to the strictest of the items' sources' default TLPs when it is lower (as Promote as one
+  would have set it), so a report's link never goes out at a lower marking than its source's; this bumps the
+  `EditVersion` too;
 - marks the item Promoted with `ArticleId` set to that article, in one transaction with the link.
 
 An article already presented, or on a brief that was presented or sent, is refused ("Promote this item as a follow-up
@@ -697,7 +718,8 @@ to readers. It goes with its item.
 ## Retention and pruning
 
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
-are still New, Dismissed or Duplicate. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
+are still New, Dismissed or Duplicate. A New item put back in New within that time is kept until that long after it
+was put back. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
 shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
 its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.

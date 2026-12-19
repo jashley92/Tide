@@ -109,7 +109,7 @@ export const shots = [
   { name: 'doc-editions', route: '/briefs/{sent}?tab=preview', viewport: { width: 1440, height: 1200 },
     annotate: [
       ['.tide-both-ed:nth-of-type(1) .tide-both-head', 1, 'l'], ['.tide-both-ed:nth-of-type(2) .tide-both-head', 2, 'l'],
-      ['.tide-both-ed:nth-of-type(1) .tide-ed-numbers-head', 3, 'l'], ['.tide-both-ed:nth-of-type(1) li .tide-tlp-amber', 4, 'r'],
+      ['.tide-both-ed:nth-of-type(1) h3:has-text("The day\'s numbers")', 3, 'l'], ['.tide-both-ed:nth-of-type(1) li:has-text("(TLP:AMBER)")', 4, 'r'],
       ['.tide-both-ed:nth-of-type(2) :text("restricted parts were left out")', 5, 'l'],
     ] },
   { name: 'doc-action-detail', route: '/actions/{detailAction}', viewport: wide,

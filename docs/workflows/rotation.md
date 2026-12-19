@@ -60,7 +60,7 @@ given, for a swap the days taken in return, and an optional note (500 characters
 The change is saved as Pending and the partner is emailed the "Swap or cover request" template. The request shows at
 once for the colleague (the page and Today's "Coming up for you" follow the `rotation` topic). When the colleague
 answers, the requester's open rotation page or Today says so in a toast: "… approved your request" or "… declined your
-request".
+request". An answer that arrives while Today is saving something of its own (Add, Take it) is shown once that's done.
 
 An administrator can name another analyst as the requester ("arrange cover"); the colleague still approves.
 
@@ -142,10 +142,13 @@ when:
 
 ## Recording a past day's cover
 
-A past day's brief is presented by whoever starts it. When the rota named someone else, the brief page offers to record
-it (`RotationService.RecordPastCoverAsync`, called from `BriefPage.RecordCover`). It writes an already-approved cover
-from the rota's analyst to the brief's presenter for that one day, with the note "Recorded after the fact from the
-day's brief", and an override. The brief is the evidence, so there's nothing to approve. The brief's presenter, the
+A past day's brief is presented by whoever starts it, or by whoever held its live meeting's presenter's seat
+(`RotationService.PresenterOfAsync`: the meeting keeps only names, so it counts when it names one person on the roster;
+otherwise it's the brief's presenter). A brief started early by carry-over names the rota's analyst, so this is how a
+colleague who ran its meeting is told apart. When the rota named someone else, the brief page offers to record it
+(`RotationService.RecordPastCoverAsync`, called from `BriefPage.RecordCover`). It writes an already-approved cover
+from the rota's analyst to that presenter for that one day, with the note "Recorded after the fact from the
+day's brief", and an override. The brief is the evidence, so there's nothing to approve. The presenter, the
 rota's analyst or an administrator may record it; the other analyst and the managers get the "Past cover recorded"
 email. Nothing is written when the two already match.
 
@@ -171,8 +174,8 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 | Section | What it does | Service |
 |---|---|---|
 | Roster | Add an analyst (from the user directory), take one out (`IsActive` false: past and assigned weeks stay), move up or down | `AddMemberAsync`, `SetMemberActiveAsync`, `MoveMemberAsync` |
-| Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters) | `SaveManagerEmailsAsync` |
-| Weekly rota | Set or clear a week's analyst; *fill* the next 1 to 52 empty weeks in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too | `SetWeekAsync`, `GenerateAsync` |
+| Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
+| Weekly rota | Set or clear a week's analyst; *fill* the next 1 to 52 empty weeks in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too. A week picked while another change is still saving isn't saved and says so ("The last change is still saving…"); a change not saved, for that or because it was refused, puts the week's select back to whoever the rota holds | `SetWeekAsync`, `GenerateAsync` |
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days
 whose meeting hasn't been held. A day whose brief was presented or sent, or held and put back to ready (the same test

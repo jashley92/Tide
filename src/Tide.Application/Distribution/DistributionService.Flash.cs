@@ -65,21 +65,20 @@ public sealed partial class DistributionService
         return await FlashPlanForAsync(cut, articleId, ct);
     }
 
-    /// <summary>The flash as <see cref="FlashPlanAsync"/> cuts it now, for the dialog's "as readers get it" preview.</summary>
-    public Task<BriefEdition> FlashEditionToSendAsync(Guid articleId, Edition edition, CancellationToken ct = default)
+    /// <summary>The flash as <see cref="FlashPlanAsync"/> cuts it now, ready to render for the dialog's "as readers get
+    /// it" preview, which adds the reason as it's typed (<see cref="BriefEditions.WithFlashReason"/>).</summary>
+    public async Task<EditionCopy> FlashEditionToSendAsync(Guid articleId, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        return FlashEditionAsync(articleId, edition, ct);
+        return await CopyOfAsync(await FlashEditionAsync(articleId, edition, ct), imageUrl, ct);
     }
 
     /// <summary>The flash email as it would be sent now, its images pointed at <paramref name="imageUrl"/> for a browser.</summary>
     public async Task<string> PreviewFlashEmailAsync(Guid articleId, Edition edition, Func<Guid, string> imageUrl, CancellationToken ct = default)
     {
         RequireSend();
-        var cut = await FlashEditionAsync(articleId, edition, ct);
-        var files = await ReadImagesAsync(cut, HeaderBytes, ct);
-        var sizes = SizesOf(files);
-        return renderer.Email(cut, await ContextAsync(cut, img => imageUrl(img.Shot.FileId), sizes, ct), Sendable(cut, sizes, files));
+        var copy = await CopyOfAsync(await FlashEditionAsync(articleId, edition, ct), imageUrl, ct);
+        return renderer.Email(copy.Edition, copy.Context, copy.Images);
     }
 
     private async Task<FlashPlan> FlashPlanForAsync(BriefEdition cut, Guid articleId, CancellationToken ct)
@@ -235,10 +234,11 @@ public sealed partial class DistributionService
         return rows.GroupBy(r => r.ArticleId).ToDictionary(g => g.Key, g => clock.ToLocal(g.Min(r => r.SentAtUtc)));
     }
 
-    // A flash that went puts its article on the next brief that hasn't gone, so the meeting still discusses it: the
-    // earliest from today on, or the next working day's, started if there's none. It happens here, once, and nothing
-    // builds a brief again later, so an article the presenter takes off stays off. One already on a brief from today on
-    // is left where it is. Null when it wasn't put on one (a brief that can't take it now; a person who can't build briefs).
+    // A flash that went puts its article on the next brief whose meeting hasn't been held, so the meeting still discusses
+    // it: the earliest from today on; with none, today's, started, on a working day before its meeting time, or else the
+    // next working day's, started. A brief presented but not yet sent is skipped, as the meeting's own carry skips one.
+    // It happens here, once, and nothing builds a brief again later, so an article the presenter takes off stays off.
+    // One already on a brief from today on is left where it is. Null when it wasn't put on one (a brief that can't take it now; a person who can't build briefs).
     private async Task<DateOnly?> CarryFlashedAsync(Guid articleId)
     {
         if (briefs is null || !user.Has(Permission.WriteArticles)) return null;
@@ -251,9 +251,12 @@ public sealed partial class DistributionService
             {
                 if (await db.BriefItems.AnyAsync(i => i.ArticleId == articleId && db.Briefs.Any(b => b.Id == i.BriefId && b.BriefDate >= today), ct))
                     return null;
-                var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.Status != BriefStatus.Sent)
+                var dates = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= today && b.MeetingHeldAtUtc == null && b.PresentedAtUtc == null
+                        && (b.Status == BriefStatus.Draft || b.Status == BriefStatus.Ready))
                     .Select(b => b.BriefDate).ToListAsync(ct);
-                target = dates.Count > 0 ? dates.Min() : clock.Days.Next(today);
+                var todayToCome = dates.Count == 0 && clock.Days.IsWorkingDay(today) && TimeOnly.FromDateTime(clock.Now.DateTime) < clock.MeetingTime
+                    && !await db.Briefs.AnyAsync(b => b.BriefDate == today, ct);
+                target = dates.Count > 0 ? dates.Min() : todayToCome ? today : clock.Days.Next(today);
             }
             var brief = await briefs.GetOrStartAsync(target, ct);
             await briefs.AddArticleAsync(brief.Id, articleId, ct: ct);

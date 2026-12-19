@@ -99,7 +99,7 @@ An administrator issues tokens in **Administration › API access** (`/admin/api
 | Caller | A name of 1 to 100 characters, such as "XSOAR playbooks". It's the name the audit log, triage sources and detection sets show. |
 | Scopes | At least one, from [the scopes table](#scopes). Unknown names are dropped. |
 | TLP ceiling | "Reads up to": the highest TLP the token reads. **GREEN by default.** |
-| Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**. |
+| Expiry | 1 to 366 days from issue; the page proposes 90. A token used in the last 30 days is warned about 14 days before it expires and again at 3: an email to every administrator with an address (the hourly job "API token expiry warnings", sent once each) and an "API tokens" warning on Diagnostics. A token unused for 30 days isn't warned about; the page labels it **unused**, and Diagnostics notes it. A token issued or renewed in the last 30 days and not yet called isn't unused: it hasn't had the time. |
 | Renewal | **Renew** on the page issues a new token with the same name, scopes and ceiling, for as many days as the old one was issued for, shown once. The old one keeps working until its own expiry: put the new one in the integration, then revoke the old. |
 | Revocation | **Revoke** on the page. It takes effect on the token's next call. |
 | Addresses | Optional, *Only from*: IPs or CIDR ranges (`10.20.0.0/16 192.0.2.7`). A call from anywhere else is refused with 401 and is a security event (7301). Renewal keeps them. |
@@ -474,6 +474,12 @@ history line, and an edit a colleague has open still saves.
 
 (`ActionService.KindOutcomes`. An action already closed with an outcome outside its kind's list may keep it.)
 
+**No hits from a token.** A token closing a sweep or hunt `Done` with `NoHits` reports a search its caller ran outside
+TIDE (the SOAR example below), so it needs no hunt query on record. The history line says the result was reported by
+the token, by name. A query that is on record still counts: if any query wasn't run or found hits, the request is
+refused (400). A person signed in with Windows closes no hits as in the app, from the action's Hunt queries card,
+after a query there has been run and found nothing.
+
 Closing an open action sets its closed date to today. Moving a closed action to an open status reopens it and clears
 the outcome. The change is a line in the action's history and an audit entry under the caller's name; colleagues'
 open pages update at once.
@@ -481,7 +487,8 @@ open pages update at once.
 **Response 200:** the action after the change, with its files, as in `GET /actions/{number}`.
 
 **Status codes:** 200; 400 for a missing or unknown status, an outcome the kind doesn't take, `Done` without an
-outcome, or a note over 2,000 characters; 403 without the scope (or, for a person, without the right to work the
+outcome, a note over 2,000 characters, or `NoHits` on a sweep or hunt with a query on record that wasn't run or
+found hits (for a person, also with no query on record); 403 without the scope (or, for a person, without the right to work the
 action); 404; 409 when someone changed it at the same moment.
 
 ### GET /stack
@@ -709,7 +716,9 @@ under the Webhooks chip):
    TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
    the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
 2. **Choose it** in the list: its inspector's form holds its ceiling, format and teams; **Save the webhook** saves them.
-   The address and events can't be changed: add another webhook instead.
+   The address and events can't be changed: add another webhook instead. Only what was changed on the form is saved,
+   so another administrator's change since the page listed the webhook stands. A setting changed on the form that they
+   changed too is refused with a message, the list is read again, and the form starts from theirs.
 3. **Send a test.** Posts a `ping` event now, in the webhook's format, and shows the status the address answered.
 4. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
    in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
@@ -731,7 +740,7 @@ still open, if it takes `action.overdue`.
 | Event | When | `id` (also `X-Tide-Event-Id`) | `data` |
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
-| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; one changed again while overdue is posted again, with the same `id` | `action.overdue:<action id>:<due date>` | An action |
+| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
 | `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
@@ -1054,7 +1063,9 @@ sub-path, add it (`https://intranet.example.org/tide/api/v1/...`).
 
 ### A SOAR closes an action
 
-The playbook finished a sweep for A-21 and found nothing. Token scopes: `actions:read actions:write`.
+The playbook finished a sweep for A-21 and found nothing. Token scopes: `actions:read actions:write`. It ran the
+sweep in its own SIEM, so A-21 needs no hunt query in TIDE. Its history says the no hits was reported by the token. A
+query kept on A-21 that wasn't run, or that found hits, gets a 400.
 
 ```bash
 # See where it stands

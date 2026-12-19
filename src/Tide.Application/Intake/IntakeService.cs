@@ -655,21 +655,30 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // The CVEs of the items the KEV catalog sends are KEV-listed from the poll that brings them in: the chip, the KEV
     // filter, the round-up and the P1 suggestion read the CVE records, which waited for the next CVE refresh (up to a
     // day, or never with Cve:Enabled off). Only the listing is written; the refresh fills the rest, and checks the whole
-    // catalog. A record the refresh adds at the same moment wins: it says the same.
+    // catalog. A new CVE's record the refresh stores between this read and this save fails the save: it's read again and
+    // marked, as the refresh's catalog may be older than this one. One stored here first, the refresh updates as it
+    // saves, keeping this listing.
     private async Task MarkKevAsync(IReadOnlyList<FeedParser.KevEntry> listed, CancellationToken ct)
     {
         var entries = FeedParser.NewestKev(listed).DistinctBy(e => e.CveId).ToDictionary(e => e.CveId);
         if (entries.Count == 0) return;
-        await using var db = await dbs.CreateAsync(ct);
         var ids = entries.Keys.ToList();
-        var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
-        foreach (var e in entries.Values)
+        for (var tries = 1; ; tries++)
         {
-            if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
-            CveService.MarkKev(r, e);
+            await using var db = await dbs.CreateAsync(ct);
+            var records = await db.CveRecords.Where(c => ids.Contains(c.CveId)).ToDictionaryAsync(c => c.CveId, ct);
+            foreach (var e in entries.Values)
+            {
+                if (!records.TryGetValue(e.CveId, out var r)) db.CveRecords.Add(r = new CveRecord { CveId = e.CveId });
+                CveService.MarkKev(r, e);
+            }
+            try
+            {
+                await db.SaveChangesAsync(ct);
+                return;
+            }
+            catch (DbUpdateException ex) when (ex is not DbUpdateConcurrencyException && tries == 1) { /* added by the CVE refresh meanwhile */ }
         }
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException) { /* added by the CVE refresh meanwhile */ }
     }
 
     // Saves the new items. Another source polled at the same moment can store one of the same links between StoreAsync's
@@ -750,6 +759,24 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>A page of items in one triage state, newest first, with their source, a similar item and past coverage.</summary>
     public async Task<IReadOnlyList<InboxRow>> InboxAsync(InboxFilter filter, CancellationToken ct = default) => (await InboxPageAsync(filter, ct)).Rows;
 
+    /// <summary>
+    /// The items Triage's search box finds for <paramref name="search"/>: the text anywhere in the title or the CVEs; or,
+    /// when it's a CVE id, the items whose CVEs name that id whole, so "CVE-2024-1234" doesn't find "CVE-2024-12345".
+    /// The search page's "new in triage" counts use it too, so the count and the list it links to agree.
+    /// </summary>
+    internal static Expression<Func<FeedItem, bool>> SearchMatch(string search)
+    {
+        // LIKE, not Contains: the same case-insensitive match on SQLite and SQL Server (ADR 0011), wildcards literal.
+        // An item's CVEs are a comma-separated list, so an id between commas is the whole id.
+        if (Indicators.IocExtractor.NormalizeCve(search) is { } cveId)
+        {
+            var whole = Search.SearchText.Contains("," + cveId + ",");
+            return i => EF.Functions.Like("," + i.Cves + ",", whole, Search.SearchText.Escape);
+        }
+        var p = Search.SearchText.Contains(search.Trim());
+        return i => EF.Functions.Like(i.Title, p, Search.SearchText.Escape) || EF.Functions.Like(i.Cves!, p, Search.SearchText.Escape);
+    }
+
     /// <summary>The most a page number is taken as: beyond any real inbox, and small enough that the rows skipped can't overflow.</summary>
     private const int MaxPage = 100_000;
 
@@ -765,12 +792,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         // A retired source's new items leave the inbox (what was shortlisted or decided stays).
         if (filter.Status == FeedItemStatus.New) q = q.Where(i => !i.Source!.IsRetired);
         if (filter.SourceId is { } sid) q = q.Where(i => i.SourceId == sid);
-        if (!string.IsNullOrWhiteSpace(filter.Search))
-        {
-            // LIKE, not Contains: the same case-insensitive match on SQLite and SQL Server (ADR 0011), wildcards literal.
-            var p = Search.SearchText.Contains(filter.Search.Trim());
-            q = q.Where(i => EF.Functions.Like(i.Title, p, Search.SearchText.Escape) || EF.Functions.Like(i.Cves!, p, Search.SearchText.Escape));
-        }
+        if (!string.IsNullOrWhiteSpace(filter.Search)) q = q.Where(SearchMatch(filter.Search));
         // The filters and the page run in the database where they can: a tab that's never pruned (Promoted) grows for years.
         if (filter.Since is { } since) q = q.Where(i => (i.PublishedAtUtc ?? i.FetchedAtUtc) >= since);
         if (filter.Cves != InboxCves.All) q = q.Where(i => i.Cves != null && i.Cves != "");
@@ -903,11 +925,11 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     private static IQueryable<FeedItem> Light(IQueryable<FeedItem> q) => q.Select(i => new FeedItem
     {
         Id = i.Id, SourceId = i.SourceId, Title = i.Title, Cves = i.Cves, PublishedAtUtc = i.PublishedAtUtc, FetchedAtUtc = i.FetchedAtUtc,
-        Status = i.Status, Excerpt = i.Excerpt == null ? null : i.Excerpt.Substring(0, Stack.StackService.SummaryStart),
+        StatusAtUtc = i.StatusAtUtc, Status = i.Status, Excerpt = i.Excerpt == null ? null : i.Excerpt.Substring(0, Stack.StackService.SummaryStart),
     });
 
     // The window triage learns from: TriageLearning.WindowDays, or less when dismissed items aren't kept that long.
-    private int LearningDays => Math.Min(TriageLearning.WindowDays, Math.Max(7, options.CurrentValue.RetentionDays));
+    private int LearningDays => Math.Min(TriageLearning.WindowDays, RetentionDaysInForce(options.CurrentValue));
 
     /// <summary>How long the learned counts are kept, so each keypress in Triage doesn't count the window's decisions again.</summary>
     internal static readonly TimeSpan LearnedFor = TimeSpan.FromMinutes(1);
@@ -1017,7 +1039,11 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (dismissed.Count == 0) return [];
         var kev = await KevAsync(db, dismissed, ct);
         var watched = await Adversaries.AdversaryService.WatchedAsync(db, ct);
-        var coverage = await CoverageAsync(db, dismissed, time.GetUtcNow(), ct);
+        // Every KEV CVE some article covers, read whole: the coverage shown on an item stops at five matches, so an item
+        // naming many CVEs could otherwise be said to have its KEV one covered by no article.
+        var kevCves = kev.ToList();
+        var covered = kevCves.Count == 0 ? [] : (await db.ArticleCves.AsNoTracking().Where(c => kevCves.Contains(c.CveId))
+            .Select(c => c.CveId).Distinct().ToListAsync(ct)).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var watchedIds = watched.Select(w => w.Id).ToList();
         var recently = since.AddDays(-MissedDays);
         var tagged = (await db.ArticleAdversaries.AsNoTracking().Where(l => watchedIds.Contains(l.AdversaryId))
@@ -1028,7 +1054,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var missed = new List<MissedItem>();
         foreach (var item in dismissed)
         {
-            var covered = coverage.GetValueOrDefault(item.Id)?.Select(c => c.Why).ToHashSet(StringComparer.OrdinalIgnoreCase) ?? [];
             var kevCve = item.CveList.FirstOrDefault(c => kev.Contains(c) && !covered.Contains(c));
             if (kevCve is not null) missed.Add(new(item, item.Source!.Name, $"{kevCve} is KEV-listed and no article covers it"));
             else if (watching(item.Title, item.Excerpt) is { } w && !tagged.Contains(w.Id))
@@ -1040,12 +1065,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>The EPSS score from which a new item never ages out of New (with KEV-listed ones).</summary>
     public const decimal AgeExemptEpss = 0.10m;
 
-    // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and still untouched, naming no
+    // Of these new items, the ones that aged out of New: fetched IntakeOptions.AgeDays ago and not put back since, naming no
     // KEV-listed CVE and no CVE with an EPSS score of AgeExemptEpss or more. (A KEV item never hides in a slow week.) The
     // caller leaves out those naming a product on Our stack, which never age either.
     private static async Task<HashSet<Guid>> AgedAsync(IAppDbContext db, IReadOnlyList<FeedItem> items, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var old = items.Where(i => i.FetchedAtUtc < cutoff).ToList();
+        var old = items.Where(UntouchedSince(cutoff).Compile()).ToList();
         if (old.Count == 0) return [];
         var cves = old.SelectMany(i => i.CveList).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         var exempt = cves.Count == 0 ? [] : (await db.CveRecords.AsNoTracking()
@@ -1060,11 +1085,16 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     private DateTimeOffset AgeCutoff() => AgeCutoff(time.GetUtcNow(), options.CurrentValue.AgeDays);
 
+    // A new item no one has touched since the cutoff: fetched before it, and not put back in New since (StatusAtUtc on a
+    // new item is when it was put back), so an item put back starts its days in New, and its retention, again.
+    private static System.Linq.Expressions.Expression<Func<FeedItem, bool>> UntouchedSince(DateTimeOffset cutoff) =>
+        i => i.FetchedAtUtc < cutoff && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff);
+
     /// <summary>Of the new items <paramref name="q"/> finds, the ones that aged out of New into Older, as Triage's tabs
     /// split them. Only items older than the cutoff can have aged, so only those are read.</summary>
     public static async Task<HashSet<Guid>> AgedAmongAsync(IAppDbContext db, IQueryable<FeedItem> q, DateTimeOffset cutoff, CancellationToken ct)
     {
-        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff)).ToListAsync(ct);
+        var items = await Light(q.Where(i => i.Status == FeedItemStatus.New).Where(UntouchedSince(cutoff))).ToListAsync(ct);
         if (items.Count == 0) return [];
         var weRun = Stack.StackService.Matcher(await Stack.StackService.EntriesAsync(db, ct));
         return await AgedAsync(db, items.Where(i => weRun(i.Title, i.Excerpt) is null).ToList(), cutoff, ct);
@@ -1088,7 +1118,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var ageDays = options.CurrentValue.AgeDays;
         var cutoff = AgeCutoff(now, ageDays);
         if (agedCounts is null) return (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
-        var pastCutoff = await inUse.CountAsync(i => i.Status == FeedItemStatus.New && i.FetchedAtUtc < cutoff, ct);
+        var pastCutoff = await inUse.Where(i => i.Status == FeedItemStatus.New).CountAsync(UntouchedSince(cutoff), ct);
         if (pastCutoff == 0) return 0;
         if (agedCounts.TryGet(ageDays, pastCutoff, now, out var aged)) return aged;
         aged = (await AgedAmongAsync(db, inUse, cutoff, ct)).Count;
@@ -1270,18 +1300,21 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     // A single shortlist or dismissal. From New first, in a statement of its own, so the caller learns whether the item
     // was new as it was decided, not as the page last read it: a stale row can still show New after a colleague's
-    // decision, which this then replaces, and putting that item back in New would be wrong.
+    // decision, which this then replaces, and putting that item back in New would be wrong. The new item's own stamp
+    // (when it was put back in New, if it was) is read first and must still hold as it's decided, so its Undo restores it.
     private async Task<TriageDecision> DecideAsync(Guid id, FeedItemStatus status, string? reason, CancellationToken ct)
     {
         RequireTriage();
         await using var db = await dbs.CreateAsync(ct);
         var at = time.GetUtcNow();
-        if (await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New), status, reason, null, ct, at) > 0)
-            return new(at, FromNew: true);
+        var asNew = await db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New).Select(i => new { i.StatusAtUtc }).FirstOrDefaultAsync(ct);
+        if (asNew is { StatusAtUtc: var before } && await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == FeedItemStatus.New && i.StatusAtUtc == before),
+                status, reason, null, ct, at) > 0)
+            return new(at, FromNew: true, before);
         var stale = at - ClaimTimeout;
         if (await StampAsync(db.FeedItems.Where(i => i.Id == id && (i.Status != FeedItemStatus.Promoted || (i.ArticleId == null && i.StatusAtUtc < stale))),
                 status, reason, null, ct, at) > 0)
-            return new(at, FromNew: false);
+            return new(at, FromNew: false, null);
         if (await db.FeedItems.AnyAsync(i => i.Id == id, ct)) throw new InvalidOperationException("That item is already an article.");
         throw new KeyNotFoundException("That item is gone.");
     }
@@ -1306,9 +1339,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Undoes a new item's shortlist or dismissal (its toast's Undo): back to new, only while it's still this person's
     /// <paramref name="decided"/> stamped <paramref name="at"/> (<see cref="TriageDecision.At"/>), so a colleague's
-    /// decision since stands, the same one made again included. Whether it went back.
+    /// decision since stands, the same one made again included. It goes back as it was, with the stamp it had in New
+    /// (<paramref name="before"/>, <see cref="TriageDecision.Before"/>). Whether it went back.
     /// </summary>
-    public async Task<bool> UndoDecisionAsync(Guid id, FeedItemStatus decided, DateTimeOffset at, CancellationToken ct = default)
+    public async Task<bool> UndoDecisionAsync(Guid id, FeedItemStatus decided, DateTimeOffset at, DateTimeOffset? before, CancellationToken ct = default)
     {
         if (decided is not (FeedItemStatus.Shortlisted or FeedItemStatus.Dismissed))
             throw new ArgumentException("Only a shortlist or a dismissal is undone this way.", nameof(decided));
@@ -1316,7 +1350,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         var by = user.DisplayName;
         return await StampAsync(db.FeedItems.Where(i => i.Id == id && i.Status == decided && i.StatusAtUtc == at && i.StatusByName == by),
-            FeedItemStatus.New, null, null, ct) > 0;
+            FeedItemStatus.New, null, null, ct, before, undo: true) > 0;
     }
 
     // FeedItem.DismissKept as a query: a dismissal no one has said was right since it was made.
@@ -1426,15 +1460,17 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // read first and saved after, a dismissal landing just after a colleague's promotion (or a "dismiss the rest" racing
     // it) marked the promoted item Dismissed, its article still pointing at it. Feed items aren't audited: who decided,
     // and when, is kept on the item, as Stamp keeps it. Returns how many changed.
-    // stamp: the time to stamp, when the caller needs to know it (DecideAsync); now otherwise.
+    // stamp: the time to stamp, when the caller needs to know it (DecideAsync); now otherwise. An item put back in New is
+    // stamped too (by no one), so it doesn't age into Older or get pruned at once (UntouchedSince); an undone decision
+    // (undo) puts back the stamp it had in New (stamp): none, or when it was put back in New.
     private Task<int> StampAsync(IQueryable<FeedItem> items, FeedItemStatus status, string? reason, Guid? duplicateOf, CancellationToken ct,
-        DateTimeOffset? stamp = null)
+        DateTimeOffset? stamp = null, bool undo = false)
     {
         _learned = null;   // a decision changes what's learned
         var dismissReason = status == FeedItemStatus.Dismissed ? reason : null;
         var duplicate = status == FeedItemStatus.Duplicate ? duplicateOf : null;
         var by = status == FeedItemStatus.New ? null : user.DisplayName;
-        var at = status == FeedItemStatus.New ? null : stamp ?? (DateTimeOffset?)time.GetUtcNow();
+        var at = status == FeedItemStatus.New && undo ? stamp : stamp ?? (DateTimeOffset?)time.GetUtcNow();
         return items.ExecuteUpdateAsync(u => u.SetProperty(i => i.Status, status).SetProperty(i => i.DismissReason, dismissReason)
             .SetProperty(i => i.DuplicateOfId, duplicate).SetProperty(i => i.StatusByName, by).SetProperty(i => i.StatusAtUtc, at), ct);
     }
@@ -1446,7 +1482,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         item.DismissReason = status == FeedItemStatus.Dismissed ? reason : null;
         item.DuplicateOfId = status == FeedItemStatus.Duplicate ? duplicateOf : null;
         item.StatusByName = status == FeedItemStatus.New ? null : user.DisplayName;
-        item.StatusAtUtc = status == FeedItemStatus.New ? null : time.GetUtcNow();
+        item.StatusAtUtc = time.GetUtcNow();
     }
 
     /// <summary>
@@ -1719,7 +1755,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Adds the item's link to an existing article as another report of it (a follow-up, another outlet), instead of a
     /// new article, with the item's CVEs the article doesn't have yet (so later coverage, and "same CVE", know it); the
-    /// item is then done, pointing at that article. Adding the same link twice does nothing more. An article already
+    /// item is then done, pointing at that article. An article at a lower TLP than the item's source is raised to it.
+    /// Adding the same link twice does nothing more. An article already
     /// presented, or on a brief that was presented or sent, is refused unless <paramref name="evenIfPresented"/>: what was
     /// shown stays as it was, and a follow-up to it usually wants its own article.
     /// </summary>
@@ -1767,11 +1804,19 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var known = (await db.ArticleLinks.AsNoTracking().Where(l => l.ArticleId == articleId).Select(l => l.Url).ToListAsync(ct))
             .Append(article.SourceUrl).Select(UrlCanonicalizer.Canonicalize).ToHashSet(StringComparer.Ordinal);
         var cves = article.Cves.Select(c => c.CveId).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        // The CVEs are part of the editor's form: an editor open on the article now has a stale copy, and is told so,
-        // rather than saving over them.
-        var cvesAdded = false;
-        foreach (var item in fresh) cvesAdded |= AddReport(db, item, articleId, known, cves);
-        if (cvesAdded) article.EditVersion = Guid.NewGuid();
+        // The CVEs and the TLP are part of the editor's form: an editor open on the article now has a stale copy, and is
+        // told so, rather than saving over them.
+        var changed = false;
+        foreach (var item in fresh) changed |= AddReport(db, item, articleId, known, cves);
+        // The article now carries the reports' links, so it goes out at their sources' marking at least, as promoting
+        // them would have made it.
+        var strictest = fresh.Max(i => i.Source!.DefaultTlp);
+        if (article.Tlp.Below(strictest))
+        {
+            article.Tlp = strictest;
+            changed = true;
+        }
+        if (changed) article.EditVersion = Guid.NewGuid();
         // The reports are claimed in one statement that takes only those still unclaimed: a colleague's attach or promote
         // that claimed one since it was read above (or claims it in the same moment: the database lets one statement
         // through at a time) leaves it out, and then nothing is kept, so a report is never on two articles, nor twice on
@@ -1968,10 +2013,13 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // StoreAsync dates when it was fetched) is kept: only a past date keeps a pruned item from being stored again, so a
     // feed still listing it would bring it back as New, the decision lost, every retention period.
     private static IQueryable<FeedItem> Prunable(IQueryable<FeedItem> items, DateTimeOffset cutoff) => items
-        .Where(i => i.FetchedAtUtc < cutoff && (i.Status == FeedItemStatus.New
+        .Where(i => i.FetchedAtUtc < cutoff && ((i.Status == FeedItemStatus.New && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff))
             || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
-    private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-Math.Max(7, options.CurrentValue.RetentionDays));
+    private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-RetentionDaysInForce(options.CurrentValue));
+
+    /// <summary>The days a feed item is kept, as the prune uses them: <see cref="IntakeOptions.RetentionDays"/>, at least 7.</summary>
+    public static int RetentionDaysInForce(IntakeOptions options) => Math.Max(7, options.RetentionDays);
 
     /// <summary>The latest cutoff any prune has used: an item published before it may have been pruned already.</summary>
     private const string PrunedBeforeKey = "Intake:PrunedBefore";
@@ -2004,5 +2052,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 }
 
 /// <summary>A single shortlist or dismissal: when it was stamped, which its Undo matches, and whether the item was new
-/// as it was decided (only then is putting it back in New its exact inverse).</summary>
-public sealed record TriageDecision(DateTimeOffset At, bool FromNew);
+/// as it was decided (only then is putting it back in New its exact inverse), with the stamp it had in New then, which
+/// its Undo puts back (none, or when it was put back in New).</summary>
+public sealed record TriageDecision(DateTimeOffset At, bool FromNew, DateTimeOffset? Before);
