@@ -28,13 +28,14 @@ public sealed class BusyGate(ToastService toasts, Func<Task>? readAgain = null)
     public async Task<bool> Run(Func<Task> change, bool reload = true, string? on = null, string? text = null, Func<Exception, bool>? handled = null)
     {
         if (Busy) return false;
-        (Busy, On, Text) = (true, on, text);
+        (Busy, On, Text, Handled) = (true, on, text, null);
         try
         {
             try { await change(); }
             catch (Exception ex)
             {
-                if (handled?.Invoke(ex) != true) toasts.Error(UserFacingError.For(ex));
+                if (handled?.Invoke(ex) == true) Handled = ex;
+                else toasts.Error(UserFacingError.For(ex));
                 return false;
             }
             if (reload) await Reload();
@@ -42,6 +43,10 @@ public sealed class BusyGate(ToastService toasts, Func<Task>? readAgain = null)
         }
         finally { (Busy, On, Text) = (false, null, null); }
     }
+
+    /// <summary>The last change's error that its page dealt with itself (Run's handled said true), or null: for the page to
+    /// say what follows from it (the item was gone, a colleague's edit came first) once Run is done.</summary>
+    public Exception? Handled { get; private set; }
 
     /// <summary>Reads the page's data again, unless a change is running (it reads it again itself): after a change that
     /// failed because what it was on had gone, so the list shows it gone. A failure is toasted.</summary>

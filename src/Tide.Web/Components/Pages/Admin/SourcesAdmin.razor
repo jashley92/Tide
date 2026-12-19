@@ -802,6 +802,9 @@
         if (string.IsNullOrWhiteSpace(_form.Url)) _form.Url = Cves.Options.KevUrl;
     }
 
+    // The source the last Save wrote, set inside its change: saved is saved, whatever came after it in that change.
+    private Guid? _saved;
+
     // The inspector's Save. A custom user agent that could split a header is refused on its box first. A new source is
     // polled straight away when polling is on (the poller would within the minute anyway), so its inspector shows how
     // that went; added from its inspector (go), the new source's inspector opens, and added as the leave question's
@@ -817,12 +820,12 @@
             await _sourceAgentBox.TryFocusAsync(orGone: true);
             return false;
         }
-        Guid? saved = null;
+        _saved = null;
         var form = _form;
         await _gate.Run(async () =>
         {
             if (form.Kind == SourceKind.CisaKev && string.IsNullOrWhiteSpace(form.Url)) form.Url = Cves.Options.KevUrl;
-            try { saved = await Intake.SaveSourceAsync(form); }
+            try { _saved = await Intake.SaveSourceAsync(form); }
             catch (Tide.Application.Articles.StaleEditException)
             {
                 // Another administrator changed it since this form opened: the form stays to copy from, and Reload shows theirs.
@@ -830,11 +833,11 @@
                 throw;
             }
             ChangedBy = null;
-            if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(saved.Value);
+            if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(_saved.Value);
             else Toasts.Show(form.Id is null ? "Source added." : $"{form.Name.Trim()} saved.");
         });
         // Saved is saved, whatever came after it in the same change: the form moves on from it.
-        if (saved is not { } id) return false;
+        if (_saved is not { } id) return false;
         if (form.Id is null)
         {
             Form = NewForm();

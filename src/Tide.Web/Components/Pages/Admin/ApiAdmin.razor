@@ -535,27 +535,25 @@
     // The old one keeps working. One gone since the list was read is said, and the list read again.
     internal async Task Renew(ApiTokenRow t)
     {
-        var gone = false;
         var renewed = await MakeShownOnce(async () =>
         {
             var issued = await Tokens.RenewAsync(t.Id);
             var dropped = issued.DroppedTeams switch { 0 => "", 1 => " One of its teams has been removed, so the new token isn't held to it.", var n => $" {n} of its teams have been removed, so the new token isn't held to them." };
             Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.{dropped}");
             return (issued.Id, $"The token for {t.Name}. Copy it now: TIDE keeps only a hash and can't show it again.", issued.Token);
-        }, go: true, handled: ex => gone = ex is KeyNotFoundException && TokenGone(t));
-        if (!renewed && gone) await _gate.ReadAgain();
+        }, go: true, handled: ex => ex is KeyNotFoundException && TokenGone(t));
+        if (!renewed && _gate.Handled is KeyNotFoundException) await _gate.ReadAgain();
     }
 
     internal async Task Revoke(ApiTokenRow t)
     {
         if (!await _confirm.Ask($"Revoke the token for {t.Name}?", "Calls with it are refused from now on. It can't be turned back on: issue a new one instead.", "Revoke")) return;
-        var gone = false;
         await _gate.Run(async () =>
         {
             await Tokens.RevokeAsync(t.Id);
             Toasts.Show($"Revoked the token for {t.Name}.");
-        }, handled: ex => gone = ex is KeyNotFoundException && TokenGone(t));
-        if (gone) await _gate.ReadAgain();
+        }, handled: ex => ex is KeyNotFoundException && TokenGone(t));
+        if (_gate.Handled is KeyNotFoundException) await _gate.ReadAgain();
     }
 
     private bool TokenGone(ApiTokenRow t)
@@ -627,13 +625,13 @@
     // what's changed here too is refused, said, and the form shows theirs.
     internal async Task<bool> SaveHook(WebhookRow h)
     {
-        var stale = false;
         var saved = await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup(), SetupOf(h)), ex =>
         {
             if (ex is not Tide.Application.Articles.StaleEditException) return false;
             Toasts.Error(ex.Message);
-            return stale = true;
+            return true;
         });
+        var stale = _gate.Handled is Tide.Application.Articles.StaleEditException;
         if (stale) await _gate.ReadAgain();
         else if (saved) Toasts.Show($"Saved the webhook for {h.Url}.");
         if ((saved || stale) && _hooks.FirstOrDefault(x => x.Id == h.Id) is { } now) Change(now);
@@ -678,9 +676,8 @@
     // by address. True if the change was made.
     private async Task<bool> OnHook(WebhookRow h, Func<Task> change, Func<Exception, bool>? handled = null)
     {
-        var gone = false;
-        var done = await _gate.Run(change, handled: ex => (gone = ex is KeyNotFoundException && Removed(h)) || handled?.Invoke(ex) == true);
-        if (gone) await _gate.ReadAgain();
+        var done = await _gate.Run(change, handled: ex => (ex is KeyNotFoundException && Removed(h)) || handled?.Invoke(ex) == true);
+        if (_gate.Handled is KeyNotFoundException) await _gate.ReadAgain();
         if (_shown == h.Id && Chosen is null)
         {
             _shown = null;

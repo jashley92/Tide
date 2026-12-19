@@ -375,7 +375,7 @@
 /* Its settings' rows take less room for the label than a page's own, so the control stays beside it in the narrower
    inspector. */
 .tide-li-inspector .tide-setrow-text { flex-basis: 12rem; }
-.tide-li-inspector .tide-setrow-control { flex-basis: 16rem; }
+.tide-li-inspector .tide-setrow-control { flex-basis: 19rem; }
 /* A team's members, as chips (Teams & SLA). */
 .tide-team-members { display: flex; flex-wrap: wrap; gap: var(--tide-space-1); }
 /* A row's status dot (ListInspectorRow's Status), in its badge tone's colour, before the words on its line that say the
