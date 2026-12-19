@@ -267,13 +267,7 @@
         try { await Task.WhenAll(report, lastFull, records, recent); }
         catch (Exception) { /* each task's own failure is read below */ }
 
-        Exception? failed = null;
-        bool Read(Task t)
-        {
-            if (t.IsCompletedSuccessfully) return true;
-            failed ??= t.Exception?.GetBaseException();
-            return false;
-        }
+        static bool Read(Task t) => t.IsCompletedSuccessfully;
         var backupsRead = Read(lastFull);
         if (Read(report))
         {
@@ -286,7 +280,9 @@
         _needsLater = [.. records.IsCompletedSuccessfully ? new[] { AdminHome.WorthPausing(records.Result) }.OfType<Need>() : [],
             .. report.IsCompletedSuccessfully ? AdminHome.OtherChecks(report.Result.Checks) : []];
         _recent = Read(recent) ? recent.Result : null;
-        if (failed is not null) Toasts.Error(UserFacingError.For(failed));
+        // The first read that failed, said once (each section says its own).
+        if (new Task[] { lastFull, report, records, recent }.FirstOrDefault(t => !t.IsCompletedSuccessfully)?.Exception?.GetBaseException() is { } failed)
+            Toasts.Error(UserFacingError.For(failed));
         _deferredRead = true;
         MergeNeeds();
         StateHasChanged();
