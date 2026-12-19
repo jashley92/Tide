@@ -236,8 +236,8 @@ public class TeamOverridesTests : IDisposable
         var o = new EscalationOptions { Enabled = true };
         o.IsOnFor(new Team()).Should().BeTrue();
         o.IsOnFor(new Team { EscalationOn = false }).Should().BeFalse();
-        o.RunNowClimbs(new Team { EscalationOn = false }).Should().BeFalse();
-        new EscalationOptions().RunNowClimbs(new Team()).Should().BeTrue("run now goes whatever the organization's switch");
+        EscalationOptions.RunNowClimbs(new Team { EscalationOn = false }).Should().BeFalse();
+        EscalationOptions.RunNowClimbs(new Team()).Should().BeTrue("run now goes whatever the organization's switch");
         new EscalationOptions().IsOnFor(new Team { EscalationOn = true }).Should().BeTrue();
         new EscalationOptions().IsOnForAny([new Team(), new Team { EscalationOn = true }]).Should().BeTrue();
         new EscalationOptions().IsOnForAny([new Team()]).Should().BeFalse();

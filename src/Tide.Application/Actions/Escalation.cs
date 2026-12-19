@@ -105,7 +105,7 @@ public sealed class EscalationOptions
 
     /// <summary>Who an administrator's Run now climbs: every team but one that turned the ladder off, whatever this switch
     /// says, as the other scans' Run now sends whatever theirs say.</summary>
-    public bool RunNowClimbs(Team team) => !team.HasOwnDefaults || team.EscalationOn != false;
+    public static bool RunNowClimbs(Team team) => !team.HasOwnDefaults || team.EscalationOn != false;
 
     /// <summary>Whether the ladder emails <paramref name="team"/>'s contact (an external team's): it's on for the team and
     /// has a step that reminds. Any scope can climb an external team's action, and external team reminders being off for

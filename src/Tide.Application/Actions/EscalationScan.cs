@@ -92,7 +92,7 @@ public sealed partial class ReminderService
         if (steps.Count == 0) return 0;
         var today = clock.Today;
         await using var db = await dbs.CreateAsync(ct);
-        var climbed = teams.Where(scheduled ? o.IsOnFor : o.RunNowClimbs).ToDictionary(t => t.Id);
+        var climbed = teams.Where(scheduled ? o.IsOnFor : EscalationOptions.RunNowClimbs).ToDictionary(t => t.Id);
         if (climbed.Count == 0) return 0;
         var climbs = await PlanClimbsAsync(db, steps, o.Scope, climbed, today, ct);
         if (climbs.Count == 0) return 0;
