@@ -129,6 +129,27 @@ public class TriageLearningTests : IDisposable
         row.SuggestPause.Should().BeFalse($"an item was promoted within {IntakeService.PauseAfterDays} days");
     }
 
+    // The last fortnight day by day, oldest first: items in, and those promoted or shortlisted; shorter when items
+    // nobody kept are pruned sooner, so a pruned day doesn't read as a quiet one.
+    [Fact]
+    public async Task SourceHealth_CountsTheLastDaysOneByOne_AsLongAsItemsAreKept()
+    {
+        var source = await Source("Daily");
+        await Item(source, "Today, promoted", FeedItemStatus.Promoted, daysAgo: 0);
+        await Item(source, "Today, dismissed", FeedItemStatus.Dismissed, daysAgo: 0);
+        await Item(source, "Three days ago, shortlisted", FeedItemStatus.Shortlisted, daysAgo: 3);
+        await Item(source, "Twenty days ago", daysAgo: 20);
+
+        var row = (await _db.Intake().SourceHealthAsync()).Single(h => h.Source.Id == source);
+        row.Received.Should().HaveCount(SourceRecord.Days);
+        (row.Received[^1], row.Used[^1]).Should().Be((2, 1), "today's two, one of them promoted");
+        (row.Received[^4], row.Used[^4]).Should().Be((1, 1), "a shortlisted item counts as used");
+        row.Received.Sum().Should().Be(3, "the item from twenty days ago is outside the fortnight");
+
+        (await _db.Intake(new IntakeOptions { RetentionDays = 7 }).SourceHealthAsync()).Single(h => h.Source.Id == source)
+            .Received.Should().HaveCount(7, "items nobody kept are pruned after a week, so older days aren't shown");
+    }
+
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task SourceHealth_CountsEachSource_AndSuggestsPausingOneNobodyUses(string provider)
@@ -251,7 +272,7 @@ public class TriageLearningPageTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<IntakeService>()
                 .SaveSourceAsync(new SourceForm { Name = "health-page feed", Url = "https://health.example.com/feed", PollMinutes = 30 });
 
-        await using var health = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.SourceHealthPanel>(app, "/admin/sources");
+        await using var health = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.SourcesAdmin>(app, "/admin/sources");
         (await health.Html()).Should().Contain("Source health").And.Contain("health-page feed").And.Contain("Median to triage");
 
         await using var triage = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Triage>(app, "/triage");

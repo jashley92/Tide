@@ -5,7 +5,9 @@
    one pane: the list with the pinned row's inspector under it, or the chosen item alone with a way back to the list.
    The choice is the page's address (ListSelection: ?item=), so it can be bookmarked and Back goes to the last one; the
    rows are links, so leaving an item with unsaved edits asks first (ListInspectorForm's guard sees the navigation).
-   The inspector starts with a ListInspectorHead, and an item's own fields save from a ListInspectorForm.
+   The inspector starts with a ListInspectorHead, and an item's own fields save from a ListInspectorForm. Choosing
+   another item (or the pinned row) moves focus to the head's name, scrolled into view: on a narrow page the row clicked
+   has gone with the list, and on any page the item is read from there. The page's first drawing leaves focus be.
        <ListInspector Title="Teams" Selection="_chosen" Chosen="_team is not null" FilterLabel="Filter teams" @bind-Filter="_filter"
                       Count="listed.Count" EmptyText="No teams here yet.">
            <Actions><a class="btn btn-primary btn-sm" href="@_chosen.NewHref">Add team</a></Actions>
@@ -38,7 +40,7 @@
         {
             <a class="tide-li-back" href="@Selection.BaseHref"><span class="bi bi-arrow-left" aria-hidden="true"></span> Back to the list</a>
         }
-        @Inspector
+        <CascadingValue Value="this" IsFixed>@Inspector</CascadingValue>
     </div>
 </div>
 
@@ -82,4 +84,18 @@
     [Parameter, EditorRequired] public RenderFragment Inspector { get; set; } = default!;
 
     private readonly string _titleId = Ui.NewId("li");
+
+    // Another choice than the one the page opened on: the head's name takes focus once it's drawn (FocusHead, which
+    // the head reads as it's drawn). The page may draw before it has read its address (while it loads), so the first
+    // choice read is the one it opened on, not a change, and a link to an item doesn't move the view on arrival.
+    private int _reads;
+
+    /// <summary>Another item was chosen and its head hasn't taken focus yet.</summary>
+    internal bool FocusHead { get; set; }
+
+    protected override void OnParametersSet()
+    {
+        if (Selection.Reads > 1 && Selection.Reads != _reads) FocusHead = true;
+        _reads = Selection.Reads;
+    }
 }

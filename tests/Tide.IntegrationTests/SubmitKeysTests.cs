@@ -25,10 +25,9 @@ public partial class SubmitKeysTests(TideApp app) : IClassFixture<TideApp>
         { "Pages/BriefPage.razor", 1 },
         { "Today/MeetingCard.razor", 1 },
         { "Pages/ExternalTeams.razor", 2 },
-        { "Pages/Admin/SourcesAdmin.razor", 1 },  // the source's form: the settings below it press the save bar's Save
         { "Pages/Admin/EmailTemplatesAdmin.razor", 3 },   // the template, its copies, and the archive copy
         { "Pages/Admin/QueryTemplatesAdmin.razor", 1 },
-        { "Shared/ListInspectorForm.razor", 1 },   // an item's own fields in an admin inspector (a team's, a new team)
+        { "Shared/ListInspectorForm.razor", 1 },   // an item's own fields in an admin inspector (a team's, a source's, a new one)
         { "Shared/OutreachPanel.razor", 1 },
         { "Shared/HuntPanel.razor", 2 },
         { "Shared/ActionFilesPanel.razor", 2 },

@@ -947,9 +947,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Each live source's record over the learning window: items a week, decided and promoted, the last item promoted
     /// (ever), the median time from fetch to decision, and whether pausing it is worth suggesting (it's been on for
-    /// <see cref="PauseAfterDays"/> and sent at least <see cref="PauseMinItems"/> items in that time, none of them used).
+    /// <see cref="PauseAfterDays"/> and sent at least <see cref="PauseMinItems"/> items in that time, none of them used),
+    /// and the last fortnight day by day, by the organization's calendar when given its <paramref name="clock"/> (else UTC's).
     /// </summary>
-    public async Task<IReadOnlyList<SourceRecord>> SourceHealthAsync(CancellationToken ct = default)
+    public async Task<IReadOnlyList<SourceRecord>> SourceHealthAsync(OrgClock? clock = null, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
@@ -967,6 +968,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             .GroupBy(i => i.SourceId).Select(g => new { SourceId = g.Key, At = g.Max(i => i.StatusAtUtc ?? i.FetchedAtUtc) })
             .ToDictionaryAsync(x => x.SourceId, x => x.At, ct);
         var bySource = items.ToLookup(i => i.SourceId);
+        DateOnly DayOf(DateTimeOffset at) => clock?.DayOf(at) ?? DateOnly.FromDateTime(at.UtcDateTime);
+        var today = DayOf(now);
+        // Items nobody kept are pruned after RetentionDays: a day before that would count only those kept, and read as
+        // a source gone quiet, so a shorter retention gives a shorter chart.
+        var chartDays = Math.Min(SourceRecord.Days, Math.Max(1, options.CurrentValue.RetentionDays));
+        static bool Used(FeedItemStatus status) => status is FeedItemStatus.Promoted or FeedItemStatus.Shortlisted;
         return sources.Select(s =>
         {
             var all = bySource[s.Id].ToList();
@@ -976,9 +983,20 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             var weeks = Math.Max(1d, Math.Min(days, (now - s.CreatedAtUtc).TotalDays)) / 7d;
             var recent = all.Where(i => i.FetchedAtUtc >= quiet).ToList();
             var pause = s.Enabled && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
-                        && !recent.Any(i => i.Status is FeedItemStatus.Promoted or FeedItemStatus.Shortlisted);
+                        && !recent.Any(i => Used(i.Status));
+            // Day by day over the last fortnight, from the items read already (the pause check's window is longer).
+            var received = new int[chartDays];
+            var used = new int[chartDays];
+            foreach (var i in all)
+            {
+                var ago = today.DayNumber - DayOf(i.FetchedAtUtc).DayNumber;
+                if (ago < 0 || ago >= chartDays) continue;
+                received[chartDays - 1 - ago]++;
+                if (Used(i.Status)) used[chartDays - 1 - ago]++;
+            }
             return new SourceRecord(s, mine.Count / weeks, decided.Count, decided.Count(i => i.Status == FeedItemStatus.Promoted),
-                lastPromoted.TryGetValue(s.Id, out var at) ? at : null, waits.Count == 0 ? null : waits[waits.Count / 2], pause);
+                lastPromoted.TryGetValue(s.Id, out var at) ? at : null, waits.Count == 0 ? null : waits[waits.Count / 2], pause)
+            { Received = received, Used = used };
         }).ToList();
     }
 

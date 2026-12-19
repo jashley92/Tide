@@ -30,6 +30,16 @@ public sealed record SourceRecord(Source Source, double PerWeek, int Decided, in
 {
     /// <summary>The share of decided items that were promoted, or null with nothing decided.</summary>
     public double? PromotedShare => Decided == 0 ? null : (double)Promoted / Decided;
+
+    /// <summary>Days in <see cref="Received"/> and <see cref="Used"/>, or fewer when items nobody kept are pruned sooner
+    /// (<see cref="IntakeOptions.RetentionDays"/>).</summary>
+    public const int Days = 14;
+
+    /// <summary>Items it sent on each of the last <see cref="Days"/> days (or fewer), oldest first, today last.</summary>
+    public IReadOnlyList<int> Received { get; init; } = [];
+
+    /// <summary>Of those, the ones promoted or shortlisted since, day by day as <see cref="Received"/>.</summary>
+    public IReadOnlyList<int> Used { get; init; } = [];
 }
 
 /// <summary>A story that reached triage but no brief: a dismissed item naming a KEV-listed CVE or a watched adversary.</summary>

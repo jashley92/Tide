@@ -169,7 +169,7 @@ public class AuditLogServiceTests : IDisposable
         rows[nameof(PlaybookStep)].Href.Should().Be("library/playbooks");
         rows[nameof(MetricValue)].Should().Match<AuditRow>(r => r.Record == "Open alerts" && r.Href == "admin/metrics");
         rows[nameof(Story)].Href.Should().Be($"stories/{story.Id}");
-        rows[nameof(Source)].Should().Match<AuditRow>(r => r.Record == "CISA KEV" && r.Href == "admin/sources");
+        rows[nameof(Source)].Should().Match<AuditRow>(r => r.Record == "CISA KEV" && r.Href == $"admin/sources?item={source.Id}");
         rows[nameof(ActionCardRule)].Href.Should().Be("admin/card-rules");
         rows[nameof(ScorecardTag)].Href.Should().Be("admin/scorecard");
         rows[nameof(ScorecardCategory)].Href.Should().Be("admin/scorecard");

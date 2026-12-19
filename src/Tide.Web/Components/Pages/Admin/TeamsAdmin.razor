@@ -35,7 +35,7 @@
         <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add team</a>
     </Actions>
     <Chips>
-        <TabBar Level="TabLevel.Sub" Label="Which teams" Class="tide-li-chips" Items="ViewItems" Active="@_view" OnSelect="v => _view = v ?? Internal" />
+        <TabBar Level="TabLevel.Sub" Label="Which teams" Class="tide-li-chips" HideEmpty Items="ViewItems" Active="@_view" OnSelect="v => _view = v ?? Internal" />
     </Chips>
     <Rows>
         <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every team" Meta="@DefaultsMeta" />

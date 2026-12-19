@@ -2,13 +2,25 @@
    on the item as a whole at the right (Move up, Retire), wrapping under on a narrow page. *@
 <div class="tide-li-inspect-head">
     <div class="tide-li-inspect-what">
-        <h2 class="tide-li-inspect-name">@Title @Badges</h2>
+        <h2 class="tide-li-inspect-name" tabindex="-1" @ref="_name">@Title @Badges</h2>
         @if (!string.IsNullOrEmpty(Meta)) { <p class="tide-li-inspect-meta">@Meta</p> }
     </div>
     @if (Actions is not null) { <div class="tide-li-inspect-actions">@Actions</div> }
 </div>
 
 @code {
+    /// <summary>The list it heads the inspector of, which focuses its name when another item is chosen.</summary>
+    [CascadingParameter] public ListInspector? Owner { get; set; }
+
+    private ElementReference _name;
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (Owner is not { FocusHead: true }) return;
+        Owner.FocusHead = false;
+        await _name.TryFocusAsync(orGone: true);
+    }
+
     /// <summary>The item's name.</summary>
     [Parameter, EditorRequired] public string Title { get; set; } = "";
 

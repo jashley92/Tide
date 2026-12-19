@@ -50,7 +50,7 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
 
         html.Should().Contain($"href=\"admin/teams?item={id}\" aria-current=\"true\"", "its row is the current one")
             .And.Contain("<a class=\"tide-li-row tide-li-row-pinned\" href=\"admin/teams\">", "the defaults aren't")
-            .And.Contain($"<h2 class=\"tide-li-inspect-name\">{name}")
+            .And.Contain($"<h2 class=\"tide-li-inspect-name\" tabindex=\"-1\">{name}")
             .And.Contain("<div class=\"tide-li tide-li-chosen\">", "a narrow page shows the team alone")
             .And.Contain("<a class=\"tide-li-back\" href=\"admin/teams\">", "with a way back to the list")
             .And.Contain($"Save {name}</button>").And.Contain($"aria-label=\"Person to add to {name}\"")

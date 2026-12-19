@@ -336,6 +336,8 @@
 .tide-li-filter { max-width: none; }
 .tide-li-head .tide-tabbar { margin-top: var(--tide-space-2); flex-wrap: wrap; }
 .tide-li-chips > .tide-tabbar-item { padding: .2rem .5rem; font-size: var(--tide-text-xs); }
+/* The chips stay on one line, scrolling sideways in a narrow list rather than wrapping into rows. */
+.tide-li-head .tide-li-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
 .tide-li-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; }
 .tide-li-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem var(--tide-space-3); align-items: center;
     padding: .6rem var(--tide-space-4); border-bottom: 1px solid var(--tide-border); color: var(--tide-text); text-decoration: none;
@@ -359,6 +361,10 @@
     padding-bottom: var(--tide-space-3); margin-bottom: var(--tide-space-4); border-bottom: 1px solid var(--tide-border); }
 .tide-li-inspect-what { flex: 1 1 16rem; min-width: 0; }
 .tide-li-inspect-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); font-size: var(--tide-text-lg); margin: 0; overflow-wrap: anywhere; }
+/* Focused as an item is chosen (ListInspector), clear of the top bar; it's a place to read from, not a control, so it
+   shows no ring then, though a keyboard user's own focus would. */
+.tide-li-inspect-name { scroll-margin-top: calc(var(--tide-height-top) + var(--tide-space-4)); }
+.tide-li-inspect-name:focus:not(:focus-visible) { outline: none; }
 .tide-li-inspect-meta { margin: var(--tide-space-1) 0 0; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
 .tide-li-inspect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); }
 .tide-li-jump { display: flex; flex-wrap: wrap; gap: var(--tide-space-1) var(--tide-space-4); margin: 0 0 var(--tide-space-6); font-size: var(--tide-text-sm); }
@@ -372,6 +378,22 @@
 .tide-li-inspector .tide-setrow-control { flex-basis: 16rem; }
 /* A team's members, as chips (Teams & SLA). */
 .tide-team-members { display: flex; flex-wrap: wrap; gap: var(--tide-space-1); }
+/* A row's status dot (ListInspectorRow's Status), in its badge tone's colour, before the words on its line that say the
+   same. */
+.tide-li-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .4rem; border-radius: var(--tide-radius-round); vertical-align: .05rem;
+    background: var(--tide-badge-fg, var(--tide-text-muted)); }
+.tide-li-end .tide-spark polyline { stroke: var(--tide-text-muted); }
+.tide-li-row[aria-current] .tide-li-end .tide-spark polyline { stroke: var(--tide-accent); }
+/* A source's last fortnight: a bar a day of items in, the part the team used drawn over it in the accent. */
+.tide-src-days { display: block; width: 100%; max-width: 32rem; height: 4.5rem; }
+.tide-src-days-in { fill: var(--tide-border-strong); }
+.tide-src-days-used { fill: var(--tide-accent); }
+/* The starter sources, by group in columns where there's room: each one's name with its Add (or Added) at the right. */
+.tide-starter { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--tide-space-2) var(--tide-space-5); }
+.tide-starter-list { list-style: none; margin: 0; padding: 0; }
+.tide-starter-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--tide-space-2); padding: var(--tide-space-1) 0;
+    border-bottom: 1px solid var(--tide-border); font-size: var(--tide-text-sm); }
+.tide-starter-list > li:last-child { border-bottom: 0; }
 @media (min-width: 1100px) {
     .tide-li { --tide-li-cols: 17rem minmax(0, 1fr); --tide-li-chosen-list: flex; --tide-li-stick: sticky; --tide-li-back: none;
         --tide-li-max: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); }

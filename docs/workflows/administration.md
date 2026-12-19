@@ -56,7 +56,22 @@ Bring back; **Add team** opens a new team's. The choice is in the address (`?ite
 bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
 or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
 beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
-with **Back to the list**.
+with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view. Chips with nothing
+under them are left out (but the first and the current one), and the chips scroll sideways on one line in a narrow list.
+
+Sources is laid out the same way. Its chips are All (every source in service), Failing (polling on and the last poll
+failed), Worth pausing, Catalogs (the KEV catalog; API sources are under All) and Retired, each with its count, and the filter
+matches a source's name, its address as the list shows it (a key in it hidden) and its kind. Each row has a dot and a
+line for how it stands (healthy, failing with the error, paused, worth pausing, retired; the dot in the badge's tone), its items a day (a week, for a
+quiet one) and the share of its decided items promoted, from Source health, and a sparkline of the last 14 days (fewer
+when items are kept for less). **Defaults for every source** holds polling, the user
+agent, sponsored items, adverts, older items, triage grouping, the suggested confidence and CVE enrichment (saved from
+the page's bar) and Source health's table (`#source-health`). A source's inspector has Poll now and Retire or Bring back
+at the top, its fields (feed, filter, article fetching and the article Test) saved by the inspector's own Save, its last
+poll (when, the backoff, the error or what it brought in, the sponsored items left out, its filter) and its health (the
+figures, Pause polling when it's worth pausing, the last 14 days' items in and used, and a link to its items in
+triage). **Add source** (`?item=new`) opens a new source's form above the starter list, where one click adds a starter
+source paused, or *Add all* the recommended ones.
 
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
@@ -71,7 +86,7 @@ role holds it; an administrator also holds every other permission
 | Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
-| Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
+| Intelligence › Sources | `/admin/sources` | a list of the feeds and catalogs (all, failing, worth pausing, catalogs, retired) beside an inspector (`?item=`): a source's fields, Poll now, retire, its last poll and health; Add source with the starter list; under Defaults: polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
 | Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
@@ -389,14 +404,16 @@ per-record History on an article or brief is a different, narrower view for anal
 
 ## Source health
 
-The Source health section of Intelligence › Sources (`IntakeService.SourceHealthAsync`, `SourceHealthPanel`) shows, for each live source over the learning window,
+The Source health section of Intelligence › Sources' defaults (`IntakeService.SourceHealthAsync`, `SourceHealthPanel`) shows, for each live source over the learning window,
 its items a week, how many were decided and promoted, the share promoted, the last item promoted, and the median time
 from fetch to decision. Nothing is trained or stored: the counts are worked out from the items still kept.
 
 A source that has been on for 60 days and sent at least 10 items in that time, none promoted or shortlisted, is
 suggested for pausing. *Pause polling* turns the source off; its items stay. The triage side of this learning is in
-[intake-and-triage.md](intake-and-triage.md). Pausing a source there reads the page's list of sources again, so it
-shows the source paused.
+[intake-and-triage.md](intake-and-triage.md). The page reads the records once for its list and the table: each row's
+line and sparkline and each source's Health section come from them (`SourceRecord.Received` and `Used`, the last 14 days
+from the items already read). Pausing a source, from the table or its inspector, reads the list again, so it shows the
+source paused.
 
 ## AI quality
 

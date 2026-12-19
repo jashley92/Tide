@@ -48,11 +48,16 @@ public sealed class ListSelection(string baseHref)
     /// (the defaults' sections) that doesn't change what's chosen.</summary>
     public string Here(NavigationManager nav, string id) => nav.Uri.Split('#')[0] + "#" + id;
 
+    /// <summary>How many choices have been read: 0 before the page has read its address, 1 for the one it opened on, more
+    /// once another is chosen.</summary>
+    public int Reads { get; private set; }
+
     /// <summary>Takes the address's choice; true if it's changed since the last one read (always, the first time).</summary>
     public bool Read(string? item)
     {
         if (_read && item == _last) return false;
         (_read, _last) = (true, item);
+        Reads++;
         IsNew = item == New;
         Key = IsNew || string.IsNullOrEmpty(item) ? null : item;
         return true;

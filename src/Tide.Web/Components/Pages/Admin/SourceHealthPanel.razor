@@ -1,21 +1,19 @@
 @using System.Globalization
-@inject IntakeService Intake
 @inject OrgClock Clock
-@inject ToastService Toasts
 
-@* Each source's volume and use, on the Sources page: a source worth pausing is paused from here, and the page's list
-   is read again so it shows the source paused. *@
+@* Each source's volume and use, under the Sources page's Defaults: the page reads the records once, for its list's rows
+   and this table both, and pauses a source worth pausing when its button here is pressed. *@
 <section class="tide-card" id="source-health" aria-labelledby="source-health-title">
-    <h2 id="source-health-title"><span class="bi bi-heart-pulse" aria-hidden="true"></span> Source health</h2>
+    <h3 id="source-health-title">Source health</h3>
     <p class="small tide-muted">Volume and use of each source, from triage decisions over the last
         @TriageLearning.WindowDays days (or as long as dismissed items are kept). A source that sent at least
         @IntakeService.PauseMinItems items in @IntakeService.PauseAfterDays days with none promoted or shortlisted is suggested for pausing.</p>
 
-    @if (_rows is null)
+    @if (Rows is null)
     {
         <LoadingBlock />
     }
-    else if (_rows.Count == 0)
+    else if (Rows.Count == 0)
     {
         <SectionEmpty Icon="bi-rss">No sources yet: their volume and use show here once there are some.</SectionEmpty>
     }
@@ -35,23 +33,23 @@
                     </tr>
                 </thead>
                 <tbody>
-                    @foreach (var r in _rows)
+                    @foreach (var r in Rows)
                     {
                         <tr>
                             <td>
                                 <a href="@($"triage?source={r.Source.Id}")" title="Its items in triage">@r.Source.Name</a>
                                 @if (!r.Source.Enabled) { <Badge Class="ms-1">paused</Badge> }
                             </td>
-                            <td class="text-end">@r.PerWeek.ToString("0.#", CultureInfo.InvariantCulture)</td>
+                            <td class="text-end">@Words.Num(r.PerWeek)</td>
                             <td class="text-end">@r.Decided</td>
-                            <td class="text-end">@(r.PromotedShare is { } share ? $"{r.Promoted} ({share.ToString("0%", CultureInfo.InvariantCulture)})" : "—")</td>
+                            <td class="text-end">@PromotedText(r)</td>
                             <td>@(r.LastPromotedAtUtc is { } at ? Ui.When(Clock, at) : "Never")</td>
                             <td class="text-end">@Wait(r.MedianToTriage)</td>
                             <td class="text-end">
                                 @if (r.SuggestPause)
                                 {
-                                    <Badge Tone="BadgeTone.Warn" Class="me-1" Title="@($"Nothing from it promoted or shortlisted in {IntakeService.PauseAfterDays} days")">Pause?</Badge>
-                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => Pause(r)">Pause polling</button>
+                                    <Badge Tone="BadgeTone.Warn" Class="me-1" Title="@PauseWhy">Pause?</Badge>
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@Busy" aria-label="@($"Pause polling {r.Source.Name}")" @onclick="() => Pause.InvokeAsync(r)">Pause polling</button>
                                 }
                             </td>
                         </tr>
@@ -64,34 +62,21 @@
 </section>
 
 @code {
-    /// <summary>A source was paused here, so the page's own list of sources is out of date.</summary>
-    [Parameter] public EventCallback Paused { get; set; }
+    /// <summary>Each live source's record, by name; null while they're read.</summary>
+    [Parameter] public IReadOnlyList<SourceRecord>? Rows { get; set; }
 
-    private IReadOnlyList<SourceRecord>? _rows;
-    private bool _busy;
+    /// <summary>A change is under way on the page: Pause polling waits.</summary>
+    [Parameter] public bool Busy { get; set; }
 
-    protected override async Task OnInitializedAsync() => await Load();
+    /// <summary>Pause polling pressed on a source worth pausing.</summary>
+    [Parameter] public EventCallback<SourceRecord> Pause { get; set; }
 
-    private async Task Load()
-    {
-        try { _rows = await Intake.SourceHealthAsync(); }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); _rows = []; }
-    }
+    /// <summary>Why a source is worth pausing, wherever it's said.</summary>
+    internal static readonly string PauseWhy = $"Nothing from it promoted or shortlisted in {IntakeService.PauseAfterDays} days";
 
-    private async Task Pause(SourceRecord row)
-    {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await Intake.SetSourceEnabledAsync(row.Source.Id, false);
-            Toasts.Show($"{row.Source.Name} paused.");
-            await Load();
-            await Paused.InvokeAsync();
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
+    /// <summary>"3 (25%)": the items promoted and their share of those decided; "—" with nothing decided.</summary>
+    internal static string PromotedText(SourceRecord r) =>
+        r.PromotedShare is { } share ? $"{r.Promoted} ({share.ToString("0%", CultureInfo.InvariantCulture)})" : "—";
 
     // "35 min", "1 h 50", "3 d".
     internal static string Wait(TimeSpan? wait) => wait switch

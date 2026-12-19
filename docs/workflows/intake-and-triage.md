@@ -68,8 +68,10 @@ Each source carries what triage and drafting need from it:
 | `LastPolledAtUtc`, `LastSuccessAtUtc`, `LastError`, `ConsecutiveFailures`, `LastNewItems`, `LastFilteredOut`, `ETag`, `LastModified`, `SeenCategories` | Poll bookkeeping. Written without the audit trail. |
 | `EditVersion` | The edit form's guard: a form opened before another administrator's save, a pause from Source health, a retirement or a bundle import is refused on save ("Someone else changed … since you opened it"), and stays on the page with Reload. A poll doesn't move it. |
 
-Administrators manage sources at Administration › Sources (`/admin/sources`), including starter sources
-(`StarterSources`), and see their record in Source health (`/admin/sources#source-health`). See [administration.md](administration.md).
+Administrators manage sources at Administration › Sources (`/admin/sources`): a list of them beside the chosen one's
+inspector (`?item=<id>`), its fields saved there, with its last poll and health; Add source (`?item=new`) adds one by
+hand or from the starter sources (`StarterSources`) in a click. The settings for every source and the Source health
+table (`/admin/sources#source-health`) are under the list's first row, Defaults for every source. See [administration.md](administration.md).
 
 ## Polling a source
 

@@ -935,13 +935,18 @@ const navigateToAdmin = async page => {
 // LETTER_SPACING=.12em widens it further by hand, near what a Linux runner's fonts do.
 const wideFont = async page => { await page.addStyleTag({ content: `* { letter-spacing: ${process.env.LETTER_SPACING ?? '.07em'} !important; }` }); };
 
-/** Setup: on Sources, the user agent card set to Custom with a long string typed, and a new source's form with a custom
- *  user agent of its own; wider letters. Nothing is saved. */
+/** Setup: on Sources' defaults, the user agent card set to Custom with a long string typed; wider letters. Nothing is
+ *  saved. */
 const userAgentCustom = async page => {
   await wideFont(page);
   await page.locator('#agent-choice').selectOption('Custom');
   await page.locator('#agent-custom').fill('Mozilla/5.0 (compatible; ExampleThreatIntelReader/2.4; +https://cti.example.org/reader-information-for-site-owners)');
-  await page.getByRole('button', { name: 'Add a source' }).click();
+  await settle(page);
+};
+
+/** Setup: on Sources' new-source inspector, a custom user agent of its own typed; wider letters. Nothing is saved. */
+const sourceAgentCustom = async page => {
+  await wideFont(page);
   await page.locator('#s-ua').selectOption('Custom');
   await page.locator('#s-ua-custom').fill('FeedReader/3.1 (+https://cti.example.org/feeds)');
   await settle(page);
@@ -1623,6 +1628,35 @@ async function firstItem(page) {
   await idle(page);
   return team;
 }
+
+/** A ListInspector page's last item chosen, far down its list: the page scrolled to its end first, then the last row
+ *  (after the pinned one) brought into view and clicked, its inspector open: its name. */
+async function lastItem(page) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const row = page.locator('.tide-li-row:not(.tide-li-row-pinned)').last();
+  const name = (await row.locator('.tide-li-name').innerText()).trim();
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+  await page.locator('.tide-li-inspect-name', { hasText: name }).waitFor();
+  await idle(page);
+  return name;
+}
+
+/** Setup: a ListInspector page's first item chosen, then its address (?item=) opened afresh, as a link to it is. */
+async function openedByLink(page) {
+  await firstItem(page);
+  await page.goto(page.url(), { waitUntil: 'load' });
+  await settle(page);
+}
+
+/** The page is at its top with focus not moved to an item's name: where a page load leaves it. */
+const arrivedAtTop = {
+  name: 'arrived at the top, focus not moved',
+  check: page => page.evaluate(() => [
+    ...(scrollY > 0 ? [`the page is scrolled ${Math.round(scrollY)}px down`] : []),
+    ...(document.activeElement?.matches('.tide-li-inspect-name') ? ['focus moved to the item\'s name'] : []),
+  ]),
+};
 
 /**
  * Setup: a colleague takes the action whose Take it has focus in the rail's queue. The demo's dev analyst and a second
@@ -4983,15 +5017,6 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#tl-days'), hidden('#tl-team')] },
   // The organization's settings: the two business-day limits for Actions that need review, each box with its unit, and
   // the brief's sent-by and posted-by times, with wider letters too.
-  // Edit on the last source in the list (far down the page): its form, drawn above the list, takes focus on its Name and
-  // is in view.
-  { name: 'admin-sources-edit-focus', route: '/admin/sources', setup: async page => {
-      const edit = page.locator('button:text-is("Edit")').last();
-      await edit.scrollIntoViewIfNeeded();
-      await edit.click();
-      await page.waitForFunction(() => document.activeElement?.id === 's-name', null, { timeout: 5000 }).catch(() => {});
-    }, widths: [1440, 780],
-    rules: [focusOn('#s-name'), inWindow('#s-name')] },
   // AI quality (Diagnostics' section): the window's choice, the summary and the by-month table, each table scrolling in
   // its card rather than the page, wider letters too.
   { name: 'admin-ai-quality', route: '/admin/system#ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
@@ -5004,7 +5029,7 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#metric-imports'), visible('#drop-on'), visible('#drop-every')] },
   { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
-  // The sources list at a narrow window: the table scrolls in its own box, never the page.
+  // The sources list at a narrow window: the list and the defaults one under the other, nothing wider than the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'), visible('#org-sent-by'), visible('#org-posted-by'),
@@ -5016,11 +5041,30 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#sla-priority-P1'), visible('.tide-li-row[aria-current]')] },
   { name: 'admin-teams-inspector', route: '/admin/teams', setup: firstItem, widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#team-name'), visible('.tide-li-foot .btn-primary')] },
+  // Sources, likewise: the defaults (every source's settings and Source health) with no source chosen, and the first
+  // source's inspector (its form, last poll and health) once it's chosen.
+  { name: 'admin-sources-defaults', route: '/admin/sources', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#intake-on'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-sources-inspector', route: '/admin/sources', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-name'), visible('.tide-li-foot .btn-primary')] },
+  // The last item chosen, far down the list: its inspector's head is in the window (alone on a narrow page, beside the
+  // list on a wide one), and focus is on it, where reading the item starts.
+  { name: 'admin-sources-last', route: '/admin/sources', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-teams-last', route: '/admin/teams', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  // A link to an item (?item=), opened afresh: the page arrives at its top, focus left where a page load leaves it,
+  // not moved to the item's name as choosing it in the list does.
+  { name: 'admin-sources-linked', route: '/admin/sources', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  { name: 'admin-teams-linked', route: '/admin/teams', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
   // Sources: the user agent card with Custom chosen (the choice and the custom box side by side, stacking narrow) and what
   // it sends wrapping within the card; and a new source's form with a custom user agent of its own. Wider letters too.
   { name: 'admin-sources-user-agent', route: '/admin/sources', setup: userAgentCustom, widths: [1920, 1440, 1100, 780, 400],
-    rules: [noSidewaysScroll, fits('.tide-card-form'), fits('.tide-card:has(#agent-choice)'), visible('#agent-choice'), visible('#agent-custom'),
-      visible('#agent-sent'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'), selectShowsOptions('#agent-choice'), selectShowsOptions('#s-ua')] },
+    rules: [noSidewaysScroll, fits('.tide-card:has(#agent-choice)'), visible('#agent-choice'), visible('#agent-custom'),
+      visible('#agent-sent'), selectShowsOptions('#agent-choice')] },
+  { name: 'admin-sources-new-agent', route: '/admin/sources?item=new', setup: sourceAgentCustom, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'), visible('#starter-title'),
+      selectShowsOptions('#s-ua')] },
   // Help: each release's highlights for the reader's roles, the full notes folded under them, linked to as "See all
   // changes" (that release's notes open).
   { name: 'help', route: '/help?release=1.13.0', setup: wideFont, widths: [1920, 1440, 780],

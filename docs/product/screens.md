@@ -275,7 +275,7 @@ the page stops it after the source it's on.
   dismiss*. *Right to dismiss* takes it off the notice for everyone, and *All N were right to dismiss* does that for
   every item listed. One click each, no dialog; the toast's Undo asks about them again. The Dismissed tab shows who
   kept each one.
-- **Source health** (Administration › Sources) shows each source's items a week, how many were decided and promoted, the last
+- **Source health** (Administration › Sources, under the defaults and in each source's inspector) shows each source's items a week, how many were decided and promoted, the last
   item promoted and the median time to triage. A source that sent 10 or more items in 60 days with none promoted or
   shortlisted is suggested for pausing, and *Pause polling* switches it off; its items stay.
 
@@ -1389,7 +1389,7 @@ go to the section, keeping any query:
 | Organization | Brief rotation | `/admin/rotation` | Who presents the brief, the weekly rota (a week's days already presented keep their presenter unless *Correct past days* is ticked), and who's told about swaps and cover. |
 | Actions | Card rules | `/admin/card-rules` | Which actions are coloured and labelled on the board and list, and which rules the Actions filter bar offers. |
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |
-| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, the confidence each reliability grade suggests, and CVE enrichment. Its **Source health** section (`#source-health`) shows how much each source sends and how much of it the team uses, with feeds worth pausing. |
+| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, as a list beside the chosen one's inspector (its fields, Poll now, retirement, last poll and health; `?item=` in the address). Each row shows how the source stands, its items a day (or a week, when few), the share promoted and a 14-day sparkline; chips list all, failing, worth pausing, catalogs or retired sources. The first row, *Defaults for every source*, holds polling, the user agent outbound requests send, sponsored items and adverts, ageing and grouping, the confidence each reliability grade suggests, CVE enrichment and the **Source health** table (`#source-health`). *Add source* opens a new source's form and the starter list, one click to add each. |
 | Intelligence | Scorecard tags | `/admin/scorecard` | The categories and tags articles are counted by on the board scorecard. |
 | Intelligence | Detection rules | `/admin/detections` | The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage. |
 | Intelligence | Query templates | `/admin/queries` | How hunt queries are written for each SIEM and kind of indicator. |

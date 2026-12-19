@@ -556,7 +556,9 @@ internal static class AuditRecords
                 return (await db.Stories.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
                     .ToDictionary(x => x.Id, x => (x.Name, (string?)$"stories/{x.Id}"));
             case nameof(Source):
-                return Named(await db.Sources.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/sources");
+                // Each source opens in its own inspector on Sources, as a team does on Teams & SLA.
+                return (await db.Sources.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
+                    .ToDictionary(x => x.Id, x => (x.Name, (string?)$"admin/sources?item={x.Id}"));
             case nameof(Team):
                 // Each team opens in its own inspector on Teams & SLA (TeamsAdmin.TeamHref).
                 return (await db.Teams.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))

@@ -7,6 +7,7 @@ using System.Reflection;
 using Tide.Application.Abstractions;
 using Tide.Application.Intake;
 using Tide.Domain.Entities;
+using Tide.Domain.Enums;
 using Tide.Web.Components.Pages.Admin;
 using Tide.Web.Services;
 using static Tide.IntegrationTests.ComponentHarness;
@@ -62,6 +63,27 @@ public class SourcesAdminPollHeardTests(FeedsAppNoPoller app) : IClassFixture<Fe
         Toasts(page).Should().Contain(t => t.Message.StartsWith("Source saved and polled: 1 new of 1"), "the poll brought one item in");
         lock (heard) heard.Should().Contain(c => c.Topic == ChangeFeed.Triage,
             "the new item is in New, so open inboxes and the sidebar's count must reload to show it");
+    }
+
+    // The first poll refused (an API source has no feed to poll; the poller or the lease can refuse one too): the source
+    // is saved all the same, so the form moves on from it and the list shows it, and the refusal is said on its own.
+    [Fact]
+    public async Task SavingANewSource_WhoseFirstPollIsRefused_StillSavesIt_AndClearsTheForm()
+    {
+        var key = "adminrefused" + Guid.NewGuid().ToString("N")[..6];
+        await using var page = await RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
+
+        var saved = false;
+        await page.Click(async p =>
+        {
+            p.Form = new SourceForm { Name = key, Kind = SourceKind.Api, Url = Feed(key), PollMinutes = 60, Enabled = true };
+            saved = await p.Save();
+        });
+
+        saved.Should().BeTrue("the source was saved; only its poll was refused");
+        Toasts(page).Should().Contain(t => t.IsError && t.Message.StartsWith("Source saved, but it wasn't polled"));
+        page.Component.Form!.Name.Should().BeEmpty("the new-source form is ready for another");
+        page.Component.Listed.Should().Contain(s => s.Name == key, "the list is read again");
     }
 
     [Fact]

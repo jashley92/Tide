@@ -221,30 +221,34 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task Sources_TheStarterList_TicksTheRecommended_AndAddsThemPaused()
+    public async Task Sources_TheStarterList_AddsOneInAClick_OrEveryRecommendedOne_Paused()
     {
-        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
-        (await r.Html()).Should().Contain("Starter sources").And.NotContain("id=\"starter-title\"", "it opens on request");
-        await r.Click(c => c.OpenStarter());
+        await using (var defaults = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources"))
+            (await defaults.Html()).Should().NotContain("id=\"starter-title\"", "it's under Add source");
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
         var html = await r.Html();
         html.Should().Contain("id=\"starter-title\"").And.Contain("<details").And.Contain("More sources (")
             .And.Contain("id=\"starter-TheRecord\"").And.Contain("id=\"starter-TheHackerNews\"");
         var recommended = StarterSources.All.Where(s => s.Recommended).Select(s => s.Name).ToList();
-        r.Component.Starter.Should().BeEquivalentTo(recommended);
-        html.Should().Contain($"Add {recommended.Count} sources");
+        r.Component.StarterLeft(true).Should().BeEquivalentTo(recommended);
+        html.Should().Contain($"Add all {recommended.Count} recommended");
 
         try
         {
-            await r.Click(c => c.AddStarter());
-            r.Component.Starter.Should().BeNull("the list closes once they're added");
+            var first = recommended[0];
+            await r.Click(c => c.AddStarter(first));
+            r.Component.StarterLeft(true).Should().NotContain(first, "one click adds it");
+            await r.Drawn();
+            (await r.Html()).Should().NotContain($"id=\"{SourcesAdmin.StarterId(StarterSources.All.First(s => s.Name == first))}\"", "it shows as added");
+
+            await r.Click(c => c.AddRecommended());
+            r.Component.StarterLeft(true).Should().BeEmpty("each is here now");
             await using var scope = app.Services.CreateAsyncScope();
             await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync();
             var added = db.Sources.Where(s => recommended.Contains(s.Name)).ToList();
             added.Should().HaveCount(recommended.Count).And.OnlyContain(s => !s.Enabled);
-
-            await r.Click(c => c.OpenStarter());
-            r.Component.Starter.Should().BeEmpty("each is already here");
-            (await r.Html()).Should().Contain("Added");
+            await r.Drawn();
+            (await r.Html()).Should().Contain("Added").And.NotContain("Add all");
         }
         finally
         {
@@ -314,7 +318,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task Sources_ASourcesRefusedUserAgent_IsMarkedOnItsBox_AndNothingIsSaved()
     {
-        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources");
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
         r.Component.Form = new SourceForm { Name = "Tabbed agent", Url = "https://tabbed.example.org/feed.xml", PollMinutes = 60, Enabled = false,
             UserAgent = UserAgentChoice.Custom, CustomUserAgent = "Reader/1.0\tcafé" };
         await r.Click(c => c.Save());
