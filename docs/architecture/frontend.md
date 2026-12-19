@@ -440,23 +440,20 @@ All use `AdminLayout` and the `Administer` policy.
 | `/admin/teams` | `TeamsAdmin` | Teams, members, escalation contacts, SLA targets, reminders, the escalation ladder (`EscalationForm` in `EscalationForm.cs`: switch, scope, steps added, removed and reordered), file zip rule, opt-out counts. |
 | `/admin/rotation` | `RotationAdmin` | Roster, weekly rota, manager addresses. |
 | `/admin/card-rules` | `CardRulesAdmin` | Card colours and labels, and the rules offered as filters. |
-| `/admin/sources` | `SourcesAdmin` | Sources, intake switches, sponsored filter, grouping words, CVE enrichment. |
-| `/admin/source-health` | `SourceHealthAdmin` | Each source's yield, with feeds worth pausing. |
-| `/admin/ai-quality` | `AiQualityAdmin` | AI drafts summed per kind, provider, model and prompt version, by month, with a CSV. |
+| `/admin/sources` | `SourcesAdmin` | Sources, intake switches, sponsored filter, grouping words, CVE enrichment, and each source's yield with feeds worth pausing (`SourceHealthPanel`, `#source-health`). |
 | `/admin/scorecard` | `ScorecardAdmin` | Scorecard categories and tags. |
 | `/admin/detections` | `DetectionsAdmin` | Detection rule imports for Coverage. |
 | `/admin/queries` | `QueryTemplatesAdmin` | Hunt query templates per dialect and indicator kind. |
-| `/admin/metrics` | `MetricsAdmin` | Metric groups, definitions, thresholds and charts. |
-| `/admin/metric-imports` | `MetricImportsAdmin` | CSV uploads, the drop folder, import history. |
+| `/admin/metrics` | `MetricsAdmin` | Metric groups, definitions, thresholds and charts; CSV uploads, the drop folder and import history (`MetricImportsPanel`, `#metric-imports`). |
 | `/admin/access` | `AccessAdmin` | AD group-to-role mappings, edition ceilings, recipient lists, review and SharePoint rules. |
 | `/admin/email-templates` | `EmailTemplatesAdmin` | Notification email wording, preview and test send. |
 | `/admin/api` | `ApiAdmin` | API tokens and webhooks. |
-| `/admin/system` | `DiagnosticsAdmin` | Health checks and the detail behind them. |
-| `/admin/system/server` | `ServerConfigAdmin` | Server configuration, read-only, secrets masked. |
-| `/admin/system/sources` | `SettingSourcesAdmin` | Where each setting's value comes from. |
+| `/admin/system` | `DiagnosticsAdmin` | Health checks and the detail behind them; AI drafts summed per kind, provider, model and prompt version, by month, with a CSV (`AiQualityPanel`, `#ai-quality`, `?days=`). |
+| `/admin/system/server` | `ServerConfigAdmin` | Server & secrets: server configuration, read-only, secrets masked (`#server-configuration`); secrets saved encrypted (`SecretsPanel`, `#secrets`); where each setting's value comes from (`SettingSourcesPanel`, `#setting-sources`). |
 | `/admin/system/bundle` | `ConfigBundleAdmin` | The install answers file and the app's configuration bundle. |
 | `/admin/system/audit` | `AuditLogAdmin` | The whole audit log, filtered by the address. |
 | `/admin/system/updates` | `UpdatesAdmin` | Newer releases and how to upgrade. |
+| `/admin/source-health`, `/admin/metric-imports`, `/admin/ai-quality`, `/admin/system/sources`, `/admin/system/secrets` | `AdminRedirects` | The addresses of pages that are sections now: each redirects to its section, keeping its query string. |
 
 ### System pages
 

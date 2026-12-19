@@ -168,6 +168,47 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
             .Should().NotContain("tide-setrow-changed", "saved, it's not changed");
     }
 
+    [Theory]
+    [InlineData("/admin/source-health", "/admin/sources#source-health")]
+    [InlineData("/admin/metric-imports", "/admin/metrics#metric-imports")]
+    [InlineData("/admin/ai-quality", "/admin/system#ai-quality")]
+    [InlineData("/admin/ai-quality?days=30", "/admin/system?days=30#ai-quality")]
+    [InlineData("/admin/system/sources", "/admin/system/server#setting-sources")]
+    [InlineData("/admin/system/secrets", "/admin/system/server#secrets")]
+    [InlineData("/Admin/Source-Health", "/admin/sources#source-health")]
+    public async Task AMergedPagesOldAddress_GoesToItsSection(string old, string section)
+    {
+        var res = await app.CreateClient(new() { AllowAutoRedirect = false }).GetAsync(old);
+        res.StatusCode.Should().Be(System.Net.HttpStatusCode.Redirect, old);
+        var to = new Uri(new Uri("http://localhost/"), res.Headers.Location!);
+        (to.PathAndQuery + to.Fragment).Should().Be(section);
+    }
+
+    [Fact]
+    public async Task EverySectionTheRailNames_IsOnItsPage_AndEachOldAddressIsRoutedThere()
+    {
+        var client = app.CreateClient();
+        var pages = AdminLayout.Groups.SelectMany(g => g.Items).ToList();
+        var routes = typeof(AdminRedirects).GetCustomAttributes(typeof(Microsoft.AspNetCore.Components.RouteAttribute), false)
+            .Cast<Microsoft.AspNetCore.Components.RouteAttribute>().Select(r => r.Template.TrimStart('/')).ToList();
+        foreach (var page in pages.Where(p => p.Finds?.Any(f => f.Section is not null) == true))
+        {
+            var html = await client.GetStringAsync("/" + page.Href);
+            foreach (var find in page.Finds!.Where(f => f.Section is not null))
+            {
+                html.Should().Contain($"id=\"{find.Section}\"", $"{find.Label} is a section of {page.Title}");
+                AdminSearch.Find(find.Label).Should().Contain(f => f.Href == page.Href + "#" + find.Section, $"the search goes to {find.Label}");
+                if (find.Was is { } was)
+                {
+                    pages.Should().NotContain(p => p.Href == was, $"{was} is a section of {page.Title} now");
+                    routes.Should().Contain(was, $"{was} still answers, to send it to its section");
+                    AdminLayout.Moved(was).Should().Be(page.Href + "#" + find.Section);
+                }
+            }
+        }
+        routes.Should().OnlyContain(r => AdminLayout.Moved(r) != null, "each old address the redirect answers is a section's Was");
+    }
+
     private async Task<string> Render<T>(Dictionary<string, object?> parameters) where T : Microsoft.AspNetCore.Components.IComponent
     {
         await using var scope = app.Services.CreateAsyncScope();

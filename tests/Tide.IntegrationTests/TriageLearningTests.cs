@@ -251,7 +251,7 @@ public class TriageLearningPageTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<IntakeService>()
                 .SaveSourceAsync(new SourceForm { Name = "health-page feed", Url = "https://health.example.com/feed", PollMinutes = 30 });
 
-        await using var health = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.SourceHealthAdmin>(app, "/admin/source-health");
+        await using var health = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.SourceHealthPanel>(app, "/admin/sources");
         (await health.Html()).Should().Contain("Source health").And.Contain("health-page feed").And.Contain("Median to triage");
 
         await using var triage = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Triage>(app, "/triage");
@@ -300,5 +300,5 @@ public class TriageLearningPageTests(TideApp app) : IClassFixture<TideApp>
     [InlineData(120d, "2 h")]
     [InlineData(3000d, "2 d")]
     public void Waits_ReadPlainly(double? minutes, string expected) =>
-        Tide.Web.Components.Pages.Admin.SourceHealthAdmin.Wait(minutes is { } m ? TimeSpan.FromMinutes(m) : null).Should().Be(expected);
+        Tide.Web.Components.Pages.Admin.SourceHealthPanel.Wait(minutes is { } m ? TimeSpan.FromMinutes(m) : null).Should().Be(expected);
 }

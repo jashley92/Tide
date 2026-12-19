@@ -61,8 +61,8 @@ public sealed record AiQualityReport(int Days, DateOnly From, DateOnly To, IRead
 /// </summary>
 public sealed class AiQualityService(IAppDbContextFactory dbs, ICurrentUser user, OrgClock clock)
 {
-    /// <summary>The page's address, as Administration lists it.</summary>
-    public const string Href = "admin/ai-quality";
+    /// <summary>The figures as CSV (?days= for the window).</summary>
+    public const string CsvHref = "admin/ai-quality/export.csv";
 
     /// <summary>The windows offered, in days ending today: the reports' own (<see cref="TeamScorecardService.Windows"/>).</summary>
     public static IReadOnlyList<int> Windows => TeamScorecardService.Windows;

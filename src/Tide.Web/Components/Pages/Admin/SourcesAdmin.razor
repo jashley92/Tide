@@ -487,6 +487,8 @@
     <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" data-busy="@(_busyOn == "refresh")" @onclick="Refresh"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Refresh now</button>
 </section>
 
+<SourceHealthPanel @key="_loads" Paused="Load" />
+
 <ConfirmDialog @ref="_confirm" />
 
 @code {
@@ -883,7 +885,15 @@
         return Load();
     }
 
-    private async Task Load() => _sources = await Intake.SourcesAsync(_showRetired);
+    // Each load of the sources also draws Source health again (by its key), so it matches a source just saved, paused,
+    // retired or deleted.
+    private async Task Load()
+    {
+        _sources = await Intake.SourcesAsync(_showRetired);
+        _loads++;
+    }
+
+    private int _loads;
 
     private static string ReliabilityText(SourceReliability r) => r switch
     {

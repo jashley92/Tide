@@ -4983,10 +4983,18 @@ const pages = [
       await page.waitForFunction(() => document.activeElement?.id === 's-name', null, { timeout: 5000 }).catch(() => {});
     }, widths: [1440, 780],
     rules: [focusOn('#s-name'), inWindow('#s-name')] },
-  // AI quality (Administration): the window's choice, the summary and the by-month table, each table scrolling in its
-  // card rather than the page, wider letters too.
-  { name: 'admin-ai-quality', route: '/admin/ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+  // AI quality (Diagnostics' section): the window's choice, the summary and the by-month table, each table scrolling in
+  // its card rather than the page, wider letters too.
+  { name: 'admin-ai-quality', route: '/admin/system#ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#aq-summary'), visible('#aq-months'), visible('.btn-group[aria-label="Window"]')] },
+  // Pages that took in another page: Sources with Source health, Opening metrics with Metric imports, and Server &
+  // secrets (server configuration, secrets and setting sources). Each section in its card, its tables scrolling there.
+  { name: 'admin-sources-health', route: '/admin/sources#source-health', setup: wideFont, widths: [1920, 1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#source-health')] },
+  { name: 'admin-metrics-imports', route: '/admin/metrics#metric-imports', setup: wideFont, widths: [1920, 1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#metric-imports'), visible('#drop-on'), visible('#drop-every')] },
+  { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
   // The sources list at a narrow window: the table scrolls in its own box, never the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],

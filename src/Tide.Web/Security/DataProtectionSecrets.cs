@@ -4,7 +4,7 @@ using Tide.Application.Abstractions;
 
 namespace Tide.Web.Security;
 
-/// <summary>Secrets TIDE reads back (a webhook's signing secret, those saved in Administration › Secrets), encrypted with
+/// <summary>Secrets TIDE reads back (a webhook's signing secret, those saved in Administration › Server & secrets), encrypted with
 /// the server's Data Protection keys (DataProtection:KeyPath), each under its own purpose. One protector per purpose.</summary>
 public sealed class DataProtectionSecrets(IDataProtectionProvider provider) : ISecretProtector
 {

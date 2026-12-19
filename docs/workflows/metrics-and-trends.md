@@ -106,7 +106,7 @@ never went out (`FinishedNotSentAsync`).
 ### Importing from CSV
 
 Values can come from CSV ([ADR 0014](../decisions/0014-metric-values-from-csv.md)): an administrator's upload on
-Administration › Brief › Metric imports, or files a job elsewhere leaves in the drop folder.
+the Metric imports section of Administration › Brief › Opening metrics, or files a job elsewhere leaves in the drop folder.
 
 **The file** (`MetricCsv.Read`): RFC 4180, UTF-8 (with or without a byte-order mark, else read as Latin-1), at most 1 MB
 and 10,000 rows. The first row names the columns: `date`, `metric_key` and `value` are required, `note` is optional and
@@ -129,7 +129,7 @@ it; a note a person added to an imported value (`NoteByPerson`) stays, whatever 
 keeps the counts and the first 50 problems.
 
 **The drop folder** (`MetricDropFolder`): `metrics-inbox` under `Files:RootPath`. When
-`Metrics:Import:DropFolderEnabled` is on (an in-app setting on Metric imports), `MetricImportHostedService` reads it every
+`Metrics:Import:DropFolderEnabled` is on (an in-app setting in Opening metrics › Metric imports), `MetricImportHostedService` reads it every
 `Metrics:Import:PollMinutes` (1 to 60, default 5; both read on each pass, so a change needs no restart). Only `*.csv`
 files directly in the folder are read; links, hidden and temporary files are skipped, and a file is left until it has
 been unchanged for 30 seconds and no other process holds it open. Each file is imported once and moved to `processed`,
@@ -401,5 +401,5 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | Reports | `src/Tide.Application/Trends/ReportService.cs` |
 | Team commitments | `src/Tide.Application/Trends/TeamScorecardService.cs` (`BuildAsync`, `ToCsv`) |
 | Scorecard | `src/Tide.Application/Scorecard/ScorecardService.cs`, `ScorecardTagSearch.cs` |
-| Pages | `src/Tide.Web/Components/Shared/MetricEntry.razor`, `Pages/MetricsHistory.razor`, `Pages/Trends.razor`, `Pages/Reports.razor`, `Shared/TrendHighlightsStrip.razor`, `Pages/TeamCommitments.razor`, `Pages/Admin/MetricsAdmin.razor`, `Pages/Admin/MetricImportsAdmin.razor`, `Pages/Admin/ScorecardAdmin.razor` |
+| Pages | `src/Tide.Web/Components/Shared/MetricEntry.razor`, `Pages/MetricsHistory.razor`, `Pages/Trends.razor`, `Pages/Reports.razor`, `Shared/TrendHighlightsStrip.razor`, `Pages/TeamCommitments.razor`, `Pages/Admin/MetricsAdmin.razor`, `Pages/Admin/MetricImportsPanel.razor`, `Pages/Admin/ScorecardAdmin.razor` |
 | Export endpoints | `src/Tide.Web/Program.cs` (`/metrics/export.csv`, `/trends/export.csv`, `/trends/articles.csv`, `/reports/export.csv`, `/reports/teams/export.csv`) |

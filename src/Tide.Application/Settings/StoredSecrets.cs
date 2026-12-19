@@ -80,7 +80,7 @@ public sealed class StoredSecrets(ISecretProtector protector, ILogger<StoredSecr
             {
                 if (StoredSecretDefinition.Find(row.Key) is not { } secret) continue;
                 var value = protector.Unprotect(secret.Purpose, row.Protected);
-                if (value is null) log.LogWarning("The saved {Secret} won't decrypt on this server: the database may have been restored without its Data Protection keys. Save it again in Administration › Secrets.", secret.Key);
+                if (value is null) log.LogWarning("The saved {Secret} won't decrypt on this server: the database may have been restored without its Data Protection keys. Save it again in Administration › Server & secrets.", secret.Key);
                 saved[secret.Key] = new(value, row.ModifiedAtUtc ?? row.CreatedAtUtc, row.SavedByName);
             }
             _saved = saved;

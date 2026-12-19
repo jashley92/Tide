@@ -367,7 +367,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task MetricImports_TurnsTheDropFolderOnAndOff()
     {
-        await using var r = await ComponentHarness.RenderAsync<MetricImportsAdmin>(app, "/admin/metric-imports");
+        await using var r = await ComponentHarness.RenderAsync<MetricImportsPanel>(app, "/admin/metrics");
         (await r.Html()).Should().Contain("id=\"drop-on\"").And.Contain("id=\"drop-every\"").And.NotContain("Metrics:Import:DropFolderEnabled");
         await r.Click(c => c.SaveDropFolder());
         (await Saved(OperationalSettings.DropFolderPollMinutes)).Should().BeNull("nothing was changed, so nothing is written");
@@ -386,7 +386,11 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     public async Task ServerConfiguration_NoLongerListsTheMovedSettings_AndSaysWhyTheRestStay()
     {
         await using var r = await ComponentHarness.RenderAsync<ServerConfigAdmin>(app, "/admin/system/server");
-        var html = await r.Html();
+        // The page's Server configuration section: its Setting sources, further down, lists the moved settings too.
+        var page = await r.Html();
+        var start = page.IndexOf("id=\"server-configuration\"", StringComparison.Ordinal);
+        start.Should().BePositive();
+        var html = page[start..page.IndexOf("</section>", start, StringComparison.Ordinal)];
         foreach (var key in OperationalSettings.Keys) html.Should().NotContain($">{key}<", key);
         html.Should().Contain(">Intake:Proxy<").And.Contain(">Email:SmtpHost<").And.Contain(">Updates:Repository<")
             .And.Contain("These control sign-in");
@@ -395,9 +399,9 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task SettingSources_ListTheMovedSettings_WithWhereToChangeThem()
     {
-        await using var r = await ComponentHarness.RenderAsync<SettingSourcesAdmin>(app, "/admin/system/sources");
+        await using var r = await ComponentHarness.RenderAsync<SettingSourcesPanel>(app, "/admin/system/server");
         var html = await r.Html();
-        html.Should().Contain(">Org:TimeZone<").And.Contain("href=\"admin/organization\"")
+        html.Should().Contain(">Org:TimeZone<").And.Contain($"href=\"admin/organization#{Tide.Web.Components.Shared.SettingField.Anchor(OperationalSettings.TimeZone)}\"")
             .And.Contain(">Notifications:Digest:Day<").And.Contain(">Metrics:Import:PollMinutes<");
         SettingsCatalog.InApp.Should().Contain(s => s.Key == OperationalSettings.IntakeEnabled && s.EditedIn == "admin/sources");
     }

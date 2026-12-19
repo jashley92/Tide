@@ -275,7 +275,7 @@ the page stops it after the source it's on.
   dismiss*. *Right to dismiss* takes it off the notice for everyone, and *All N were right to dismiss* does that for
   every item listed. One click each, no dialog; the toast's Undo asks about them again. The Dismissed tab shows who
   kept each one.
-- **Source health** (Administration) shows each source's items a week, how many were decided and promoted, the last
+- **Source health** (Administration › Sources) shows each source's items a week, how many were decided and promoted, the last
   item promoted and the median time to triage. A source that sent 10 or more items in 60 days with none promoted or
   shortlisted is suggested for pausing, and *Pause polling* switches it off; its items stay.
 
@@ -461,7 +461,7 @@ a blank form:
 
 Every draft is recorded with its provider, model, prompt version and a hash of what was sent, and with how its checks
 went (how many bullets were flagged, how many items were dropped), never its text. Administrators read those records,
-summed, on **AI quality** (Administration › Intelligence). The rules are in
+summed, in **AI quality** on Administration › Diagnostics. The rules are in
 [ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md).
 
 ### Tagging products and threat actors
@@ -1376,9 +1376,11 @@ checklist read from the live configuration. It covers:
   the filters in the address, and exports to CSV. Secrets show only as
   set or changed. Administrators only, since it holds text at every TLP marking.
 
-Every page, by tab (from `AdminLayout.Groups`):
+Every page, by group (from `AdminLayout.Groups`). Pages that were separate are sections now, and their old addresses
+(`/admin/source-health`, `/admin/metric-imports`, `/admin/ai-quality`, `/admin/system/sources`, `/admin/system/secrets`)
+go to the section, keeping any query:
 
-| Tab | Page | Route | What it's for |
+| Group | Page | Route | What it's for |
 |---|---|---|---|
 | Overview | Overview | `/admin` | What's left to set up, and where everything is set. |
 | Organization | Organization settings | `/admin/organization` | The team's name, its time zone, when the brief meets, and its holidays. |
@@ -1386,20 +1388,16 @@ Every page, by tab (from `AdminLayout.Groups`):
 | Organization | Brief rotation | `/admin/rotation` | Who presents the brief, the weekly rota (a week's days already presented keep their presenter unless *Correct past days* is ticked), and who's told about swaps and cover. |
 | Actions | Card rules | `/admin/card-rules` | Which actions are coloured and labelled on the board and list, and which rules the Actions filter bar offers. |
 | Actions | Deleted actions | `/admin/deleted-actions` | The actions deleted as a mistake or a duplicate, the latest first: each one's team and status, who deleted it, when and why, and *Restore* (a part after its parent). Updates live as actions are deleted or restored. |
-| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, the confidence each reliability grade suggests, and CVE enrichment. |
-| Intelligence | Source health | `/admin/source-health` | How much each source sends and how much of it the team uses, with feeds worth pausing. |
-| Intelligence | AI quality | `/admin/ai-quality` | Whether AI drafting helps, over the last 30, 90 (the default), 180 or 365 days: for each kind of draft, provider, model and prompt version, the drafts made, suggestions offered, accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it what the checks caught (bullets flagged by the quote check, items dropped, numbers not found). The same by month, and as CSV. Counted from the drafts' records alone. |
+| Intelligence | Sources | `/admin/sources` | The feeds and catalogs triage takes items from, the user agent outbound requests send, the confidence each reliability grade suggests, and CVE enrichment. Its **Source health** section (`#source-health`) shows how much each source sends and how much of it the team uses, with feeds worth pausing. |
 | Intelligence | Scorecard tags | `/admin/scorecard` | The categories and tags articles are counted by on the board scorecard. |
 | Intelligence | Detection rules | `/admin/detections` | The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage. |
 | Intelligence | Query templates | `/admin/queries` | How hunt queries are written for each SIEM and kind of indicator. |
-| Brief | Opening metrics | `/admin/metrics` | The numbers the brief opens with, their thresholds, and their history. |
-| Brief | Metric imports | `/admin/metric-imports` | Metric values read from CSV: the drop folder, uploads, and what each import did. |
+| Brief | Opening metrics | `/admin/metrics` | The numbers the brief opens with, their thresholds, and their history. Its **Metric imports** section (`#metric-imports`) reads metric values from CSV: the drop folder, uploads, and what each import did. |
 | People & distribution | Access & distribution | `/admin/access` | Which AD groups get which role, the editions' TLP ceilings, who each edition goes to, and who else gets its flashes (the urgent lists). |
 | People & distribution | Email templates | `/admin/email-templates` | The wording of the reminder and rotation emails, with a preview and a test send. |
 | People & distribution | API access | `/admin/api` | Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to. |
-| System | Diagnostics | `/admin/system` | Whether TIDE is healthy: the database, background jobs, email and storage; and how fast it has been (Performance: requests, page events and database commands over the last hour and day, the slow ones, memory); and how big it is (Data & retention: tables, files, growth, disk, backups, what's pruned). |
-| System | Server configuration | `/admin/system/server` | What's set on the server, read-only. Secrets show only whether they're set. |
-| System | Setting sources | `/admin/system/sources` | Where each setting's value comes from: the app, the installer's file, or the environment. |
+| System | Diagnostics | `/admin/system` | Whether TIDE is healthy: the database, background jobs, email and storage; and how fast it has been (Performance: requests, page events and database commands over the last hour and day, the slow ones, memory); and how big it is (Data & retention: tables, files, growth, disk, backups, what's pruned). Its **AI quality** section (`#ai-quality`) says whether AI drafting helps, over the last 30, 90 (the default), 180 or 365 days: for each kind of draft, provider, model and prompt version, the drafts made, suggestions offered, accepted and rejected, the acceptance rate (accepted, of those decided on), and beside it what the checks caught (bullets flagged by the quote check, items dropped, numbers not found). The same by month, and as CSV. Counted from the drafts' records alone. |
+| System | Server & secrets | `/admin/system/server` | Three sections. **Server configuration** (`#server-configuration`): what's set on the server, read-only; secrets show only whether they're set. **Secrets** (`#secrets`): the relay password and API keys, saved encrypted here instead of on the server. **Setting sources** (`#setting-sources`): where each setting's value comes from: the app, the installer's file, or the environment. |
 | System | Configuration bundle | `/admin/system/bundle` | This server's install answers file, and the app's setup to copy to another server. |
 | System | Audit log | `/admin/system/audit` | Every change saved across TIDE: who made it, when, and what it was before and after. |
 | System | Updates | `/admin/system/updates` | Newer TIDE releases, and how to upgrade. "new" shows beside it when the update check found one. |

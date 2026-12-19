@@ -24,15 +24,21 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 
 ![Administration: organization settings](../screenshots/doc-admin-settings.png)
 
-1. The setting groups, as tabs.
-2. The pages in the selected group, as sub-tabs.
+1. The rail: every admin page under its group, with the settings search at its top.
+2. The page's settings, one row each: what it is and its help, then the control.
 3. Operational settings. Until one is saved here, the server's value is used, and each save is audited.
 4. Holidays, added one at a time or imported from an .ics calendar. They count as weekends do.
 
-One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): the
-heading, the groups as tabs, a group's pages as sub-tabs (`TabBar`), and the page. `/admin` is the Overview: the
-getting-started checklist and an index of every page with a line on what it's for. Both read
-`AdminLayout.Groups`, so a new page is added in one place.
+One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): a rail
+of every page by group, beside the page. Where the two don't fit side by side (a window under 1100px, or 900px with the
+sidebar folded to icons) the rail folds into a menu button that names the current page. `/admin` is the Overview: the
+getting-started checklist and an index of every page with a line on what it's for. Both read `AdminLayout.Groups`, so
+a new page is added in one place.
+
+The search at the top of the rail, and Ctrl+K for an administrator, finds any admin page, any setting changed in the
+app (going to its row on its page), any server setting, and the lists and sections a page holds (`AdminSearch`). A
+settings page shows each setting as a `SettingField` row, marked while it's changed and not saved, and saves them all
+at once from the bar at the bottom of the window (`PageSaveBar`, which asks before leaving with changes unsaved).
 
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
@@ -47,24 +53,24 @@ role holds it; an administrator also holds every other permission
 | Organization › Teams & SLA | `/admin/teams` | internal teams, members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
 | Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
-| Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now | `IntakeService`, `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
-| Intelligence › Source health | `/admin/source-health` | nothing but *Pause polling* | `IntakeService.SourceHealthAsync` | |
-| Intelligence › AI quality | `/admin/ai-quality` | nothing: the AI drafts summed, and their CSV | `AiQualityService` | |
+| Intelligence › Sources | `/admin/sources` | feeds and catalogs, polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
 | Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
-| Brief › Opening metrics | `/admin/metrics` | groups, metrics, thresholds, charts, the example set | `MetricsService` | metric tables |
-| Brief › Metric imports | `/admin/metric-imports` | upload a CSV; drop folder on or off and its interval; recent imports | `MetricImportService`, `OperationalSettingsService` | `MetricImports`, `Settings` |
+| Brief › Opening metrics | `/admin/metrics` | groups, metrics, thresholds, charts, the example set; its Metric imports section (`#metric-imports`): upload a CSV, drop folder on or off and its interval, recent imports | `MetricsService`, `MetricImportService`, `OperationalSettingsService` | metric tables, `MetricImports`, `Settings` |
 | People & distribution › Access & distribution | `/admin/access` | AD group to role mappings; edition TLP ceilings; review before send; SharePoint required; the organization's email domains (`Email:OrganizationDomains`); each edition's recipients; the capabilities table (read-only) | `RoleMappingService`, `DistributionSettings`, `ReviewService`, `OperationalSettingsService` | `RoleMappings`, `Settings` |
 | People & distribution › Email templates | `/admin/email-templates` | the wording of the notification emails; each template's standing copies (CC, BCC) and the archive copy | `EmailTemplateService` | `Settings` (`EmailTemplate:*`, `EmailCopy:*`) |
 | People & distribution › API access | `/admin/api` | API tokens and webhooks | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
-| System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs | `SystemDiagnostics` | |
-| System › Server configuration | `/admin/system/server` | nothing: what's set on the server, secrets shown only as set or not | `SystemSettings` | |
-| System › Setting sources | `/admin/system/sources` | nothing: where each setting's value comes from now | `SystemSettings` | |
-| System › Secrets | `/admin/system/secrets` | the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted; replace or remove each | `StoredSecretService` | `StoredSecrets` |
+| System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs; its AI quality section (`#ai-quality`): the AI drafts summed, and their CSV | `SystemDiagnostics`, `AiQualityService` | |
+| System › Server & secrets | `/admin/system/server` | its Server configuration section (`#server-configuration`): nothing, what's set on the server, secrets shown only as set or not; its Secrets section (`#secrets`): the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted, replace or remove each; its Setting sources section (`#setting-sources`): nothing, where each setting's value comes from now | `SystemSettings`, `StoredSecretService` | `StoredSecrets` |
 | System › Configuration bundle | `/admin/system/bundle` | imports another TIDE's setup; downloads this one's and the install answers file | `ConfigBundleService` | many |
 | System › Audit log | `/admin/system/audit` | nothing: every change saved, with a CSV export | `AuditLogService` | `AuditLog` |
 | System › Updates | `/admin/system/updates` | the update check's switch and interval | `UpdateCheckService`, `UpdateSettings` | `Settings` |
+
+Source health, Metric imports, AI quality, Setting sources and Secrets were pages of their own; each is a section of the
+page above now (an `AdminSection` in `AdminLayout.Groups`, which the settings search goes straight to). Their old
+addresses go to the section, keeping any query (`AdminRedirects`): `/admin/ai-quality?days=30` is
+`/admin/system?days=30#ai-quality`.
 
 **External teams** (`/teams/external`) isn't under Administration: anyone with `WorkActions` keeps the teams that work
 outside TIDE there (contact, how to engage them, their reminders' cadence, their escalation contact), and an
@@ -364,19 +370,20 @@ per-record History on an article or brief is a different, narrower view for anal
 
 ## Source health
 
-Intelligence › Source health (`IntakeService.SourceHealthAsync`) shows, for each live source over the learning window,
+The Source health section of Intelligence › Sources (`IntakeService.SourceHealthAsync`, `SourceHealthPanel`) shows, for each live source over the learning window,
 its items a week, how many were decided and promoted, the share promoted, the last item promoted, and the median time
 from fetch to decision. Nothing is trained or stored: the counts are worked out from the items still kept.
 
 A source that has been on for 60 days and sent at least 10 items in that time, none promoted or shortlisted, is
 suggested for pausing. *Pause polling* turns the source off; its items stay. The triage side of this learning is in
-[intake-and-triage.md](intake-and-triage.md).
+[intake-and-triage.md](intake-and-triage.md). Pausing a source there reads the page's list of sources again, so it
+shows the source paused.
 
 ## AI quality
 
-Intelligence › AI quality (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
+The AI quality section of System › Diagnostics (`AiQualityService`, epic 18.1) says whether AI drafting helps, from what each AI draft
 records (`AiDrafts`) and nothing else: no draft's text is read. Over the last 30, 90 (the default), 180 or 365 days, in
-the address as `?days=`, the drafts are summed per kind (article, report assessment, title slide line), provider (or
+the address as `?days=` (`/admin/system?days=30#ai-quality`), the drafts are summed per kind (article, report assessment, title slide line), provider (or
 *Pasted from an approved tool*), model and prompt version:
 
 - drafts made, and the suggestions offered, accepted and rejected;
@@ -437,7 +444,7 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Holidays | `src/Tide.Application/Org/HolidayService.cs`, `OrgClock.cs`, `WorkingDays.cs` |
 | Configuration bundle | `src/Tide.Application/Operations/ConfigBundle.cs`, `ConfigBundleService.cs`; endpoints in `src/Tide.Web/Program.cs` |
 | Audit log | `src/Tide.Application/History/AuditLogService.cs`, `HistoryService.cs` (`HistoryFormatter`) |
-| Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`) |
-| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityAdmin.razor`; the CSV in `src/Tide.Web/Program.cs` |
+| Source health | `src/Tide.Application/Intake/IntakeService.cs` (`SourceHealthAsync`), `TriageLearning.cs` (`SourceRecord`); `src/Tide.Web/Components/Pages/Admin/SourceHealthPanel.razor` |
+| AI quality | `src/Tide.Application/Assist/AiQualityService.cs`, `DraftCheckCounts.cs`; `src/Tide.Web/Components/Pages/Admin/AiQualityPanel.razor`; the CSV in `src/Tide.Web/Program.cs` |
 | Update check | `src/Tide.Application/Operations/UpdateCheckService.cs`, `UpdateSettings.cs`; `src/Tide.Web/Services/UpdateCheckHostedService.cs` |
 | Diagnostics | `src/Tide.Web/Services/SystemDiagnostics.cs` |

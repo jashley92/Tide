@@ -24,7 +24,7 @@ public sealed record Likelihood(int Promoted, int Decided, string Why)
     public double Score => (Promoted + 1d) / (Decided + 2d);
 }
 
-/// <summary>A source's record over the window, for Administration › Source health.</summary>
+/// <summary>A source's record over the window, for Source health on Administration › Sources.</summary>
 public sealed record SourceRecord(Source Source, double PerWeek, int Decided, int Promoted, DateTimeOffset? LastPromotedAtUtc,
     TimeSpan? MedianToTriage, bool SuggestPause)
 {

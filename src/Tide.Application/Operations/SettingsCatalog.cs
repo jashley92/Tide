@@ -15,8 +15,8 @@ public sealed record SettingInfo(string Group, string Label, string Key, Setting
 }
 
 /// <summary>
-/// The settings Server configuration and Setting sources list: what the server's configuration
-/// sets (appsettings.json, the appsettings.Production.json the installer writes, environment variables), and which of
+/// The settings Server and secrets lists, in its Server configuration and Setting sources: what the server's
+/// configuration sets (appsettings.json, the appsettings.Production.json the installer writes, environment variables), and which of
 /// them an administrator can override in the app. Secrets are marked, so they're only ever shown as set or not.
 /// </summary>
 public static class SettingsCatalog
@@ -26,7 +26,7 @@ public static class SettingsCatalog
     private const string OrganizationPage = "admin/organization";
     private const string TeamsPage = "admin/teams";
     private const string SourcesPage = "admin/sources";
-    private const string MetricImportsPage = "admin/metric-imports";
+    private const string MetricsPage = "admin/metrics";
 
     public static readonly IReadOnlyList<SettingInfo> Server =
     [
@@ -179,8 +179,8 @@ public static class SettingsCatalog
         new("CVE enrichment", "Enrichment", OperationalSettings.CveEnabled, EditedIn: SourcesPage),
         new("CVE enrichment", "Refresh (hours)", OperationalSettings.CveRefreshHours, EditedIn: SourcesPage),
 
-        new("Metric imports", "Drop folder", OperationalSettings.DropFolderEnabled, EditedIn: MetricImportsPage),
-        new("Metric imports", "Drop folder read every (minutes)", OperationalSettings.DropFolderPollMinutes, EditedIn: MetricImportsPage),
+        new("Metric imports", "Drop folder", OperationalSettings.DropFolderEnabled, EditedIn: MetricsPage),
+        new("Metric imports", "Drop folder read every (minutes)", OperationalSettings.DropFolderPollMinutes, EditedIn: MetricsPage),
 
         new("Files", "Downloads in a password-protected zip", OperationalSettings.ZipDownloads, EditedIn: TeamsPage),
     ];

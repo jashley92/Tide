@@ -87,7 +87,7 @@ else
                     </tr>
                 </tbody>
             </table>
-            <p class="small tide-muted mt-2 mb-0">The connection is on <a href="admin/system/server">Server configuration</a>, without its password.</p>
+            <p class="small tide-muted mt-2 mb-0">The connection is on <a href="@AdminLayout.ServerHref">Server &amp; secrets</a>, without its password.</p>
         </section>
 
         <section class="tide-card mb-0" aria-labelledby="diag-email">
@@ -281,6 +281,9 @@ else
         }
     </section>
 }
+
+@* Outside the checks: the AI drafts are counted whether or not the checks ran. *@
+<AiQualityPanel />
 
 @code {
     private DiagnosticsReport? _report;

@@ -8,10 +8,10 @@ namespace Tide.Web.Components.Layout;
 public sealed record AdminFind(string Label, string Where, string Href, string Icon, string Words, bool IsPage = false);
 
 /// <summary>
-/// The administration search, in the rail's box and the command palette: every admin page and the things on it that aren't
-/// one setting (AdminLayout.Groups, with each page's Finds), every setting an administrator changes in the app
-/// (SettingsCatalog.InApp, each linked to its row, a SettingField with its key, on the page that edits it), and every
-/// server setting (read-only, on the server page).
+/// The administration search, in the rail's box and the command palette: every admin page, the things on it that aren't
+/// one setting and its sections (AdminLayout.Groups, with each page's Finds), every setting an administrator
+/// changes in the app (SettingsCatalog.InApp, each linked to its row, a SettingField with its key, on the page that edits
+/// it), and every server setting (read-only, on the server page).
 /// </summary>
 public static class AdminSearch
 {
@@ -34,7 +34,7 @@ public static class AdminSearch
         [
             .. pages.Select(x => new AdminFind(x.Page.Title, x.Group, x.Page.Href, x.Page.Icon, x.Page.About, IsPage: true)),
             .. SettingsCatalog.InApp.Select(s => On(s.Label, s.EditedIn!, s.Group + " " + s.Key, SettingField.Anchor(s.Key))),
-            .. pages.SelectMany(x => (x.Page.Finds ?? []).Select(f => On(f.Label, x.Page.Href, f.Words))),
+            .. pages.SelectMany(x => (x.Page.Finds ?? []).Select(f => On(f.Label, x.Page.Href, f.Words, f.Section))),
             .. SettingsCatalog.Server.Select(s => On(s.Label, AdminLayout.ServerHref, s.Group + " " + s.Key + " server read-only")),
         ];
     }

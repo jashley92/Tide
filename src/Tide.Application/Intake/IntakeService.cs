@@ -962,9 +962,10 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         var from = since < quiet ? since : quiet;
         var items = await db.FeedItems.AsNoTracking().Where(i => i.FetchedAtUtc >= from)
             .Select(i => new { i.SourceId, i.Status, i.FetchedAtUtc, i.StatusAtUtc }).ToListAsync(ct);
-        var lastPromoted = (await db.FeedItems.AsNoTracking().Where(i => i.Status == FeedItemStatus.Promoted)
-                .Select(i => new { i.SourceId, At = i.StatusAtUtc ?? i.FetchedAtUtc }).ToListAsync(ct))
-            .GroupBy(x => x.SourceId).ToDictionary(g => g.Key, g => g.Max(x => x.At));
+        // Each source's latest promotion ever, worked out by the database: one row a source, however long the history.
+        var lastPromoted = await db.FeedItems.AsNoTracking().Where(i => i.Status == FeedItemStatus.Promoted)
+            .GroupBy(i => i.SourceId).Select(g => new { SourceId = g.Key, At = g.Max(i => i.StatusAtUtc ?? i.FetchedAtUtc) })
+            .ToDictionaryAsync(x => x.SourceId, x => x.At, ct);
         var bySource = items.ToLookup(i => i.SourceId);
         return sources.Select(s =>
         {

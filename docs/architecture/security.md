@@ -637,7 +637,7 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   otherwise; the editor says which ("Sent to gpu01 (on our network) at AMBER").
 - **Recorded.** Each draft is an `AiDraft` row with provider, model, prompt version, input hash and `InputTlp`, and how
   its checks went as counts (flagged bullets, dropped items, numbers not found); the source text isn't kept. Drafting
-  is analysts only (`WriteArticles`). **AI quality** (Administration) sums those counts for administrators only
+  is analysts only (`WriteArticles`). **AI quality** (Administration › Diagnostics) sums those counts for administrators only
   (`AiQualityService` checks `Administer`, as do the page and its CSV); it reads no suggestion or text.
 - **The evaluation set** lives in the test project (`tests/Tide.UnitTests/AiEvaluation`), so it never ships: no TIDE
   assembly holds it, and nothing on a server can run it. It sends only its own TLP:CLEAR text (`EvaluationSet` refuses a

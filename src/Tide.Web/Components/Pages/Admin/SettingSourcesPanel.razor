@@ -1,25 +1,17 @@
-@page "/admin/system/sources"
-@attribute [Authorize(Policy = Policies.Administer)]
-@layout AdminLayout
 @using Tide.Application.Operations
 @inject SystemSettings Settings
 @inject OrgClock Clock
 @inject ToastService Toasts
 
-<PageTitle>Setting sources · TIDE</PageTitle>
+@* Setting sources, on the Server & secrets page: each setting's effective value and the provider it resolves from right
+   now, those changed in the app first, each with a link to where it's changed. *@
+<section class="tide-card" id="setting-sources" aria-labelledby="setting-sources-title">
+    <h2 id="setting-sources-title"><span class="bi bi-diagram-3" aria-hidden="true"></span> Setting sources</h2>
+    <p class="small tide-muted">Where each setting's value comes from right now. A value saved in Administration wins over the server's;
+        on the server, an environment variable wins over <code>appsettings.Production.json</code> (written by the installer from its
+        answers file), which wins over <code>appsettings.json</code>. Secrets show only whether they're set.</p>
 
-@* Setting sources: each setting's effective value and the provider it resolves from right now. *@
-<div class="tide-page-head">
-    <div>
-        <h1 class="tide-admin-title">Setting sources</h1>
-        <div class="tide-sub">Where each setting's value comes from right now. A value saved in Administration wins over the server's;
-            on the server, an environment variable wins over <code>appsettings.Production.json</code> (written by the installer from its
-            answers file), which wins over <code>appsettings.json</code>. Secrets show only whether they're set.</div>
-    </div>
-</div>
-
-<section class="tide-card" aria-labelledby="src-app">
-    <h2 id="src-app"><span class="bi bi-sliders" aria-hidden="true"></span> Changed in the app</h2>
+    <h3 class="h6" id="src-app"><span class="bi bi-sliders" aria-hidden="true"></span> Changed in the app</h3>
     @if (_inApp is null)
     {
         <LoadingBlock />
@@ -38,7 +30,7 @@
                             <td>
                                 <SettingSourceBadge Source="@r.Source" />
                                 @if (r.FromDatabase) { <div class="small tide-muted">@r.SavedBy, @Ui.When(Clock, r.SavedAtUtc!.Value)</div> }
-                                <a class="small d-block" href="@r.Info.EditedIn">Change it</a>
+                                <a class="small d-block" href="@(r.Info.EditedIn + "#" + SettingField.Anchor(r.Info.Key))">Change it</a>
                             </td>
                         </tr>
                     }
@@ -46,10 +38,8 @@
             </table>
         </TableScroll>
     }
-</section>
 
-<section class="tide-card" aria-labelledby="src-server">
-    <h2 id="src-server"><span class="bi bi-hdd-stack" aria-hidden="true"></span> Set on the server</h2>
+    <h3 class="h6 mt-3" id="src-server"><span class="bi bi-hdd-stack" aria-hidden="true"></span> Set on the server</h3>
     <TableScroll LabelledBy="src-server">
         <table class="tide-table">
             <thead><tr><th>Setting</th><th>Effective value</th><th>Source</th></tr></thead>

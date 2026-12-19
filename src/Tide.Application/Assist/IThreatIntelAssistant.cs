@@ -6,7 +6,7 @@ namespace Tide.Application.Assist;
 /// AI help (config section <c>Ai</c>, ADR 0004). Off until <see cref="Provider"/> is set: with none, nothing is ever sent,
 /// and the editor offers only "Copy a prompt" for a tool the organization has approved. Each provider has its own section
 /// under <c>Ai:Providers</c> (<see cref="AiProviderSettings"/>). A key is a server secret (an environment variable,
-/// protected configuration, or saved encrypted in Administration › Secrets), never an in-app setting.
+/// protected configuration, or saved encrypted in Administration › Server & secrets), never an in-app setting.
 /// </summary>
 public sealed class AiOptions
 {
@@ -32,7 +32,7 @@ public sealed class AiOptions
     public string Deployment { get; set; } = "";
 
     /// <summary>Azure's key where <c>Ai:Providers:Azure:ApiKey</c> is blank: the <c>Ai__ApiKey</c> environment variable,
-    /// or the key saved in Administration › Secrets.</summary>
+    /// or the key saved in Administration › Server & secrets.</summary>
     public string ApiKey { get; set; } = "";
 
     /// <summary>The most any model is ever sent, whatever <see cref="MaxTlp"/> says: RED never goes.</summary>

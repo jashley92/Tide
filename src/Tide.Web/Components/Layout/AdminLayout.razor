@@ -1,6 +1,7 @@
 @inherits LayoutComponentBase
 @layout MainLayout
 @inject NavigationManager Nav
+@inject IJSRuntime JS
 @inject Tide.Application.Operations.UpdateCheckService Updates
 @implements IDisposable
 
@@ -66,17 +67,31 @@
 </div></div>
 
 @code {
-    /// <summary>An admin page: its title, icon, address and what it's for (the Overview's index), and the things on it that
-    /// aren't one setting (holidays, tokens) that the settings search should find there, each with words it's found by.
+    /// <summary>An admin page: its title, icon, address and what it's for (the Overview's index), and what on it the
+    /// settings search should find besides its settings (PageFind).</summary>
+    public sealed record AdminPage(string Title, string Icon, string Href, string About, PageFind[]? Finds = null);
+
+    /// <summary>
+    /// Something on an admin page that isn't one setting (holidays, tokens), with words it's found by. A Section is the id
+    /// of its section on the page, which the search goes straight to; Was is the address it had as a page of its own,
+    /// which now goes there (AdminRedirects).
     /// </summary>
-    public sealed record AdminPage(string Title, string Icon, string Href, string About, (string Label, string Words)[]? Finds = null);
+    public sealed record PageFind(string Label, string Words, string? Section = null, string? Was = null);
+
     public sealed record AdminGroup(string Label, AdminPage[] Items);
 
     public const string UpdatesHref = "admin/system/updates";
 
     public const string AuditHref = "admin/system/audit";
 
-    /// <summary>The page that shows the server's read-only settings.</summary>
+    /// <summary>Where an address that was an admin page of its own now goes (its PageFind's Was): its page and section.
+    /// Null for any other address.</summary>
+    public static string? Moved(string was) =>
+        Groups.SelectMany(g => g.Items)
+            .SelectMany(p => (p.Finds ?? []).Where(f => string.Equals(f.Was, was, StringComparison.OrdinalIgnoreCase)).Select(f => p.Href + "#" + f.Section))
+            .FirstOrDefault();
+
+    /// <summary>The page that shows the server's read-only settings, and the secrets saved in the app.</summary>
     public const string ServerHref = "admin/system/server";
 
     // The rail folded into a menu (a narrow screen): whether it's open. Going to another page closes it.
@@ -96,10 +111,23 @@
     // The page the address is on: set on each navigation (the layout's Body changes with it).
     private AdminPage? _active;
 
+    // Going to a section of a page (#source-health, a setting's row): once drawn, the section is kept in view while the
+    // page above it loads (hash.js).
+    private bool _followHash;
+
     protected override void OnParametersSet()
     {
         var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
         _active = Groups.SelectMany(g => g.Items).FirstOrDefault(i => string.Equals(i.Href, path, StringComparison.OrdinalIgnoreCase));
+        _followHash = Nav.Uri.Contains('#');
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_followHash) return;
+        _followHash = false;
+        try { await JS.InvokeVoidAsync("tideHash.follow"); }
+        catch (JSDisconnectedException) { /* the page has gone */ }
     }
 
     // Enter goes to the first match.
@@ -166,54 +194,54 @@
         new("Organization",
         [
             new("Organization settings", "bi-building", "admin/organization", "The team's name, its time zone, when the brief meets, and its holidays.",
-                [("Holidays", "days off calendar ics import working days"), ("Confidence levels", "confidence labels low moderate high icd 203")]),
+                [new("Holidays", "days off calendar ics import working days"), new("Confidence levels", "confidence labels low moderate high icd 203")]),
             new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go.",
-                [("Add a team", "new team create"), ("Team members", "people person add member"), ("External teams", "outside contact outreach"),
-                 ("Escalation ladder", "escalate overdue steps manager"), ("Action files", "attachments zip password download")]),
+                [new("Add a team", "new team create"), new("Team members", "people person add member"), new("External teams", "outside contact outreach"),
+                 new("Escalation ladder", "escalate overdue steps manager"), new("Action files", "attachments zip password download")]),
             new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the weekly rota, and who's told about swaps and cover.",
-                [("Rota and presenters", "rotation roster weekly who presents swap cover")]),
+                [new("Rota and presenters", "rotation roster weekly who presents swap cover")]),
         ]),
         new("Actions",
         [
             new("Card rules", "bi-palette", "admin/card-rules", "Which actions are colored and labeled on the board and list, and the rules offered as filters."),
             new("Deleted actions", "bi-trash", ActionService.DeletedActionsHref, "Actions deleted as a mistake or a duplicate: who deleted each, when and why, and Restore.",
-                [("Restore a deleted action", "undelete restore")]),
+                [new("Restore a deleted action", "undelete restore")]),
         ]),
         new("Intelligence",
         [
-            new("Sources", "bi-rss", "admin/sources", "The feeds and catalogs triage takes items from, and CVE enrichment.",
-                [("Add a source", "feed rss catalog new source"), ("Words triage ignores", "stop words ignore sponsored")]),
-            new("Source health", "bi-heart-pulse", "admin/source-health", "How much each source sends and how much of it the team uses, with feeds worth pausing."),
-            new("AI quality", "bi-stars", Tide.Application.Assist.AiQualityService.Href, "Whether AI drafting helps: drafts made, suggestions accepted, and what the checks caught, by provider, model and prompt."),
+            new("Sources", "bi-rss", "admin/sources", "The feeds and catalogs triage takes items from, CVE enrichment, and how much of each source the team uses.",
+                [new("Add a source", "feed rss catalog new source"), new("Words triage ignores", "stop words ignore sponsored"),
+                 new("Source health", "volume use pausing feeds worth pausing promoted triage", "source-health", "admin/source-health")]),
             new("Scorecard tags", "bi-tags", "admin/scorecard", "The categories and tags articles are counted by on the board scorecard.",
-                [("Scorecard categories and tags", "category tag")]),
+                [new("Scorecard categories and tags", "category tag")]),
             new("Detection rules", "bi-shield-check", "admin/detections", "The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage.",
-                [("Import detection rules", "sentinel sigma csv rules coverage")]),
+                [new("Import detection rules", "sentinel sigma csv rules coverage")]),
             new("Query templates", "bi-terminal", "admin/queries", "How hunt queries are written for each SIEM and kind of indicator.",
-                [("Hunt query templates", "kql spl siem query")]),
+                [new("Hunt query templates", "kql spl siem query")]),
         ]),
         new("Brief",
         [
-            new("Opening metrics", "bi-speedometer", "admin/metrics", "The numbers the brief opens with, their thresholds, and their history.",
-                [("Metric groups", "opening metrics thresholds chart")]),
-            new("Metric imports", "bi-filetype-csv", "admin/metric-imports", "Metric values read from CSV: the drop folder, uploads, and what each import did.",
-                [("Upload metric values", "csv drop folder import")]),
+            new("Opening metrics", "bi-speedometer", "admin/metrics", "The numbers the brief opens with, their thresholds, and their values imported from CSV.",
+                [new("Metric groups", "opening metrics thresholds chart"),
+                 new("Metric imports", "csv drop folder import upload metric values recent imports", "metric-imports", "admin/metric-imports")]),
         ]),
         new("People & distribution",
         [
             new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to.",
-                [("AD groups and roles", "active directory role mapping analyst reader action owner")]),
+                [new("AD groups and roles", "active directory role mapping analyst reader action owner")]),
             new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send.",
-                [("Email wording", "reminder digest rotation preview test send")]),
+                [new("Email wording", "reminder digest rotation preview test send")]),
             new("API access", "bi-plug", "admin/api", "Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to.",
-                [("API tokens", "token key scope integration"), ("Webhooks", "webhook post events integration")]),
+                [new("API tokens", "token key scope integration"), new("Webhooks", "webhook post events integration")]),
         ]),
         new("System",
         [
-            new("Diagnostics", "bi-activity", "admin/system", "Whether TIDE is healthy: the database, background jobs, email and storage."),
-            new("Server configuration", "bi-hdd-stack", ServerHref, "What's set on the server, read-only. Secrets show only whether they're set."),
-            new("Setting sources", "bi-diagram-3", "admin/system/sources", "Where each setting's value comes from: the app, the installer's file, or the environment."),
-            new("Secrets", "bi-key", "admin/system/secrets", "The relay password and API keys, saved encrypted here instead of on the server."),
+            new("Diagnostics", "bi-activity", "admin/system", "Whether TIDE is healthy: the database, background jobs, email and storage, and whether AI drafting helps.",
+                [new("AI quality", "ai drafts suggestions accepted checks provider model prompt", Tide.Web.Components.Pages.Admin.AiQualityPanel.Id, "admin/ai-quality")]),
+            new("Server & secrets", "bi-hdd-stack", ServerHref, "What's set on the server (read-only), the relay password and API keys saved encrypted here, and where each setting's value comes from.",
+                [new("Server configuration", "server read-only appsettings host", "server-configuration"),
+                 new("Secrets", "password key relay api encrypted", "secrets", "admin/system/secrets"),
+                 new("Setting sources", "where value comes from environment installer appsettings", "setting-sources", "admin/system/sources")]),
             new("Configuration bundle", "bi-box-seam", "admin/system/bundle", "This server's install answers file, and the app's setup to copy to another server."),
             new("Audit log", "bi-journal-text", AuditHref, "Every change saved across TIDE: who made it, when, and what it was before and after."),
             new("Updates", "bi-cloud-arrow-down", UpdatesHref, "Newer TIDE releases, and how to upgrade."),
