@@ -27,9 +27,9 @@
     </div>
 </div>
 
-<div class="row g-3">
+<div class="tide-admin-cols">
     @* Moved up or down, a team glides to its place, carried over the others (flip.js). *@
-    <div class="col-xl-7" data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
+    <div data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
         @foreach (var (t, i) in _teams.Select((t, i) => (t, i)))
         {
             <div class="tide-card @(t.IsRetired ? "tide-retired" : "")" @key="t.Id" data-submit-scope>
@@ -106,7 +106,7 @@
         </div>
     </div>
 
-    <div class="col-xl-5">
+    <div>
         <div class="tide-card" data-submit-scope>
             <h2>SLA targets</h2>
             <p class="small tide-muted">Business days a new action gets before it's due. A kind's target, when set, wins over the priority's. Blank or 0: none.</p>

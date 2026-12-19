@@ -1,0 +1,179 @@
+using AwesomeAssertions;
+using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Abstractions;
+using Tide.Application.Operations;
+using Tide.Application.Settings;
+using Tide.Domain.Enums;
+using Tide.Web.Components.Layout;
+using Tide.Web.Components.Pages.Admin;
+using Tide.Web.Components.Shared;
+
+namespace Tide.IntegrationTests;
+
+/// <summary>The administration frame: the rail of every page, its settings search (in the rail and the command palette),
+/// and a settings page's rows and save bar.</summary>
+[Trait(Areas.Trait, Areas.Administration)]
+public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
+{
+    private static readonly DateOnly Day = new(2026, 12, 21);
+
+    [Fact]
+    public async Task TheRail_ListsEveryAdminPage_UnderItsGroup_WithTheCurrentOneMarked()
+    {
+        var html = await app.CreateClient().GetStringAsync("/admin/teams");
+
+        foreach (var page in AdminLayout.Groups.SelectMany(g => g.Items))
+            html.Should().Contain($"href=\"{page.Href}\"", $"the rail links to {page.Title}");
+        foreach (var group in AdminLayout.Groups.Where(g => g.Items.Length > 1))
+            html.Should().Contain($">{System.Net.WebUtility.HtmlEncode(group.Label)}</p>", $"the rail names the {group.Label} group");
+        html.Should().Contain("class=\"tide-admin-navlink active\" href=\"admin/teams\" aria-current=\"page\"")
+            .And.Contain("<nav aria-label=\"Administration\">")
+            .And.NotContain("tide-admin-tabs", "the groups aren't tabs any more");
+        var rail = html[html.IndexOf("tide-admin-rail", StringComparison.Ordinal)..html.IndexOf("</nav>", html.IndexOf("tide-admin-rail", StringComparison.Ordinal), StringComparison.Ordinal)];
+        rail.Split("aria-current=\"page\"").Length.Should().Be(2, "one page in the rail is the current one");
+    }
+
+    [Fact]
+    public async Task TheRail_FoldsIntoAMenu_ThatNamesTheCurrentPage()
+    {
+        var html = await app.CreateClient().GetStringAsync("/admin/organization");
+
+        html.Should().MatchRegex("class=\"btn btn-outline-secondary btn-sm tide-admin-menu\" aria-expanded=\"false\"\\s+aria-controls=\"tide-admin-nav\"");
+        html.Should().MatchRegex("tide-admin-menu.*?<span>Organization settings</span>", "the menu button says where you are");
+    }
+
+    [Fact]
+    public void TheSearch_FindsEverySettingInTheApp_ByItsLabel_LinkedToItsRow()
+    {
+        foreach (var s in SettingsCatalog.InApp)
+            AdminSearch.Find(s.Label).Should().Contain(f => f.Href == s.EditedIn + "#" + SettingField.Anchor(s.Key), $"\"{s.Label}\" is found");
+    }
+
+    [Fact]
+    public void TheSearch_FindsPagesAndServerSettings_PuttingLabelsThatStartWithWhatsTypedFirst()
+    {
+        AdminSearch.Find("").Should().BeEmpty();
+        AdminSearch.Find("   ").Should().BeEmpty();
+
+        var digest = AdminSearch.Find("digest");
+        digest.Should().NotBeEmpty();
+        digest[0].Label.Should().StartWith("Digest", "a label that starts with the word comes first");
+        digest.Should().OnlyContain(f => f.Label.Contains("digest", StringComparison.OrdinalIgnoreCase)
+            || f.Where.Contains("digest", StringComparison.OrdinalIgnoreCase) || f.Words.Contains("digest", StringComparison.OrdinalIgnoreCase));
+
+        AdminSearch.Find("audit log").Should().Contain(f => f.IsPage && f.Href == AdminLayout.AuditHref);
+        var server = SettingsCatalog.Server[0];
+        AdminSearch.Find(server.Label).Should().Contain(f => f.Href == AdminLayout.ServerHref, "a server setting goes to the page that shows it");
+        AdminSearch.Find("holidays ics").Should().ContainSingle(f => f.Label == "Holidays");
+    }
+
+    [Fact]
+    public void ASettingsAnchor_IsItsKey_AsAnId()
+    {
+        SettingField.Anchor("Actions:Sla:Priority:P1").Should().Be("set-actions-sla-priority-p1");
+        SettingField.Anchor(OperationalSettings.TeamName).Should().MatchRegex("^set-[a-z0-9-]+$");
+    }
+
+    [Fact]
+    public void ThePalette_FindsSettings_ForAnAdministratorOnly_OnceSomethingsTyped()
+    {
+        var admin = new FakeUser(AppRole.Admin);
+        PaletteEntries.AdminSettings("", admin).Should().BeEmpty();
+        PaletteEntries.AdminSettings("time zone", admin).Should().Contain(e => e.Label == "Time zone" && e.Kind == PaletteKind.Setting
+            && e.Href == "admin/organization#" + SettingField.Anchor(OperationalSettings.TimeZone) && e.Detail == "Setting · Organization settings");
+        PaletteEntries.AdminSettings("time zone", new FakeUser(AppRole.Analyst)).Should().BeEmpty();
+        PaletteEntries.For(admin, Day).Should().NotContain(e => e.Kind == PaletteKind.Setting, "settings wait for something typed");
+    }
+
+    [Fact]
+    public async Task OrganizationSettings_AreRows_EachWithItsSettingsAnchor()
+    {
+        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
+        var html = await r.Html();
+
+        foreach (var s in SettingsCatalog.InApp.Where(s => s.EditedIn == "admin/organization"))
+            html.Should().Contain($"id=\"{SettingField.Anchor(s.Key)}\"", $"\"{s.Label}\" has a row the search can link to");
+        html.Should().Contain("class=\"tide-setrow\"").And.NotContain("tide-savebar", "nothing's changed yet");
+    }
+
+    [Fact]
+    public async Task ChangingASetting_CountsIt_AndTheSaveBar_SavesOrDiscards()
+    {
+        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
+        var original = r.Component.GuideLinkDays;
+        r.Component.ChangedCount.Should().Be(0);
+
+        // Two changes, then Discard: both go back.
+        await r.Click(c => { c.MeetingMinutes = "45"; c.GuideLinkDays = "9"; return Task.CompletedTask; });
+        r.Component.ChangedCount.Should().Be(2);
+        await r.Click(c => { c.DiscardChanges(); return Task.CompletedTask; });
+        r.Component.ChangedCount.Should().Be(0);
+        r.Component.GuideLinkDays.Should().Be(original);
+
+        // One change, saved through the bar's Save: saved, and nothing's left changed.
+        await r.Click(c => { c.GuideLinkDays = "11"; return Task.CompletedTask; });
+        var saved = false;
+        await r.Click(async c => saved = await c.SaveAll());
+        saved.Should().BeTrue();
+        r.Component.ChangedCount.Should().Be(0);
+        await using (var scope = app.Services.CreateAsyncScope())
+        await using (var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync())
+            db.Settings.Single(s => s.Key == OperationalSettings.GuideLinkDays).Value.Should().Be("11");
+
+        // Put it back, for the other tests on this app.
+        await r.Click(c => { c.GuideLinkDays = original; return Task.CompletedTask; });
+        await r.Click(c => c.SaveAll());
+    }
+
+    [Fact]
+    public async Task TheSaveBar_ShowsWhileThereAreChanges_SayingHowMany()
+    {
+        Func<Task<bool>> save = () => Task.FromResult(true);
+        (await Render<PageSaveBar>(new() { ["Changed"] = 0, ["Save"] = save })).Should().NotContain("tide-savebar");
+        var two = await Render<PageSaveBar>(new() { ["Changed"] = 2, ["Save"] = save });
+        two.Should().Contain("class=\"tide-savebar\" role=\"region\" aria-label=\"Unsaved changes\"").And.Contain("2 changes not saved")
+            .And.Contain(">Discard</button>").And.Contain(">Save changes</button>");
+        (await Render<PageSaveBar>(new() { ["Changed"] = 1, ["Save"] = save })).Should().Contain("1 change not saved");
+    }
+
+    [Fact]
+    public void EveryPageASettingIsEditedOn_IsInTheRail()
+    {
+        var pages = AdminLayout.Groups.SelectMany(g => g.Items).Select(p => p.Href).ToHashSet();
+        SettingsCatalog.InApp.Should().OnlyContain(s => pages.Contains(s.EditedIn!), "the search links each setting to a page the rail has");
+        pages.Should().Contain(AdminLayout.ServerHref);
+    }
+
+    [Fact]
+    public async Task ASettingField_LabelsItsControl_AndMarksItChanged_FromThePagesDraft()
+    {
+        var typed = new Dictionary<string, string?> { [OperationalSettings.TeamName] = "SOC" };
+        var draft = new SettingsDraft(() => typed);
+        draft.Load();
+        typed[OperationalSettings.TeamName] = "Renamed";
+        draft.IsChanged(OperationalSettings.TeamName).Should().BeTrue();
+        draft.Count.Should().Be(1);
+
+        var html = await Render<SettingField>(new()
+        {
+            ["Label"] = "Team name", ["Id"] = "org-name", ["Help"] = "Shown in the header.", ["Key"] = OperationalSettings.TeamName, ["Draft"] = draft,
+        });
+        html.Should().Contain($"class=\"tide-setrow tide-setrow-changed\" id=\"{SettingField.Anchor(OperationalSettings.TeamName)}\"")
+            .And.Contain("<label class=\"tide-field-label\" for=\"org-name\">Team name</label>")
+            .And.Contain("<div class=\"form-text\" id=\"org-name-help\">Shown in the header.</div>")
+            .And.Contain(">changed</span>");
+
+        draft.Load();
+        (await Render<SettingField>(new() { ["Label"] = "Team name", ["Id"] = "org-name", ["Key"] = OperationalSettings.TeamName, ["Draft"] = draft }))
+            .Should().NotContain("tide-setrow-changed", "saved, it's not changed");
+    }
+
+    private async Task<string> Render<T>(Dictionary<string, object?> parameters) where T : Microsoft.AspNetCore.Components.IComponent
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        await using var renderer = new Microsoft.AspNetCore.Components.Web.HtmlRenderer(scope.ServiceProvider,
+            scope.ServiceProvider.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>());
+        return await renderer.Dispatcher.InvokeAsync(async () =>
+            (await renderer.RenderComponentAsync<T>(Microsoft.AspNetCore.Components.ParameterView.FromDictionary(parameters))).ToHtmlString());
+    }
+}

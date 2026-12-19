@@ -1,0 +1,45 @@
+@* SettingField: one setting on an administration page, as a row: what it is and its help on the left, the control on the
+   right (under them on a narrow page). The control is the page's own (an input, a select, a TimeBox, a switch): give it
+   Id as its id and Id + "-help" as its aria-describedby. Key is the setting's configuration key: the row's id, which the
+   settings search links to (Anchor), and, with the page's Draft, whether it's changed and not saved. A Group row holds
+   several controls: its label is text with the id Id + "-label", for the group's aria-labelledby.
+       <SettingField Id="org-name" Label="Team name" Help="Shown in the header." Key="@OperationalSettings.TeamName" Draft="_draft">
+           <input id="org-name" class="form-control form-control-sm" maxlength="100" @bind="_teamName" aria-describedby="org-name-help" />
+       </SettingField> *@
+<div class="tide-setrow@(Changed ? " tide-setrow-changed" : "")" id="@(Key is null ? null : Anchor(Key))">
+    <div class="tide-setrow-text">
+        @if (Group) { <span class="tide-field-label" id="@(Id + "-label")">@Label</span> }
+        else { <label class="tide-field-label" for="@Id">@Label</label> }
+        @if (Changed) { <span class="tide-tabbar-new">changed</span> }
+        @if (!string.IsNullOrEmpty(Help)) { <div class="form-text" id="@(Id + "-help")">@Help</div> }
+    </div>
+    <div class="tide-setrow-control">@ChildContent</div>
+</div>
+
+@code {
+    /// <summary>What the setting is: the label.</summary>
+    [Parameter, EditorRequired] public string Label { get; set; } = "";
+
+    /// <summary>The control's id, which the label is for; for a Group, the base of the label's id.</summary>
+    [Parameter, EditorRequired] public string Id { get; set; } = "";
+
+    /// <summary>Several controls, labelled together by the label's id (Id + "-label").</summary>
+    [Parameter] public bool Group { get; set; }
+
+    /// <summary>The help, under the label; its id is Id + "-help".</summary>
+    [Parameter] public string? Help { get; set; }
+
+    /// <summary>The setting's configuration key (SettingsCatalog).</summary>
+    [Parameter] public string? Key { get; set; }
+
+    /// <summary>The page's settings, as loaded and as typed: the row is marked while its Key is changed.</summary>
+    [Parameter] public SettingsDraft? Draft { get; set; }
+
+    [Parameter] public RenderFragment? ChildContent { get; set; }
+
+    private bool Changed => Key is not null && Draft?.IsChanged(Key) == true;
+
+    /// <summary>The id of a setting's row, from its configuration key: "Actions:Sla:Priority:P1" is
+    /// "set-actions-sla-priority-p1".</summary>
+    public static string Anchor(string key) => "set-" + Ui.Slug(key);
+}

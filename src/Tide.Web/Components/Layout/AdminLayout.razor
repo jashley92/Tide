@@ -4,40 +4,157 @@
 @inject Tide.Application.Operations.UpdateCheckService Updates
 @implements IDisposable
 
-@* The Administration frame: the sidebar has one "Administration" entry, and this is the navigation for
-   every admin page. Administration is the page's heading; under it the groups, as page tabs, and in a group of more
-   than one page its pages as sub-tabs. An admin page opts in with @layout AdminLayout, and its own title, under the
-   tabs, is the page's h1 (where FocusOnNavigate puts focus); "Administration" is drawn as large but isn't a heading. *@
-<div class="tide-admin">
-    <div class="tide-admin-head">
+@* The Administration frame: the sidebar has one "Administration" entry, and this is the navigation for every admin
+   page: a rail beside the page with every page in it, under its group, so nothing is two clicks of tabs away. Narrower
+   than the rail and the page side by side, the rail folds into a menu button that names the current page. An admin
+   page opts in with @layout AdminLayout, and its own title is the page's h1 (where FocusOnNavigate puts focus);
+   "Administration", at the top of the rail, is drawn large but isn't a heading. *@
+<div class="tide-admin"><div class="tide-admin-frame">
+    <div class="tide-admin-rail">
         <p class="h1 tide-admin-name">Administration</p>
+        <button type="button" class="btn btn-outline-secondary btn-sm tide-admin-menu" aria-expanded="@(_menuOpen ? "true" : "false")"
+                aria-controls="tide-admin-nav" @onclick="() => _menuOpen = !_menuOpen">
+            @if (_active is { } current) { <span class="bi @current.Icon" aria-hidden="true"></span><span>@current.Title</span> }
+            else { <span>Pages</span> }
+            <span class="bi bi-chevron-down ms-auto" aria-hidden="true"></span>
+        </button>
+        <div id="tide-admin-nav" class="tide-admin-nav@(_menuOpen ? " open" : "")">
+            <form class="tide-dt-filter tide-admin-find" role="search" aria-label="Settings" @onsubmit="GoToFirst" @onsubmit:preventDefault>
+                <span class="bi bi-search" aria-hidden="true"></span>
+                <input id="tide-admin-find" type="search" class="form-control form-control-sm" placeholder="Search settings" autocomplete="off" maxlength="100"
+                       aria-label="Search settings" aria-controls="@(Found is null ? null : "tide-admin-found")" data-find="fallback" @bind="Query" @bind:event="oninput"
+                       @onkeydown="ClearOnEscape" />
+            </form>
+            @if (Found is { } found)
+            {
+                <p class="tide-admin-group" role="status">@(found.Count == 0 ? "Nothing matches." : Ui.Plural(found.Count, "match", "matches"))</p>
+                <ul id="tide-admin-found" class="tide-admin-list tide-admin-found" aria-label="Settings found">
+                    @foreach (var f in found)
+                    {
+                        <li>
+                            <a class="tide-admin-navlink" href="@f.Href" @onclick="ClearQuery">
+                                <span class="bi @f.Icon" aria-hidden="true"></span>
+                                <span><span class="d-block">@f.Label</span><span class="d-block tide-admin-where">@(f.IsPage ? "Page in " + f.Where : f.Where)</span></span>
+                            </a>
+                        </li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <nav aria-label="Administration">
+                    @foreach (var g in Groups)
+                    {
+                        @if (g.Items is [var only] && only.Title == g.Label)
+                        {
+                            <ul class="tide-admin-list">@Link(only)</ul>
+                        }
+                        else
+                        {
+                            var id = "tide-admin-group-" + Ui.Slug(g.Label);
+                            <p class="tide-admin-group" id="@id">@g.Label</p>
+                            <ul class="tide-admin-list" aria-labelledby="@id">
+                                @foreach (var p in g.Items) { @Link(p) }
+                            </ul>
+                        }
+                    }
+                </nav>
+            }
+        </div>
     </div>
-    <TabBar Level="TabLevel.Page" Label="Administration" Class="tide-admin-tabs" Active="@ActiveGroup?.Label"
-            Items="@([.. Groups.Select(g => new TabBarItem(g.Label, g.Items[0].Href, Key: g.Label, Attention: UpdateNote(g.Items)))])" />
-    @if (ActiveGroup is { Items.Length: > 1 } group)
-    {
-        <TabBar Level="TabLevel.Sub" Label="@group.Label" Class="tide-admin-subtabs"
-                Items="@([.. group.Items.Select(i => new TabBarItem(i.Title, i.Href, i.Icon, Attention: UpdateNote([i])))])" />
-    }
     <div class="tide-admin-pane">@Body</div>
-</div>
+</div></div>
 
 @code {
-    public sealed record AdminPage(string Title, string Icon, string Href, string About);
+    /// <summary>An admin page: its title, icon, address and what it's for (the Overview's index), and the things on it that
+    /// aren't one setting (holidays, tokens) that the settings search should find there, each with words it's found by.
+    /// </summary>
+    public sealed record AdminPage(string Title, string Icon, string Href, string About, (string Label, string Words)[]? Finds = null);
     public sealed record AdminGroup(string Label, AdminPage[] Items);
 
     public const string UpdatesHref = "admin/system/updates";
 
     public const string AuditHref = "admin/system/audit";
 
-    // "new" beside Updates (and its group) when the update check, which is off unless turned on, found a newer release.
-    private string? UpdateNote(IEnumerable<AdminPage> pages) => Updates.UpdateAvailable && pages.Any(p => p.Href == UpdatesHref) ? "new" : null;
+    /// <summary>The page that shows the server's read-only settings.</summary>
+    public const string ServerHref = "admin/system/server";
 
-    protected override void OnInitialized() => Updates.Changed += OnUpdates;
+    // The rail folded into a menu (a narrow screen): whether it's open. Going to another page closes it.
+    private bool _menuOpen;
+
+    // What's typed in the rail's search, and what it finds (null while nothing's typed: the pages show).
+    internal string Query
+    {
+        get => _query;
+        set => (_query, Found) = (value, string.IsNullOrWhiteSpace(value) ? null : AdminSearch.Find(value));
+    }
+
+    private string _query = "";
+
+    private IReadOnlyList<AdminFind>? Found { get; set; }
+
+    // The page the address is on: set on each navigation (the layout's Body changes with it).
+    private AdminPage? _active;
+
+    protected override void OnParametersSet()
+    {
+        var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
+        _active = Groups.SelectMany(g => g.Items).FirstOrDefault(i => string.Equals(i.Href, path, StringComparison.OrdinalIgnoreCase));
+    }
+
+    // Enter goes to the first match.
+    private void GoToFirst()
+    {
+        if (Found is [var first, ..])
+        {
+            ClearQuery();
+            Nav.NavigateTo(first.Href);
+        }
+    }
+
+    // A match chosen (or Escape): the search empties and the folded menu closes, as going to a link on the same page
+    // doesn't count as a navigation.
+    private void ClearQuery() => (Query, _menuOpen) = ("", false);
+
+    private void ClearOnEscape(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") ClearQuery();
+    }
+
+    // "new" beside Updates when the update check, which is off unless turned on, found a newer release.
+    private string? UpdateNote(AdminPage page) => Updates.UpdateAvailable && page.Href == UpdatesHref ? "new" : null;
+
+    private RenderFragment Link(AdminPage p) => __builder =>
+    {
+        var on = ReferenceEquals(p, _active);
+        <li>
+            <a class="tide-admin-navlink@(on ? " active" : "")" href="@p.Href" aria-current="@(on ? "page" : null)">
+                <span class="bi @p.Icon" aria-hidden="true"></span><span>@p.Title</span>
+                @if (UpdateNote(p) is { } note) { <span class="tide-tabbar-new">@note</span> }
+            </a>
+        </li>
+    };
+
+    protected override void OnInitialized()
+    {
+        Updates.Changed += OnUpdates;
+        Nav.LocationChanged += OnNavigated;
+    }
 
     private void OnUpdates() => _ = InvokeAsync(StateHasChanged);
 
-    public void Dispose() => Updates.Changed -= OnUpdates;
+    private void OnNavigated(object? sender, LocationChangedEventArgs e)
+    {
+        if (!_menuOpen) return;
+        _menuOpen = false;
+        _ = InvokeAsync(StateHasChanged);
+    }
+
+    public void Dispose()
+    {
+        Updates.Changed -= OnUpdates;
+        Nav.LocationChanged -= OnNavigated;
+    }
 
     // Grouped by what an administrator is trying to do. The overview lists them too.
     public static readonly AdminGroup[] Groups =
@@ -48,39 +165,53 @@
         ]),
         new("Organization",
         [
-            new("Organization settings", "bi-building", "admin/organization", "The team's name, its time zone, when the brief meets, and its holidays."),
-            new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go."),
-            new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the weekly rota, and who's told about swaps and cover."),
+            new("Organization settings", "bi-building", "admin/organization", "The team's name, its time zone, when the brief meets, and its holidays.",
+                [("Holidays", "days off calendar ics import working days"), ("Confidence levels", "confidence labels low moderate high icd 203")]),
+            new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go.",
+                [("Add a team", "new team create"), ("Team members", "people person add member"), ("External teams", "outside contact outreach"),
+                 ("Escalation ladder", "escalate overdue steps manager"), ("Action files", "attachments zip password download")]),
+            new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the weekly rota, and who's told about swaps and cover.",
+                [("Rota and presenters", "rotation roster weekly who presents swap cover")]),
         ]),
         new("Actions",
         [
             new("Card rules", "bi-palette", "admin/card-rules", "Which actions are colored and labeled on the board and list, and the rules offered as filters."),
-            new("Deleted actions", "bi-trash", ActionService.DeletedActionsHref, "Actions deleted as a mistake or a duplicate: who deleted each, when and why, and Restore."),
+            new("Deleted actions", "bi-trash", ActionService.DeletedActionsHref, "Actions deleted as a mistake or a duplicate: who deleted each, when and why, and Restore.",
+                [("Restore a deleted action", "undelete restore")]),
         ]),
         new("Intelligence",
         [
-            new("Sources", "bi-rss", "admin/sources", "The feeds and catalogs triage takes items from, and CVE enrichment."),
+            new("Sources", "bi-rss", "admin/sources", "The feeds and catalogs triage takes items from, and CVE enrichment.",
+                [("Add a source", "feed rss catalog new source"), ("Words triage ignores", "stop words ignore sponsored")]),
             new("Source health", "bi-heart-pulse", "admin/source-health", "How much each source sends and how much of it the team uses, with feeds worth pausing."),
             new("AI quality", "bi-stars", Tide.Application.Assist.AiQualityService.Href, "Whether AI drafting helps: drafts made, suggestions accepted, and what the checks caught, by provider, model and prompt."),
-            new("Scorecard tags", "bi-tags", "admin/scorecard", "The categories and tags articles are counted by on the board scorecard."),
-            new("Detection rules", "bi-shield-check", "admin/detections", "The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage."),
-            new("Query templates", "bi-terminal", "admin/queries", "How hunt queries are written for each SIEM and kind of indicator."),
+            new("Scorecard tags", "bi-tags", "admin/scorecard", "The categories and tags articles are counted by on the board scorecard.",
+                [("Scorecard categories and tags", "category tag")]),
+            new("Detection rules", "bi-shield-check", "admin/detections", "The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage.",
+                [("Import detection rules", "sentinel sigma csv rules coverage")]),
+            new("Query templates", "bi-terminal", "admin/queries", "How hunt queries are written for each SIEM and kind of indicator.",
+                [("Hunt query templates", "kql spl siem query")]),
         ]),
         new("Brief",
         [
-            new("Opening metrics", "bi-speedometer", "admin/metrics", "The numbers the brief opens with, their thresholds, and their history."),
-            new("Metric imports", "bi-filetype-csv", "admin/metric-imports", "Metric values read from CSV: the drop folder, uploads, and what each import did."),
+            new("Opening metrics", "bi-speedometer", "admin/metrics", "The numbers the brief opens with, their thresholds, and their history.",
+                [("Metric groups", "opening metrics thresholds chart")]),
+            new("Metric imports", "bi-filetype-csv", "admin/metric-imports", "Metric values read from CSV: the drop folder, uploads, and what each import did.",
+                [("Upload metric values", "csv drop folder import")]),
         ]),
         new("People & distribution",
         [
-            new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to."),
-            new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send."),
-            new("API access", "bi-plug", "admin/api", "Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to."),
+            new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to.",
+                [("AD groups and roles", "active directory role mapping analyst reader action owner")]),
+            new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send.",
+                [("Email wording", "reminder digest rotation preview test send")]),
+            new("API access", "bi-plug", "admin/api", "Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to.",
+                [("API tokens", "token key scope integration"), ("Webhooks", "webhook post events integration")]),
         ]),
         new("System",
         [
             new("Diagnostics", "bi-activity", "admin/system", "Whether TIDE is healthy: the database, background jobs, email and storage."),
-            new("Server configuration", "bi-hdd-stack", "admin/system/server", "What's set on the server, read-only. Secrets show only whether they're set."),
+            new("Server configuration", "bi-hdd-stack", ServerHref, "What's set on the server, read-only. Secrets show only whether they're set."),
             new("Setting sources", "bi-diagram-3", "admin/system/sources", "Where each setting's value comes from: the app, the installer's file, or the environment."),
             new("Secrets", "bi-key", "admin/system/secrets", "The relay password and API keys, saved encrypted here instead of on the server."),
             new("Configuration bundle", "bi-box-seam", "admin/system/bundle", "This server's install answers file, and the app's setup to copy to another server."),
@@ -88,14 +219,4 @@
             new("Updates", "bi-cloud-arrow-down", UpdatesHref, "Newer TIDE releases, and how to upgrade."),
         ]),
     ];
-
-    // The group the current page is in.
-    private AdminGroup? ActiveGroup
-    {
-        get
-        {
-            var path = Nav.ToBaseRelativePath(Nav.Uri).Split('?', '#')[0].TrimEnd('/');
-            return Groups.FirstOrDefault(g => g.Items.Any(i => string.Equals(i.Href, path, StringComparison.OrdinalIgnoreCase)));
-        }
-    }
 }

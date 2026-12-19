@@ -268,11 +268,81 @@
 .tide-tabbar-sub > .tide-tabbar-item { padding: .25rem .6rem; font-size: .86rem; border-radius: var(--tide-radius-md); }
 .tide-tabbar-sub > .tide-tabbar-item.active { color: var(--tide-text); -webkit-text-stroke: .03em currentColor; background: var(--tide-surface-2); box-shadow: inset 0 0 0 1px var(--tide-border-strong); }
 
-/* The Administration frame (AdminLayout): the heading, the groups as tabs, a group's pages as sub-tabs, the page. */
-.tide-admin-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
-.tide-admin-head .tide-admin-name { margin: 0; }
-.tide-admin-tabs { margin-bottom: .75rem; }
-.tide-admin-subtabs { margin-bottom: 1rem; }
+/* The Administration frame (AdminLayout): a rail of every admin page, by group, beside the page. Where the two don't fit
+   side by side (a window under 1100px, or 900px with the sidebar folded to icons), the rail folds into a menu button over
+   the page that opens the same list. (By the window, not a container query: a container would hold the page's dialogs
+   to the frame instead of the window.) */
+.tide-admin-name { font-size: var(--tide-text-lg); margin: 0 var(--tide-space-3) var(--tide-space-3) 0; }
+.tide-admin-group { margin: var(--tide-space-3) 0 var(--tide-space-1); padding: 0 .55rem; font-size: var(--tide-text-xs);
+    font-weight: var(--tide-weight-semibold); color: var(--tide-text-muted); }
+.tide-admin-list { list-style: none; margin: 0; padding: 0; }
+.tide-admin-navlink { display: flex; align-items: center; gap: .55rem; padding: .22rem .55rem; border-radius: var(--tide-radius-md);
+    color: var(--tide-text); text-decoration: none; font-size: var(--tide-text-sm); }
+.tide-admin-navlink .bi { color: var(--tide-text-muted); width: 1rem; text-align: center; }
+.tide-admin-navlink:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-admin-navlink.active { background: var(--tide-accent-soft); color: var(--tide-accent-text); font-weight: var(--tide-weight-semibold); }
+.tide-admin-navlink.active .bi { color: var(--tide-accent-text); }
+.tide-admin-navlink:focus-visible { outline: 2px solid var(--tide-accent); outline-offset: -2px; }
+/* Folded (the default): "Administration" and the menu button on one line, the list dropping down over the page. */
+.tide-admin-rail { position: relative; margin-bottom: var(--tide-space-4); }
+.tide-admin-name { display: inline-block; }
+.tide-admin-menu { display: inline-flex; align-items: center; gap: .45rem; min-width: min(100%, var(--tide-width-sm)); }
+.tide-admin-nav { display: none; position: absolute; z-index: var(--tide-z-popover); left: 0; top: 100%; margin-top: var(--tide-space-1);
+    width: min(100%, var(--tide-width-md)); max-height: 70vh; overflow-y: auto; padding: var(--tide-space-2); background: var(--tide-surface);
+    border: 1px solid var(--tide-border); border-radius: var(--tide-radius-lg); box-shadow: var(--tide-elev-2); }
+.tide-admin-nav.open { display: block; }
+/* Side by side: the rail in its column, sticky, the menu button gone and the list always shown. */
+@media (min-width: 1100px) {
+    html:not([data-nav="collapsed"]) .tide-admin-frame { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: var(--tide-space-6); align-items: start; }
+    html:not([data-nav="collapsed"]) .tide-admin-rail { position: sticky; top: calc(var(--tide-height-top) + var(--tide-space-4)); margin: 0;
+        max-height: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); overflow-y: auto; scrollbar-width: thin; padding-right: var(--tide-space-2); }
+    html:not([data-nav="collapsed"]) .tide-admin-name { display: block; }
+    html:not([data-nav="collapsed"]) .tide-admin-menu { display: none; }
+    html:not([data-nav="collapsed"]) .tide-admin-nav { display: block; position: static; width: auto; max-height: none; overflow: visible; padding: 0;
+        background: none; border: 0; box-shadow: none; }
+}
+@media (min-width: 900px) {
+    html[data-nav="collapsed"] .tide-admin-frame { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: var(--tide-space-6); align-items: start; }
+    html[data-nav="collapsed"] .tide-admin-rail { position: sticky; top: calc(var(--tide-height-top) + var(--tide-space-4)); margin: 0;
+        max-height: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); overflow-y: auto; scrollbar-width: thin; padding-right: var(--tide-space-2); }
+    html[data-nav="collapsed"] .tide-admin-name { display: block; }
+    html[data-nav="collapsed"] .tide-admin-menu { display: none; }
+    html[data-nav="collapsed"] .tide-admin-nav { display: block; position: static; width: auto; max-height: none; overflow: visible; padding: 0;
+        background: none; border: 0; box-shadow: none; }
+}
+.tide-admin-navlink .tide-tabbar-new { margin-left: auto; }
+/* The rail's settings search (a .tide-dt-filter box, the rail's width), and what it finds: each a setting, with the page
+   it's on under it. */
+.tide-admin-find { max-width: none; margin-bottom: var(--tide-space-2); }
+.tide-admin-found .tide-admin-navlink { align-items: flex-start; padding-block: .35rem; }
+.tide-admin-found .bi { margin-top: .15rem; }
+.tide-admin-where { font-size: var(--tide-text-xs); color: var(--tide-text-muted); }
+/* An admin page in two columns (Teams & SLA, Brief rotation): side by side where the page beside the rail has room for
+   both, one under the other where it hasn't. */
+.tide-admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--tide-space-4); align-items: start; }
+/* An admin page's sections are flat: no box, a rule under each heading, and space between them. A card inside a
+   section (one item of a list, as a team) keeps its box. A little room either side holds a Bootstrap row's gutters. */
+.tide-admin-pane > .tide-card { background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8); }
+.tide-admin-pane > .tide-card > h2 { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+/* SettingField: what a setting is, and its help, on the left; its control on the right; a rule between rows. Where both
+   don't fit, the control wraps under. A changed one is marked by a bar at its left and a "changed" flag until it's saved. */
+.tide-setrow { display: flex; flex-wrap: wrap; gap: var(--tide-space-2) var(--tide-space-6); align-items: center;
+    padding: var(--tide-space-3) 0; border-bottom: 1px solid var(--tide-border); }
+.tide-setrow-text { flex: 1 1 18rem; }
+.tide-setrow-control { flex: 0 1 20rem; min-width: min(100%, 14rem); }
+.tide-setrow:last-child { border-bottom: 0; }
+.tide-setrow .tide-field-label { display: inline; margin: 0; font-weight: var(--tide-weight-semibold); }
+.tide-setrow .form-text { margin-top: var(--tide-space-1); }
+.tide-setrow-changed { box-shadow: inset 3px 0 0 var(--tide-accent); padding-left: var(--tide-space-3); }
+.tide-setrow-text .tide-tabbar-new { margin-left: var(--tide-space-2); }
+/* Organization settings: the confidence levels' three labels, side by side in one row. */
+.tide-conf-label { flex: 1 1 6rem; }
+/* PageSaveBar: the page's unsaved changes, at the bottom of the window while there are any; what's scrolled to or
+   focused (a setting the search went to) stops clear of it. */
+html:has(.tide-savebar) { scroll-padding-bottom: 5rem; }
+.tide-savebar { position: sticky; bottom: var(--tide-space-3); z-index: var(--tide-z-panel); display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--tide-space-3); margin-top: var(--tide-space-6); padding: var(--tide-space-3) var(--tide-space-4); border-radius: var(--tide-radius-lg);
+    background: var(--tide-text); color: var(--tide-bg); box-shadow: var(--tide-elev-3); }
 /* An admin page's title is its h1, drawn at the size it had as a section heading under "Administration". */
 .tide-admin-title, .tide-page-head .tide-admin-title { font-size: 1.35rem; font-weight: var(--tide-weight-medium); letter-spacing: normal; margin: 0; }
 .tide-admin-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1rem; }

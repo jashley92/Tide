@@ -1,0 +1,29 @@
+@* An administration page's one save: while anything on the page is changed and not saved, a bar stays at the bottom of
+   the window saying how much, with Discard and Save, and leaving the page asks first (UnsavedGuard: Save and leave,
+   Discard and leave, or Stay). Save says whether it worked, so a refused save keeps the page and the bar.
+       <PageSaveBar Changed="_draft.Count" Save="SaveAll" Discard="Reset" Busy="_busy" /> *@
+
+@if (Changed > 0)
+{
+    <div class="tide-savebar" role="region" aria-label="Unsaved changes">
+        <span class="bi bi-pencil-square" aria-hidden="true"></span>
+        <span role="status">@Ui.Plural(Changed, "change") not saved</span>
+        <button type="button" class="btn btn-outline-light btn-sm ms-auto" disabled="@Busy" @onclick="Discard">Discard</button>
+        <button type="button" class="btn btn-primary btn-sm" disabled="@Busy" @onclick="() => Save()">Save changes</button>
+    </div>
+}
+<UnsavedGuard Dirty="Changed > 0" Message="You've changed settings on this page and not saved them." Save="Save" Discard="Discard" />
+
+@code {
+    /// <summary>How many settings are changed and not saved; the bar shows while it's above 0.</summary>
+    [Parameter] public int Changed { get; set; }
+
+    /// <summary>Saves everything changed on the page; true if it saved.</summary>
+    [Parameter, EditorRequired] public Func<Task<bool>> Save { get; set; } = default!;
+
+    /// <summary>Puts every changed setting back to its saved value.</summary>
+    [Parameter] public EventCallback Discard { get; set; }
+
+    /// <summary>A save is under way: the buttons wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+}
