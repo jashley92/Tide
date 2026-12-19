@@ -123,10 +123,14 @@ export const shots = [
       ['.tide-admin-pane .tide-card:has(h2:has-text("Holidays"))', 4, 'l'],
     ] },
   { name: 'doc-api-tokens', route: '/admin/api', viewport: desktop,
+    setup: async page => {
+      await page.locator('.tide-li-row').first().click();
+      await page.locator('.tide-li-inspect-name').waitFor();
+      await idle(page);
+    },
     annotate: [
-      ['.tide-card:has(h2:has-text("Callers")) table', 1, 'l'], ['.tide-card:has(h2:has-text("Callers")) td .tide-tlp', 2, 'l'],
-      ['.tide-card:has(h2:has-text("Callers")) button:has-text("Revoke")', 3, 'l'], ['h3:has-text("Issue a token")', 4, 'l'],
-      ['button:has-text("Issue the token")', 5, 'r'],
+      ['.tide-li-rows', 1, 'l'], ['.tide-li-inspect-head .tide-tlp', 2, 'l'],
+      ['.tide-li-inspect-actions button:has-text("Revoke")', 3, 'r'], ['.tide-li-headline a:has-text("Token")', 4, 'r'],
     ] },
   // ---- the context rail, Triage's groups and Sources, the board, and present mode ----
   { name: 'context-rail-docked', route: '/', viewport: wide },

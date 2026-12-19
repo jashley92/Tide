@@ -1642,6 +1642,58 @@ async function lastItem(page) {
   return name;
 }
 
+/** Setup: Card rules with three rules in its list, each added from New rule and turned off, so the board's and the list's
+ *  labels stay as the demo has them; a page run before has added them already. Then `then`, on the list. */
+const withCardRules = (then = async () => {}) => async page => {
+  const to = route => new URL(route, page.url()).href;
+  if (await page.locator('.tide-li-row').count() < 3) {
+    for (const [name, colour, condition] of [['Overdue P1s', 'Red', '#cr-checklist'], ['Nobody has it', 'Amber', '#cr-unassigned'], ['Part of a sweep', 'Teal', '#cr-part']]) {
+      await page.goto(to('/admin/card-rules?item=new'), { waitUntil: 'load' });
+      await settle(page);
+      await page.locator('#cr-name').fill(name);
+      await page.locator('#cr-colour').selectOption(colour);
+      await page.locator(condition).check();
+      await page.locator('#cr-active').uncheck();
+      await page.getByRole('button', { name: 'Add rule', exact: true }).click();
+      await page.locator('.tide-li-inspect-name', { hasText: name }).waitFor();
+    }
+    await page.goto(to('/admin/card-rules'), { waitUntil: 'load' });
+    await settle(page);
+  }
+  await then(page);
+};
+
+/** Setup: the sample CSV imported on Detection rules, its rules in the list (a page run before has imported it already).
+ *  Then `then`, on the list. */
+const withDetectionRules = (then = async () => {}) => async page => {
+  if (!await page.locator('.tide-li-row:not(.tide-li-row-pinned)').count()) {
+    await page.locator('#det-source').selectOption('Csv');
+    await page.locator('#det-file').setInputFiles(path.resolve(import.meta.dirname, '../../src/Tide.Web/wwwroot/samples/detection-rules.csv'));
+    await page.locator('.tide-li-row:not(.tide-li-row-pinned)').first().waitFor();
+    await idle(page);
+  }
+  await then(page);
+};
+
+/** Setup: API access's webhook chosen: added from New webhook and turned off, so nothing is posted to it, when a page run
+ *  before hasn't added it. Its signing secret shows above the list, as it does once it's added. */
+async function aWebhook(page) {
+  const row = page.locator('.tide-li-row:has(.bi-broadcast)').first();
+  if (!await row.count()) {
+    await page.goto(new URL('/admin/api?item=new-webhook', page.url()).href, { waitUntil: 'load' });
+    await settle(page);
+    await page.locator('#hook-url').fill('https://hooks.example.org/tide');
+    await page.getByRole('button', { name: 'Add the webhook', exact: true }).click();
+    await page.locator('.tide-li-inspect-name', { hasText: 'hooks.example.org' }).waitFor();
+    await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+    await page.getByRole('button', { name: 'Turn on', exact: true }).waitFor();
+  } else {
+    await row.click();
+    await page.locator('.tide-li-inspect-name', { hasText: 'hooks.example.org' }).waitFor();
+  }
+  await idle(page);
+}
+
 /** Setup: a ListInspector page's first item chosen, then its address (?item=) opened afresh, as a link to it is. */
 async function openedByLink(page) {
   await firstItem(page);
@@ -5065,6 +5117,46 @@ const pages = [
   { name: 'admin-sources-new-agent', route: '/admin/sources?item=new', setup: sourceAgentCustom, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'), visible('#starter-title'),
       selectShowsOptions('#s-ua')] },
+  // Card rules, likewise, with no pinned row: how the rules work (their labels in order) with no rule chosen, and the
+  // first rule's form once it's chosen; the last rule far down the list; and a rule opened by its link.
+  { name: 'admin-card-rules-defaults', route: '/admin/card-rules', setup: withCardRules(), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#cr-order-title'), visible('.tide-li-row')] },
+  { name: 'admin-card-rules-inspector', route: '/admin/card-rules', setup: withCardRules(firstItem), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#cr-name'), visible('#cr-colour'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-card-rules-last', route: '/admin/card-rules', setup: withCardRules(lastItem), widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-card-rules-linked', route: '/admin/card-rules', setup: withCardRules(openedByLink), widths: [1440, 780], rules: [arrivedAtTop] },
+  // API access: how it works with nothing chosen; the first token (what it may do, and its use); a webhook's last post
+  // and its form; the last row far down the list; and a new token's form.
+  { name: 'admin-api-defaults', route: '/admin/api', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#api-callers'), visible('.tide-li-row')] },
+  { name: 'admin-api-inspector', route: '/admin/api', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#tok-what-title'), visible('#tok-use-title')] },
+  { name: 'admin-api-webhook', route: '/admin/api', setup: aWebhook, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#hook-tlp'), visible('#hook-format'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-api-last', route: '/admin/api', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-api-new-token', route: '/admin/api?item=new-token', setup: wideFont, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#tok-name'), visible('#tok-days'), visible('.tide-li-foot .btn-primary')] },
+  // Detection rules: the pinned Imports (the import, the latest imports and the pushed sets) with no rule chosen, and
+  // the first rule's techniques once it's chosen; the last rule; and a rule opened by its link.
+  { name: 'admin-detections-defaults', route: '/admin/detections', setup: withDetectionRules(), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#det-source'), visible('#det-file'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-detections-inspector', route: '/admin/detections', setup: withDetectionRules(firstItem), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#det-rule-title')] },
+  { name: 'admin-detections-last', route: '/admin/detections', setup: withDetectionRules(lastItem), widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-detections-linked', route: '/admin/detections', setup: withDetectionRules(openedByLink), widths: [1440, 780], rules: [arrivedAtTop] },
+  // Opening metrics: the pinned Imports and examples (the example set and Metric imports' settings) with no group chosen,
+  // and the first group's name, chart and metrics once it's chosen; the last group; and a group opened by its link.
+  { name: 'admin-metrics-defaults', route: '/admin/metrics', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#metrics-examples-title'), visible('#drop-on'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-metrics-inspector', route: '/admin/metrics', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#group-name'), visible('.tide-li-inspector select[id^="chart-"]'), visible('#group-metrics-title'),
+      visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-metrics-last', route: '/admin/metrics', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-metrics-linked', route: '/admin/metrics', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
   // Help: each release's highlights for the reader's roles, the full notes folded under them, linked to as "See all
   // changes" (that release's notes open).
   { name: 'help', route: '/help?release=1.13.0', setup: wideFont, widths: [1920, 1440, 780],

@@ -22,7 +22,6 @@ namespace Tide.IntegrationTests;
 [Trait(Areas.Trait, Areas.Administration)]
 public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
 {
-    private static string Named(string name) => $"{name} {Guid.NewGuid().ToString("N")[..6]}";
 
     private async Task<Guid> NewSource(string name, bool enabled = false, string? url = null, SourceKind kind = SourceKind.Feed)
     {
@@ -80,23 +79,14 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
         page.Component.Chosen!.Id.Should().Be(id, "the address chose it");
         page.Component.SourceDirty.Should().BeFalse("the form is the source as saved");
 
-        await page.Click(p => { p.Form!.LicenseNote = "Members only"; return Task.CompletedTask; });
+        await page.Set(p => { p.Form!.LicenseNote = "Members only"; });
         page.Component.SourceDirty.Should().BeTrue();
 
-        var stay = new LocationChangingContext { TargetLocation = "http://localhost/admin/sources" };
-        Task? asking = null;
-        await page.Renderer.Dispatcher.InvokeAsync(() => { asking = page.Component.SourceGuard!.ConfirmLeave(stay); });
-        WebUtility.HtmlDecode(await page.HtmlOnce("Leave with unsaved changes?")).Should().Contain($"You've changed {name} and not saved it.")
+        (await page.AskedAndStayed(p => p.SourceGuard!)).Should().Contain($"You've changed {name} and not saved it.")
             .And.Contain(">Save and leave</button>");
-        await page.Renderer.Dispatcher.InvokeAsync(() => page.Component.SourceGuard!.Leave.Stay());
-        await asking!;
         page.Component.Form!.LicenseNote.Should().Be("Members only", "Stay keeps what's typed");
 
-        Task<bool>? leaving = null;
-        await page.Renderer.Dispatcher.InvokeAsync(() => { leaving = page.Component.SourceGuard!.MayLeave(); });
-        await page.HtmlOnce("Leave with unsaved changes?");
-        await page.Renderer.Dispatcher.InvokeAsync(() => page.Component.SourceGuard!.Leave.Close(LeaveDialog.Choice.Discard));
-        (await leaving!).Should().BeTrue();
+        (await page.AskedAndDiscarded(p => p.SourceGuard!)).Should().BeTrue();
         page.Component.Form!.LicenseNote.Should().BeNull("Discard and leave puts the source as saved back");
         page.Component.SourceDirty.Should().BeFalse();
     }
@@ -107,7 +97,7 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
         var name = Named("Inspector Ledger");
         var id = await NewSource(name);
         await using var page = await RenderAsync<SourcesAdmin>(app, $"/admin/sources?item={id}");
-        await page.Click(p => { p.Form!.PollMinutes = 240; p.Form.SkipTitleWords = "webinar"; return Task.CompletedTask; });
+        await page.Set(p => { p.Form!.PollMinutes = 240; p.Form.SkipTitleWords = "webinar"; });
 
         var saved = false;
         await page.Click(async p => saved = await p.Save());
@@ -116,7 +106,7 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
         page.Component.SourceDirty.Should().BeFalse("the form is the source as saved, at its new version");
 
         // Saved again straight after: the form carries the version the save made, so it isn't refused as someone else's.
-        await page.Click(p => { p.Form!.PollMinutes = 120; return Task.CompletedTask; });
+        await page.Set(p => { p.Form!.PollMinutes = 120; });
         await page.Click(async p => saved = await p.Save());
         saved.Should().BeTrue();
         page.Component.ChangedBy.Should().BeNull();
@@ -145,24 +135,24 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<IntakeService>().SetSourceRetiredAsync(retired, true);
 
         await using var page = await RenderAsync<SourcesAdmin>(app, "/admin/sources");
-        await page.Click(p => { p.Filter = tag; return Task.CompletedTask; });
-        page.Component.Listed.Select(s => s.Id).Should().BeEquivalentTo([failing, fine, catalog, api], "All is every source in service that the filter's words match");
+        await page.Set(p => { p.List.Filter = tag; });
+        page.Component.List.Listed.Select(s => s.Id).Should().BeEquivalentTo([failing, fine, catalog, api], "All is every source in service that the filter's words match");
 
-        await page.Click(p => { p.View = "catalogs"; return Task.CompletedTask; });
-        page.Component.Listed.Select(s => s.Id).Should().Equal([catalog], "an API source isn't a catalog: it's under All");
+        await page.Set(p => { p.List.View = "catalogs"; });
+        page.Component.List.Listed.Select(s => s.Id).Should().Equal([catalog], "an API source isn't a catalog: it's under All");
 
-        await page.Click(p => { p.View = "failing"; return Task.CompletedTask; });
-        page.Component.Listed.Select(s => s.Id).Should().Equal(failing);
+        await page.Set(p => { p.List.View = "failing"; });
+        page.Component.List.Listed.Select(s => s.Id).Should().Equal(failing);
         await page.Drawn();
         WebUtility.HtmlDecode(await page.Html()).Should().Contain("Feed · failing: HTTP 403").And.Contain("tide-li-dot tide-badge-danger");
 
-        await page.Click(p => { p.View = "retired"; return Task.CompletedTask; });
-        page.Component.Listed.Select(s => s.Id).Should().Equal(retired);
+        await page.Set(p => { p.List.View = "retired"; });
+        page.Component.List.Listed.Select(s => s.Id).Should().Equal(retired);
 
-        await page.Click(p => { p.View = "all"; p.Filter = $"{tag}.retired"; return Task.CompletedTask; });
-        page.Component.Listed.Should().BeEmpty("a retired source is under Retired only, though its address matches");
-        await page.Click(p => { p.Filter = $"fine {tag} feed"; return Task.CompletedTask; });
-        page.Component.Listed.Select(s => s.Id).Should().Equal([fine], "every word, in its name, address or kind");
+        await page.Set(p => { p.List.View = "all"; p.List.Filter = $"{tag}.retired"; });
+        page.Component.List.Listed.Should().BeEmpty("a retired source is under Retired only, though its address matches");
+        await page.Set(p => { p.List.Filter = $"fine {tag} feed"; });
+        page.Component.List.Listed.Select(s => s.Id).Should().Equal([fine], "every word, in its name, address or kind");
     }
 
     // Paused from its inspector under Worth pausing, a source leaves that chip's list: the list shows All then, so its
@@ -188,14 +178,14 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
             await db.SaveChangesAsync();
         }
         await using var page = await RenderAsync<SourcesAdmin>(app, $"/admin/sources?item={id}");
-        await page.Click(p => { p.View = "pausing"; return Task.CompletedTask; });
-        page.Component.Listed.Should().Contain(s => s.Id == id, "nothing from it was used, so it's worth pausing");
+        await page.Set(p => { p.List.View = "pausing"; });
+        page.Component.List.Listed.Should().Contain(s => s.Id == id, "nothing from it was used, so it's worth pausing");
 
         await page.Click(p => p.Pause(page.Component.Chosen!));
 
         page.Component.Chosen!.Enabled.Should().BeFalse();
-        page.Component.View.Should().Be("all", "it's no longer worth pausing, being paused");
-        page.Component.Listed.Should().Contain(s => s.Id == id);
+        page.Component.List.View.Should().Be("all", "it's no longer worth pausing, being paused");
+        page.Component.List.Listed.Should().Contain(s => s.Id == id);
     }
 
     [Theory]
@@ -222,8 +212,8 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<IntakeService>().SetSourceRetiredAsync(id, true);
 
         await using var page = await RenderAsync<SourcesAdmin>(app, $"/admin/sources?item={id}");
-        page.Component.View.Should().Be("retired", "a source chosen by its address shows under its chip");
-        page.Component.Listed.Should().Contain(s => s.Id == id);
+        page.Component.List.View.Should().Be("retired", "a source chosen by its address shows under its chip");
+        page.Component.List.Listed.Should().Contain(s => s.Id == id);
         WebUtility.HtmlDecode(await page.Html()).Should().Contain($"aria-label=\"Bring back {name}\"").And.NotContain("Poll now</button>", "a retired source isn't polled");
     }
 

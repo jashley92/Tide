@@ -60,7 +60,12 @@
         try
         {
             if (ReferenceEquals(turn.Stayed, ctx) || ctx.CancellationToken.IsCancellationRequested) return;
-            if (await Ask()) return;
+            Target = ctx.TargetLocation;
+            try
+            {
+                if (await Ask()) return;
+            }
+            finally { Target = null; }
             turn.Stayed = ctx;
             ctx.PreventNavigation();
         }
@@ -69,6 +74,10 @@
 
     private bool SameAddress(string target) => string.Equals(Nav.ToAbsoluteUri(target).GetLeftPart(UriPartial.Query),
         Nav.ToAbsoluteUri(Nav.Uri).GetLeftPart(UriPartial.Query), StringComparison.Ordinal);
+
+    /// <summary>Where the navigation being asked about goes, while its question is open; null for a question asked before
+    /// a change that leaves what's unsaved (MayLeave), which goes nowhere.</summary>
+    public string? Target { get; private set; }
 
     /// <summary>
     /// Whether to let a navigation go ahead: at once when nothing is unsaved; otherwise as the person chooses. Save and

@@ -18,7 +18,6 @@ namespace Tide.IntegrationTests;
 [Trait(Areas.Trait, Areas.Administration)]
 public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
 {
-    private static string Named(string name) => $"{name} {Guid.NewGuid().ToString("N")[..6]}";
 
     private async Task<Guid> NewTeam(string name)
     {
@@ -73,24 +72,15 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
         page.Component.Chosen!.Id.Should().Be(id, "the address chose it");
         page.Component.TeamDirty.Should().BeFalse();
 
-        await page.Click(p => { p.EditForm.Name = name + " (typed)"; return Task.CompletedTask; });
+        await page.Set(p => { p.EditForm.Name = name + " (typed)"; });
         page.Component.TeamDirty.Should().BeTrue();
 
         // Another row's link, as the guard's navigation lock is handed it.
-        var stay = new LocationChangingContext { TargetLocation = "http://localhost/admin/teams" };
-        Task? asking = null;
-        await page.Renderer.Dispatcher.InvokeAsync(() => { asking = page.Component.TeamGuard!.ConfirmLeave(stay); });
-        WebUtility.HtmlDecode(await page.HtmlOnce("Leave with unsaved changes?")).Should().Contain($"You've changed {name} and not saved it.")
+        (await page.AskedAndStayed(p => p.TeamGuard!)).Should().Contain($"You've changed {name} and not saved it.")
             .And.Contain(">Save and leave</button>");
-        await page.Renderer.Dispatcher.InvokeAsync(() => page.Component.TeamGuard!.Leave.Stay());
-        await asking!;
         page.Component.EditForm.Name.Should().Be(name + " (typed)", "Stay keeps what's typed");
 
-        Task<bool>? leaving = null;
-        await page.Renderer.Dispatcher.InvokeAsync(() => { leaving = page.Component.TeamGuard!.MayLeave(); });
-        await page.HtmlOnce("Leave with unsaved changes?");
-        await page.Renderer.Dispatcher.InvokeAsync(() => page.Component.TeamGuard!.Leave.Close(LeaveDialog.Choice.Discard));
-        (await leaving!).Should().BeTrue();
+        (await page.AskedAndDiscarded(p => p.TeamGuard!)).Should().BeTrue();
         page.Component.EditForm.Name.Should().Be(name, "Discard and leave puts the saved name back");
         page.Component.TeamDirty.Should().BeFalse();
     }
@@ -101,7 +91,7 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
         var name = Named("Inspector Cloud");
         var id = await NewTeam(name);
         await using var page = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={id}");
-        await page.Click(p => { p.EditForm.Description = "Runs the cloud estate"; return Task.CompletedTask; });
+        await page.Set(p => { p.EditForm.Description = "Runs the cloud estate"; });
 
         var saved = false;
         await page.Click(async p => saved = await p.Save(id));
@@ -119,8 +109,8 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
             external = await scope.ServiceProvider.GetRequiredService<TeamService>().AddExternalAsync(name, "legal@example.org");
         await using var page = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={external}");
 
-        page.Component.Listed.Should().Contain(t => t.Id == external, "a team chosen by its address shows under its chip");
-        page.Component.Listed.Should().OnlyContain(t => t.IsExternal && !t.IsRetired);
+        page.Component.List.Listed.Should().Contain(t => t.Id == external, "a team chosen by its address shows under its chip");
+        page.Component.List.Listed.Should().OnlyContain(t => t.IsExternal && !t.IsRetired);
         var html = WebUtility.HtmlDecode(await page.Html());
         html.Should().Contain("aria-pressed=\"true\"").And.Contain($"teams/external?edit={external}", "an external team is edited on External teams");
     }
@@ -130,7 +120,7 @@ public class TeamsInspectorTests(TideApp app) : IClassFixture<TideApp>
         var name = Named("Inspector Same");
         var id = await NewTeam(name);
         await using var page = await RenderAsync<TeamsAdmin>(app, $"/admin/teams?item={id}");
-        await page.Click(p => { p.EditForm.Name = name + " (typed)"; return Task.CompletedTask; });
+        await page.Set(p => { p.EditForm.Name = name + " (typed)"; });
         var here = page.Scope.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>().Uri;
 
         // The team's own row again, and a jump to a section of the page: the same address.

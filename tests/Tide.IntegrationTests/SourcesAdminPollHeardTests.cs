@@ -83,7 +83,7 @@ public class SourcesAdminPollHeardTests(FeedsAppNoPoller app) : IClassFixture<Fe
         saved.Should().BeTrue("the source was saved; only its poll was refused");
         Toasts(page).Should().Contain(t => t.IsError && t.Message.StartsWith("Source saved, but it wasn't polled"));
         page.Component.Form!.Name.Should().BeEmpty("the new-source form is ready for another");
-        page.Component.Listed.Should().Contain(s => s.Name == key, "the list is read again");
+        page.Component.List.Listed.Should().Contain(s => s.Name == key, "the list is read again");
     }
 
     [Fact]

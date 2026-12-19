@@ -295,7 +295,9 @@ rule's name, id, technique tags, platform and enabled flag; it never reads, stor
 An upload adds new rules and refreshes known ones by their id in the source; the source's rules missing from the file
 are kept but no longer count. Each API caller's rules are a set of their own; a set unpushed for 30 days is marked
 quiet but still counts until its token can't push again. An administrator can remove a caller's set
-(`RemoveCallerAsync`).
+(`RemoveCallerAsync`). Administration › Detection rules lists the rules 100 a page beside the chosen one's inspector
+(its techniques, platform, source, id and whether it counts), with chips for enabled, disabled and no longer counted
+rules; the upload, each source's latest import and the pushed sets are under its first row, *Imports*.
 
 **The page.** Gaps first: techniques with no enabled rule, those a watched adversary uses at the top, each with how many
 articles showed it. *Raise action* (`DetectionService.RaiseAsync`) opens a Config change action titled "Detection gap:

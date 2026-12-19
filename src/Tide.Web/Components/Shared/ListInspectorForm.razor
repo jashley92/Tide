@@ -50,13 +50,17 @@
         /// <summary>The leave question's Save and leave: the page goes where it was going once it's saved.</summary>
         public bool Leaving { get; init; }
 
+        /// <summary>Leaving, where the page is going (another item of this page, or another page); null when it isn't
+        /// going anywhere yet (a change that leaves the item, as Retire does).</summary>
+        public string? To { get; init; }
+
         /// <summary>Set by the page: it saved.</summary>
         public bool Saved { get; set; }
     }
 
     private async Task<bool> SaveAndLeave()
     {
-        var save = new SaveArgs { Leaving = true };
+        var save = new SaveArgs { Leaving = true, To = _guard.Target };
         await Save.InvokeAsync(save);
         return save.Saved;
     }

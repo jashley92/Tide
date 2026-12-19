@@ -8,15 +8,15 @@
 @inject OperationalSettingsService Settings
 @inject Microsoft.Extensions.Options.IOptionsMonitor<MetricImportOptions> Options
 
-@* Metric values from CSV, on the Opening metrics page: the file's shape, the drop folder a scheduled export fills, an
-   upload, and what each import did. *@
+@* Metric values from CSV, under Opening metrics' "Imports and examples": the file's shape, the drop folder a scheduled
+   export fills, an upload, and what each import did. *@
 <section class="tide-card" id="metric-imports" aria-labelledby="metric-imports-title">
-    <h2 id="metric-imports-title"><span class="bi bi-filetype-csv" aria-hidden="true"></span> Metric imports</h2>
+    <h3 id="metric-imports-title"><span class="bi bi-filetype-csv" aria-hidden="true"></span> Metric imports</h3>
     <p class="small tide-muted">Opening metric values from CSV files, uploaded here or dropped in a folder by a scheduled export. Re-importing a file changes nothing.</p>
 
     <div class="tide-admin-index mb-3">
         <div>
-            <h3 class="h6">The file</h3>
+            <h4 class="h6">The file</h4>
             <p class="small mb-2">Comma-separated, one value per row. The first row names the columns: <code>date</code>, <code>metric_key</code>
                 and <code>value</code>, and optionally <code>note</code>. Other columns are ignored, so the
                 <a href="metrics">metrics page's export</a> reads back in.</p>
@@ -24,7 +24,7 @@
 2026-10-27,alert-queue-open,42,
 2026-10-27,alert-queue-older-than-24-hours,3,relay outage</pre>
             <ul class="small tide-muted mb-0">
-                <li>Dates as 2026-10-27, business days up to today. Keys are under each metric above.</li>
+                <li>Dates as 2026-10-27, business days up to today. Each metric's key is under its name, in its group.</li>
                 <li>A value an analyst typed is kept, and so is a day whose brief has been sent.</li>
                 <li>An imported value can be typed over; later imports then leave it alone.</li>
                 <li>Up to @(MetricCsv.MaxBytes / 1024 / 1024) MB and @MetricCsv.MaxRows.ToString("N0") rows.</li>
@@ -32,11 +32,11 @@
         </div>
 
         <div>
-            <h3 class="h6">Drop folder</h3>
+            <h4 class="h6">Drop folder</h4>
             <p class="small mb-2">For a scheduled export to feed the metrics: CSV files left in this folder on the server are imported, then moved
                 to its <code>processed</code> (or <code>rejected</code>) folder and kept there for @MetricDropFolder.KeepFor.Days days.</p>
             <div class="tide-data small text-break mb-2">@DropFolder.Inbox</div>
-            <h3 class="h6 mt-3"><label for="metric-csv">Upload a file</label></h3>
+            <h4 class="h6 mt-3"><label for="metric-csv">Upload a file</label></h4>
             <InputFile id="metric-csv" class="form-control form-control-sm" accept=".csv,text/csv" OnChange="Upload" disabled="@_busy" />
             <div class="form-text">Imported as soon as it's chosen.</div>
         </div>
@@ -52,7 +52,7 @@
     </SettingField>
 
     <div class="mt-4">
-        <h3 class="h6" id="metric-imports-recent">Recent imports</h3>
+        <h4 class="h6" id="metric-imports-recent">Recent imports</h4>
         @if (_recent is null)
         {
             <LoadingBlock />

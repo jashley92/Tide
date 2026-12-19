@@ -32,8 +32,8 @@ public class CardRulesAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
     {
         var tag = Guid.NewGuid().ToString("N")[..6];
         var id = await AsColleague(s => s.SaveAsync(new ActionCardRule { Name = "Late " + tag, Colour = CardColour.Red, Sla = CardRuleSla.Overdue }));
-        await using var page = await ComponentHarness.RenderAsync<CardRulesAdmin>(app, "/admin/card-rules");
-        await page.Click(p => { p.Edit(p.Rules.Single(r => r.Id == id)); return Task.CompletedTask; });
+        await using var page = await ComponentHarness.RenderAsync<CardRulesAdmin>(app, $"/admin/card-rules?item={id}");
+        page.Component.Editing!.Id.Should().Be(id, "the address opens the rule's inspector");
 
         await AsColleague(async s =>
         {
@@ -57,8 +57,7 @@ public class CardRulesAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
     {
         var tag = Guid.NewGuid().ToString("N")[..6];
         var id = await AsColleague(s => s.SaveAsync(new ActionCardRule { Name = "Gone " + tag, Unassigned = true }));
-        await using var page = await ComponentHarness.RenderAsync<CardRulesAdmin>(app, "/admin/card-rules");
-        await page.Click(p => { p.Edit(p.Rules.Single(r => r.Id == id)); return Task.CompletedTask; });
+        await using var page = await ComponentHarness.RenderAsync<CardRulesAdmin>(app, $"/admin/card-rules?item={id}");
 
         await AsColleague(async s => { await s.DeleteAsync(id); return true; });
         await page.Click(p =>
@@ -69,6 +68,7 @@ public class CardRulesAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
 
         (await Saved()).Should().NotContain(r => r.Name == "Gone " + tag, "a rule deleted since the editor opened isn't added back");
         Toasts(page).Should().Contain(m => m.Contains("deleted", StringComparison.Ordinal));
-        page.Component.Editing.Should().NotBeNull("the editor stays open, so nothing typed is lost without a word");
+        page.Component.Editing.Should().NotBeNull("the inspector stays open, so nothing typed is lost without a word");
+        page.Component.Editing!.Colour.Should().Be(CardColour.Purple);
     }
 }

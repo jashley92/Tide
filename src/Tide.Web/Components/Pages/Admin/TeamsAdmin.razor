@@ -28,18 +28,13 @@
     </div>
 </div>
 
-@{ var listed = Listed; }
-<ListInspector Title="Teams" Selection="_chosen" Chosen="@(Chosen is not null || _chosen.IsNew)" FilterLabel="Filter teams" @bind-Filter="_filter"
-               Count="listed.Count" Note="@(_view == External ? ExternalNote : null)" EmptyText="@(_view == Retired ? "No retired teams." : "No teams here yet.")">
+<ListInspector Title="Teams" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter teams" List="_list">
     <Actions>
         <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add team</a>
     </Actions>
-    <Chips>
-        <TabBar Level="TabLevel.Sub" Label="Which teams" Class="tide-li-chips" HideEmpty Items="ViewItems" Active="@_view" OnSelect="v => _view = v ?? Internal" />
-    </Chips>
     <Rows>
         <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every team" Meta="@DefaultsMeta" />
-        @foreach (var t in listed)
+        @foreach (var t in _list.Shown)
         {
             <ListInspectorRow @key="t.Id" Href="@_chosen.Href(t.Id)" Current="@(_editing == t.Id)" Title="@t.Name" Meta="@RowMeta(t)">
                 @if (t.IsRetired) { <Badge>Retired</Badge> }
@@ -56,7 +51,7 @@
     </Inspector>
 </ListInspector>
 
-<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
+<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_gate.Busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
@@ -123,13 +118,13 @@
                         <div class="form-check form-switch mb-0">
                             <input class="form-check-input" type="checkbox" role="switch" id="@id" checked="@_rem.On.GetValueOrDefault(kind)" @onchange="e => _rem.On[kind] = e.Value is true" aria-describedby="@(id + "-help")" />
                         </div>
-                        <button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_busy" aria-label="@($"Run now: {KindText(kind)}")" @onclick="() => RunNow(kind)">Run now</button>
+                        <button class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@_gate.Busy" aria-label="@($"Run now: {KindText(kind)}")" @onclick="() => RunNow(kind)">Run now</button>
                     </div>
                     @if (PreferenceOf(kind) is { } pref) { @Count(pref, kind) }
                 </SettingField>
                 @if (_showing is not null && _showing == PreferenceOf(kind) && _owner == kind)
                 {
-                    @List(_showing, KindText(kind), kind)
+                    @Choosers(_showing, KindText(kind), kind)
                 }
                 @if (kind == ReminderKind.Digest)
                 {
@@ -185,7 +180,7 @@
                           Help="Swap and cover requests, and approved, recorded or declined notices: always sent. The managers' copies aren't anyone's to turn off.">
                 @Count(NotificationKinds.RotationRequests.Name)
             </SettingField>
-            @if (_showing == NotificationKinds.RotationRequests.Name) { @List(_showing, NotificationKinds.RotationRequests.Title) }
+            @if (_showing == NotificationKinds.RotationRequests.Name) { @Choosers(_showing, NotificationKinds.RotationRequests.Title) }
             <SettingField Id="rem-active-days" Label="Remind people signed in within (days)" Key="@OperationalSettings.ActiveWithinDays" Draft="_draft"
                           Help="Someone who hasn't signed in for longer, or whose roles no longer let them see what a reminder shows, isn't sent one. A team mailbox always is.">
                 <input id="rem-active-days" type="number" class="form-control form-control-sm tide-w-count" min="@ReminderOptions.MinActiveWithinDays" max="@ReminderOptions.MaxActiveWithinDays"
@@ -203,7 +198,7 @@
                     <div class="form-check form-switch mb-0">
                         <input class="form-check-input" type="checkbox" role="switch" id="esc-on" checked="@_esc.On" @onchange="e => _esc.On = e.Value is true" />
                     </div>
-                    <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="Run now: the escalation ladder" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
+                    <button class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" aria-label="Run now: the escalation ladder" @onclick="() => RunNow(ReminderKind.Escalation)">Run now</button>
                 </div>
                 @if (Reminders.LastRun(ReminderKind.Escalation) is { } run)
                 {
@@ -261,8 +256,7 @@
                                     }
                                 </td>
                                 <td class="text-end text-nowrap">
-                                    <button type="button" class="tide-icon-btn" title="Move up" aria-label="@($"Move step {n} up")" disabled="@(i == 0)" @onclick="() => _esc.Move(s, -1)"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                                    <button type="button" class="tide-icon-btn" title="Move down" aria-label="@($"Move step {n} down")" disabled="@(i == _esc.Steps.Count - 1)" @onclick="() => _esc.Move(s, 1)"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                                    <MoveButtons Name="@($"step {n}")" Index="i" Count="_esc.Steps.Count" OnMove="by => _esc.Move(s, by)" />
                                     <button type="button" class="tide-icon-btn" title="Remove" aria-label="@($"Remove step {n}")" @onclick="() => _esc.Remove(s)"><span class="bi bi-x-lg" aria-hidden="true"></span></button>
                                 </td>
                             </tr>
@@ -316,15 +310,14 @@
             <Actions>
                 @if (!t.IsRetired)
                 {
-                    <button type="button" class="tide-icon-btn" title="Move up" aria-label="Move @t.Name up" disabled="@(i <= 0)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                    <button type="button" class="tide-icon-btn" title="Move down" aria-label="Move @t.Name down" disabled="@(i < 0 || i == active.Count - 1)" @onclick="() => Run(() => TeamSvc.MoveAsync(t.Id, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+                    <MoveButtons Name="@t.Name" Index="i" Count="active.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => TeamSvc.MoveAsync(t.Id, by))" />
                 }
                 <button type="button" class="btn btn-outline-secondary btn-sm" title="A team that never owned an action is deleted; otherwise it's retired"
                         aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => Retire(t)">@(t.IsRetired ? "Bring back" : "Retire")</button>
             </Actions>
         </ListInspectorHead>
         <ChangedElsewhere By="@_changedBy" What="team" OnReload="ReloadTheirs" />
-        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_busy" SaveText="@($"Save {t.Name}")" Save="async s => s.Saved = await Save(t.Id)"
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_gate.Busy" SaveText="@($"Save {t.Name}")" Save="async s => s.Saved = await Save(t.Id)"
                            Discard="DiscardTeam" LeaveMessage="@($"You've changed {t.Name} and not saved it.")">
             <SettingField Id="team-name" Label="Name">
                 <input id="team-name" class="form-control form-control-sm" maxlength="100" @bind="_form.Name" @bind:event="oninput" />
@@ -363,7 +356,7 @@
                             <option value="@p.Sid">@p.DisplayName</option>
                         }
                     </select>
-                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_addSid))" @onclick="() => AddMember(t.Id)">Add</button>
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_gate.Busy || string.IsNullOrEmpty(_addSid))" @onclick="() => AddMember(t.Id)">Add</button>
                 </div>
                 <div class="form-text" id="team-members-help">People appear here once they've signed in to TIDE. Taking someone off hands their open actions back to the team.</div>
             }
@@ -397,7 +390,7 @@
     private RenderFragment NewTeamInspector => __builder =>
     {
         <ListInspectorHead Title="New team" Meta="Its members, escalation contact and limit are set once it's added." />
-        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_busy" SaveText="Add team" Save="async s => s.Saved = await AddTeam(go: !s.Leaving)"
+        <ListInspectorForm @ref="_teamForm" Title="Details" Dirty="() => TeamDirty" Busy="_gate.Busy" SaveText="Add team" Save="async s => s.Saved = await AddTeam(go: !s.Leaving)"
                            Discard="DiscardTeam" LeaveMessage="The new team isn't added yet.">
             <SettingField Id="new-team-name" Label="Name">
                 <input id="new-team-name" class="form-control form-control-sm" maxlength="100" placeholder="Vulnerability Management" @bind="_newName" @bind:event="oninput" />
@@ -410,9 +403,8 @@
 
     private ConfirmDialog _confirm = default!;
     private ListInspectorForm? _teamForm;
-    private IReadOnlyList<Team> _all = [];
     private IReadOnlyList<AppUser> _people = [];
-    private bool _busy;
+    private BusyGate _gate = default!;
     private string? _newName, _newEmail;
     private TeamForm _form = new();
 
@@ -481,6 +473,7 @@
         // Before the first await: the page renders as soon as one yields (on SQL Server they do), and the reminder
         // switches read this form. The draft counts nothing changed until it's loaded, once the SLA targets are read too.
         _draft = new(Values, TimeBoxes);
+        _gate = new(Toasts, Load);
         _rem = ReminderForm.From(Reminders);
         _esc = EscalationForm.From(Reminders.Options.Escalation);
         Zip = FileSvc.ZipMode;
@@ -503,7 +496,6 @@
     /// <summary>A team's own inspector on this page, for a link to it from elsewhere (Present's "Add them").</summary>
     public static string TeamHref(Guid id) => new ListSelection(PageHref).Href(id);
     private Guid? _editing;
-    private string _view = Internal, _filter = "";
 
     protected override void OnParametersSet()
     {
@@ -512,39 +504,29 @@
         if (_chosen.Id is { } id && TeamOf(id) is { } team)
         {
             Edit(team);
-            // Opened by its address (a bookmark), a team the list's chip leaves out shows the chip it's under.
-            _view = ViewOf(team);
+            // Opened by its address (a bookmark), a team the list's chip leaves out shows under its own.
+            _list.Reveal(team);
         }
         else (_editing, _changedBy) = (null, null);
     }
 
-    private Team? TeamOf(Guid id) => _all.FirstOrDefault(t => t.Id == id);
+    private Team? TeamOf(Guid id) => _list.All.FirstOrDefault(t => t.Id == id);
 
     /// <summary>The team the inspector shows; null for the defaults (or a new team).</summary>
     internal Team? Chosen => _chosen.IsNew || _editing is not { } id ? null : TeamOf(id);
 
-    private static string ViewOf(Team t) => t.IsRetired ? Retired : t.IsExternal ? External : Internal;
-
     // The internal teams in service, in their order: what Move up and Move down move among.
-    private List<Team> ActiveInternal => _all.Where(t => !t.IsExternal && !t.IsRetired).ToList();
+    private List<Team> ActiveInternal => _list.All.Where(t => !t.IsExternal && !t.IsRetired).ToList();
 
-    private IReadOnlyList<TabBarItem> ViewItems =>
+    /// <summary>The teams, under a chip each (internal, external, retired), the filter matching every word in their name,
+    /// description, mailbox or contact.</summary>
+    internal ListView<Team> List => _list;
+    private readonly ListView<Team> _list = new(
     [
-        new("Internal", "", Key: Internal, Count: _all.Count(t => ViewOf(t) == Internal)),
-        new("External", "", Key: External, Count: _all.Count(t => ViewOf(t) == External)),
-        new("Retired", "", Key: Retired, Count: _all.Count(t => ViewOf(t) == Retired)),
-    ];
-
-    /// <summary>The teams the list shows: the chip's, with every word of the filter in their name, description, mailbox
-    /// or contact.</summary>
-    internal List<Team> Listed
-    {
-        get
-        {
-            var words = TableView.Words(_filter);
-            return _all.Where(t => ViewOf(t) == _view && words.All(w => SearchText(t).Contains(w, StringComparison.CurrentCultureIgnoreCase))).ToList();
-        }
-    }
+        new(Internal, "Internal", t => !t.IsExternal && !t.IsRetired, "No teams here yet."),
+        new(External, "External", t => t.IsExternal && !t.IsRetired, "No teams here yet.", ExternalNote),
+        new(Retired, "Retired", t => t.IsRetired, "No retired teams."),
+    ], SearchText, one: "team", many: "teams");
 
     private static string SearchText(Team t) => string.Join('\n', t.Name, t.Description, t.Email, t.ContactName, t.ContactEmail);
 
@@ -676,7 +658,7 @@
 
     // The internal teams: the external ones are kept on their own page, by whoever works actions.
     // Every team, retired and external ones too: the chips choose which the list shows.
-    private async Task Load() => _all = await TeamSvc.ListAsync(includeRetired: true);
+    private async Task Load() => _list.Load(await TeamSvc.ListAsync(includeRetired: true));
 
     private static int? ParseDays(ChangeEventArgs e) => int.TryParse(e.Value?.ToString(), out var v) ? v : null;
 
@@ -746,7 +728,7 @@
     };
 
     // Who opted out of a kind (or takes a personal digest), and since when.
-    private RenderFragment List(string pref, string what, ReminderKind? owner = null) => __builder =>
+    private RenderFragment Choosers(string pref, string what, ReminderKind? owner = null) => __builder =>
     {
         var digest = pref == UserPreferences.NotifyDigest;
         <table class="tide-table tide-optlist" id="@ListId(pref, owner)" aria-label="@what: @CountText(pref, _counts.GetValueOrDefault(pref))">
@@ -827,7 +809,7 @@
     // it would otherwise save the last whole time, as if it were what's shown.
     internal async Task<bool> SaveSettings(bool confirmOutside = false)
     {
-        if (_busy) return false;
+        if (_gate.Busy) return false;
         _timeProblem = TimeBox.Problem(ReminderBox, "The reminder time", "08:00")
             ?? TimeBox.Problem(DigestBox, "The digest time", "08:00")
             ?? TimeBox.Problem(BriefNotReadyBox, "The brief-not-ready time", "10:00");
@@ -837,7 +819,7 @@
             return false;
         }
         var ask = (string?)null;
-        var saved = await Run(async () =>
+        var saved = await _gate.Run(async () =>
         {
             try { await Settings.SaveAsync(OperationalValues(), confirmOutside, _draft.Loaded); }
             catch (OutsideAddressesException ex)
@@ -875,7 +857,7 @@
     {
         var ask = (string?)null;
         _form.ConfirmOutside = confirmOutside;
-        var saved = await Run(async () =>
+        var saved = await _gate.Run(async () =>
         {
             try { await TeamSvc.UpdateAsync(id, _form); }
             catch (Tide.Application.Articles.StaleEditException)
@@ -924,7 +906,7 @@
     {
         var ask = (string?)null;
         var added = (Guid?)null;
-        var ran = await Run(async () =>
+        var ran = await _gate.Run(async () =>
         {
             try { added = await TeamSvc.AddAsync(_newName ?? "", null, _newEmail, confirmOutside); }
             catch (OutsideAddressesException ex)
@@ -942,7 +924,7 @@
         return ask is not null && await _confirm.AskOutside(ask) && await AddTeam(true, go);
     }
 
-    private Task AddMember(Guid teamId) => Run(async () =>
+    private Task AddMember(Guid teamId) => _gate.Run(async () =>
     {
         var sid = _addSid;
         var person = _people.FirstOrDefault(p => p.Sid == sid) ?? throw new ArgumentException("Choose a person.");
@@ -950,7 +932,7 @@
         _addSid = null;
     });
 
-    internal Task<bool> SaveSla() => Run(async () =>
+    internal Task<bool> SaveSla() => _gate.Run(async () =>
     {
         SlaLoaded(await Sla.SaveAsync(_byPriority, _byKind, _slaLoaded));
         _draft.Load(SlaValues().Keys);
@@ -958,18 +940,11 @@
     });
 
     // Sends the reminder emails now: once per click, however fast the clicks.
-    private async Task RunNow(ReminderKind kind)
+    private Task RunNow(ReminderKind kind) => _gate.Run(async () =>
     {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            var sent = await Reminders.RunNowAsync(kind);
-            Toasts.Show($"{KindText(kind)}: {Ui.Plural(sent, "email")} sent.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-    }
+        var sent = await Reminders.RunNowAsync(kind);
+        Toasts.Show($"{KindText(kind)}: {Ui.Plural(sent, "email")} sent.");
+    }, reload: false);
 
     // Retiring (or bringing back) moves the team's edit version, and a team that never owned an action is deleted
     // instead: details changed and not saved are asked about first (Save, Discard or Stay), so the form is the team as
@@ -978,11 +953,11 @@
     {
         if (TeamGuard is { } guard && !await guard.MayLeave()) return;
         if (!await Retiring.ConfirmAsync(_confirm, t.Name, t.IsRetired)) return;
-        if (!await Run(() => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))) return;
+        if (!await _gate.Run(() => TeamSvc.SetRetiredAsync(t.Id, !t.IsRetired))) return;
         if (TeamOf(t.Id) is { } now)
         {
             Edit(now);
-            _view = ViewOf(now);
+            _list.Reveal(now);
         }
         else Gone();
     }
@@ -1000,31 +975,9 @@
         if (!await _confirm.Ask($"Take {name} off {team}?",
                 $"Their open actions for {team} go back to the team, unassigned, so someone there picks them up. Each one's history says so.",
                 "Take off")) return;
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            var handed = await TeamSvc.RemoveMemberAsync(teamId, userId);
-            await Load();
+        var handed = 0;
+        if (await _gate.Run(async () => handed = await TeamSvc.RemoveMemberAsync(teamId, userId)))
             Toasts.Show(handed == 0 ? $"{name} is off {team}." : $"{name} is off {team}; {Ui.Plural(handed, "open action")} went back to the team.");
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
     }
 
-    // One change at a time: a second click while one runs (a double-click on Add) does nothing, so nothing is added
-    // twice. The buttons are disabled meanwhile. True if it ran without an error.
-    private async Task<bool> Run(Func<Task> action)
-    {
-        if (_busy) return false;
-        _busy = true;
-        try
-        {
-            await action();
-            await Load();
-            return true;
-        }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
-        finally { _busy = false; }
-    }
 }

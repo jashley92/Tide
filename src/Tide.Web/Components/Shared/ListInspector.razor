@@ -8,35 +8,40 @@
    The inspector starts with a ListInspectorHead, and an item's own fields save from a ListInspectorForm. Choosing
    another item (or the pinned row) moves focus to the head's name, scrolled into view: on a narrow page the row clicked
    has gone with the list, and on any page the item is read from there. The page's first drawing leaves focus be.
-       <ListInspector Title="Teams" Selection="_chosen" Chosen="_team is not null" FilterLabel="Filter teams" @bind-Filter="_filter"
-                      Count="listed.Count" EmptyText="No teams here yet.">
+   The page's ListView is the list's filter, chips, counts, empty line and, for a long list, its pages: a filter typed or
+   a chip chosen here draws the list again from it, so the rows read the ListView's Shown as they're drawn. A new page
+   of rows starts at the top of the list.
+       <ListInspector Title="Teams" Selection="_chosen" Chosen="_team is not null" FilterLabel="Filter teams" List="_list">
            <Actions><a class="btn btn-primary btn-sm" href="@_chosen.NewHref">Add team</a></Actions>
-           <Chips><TabBar Level="TabLevel.Sub" ... /></Chips>
-           <Rows><ListInspectorRow Href="@_chosen.BaseHref" Current="_team is null" Pinned Title="Defaults for every team" /> ...</Rows>
+           <Rows><ListInspectorRow Href="@_chosen.BaseHref" Current="_team is null" Pinned Title="Defaults for every team" />
+                 @foreach (var t in _list.Shown) { ... }</Rows>
            <Inspector>...</Inspector>
        </ListInspector> *@
 
-<div class="tide-li@(Chosen ? " tide-li-chosen" : "")">
+<div class="tide-li@(IsChosen ? " tide-li-chosen" : "")">
     <div class="tide-li-list">
         <div class="tide-li-head">
             <div class="tide-li-headline">
                 <h2 class="tide-li-title" id="@_titleId">@Title</h2>
                 @Actions
             </div>
-            <FilterBox Class="tide-li-filter" Label="@FilterLabel" Placeholder="@FilterLabel" Region="@Title" Value="@Filter" ValueChanged="FilterChanged" />
-            @Chips
+            <FilterBox Class="tide-li-filter" Label="@FilterLabel" Placeholder="@FilterLabel" Region="@Title" Value="@List.Filter" ValueChanged="v => List.Filter = v" />
+            <TabBar Level="TabLevel.Sub" Label="@($"Which {Title.ToLowerInvariant()}")" Class="tide-li-chips" HideEmpty Items="List.Chips" Active="@List.View"
+                    OnSelect="v => List.View = v ?? List.Chips[0].Key!" />
         </div>
-        <ul class="tide-li-rows" aria-labelledby="@_titleId">
+        @* Keyed by the page of rows, so a new page is a new list, scrolled to its top. *@
+        <ul class="tide-li-rows" aria-labelledby="@_titleId" @key="List.Page">
             @Rows
-            @if (Count == 0)
+            @if (List.Count == 0)
             {
-                <li class="tide-li-note">@(string.IsNullOrWhiteSpace(Filter) ? EmptyText : $"Nothing matches ‘{Filter.Trim()}’.")</li>
+                <li class="tide-li-note">@(string.IsNullOrWhiteSpace(List.Filter) ? List.Empty : $"Nothing matches ‘{List.Filter.Trim()}’.")</li>
             }
-            @if (Note is not null) { <li class="tide-li-note">@Note</li> }
+            @if (List.Note is { } note) { <li class="tide-li-note">@note</li> }
         </ul>
+        <Pager Page="Math.Clamp(List.Page, 1, List.Pages)" Pages="List.Pages" Many="@List.Many" Summary="@List.Range" OnPage="p => List.Page = p" />
     </div>
     <div class="tide-li-inspector tide-admin-flat">
-        @if (Chosen)
+        @if (IsChosen)
         {
             <a class="tide-li-back" href="@Selection.BaseHref"><span class="bi bi-arrow-left" aria-hidden="true"></span> Back to the list</a>
         }
@@ -51,34 +56,23 @@
     /// <summary>The page's choice, from its address: Back to the list goes to its BaseHref.</summary>
     [Parameter, EditorRequired] public ListSelection Selection { get; set; } = default!;
 
-    /// <summary>An item is shown (not the pinned row): a narrow page shows it alone, with Back to the list.</summary>
+    /// <summary>An item is shown (not the pinned row): a narrow page shows it alone, with Back to the list. A new item's
+    /// form (the address's "new") is one too.</summary>
     [Parameter] public bool Chosen { get; set; }
+
+    private bool IsChosen => Chosen || Selection.IsNew;
 
     /// <summary>The filter box's placeholder and name.</summary>
     [Parameter, EditorRequired] public string FilterLabel { get; set; } = "";
 
-    /// <summary>What's typed in the filter box, as typed.</summary>
-    [Parameter] public string Filter { get; set; } = "";
-    [Parameter] public EventCallback<string> FilterChanged { get; set; }
-
-    /// <summary>How many items the list shows, the pinned row aside: at none, it says why (EmptyText, or that nothing
-    /// matches the filter).</summary>
-    [Parameter] public int Count { get; set; }
-
-    /// <summary>What the list says when it has no items and nothing's typed in the filter.</summary>
-    [Parameter] public string EmptyText { get; set; } = "Nothing here yet.";
+    /// <summary>The page's list: its filter, chips, counts, empty line and pages.</summary>
+    [Parameter, EditorRequired] public IListView List { get; set; } = default!;
 
     /// <summary>Beside the list's title: its Add.</summary>
     [Parameter] public RenderFragment? Actions { get; set; }
 
-    /// <summary>Under the filter box: chips that choose which items the list shows.</summary>
-    [Parameter] public RenderFragment? Chips { get; set; }
-
-    /// <summary>The rows: a ListInspectorRow each, the pinned one first.</summary>
+    /// <summary>The rows: a ListInspectorRow each, the pinned one first, then the ListView's Shown.</summary>
     [Parameter, EditorRequired] public RenderFragment Rows { get; set; } = default!;
-
-    /// <summary>A note after the rows (where the items the list doesn't edit are kept).</summary>
-    [Parameter] public RenderFragment? Note { get; set; }
 
     /// <summary>The chosen item's inspector, or the pinned row's while no item is chosen.</summary>
     [Parameter, EditorRequired] public RenderFragment Inspector { get; set; } = default!;

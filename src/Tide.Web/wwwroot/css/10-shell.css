@@ -189,6 +189,9 @@ mark.tide-mark { background: var(--tide-accent-soft); color: var(--tide-text); p
 .tide-pager-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1); list-style: none; margin: 0; padding: 0; }
 .tide-pager-pages .btn { min-width: 2.25rem; font-variant-numeric: tabular-nums; }
 .tide-pager-gap { padding: 0 var(--tide-space-1); color: var(--tide-text-muted); }
+/* With a Summary (a narrow list's pager), which rows are shown sits between Previous and Next in place of the numbers. */
+.tide-pager-compact > .btn { flex: none; white-space: nowrap; }
+.tide-pager-summary { font-size: var(--tide-text-xs); color: var(--tide-text-muted); text-align: center; font-variant-numeric: tabular-nums; }
 
 
 /* ---- Badges and chips ---- */

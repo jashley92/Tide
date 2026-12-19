@@ -390,10 +390,22 @@
 .tide-src-days-used { fill: var(--tide-accent); }
 /* The starter sources, by group in columns where there's room: each one's name with its Add (or Added) at the right. */
 .tide-starter { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--tide-space-2) var(--tide-space-5); }
-.tide-starter-list { list-style: none; margin: 0; padding: 0; }
-.tide-starter-list > li { display: flex; align-items: center; justify-content: space-between; gap: var(--tide-space-2); padding: var(--tide-space-1) 0;
-    border-bottom: 1px solid var(--tide-border); font-size: var(--tide-text-sm); }
-.tide-starter-list > li:last-child { border-bottom: 0; }
+/* A long list's pager (Pager's Summary) under ListInspector's rows: Previous, which rows are shown, Next, on one line. */
+.tide-li-list > .tide-pager { flex: none; flex-wrap: nowrap; justify-content: space-between; margin: 0; padding: var(--tide-space-2) var(--tide-space-3);
+    border-top: 1px solid var(--tide-border); }
+/* A list of things one a line, ruled between (a metric group's metrics, the starter sources): what it is at the left,
+   its buttons at the right, wrapping under it where there isn't room. Tight: shorter lines in smaller type, its button kept
+   beside it. */
+.tide-rowlist { list-style: none; margin: 0; padding: 0; }
+.tide-rowlist > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tide-space-2) var(--tide-space-3);
+    padding: var(--tide-space-2) 0; border-bottom: 1px solid var(--tide-border); }
+.tide-rowlist > li:last-child { border-bottom: 0; }
+.tide-rowlist-tight > li { flex-wrap: nowrap; padding: var(--tide-space-1) 0; font-size: var(--tide-text-sm); }
+.tide-metric-what { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.tide-metric-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1); }
+/* Card rules' labels in the order they're tried, as the board shows them. */
+.tide-cr-order { display: flex; flex-direction: column; gap: var(--tide-space-2); margin: 0; padding-left: 1.4rem; font-size: var(--tide-text-sm); }
+.tide-cr-order a { text-decoration: none; }
 @media (min-width: 1100px) {
     .tide-li { --tide-li-cols: 17rem minmax(0, 1fr); --tide-li-chosen-list: flex; --tide-li-stick: sticky; --tide-li-back: none;
         --tide-li-max: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); }

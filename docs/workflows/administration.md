@@ -73,6 +73,29 @@ figures, Pause polling when it's worth pausing, the last 14 days' items in and u
 triage). **Add source** (`?item=new`) opens a new source's form above the starter list, where one click adds a starter
 source paused, or *Add all* the recommended ones.
 
+Card rules, API access, Detection rules and Opening metrics are laid out the same way, one item edited at a time:
+
+- **Card rules** lists the rules in the order they're tried (All, On, Off, Filters; the filter matches a rule's label,
+  colour and what it matches). Nothing applies to every rule, so there's no pinned row: with none chosen the inspector
+  says how the rules work and shows the labels that are on, in order. A rule's inspector has Move up and down and Delete
+  at the top, and its label, colour, conditions, Offer as a filter and On, saved by its own Save; **New rule**
+  (`?item=new`) opens a new one's.
+- **API access** lists the tokens and the webhooks together (All, Tokens, Webhooks, Revoked or expired). With nothing
+  chosen the inspector says how callers sign in and how TIDE signs and retries its posts. A token's inspector shows its
+  scopes, ceiling, addresses, teams, expiry and use, with Renew and Revoke (a token can't be changed once issued); a
+  webhook's shows its last post with Send a test, Turn off and Remove, and its ceiling, what's posted above it, format
+  and teams, saved by its own Save. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`) open a new
+  one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
+- **Detection rules** lists the rules a page of 100 at a time (All, Enabled, Disabled, No longer counted; the filter
+  matches a rule's name, techniques, platform and source). Its pinned row, **Imports**, holds the import (Sentinel,
+  Sigma or CSV, with the sample CSV), each source's latest import and the API callers' pushed sets with Remove. A
+  rule's inspector shows its techniques, platform, source, its own id, state and when it was last seen; TIDE never
+  edits a rule.
+- **Opening metrics** lists the metric groups in the brief's order (In use, Retired). Its pinned row, **Imports and
+  examples**, holds the example set and Metric imports (`#metric-imports`). A group's inspector has Move up and down and
+  Retire or Bring back at the top, its name and slide chart saved by its own Save, and its metrics (moved, edited in a
+  dialog, retired, added), its retired metrics folded under them; **New group** (`?item=new`) adds one.
+
 Every page needs `Administer` (the page's policy), and every service it calls checks `Administer` again. Only the Admin
 role holds it; an administrator also holds every other permission
 ([ADR 0002](../decisions/0002-permissions-as-code.md), [security.md](../architecture/security.md)).
@@ -85,15 +108,15 @@ role holds it; an administrator also holds every other permission
 | Organization › Organization settings | `/admin/organization` | team name, time zone, meeting time; the confidence levels' labels and descriptions; holidays | `OperationalSettingsService`, `HolidayService` | `Settings`, `Holidays` |
 | Organization › Teams & SLA | `/admin/teams` | a list of the teams (internal, external, retired) beside an inspector; the internal teams' members, team mailbox, escalation contact, each team's active limit and what happens at it (show, warn, refuse), retire; a link to External teams; SLA targets by priority and kind; reminder and digest switches and times (external team reminders among them, whether new external teams start with their reminders on, and the schedule they start with), brief-not-ready recipients, outreach follow-up days, run a scan now, last run, opt-out counts; the escalation ladder (on or off, which actions, its steps, run it now); which action files download zipped | `TeamService`, `SlaSettings`, `OperationalSettingsService`, `ReminderService`, `NotificationPreferenceService` | `Teams`, `TeamMembers`, `Settings` |
 | Organization › Brief rotation | `/admin/rotation` | roster, weekly rota, managers to notify | `RotationService` | rotation tables, `Settings` |
-| Actions › Card rules | `/admin/card-rules` | colours and labels on the board and list, and the rules offered as filters (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
+| Actions › Card rules | `/admin/card-rules` | a list of the rules in order beside an inspector (`?item=`): a rule's label, colour, conditions, whether it's offered as a filter and on, its place, Delete; New rule (everyone who reads actions reads them on Team › Board rules) | `CardRuleService` | `ActionCardRules` |
 | Intelligence › Sources | `/admin/sources` | a list of the feeds and catalogs (all, failing, worth pausing, catalogs, retired) beside an inspector (`?item=`): a source's fields, Poll now, retire, its last poll and health; Add source with the starter list; under Defaults: polling on or off, sponsored-item markers, advert selectors, retention, triage grouping, CVE enrichment, Poll now; its Source health section (`#source-health`): *Pause polling* on a source worth pausing | `IntakeService` (`SourceHealthAsync` too), `CveService`, `OperationalSettingsService` | `Sources`, `Settings` |
 | Intelligence › Scorecard tags | `/admin/scorecard` | the board scorecard's categories and tags | `ScorecardService` | scorecard tables |
-| Intelligence › Detection rules | `/admin/detections` | rule imports, API callers' sets | `DetectionService` | detection tables |
+| Intelligence › Detection rules | `/admin/detections` | a paged list of the rules (all, enabled, disabled, no longer counted) beside an inspector (`?item=`) that reads one; under Imports: rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
-| Brief › Opening metrics | `/admin/metrics` | groups, metrics, thresholds, charts, the example set; its Metric imports section (`#metric-imports`): upload a CSV, drop folder on or off and its interval, recent imports | `MetricsService`, `MetricImportService`, `OperationalSettingsService` | metric tables, `MetricImports`, `Settings` |
+| Brief › Opening metrics | `/admin/metrics` | a list of the groups (in use, retired) beside an inspector (`?item=`): a group's name, chart, place, retiring, and its metrics and thresholds; New group; under Imports and examples: the example set and its Metric imports section (`#metric-imports`): upload a CSV, drop folder on or off and its interval, recent imports | `MetricsService`, `MetricImportService`, `OperationalSettingsService` | metric tables, `MetricImports`, `Settings` |
 | People & distribution › Access & distribution | `/admin/access` | AD group to role mappings; edition TLP ceilings; review before send; SharePoint required; the organization's email domains (`Email:OrganizationDomains`); each edition's recipients; the capabilities table (read-only) | `RoleMappingService`, `DistributionSettings`, `ReviewService`, `OperationalSettingsService` | `RoleMappings`, `Settings` |
 | People & distribution › Email templates | `/admin/email-templates` | the wording of the notification emails; each template's standing copies (CC, BCC) and the archive copy | `EmailTemplateService` | `Settings` (`EmailTemplate:*`, `EmailCopy:*`) |
-| People & distribution › API access | `/admin/api` | API tokens and webhooks | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
+| People & distribution › API access | `/admin/api` | a list of the API tokens and webhooks beside an inspector (`?item=`): issue, renew and revoke a token; add a webhook, change its ceiling, format and teams, test, turn off, remove | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
 | System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs; its AI quality section (`#ai-quality`): the AI drafts summed, and their CSV | `SystemDiagnostics`, `AiQualityService` | |
 | System › Server & secrets | `/admin/system/server` | its Server configuration section (`#server-configuration`): nothing, what's set on the server, secrets shown only as set or not; its Secrets section (`#secrets`): the mail relay password, the NVD key, the Azure OpenAI key and the local model's key, saved encrypted, replace or remove each; its Setting sources section (`#setting-sources`): nothing, where each setting's value comes from now | `SystemSettings`, `StoredSecretService` | `StoredSecrets` |
 | System › Configuration bundle | `/admin/system/bundle` | imports another TIDE's setup; downloads this one's and the install answers file | `ConfigBundleService` | many |

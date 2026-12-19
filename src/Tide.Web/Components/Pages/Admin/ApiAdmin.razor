@@ -9,192 +9,255 @@
 @inject TimeProvider Time
 @inject ToastService Toasts
 @inject IJSRuntime JS
+@inject NavigationManager Nav
 
+@* EP-75: who may call TIDE's API, and where TIDE posts when things happen, as one list beside an inspector
+   (ListInspector): the tokens and the webhooks, under chips for each and for the tokens revoked or expired. Nothing
+   applies to every one, so there's no pinned row: with none chosen the inspector says how calling TIDE and its posts
+   work. A token can't be changed once issued, only renewed or revoked; a webhook's ceiling, format and teams are saved
+   from its inspector's Save. New token and New webhook open a new one's form. A token or a webhook secret is shown
+   once, when it's made, above the list; only a hash (a token) or an encrypted copy (a secret) is kept. *@
 <PageTitle>API access · TIDE</PageTitle>
 
-@* EP-75: who may call TIDE's API, and where TIDE posts when things happen. A token or a webhook secret is shown once,
-   when it's made; only a hash (a token) or an encrypted copy (a secret) is kept. *@
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">API access</h1>
-        <div class="tide-sub">Each token has only the scopes it needs and reads nothing above its TLP. Changes are audited under the token's name. Reference:
-            <a href="api/v1/openapi.json" target="_blank" rel="noopener">api/v1/openapi.json</a>. A server can also call with Windows sign-in (a gMSA), limited to the roles of its AD groups.</div>
+        <div class="tide-sub">Tokens for the SOC's other tools to call TIDE's API, and the webhooks TIDE posts to when things happen.</div>
     </div>
 </div>
 
-@if (_issued is { } issued)
+@foreach (var once in _shownOnce)
 {
-    <div class="alert alert-success" role="status">
-        <div class="fw-semibold mb-1">The token for @issued.Name. Copy it now: TIDE keeps only a hash and can't show it again.</div>
+    <div class="alert alert-success" role="status" @key="once">
+        <div class="fw-semibold mb-1">@once.Heading</div>
         <div class="d-flex gap-2 align-items-center flex-wrap">
-            <code class="tide-data" id="issued-token">@issued.Value</code>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Copy(issued.Value)"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy</button>
-            <button type="button" class="btn btn-sm btn-link" @onclick="() => _issued = null">Done</button>
+            <code class="tide-data text-break" data-shown-once>@once.Value</code>
+            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Copy(once.Value)"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy</button>
+            <button type="button" class="btn btn-sm btn-link" @onclick="() => _shownOnce.Remove(once)">Done</button>
         </div>
     </div>
 }
 
-<section class="tide-card" aria-labelledby="api-callers">
-    <h2 id="api-callers"><span class="bi bi-key" aria-hidden="true"></span> Callers</h2>
-    @if (_tokens is null)
-    {
-        <LoadingBlock />
-    }
-    else if (_tokens.Count == 0)
-    {
-        <SectionEmpty Icon="@Icons.Token" Class="mb-3">No tokens yet.</SectionEmpty>
-    }
-    else
-    {
-        <TableScroll LabelledBy="api-callers">
-            <table class="table table-sm align-middle">
-                <thead><tr><th scope="col">Caller</th><th scope="col">Scopes</th><th scope="col">Reads up to</th><th scope="col">Expires</th><th scope="col">Last used</th><th scope="col"><span class="visually-hidden">Renew or revoke</span></th></tr></thead>
-                <tbody>
-                    @foreach (var t in _tokens)
-                    {
-                        var active = t.Active(Time.GetUtcNow());
-                        <tr class="@(active ? "" : "tide-muted")">
-                            <td><strong>@t.Name</strong> <span class="tide-data small">····@t.Hint</span>@if (t.Addresses.Count > 0) { <div class="small text-body-secondary">from @string.Join(", ", t.Addresses)</div> }@if (t.Teams.Count > 0) { <div class="small text-body-secondary">actions of @string.Join(", ", t.Teams.Select(TeamName))</div> }</td>
-                            <td class="small">@string.Join(" ", t.Scopes)</td>
-                            <td><TlpBadge Level="t.MaxTlp" /></td>
-                            <td class="small">@(t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= Time.GetUtcNow() ? "expired" : Ui.When(Clock, t.ExpiresAtUtc))@if (t.ExpiryStage(Time.GetUtcNow()) is not null) { <span class="badge text-bg-warning ms-1">expires soon</span> }</td>
-                            <td class="small">@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "never")@if (t.Unused(Time.GetUtcNow())) { <span class="badge text-bg-secondary ms-1">unused</span> }</td>
-                            <td class="text-end text-nowrap">@if (active) { <button type="button" class="btn btn-sm btn-outline-secondary me-1" @onclick="() => Renew(t)">Renew</button><button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Revoke(t)">Revoke</button> }</td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </TableScroll>
-    }
-
-    <h3 class="tide-subhead mt-3">Issue a token</h3>
-    <div class="row g-2">
-        <div class="col-md-5">
-            <label class="tide-field-label" for="tok-name">Caller</label>
-            <input id="tok-name" class="form-control form-control-sm" maxlength="@Tide.Domain.Entities.ApiToken.MaxName" placeholder="XSOAR playbooks" @bind="_name" />
-        </div>
-        <div class="col-md-3">
-            <label class="tide-field-label" for="tok-tlp">Reads up to</label>
-            <TlpSelect Id="tok-tlp" Value="@_tlp" ValueChanged="v => _tlp = v" Label="The highest TLP it reads" />
-        </div>
-        <div class="col-md-2">
-            <label class="tide-field-label" for="tok-days">Days</label>
-            <input id="tok-days" type="number" class="form-control form-control-sm" min="1" max="@ApiTokenService.MaxDays" @bind="_days" />
-        </div>
-    </div>
-    <fieldset class="mt-2">
-        <legend class="tide-field-label">Scopes</legend>
-        @foreach (var scope in ApiScopes.All)
+<ListInspector Title="Access" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter tokens and webhooks" List="_list">
+    <Actions>
+        <span class="d-flex gap-1">
+            <a class="btn btn-primary btn-sm" href="@_chosen.NewKindHref(NewToken)" aria-current="@(_chosen.NewKind == NewToken ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Token</a>
+            <a class="btn btn-outline-secondary btn-sm" href="@_chosen.NewKindHref(NewWebhook)" aria-current="@(_chosen.NewKind == NewWebhook ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Webhook</a>
+        </span>
+    </Actions>
+    <Rows>
+        @foreach (var item in _list.Shown)
         {
-            <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="@($"scope-{scope.Name.Replace(':', '-')}")" checked="@_scopes.Contains(scope.Name)"
-                       @onchange="e => Toggle(_scopes, scope.Name, e)" />
-                <label class="form-check-label small" for="@($"scope-{scope.Name.Replace(':', '-')}")"><code>@scope.Name</code>: @scope.About</label>
-            </div>
+            if (item.Token is { } t)
+            {
+                var (tone, _) = TokenLook(t);
+                <ListInspectorRow @key="t.Id" Href="@_chosen.Href(t.Id)" Current="@(_shown == t.Id)" Icon="@Icons.Token" Title="@t.Name" Status="tone" Meta="@TokenMeta(t)">
+                    <TlpBadge Level="t.MaxTlp" />
+                </ListInspectorRow>
+            }
+            else if (item.Hook is { } h)
+            {
+                var (tone, state) = HookLook(h);
+                <ListInspectorRow @key="h.Id" Href="@_chosen.Href(h.Id)" Current="@(_shown == h.Id)" Icon="bi-broadcast" Title="@HookName(h)" Tip="@h.Url" Status="tone" Meta="@HookMeta(h, state)" />
+            }
         }
-    </fieldset>
-    <div class="row g-2 mt-1">
-        <div class="col-md-6">
-            <label class="tide-field-label" for="tok-addresses">Only from (optional)</label>
-            <input id="tok-addresses" class="form-control form-control-sm tide-data" maxlength="@Tide.Domain.Entities.ApiToken.MaxAddresses" placeholder="10.20.0.0/16 192.0.2.7" @bind="_addresses" />
-            <div class="form-text">IP addresses or CIDR ranges it may call from. A call from anywhere else is refused, and is a security event. Empty: anywhere.</div>
-        </div>
-        @if (_teams.Count > 0)
-        {
-            <fieldset class="col-md-6">
-                <legend class="tide-field-label">Only these teams' actions (optional, for <code>actions:write</code>)</legend>
-                @foreach (var team in _teams)
+    </Rows>
+    <Inspector>
+        @if (_chosen.NewKind == NewToken) { @NewTokenInspector }
+        else if (_chosen.NewKind == NewWebhook) { @NewHookInspector }
+        else if (Chosen is { Token: { } token }) { @TokenInspector(token) }
+        else if (Chosen is { Hook: { } hook }) { @HookInspector(hook) }
+        else { @Overview }
+    </Inspector>
+</ListInspector>
+
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    // With nothing chosen: how a caller signs in, what it may read, and how TIDE's posts are signed and retried.
+    private RenderFragment Overview => __builder =>
+    {
+        <ListInspectorHead Title="How API access works" Meta="Choose a token or a webhook to see it, or add one." />
+        <section class="tide-card" aria-labelledby="api-callers">
+            <h3 id="api-callers"><span class="bi bi-key" aria-hidden="true"></span> Callers</h3>
+            <p class="small">Each token has only the scopes it needs and reads nothing above its TLP. Changes are audited under the token's name. Reference:
+                <a href="api/v1/openapi.json" target="_blank" rel="noopener">api/v1/openapi.json</a>. A server can also call with Windows sign-in (a gMSA), limited to the roles of its AD groups.</p>
+            <a class="btn btn-outline-secondary btn-sm" href="@_chosen.NewKindHref(NewToken)"><span class="bi bi-plus-lg" aria-hidden="true"></span> New token</a>
+        </section>
+        <section class="tide-card" aria-labelledby="api-hooks">
+            <h3 id="api-hooks"><span class="bi bi-broadcast" aria-hidden="true"></span> Webhooks</h3>
+            @HookAbout
+            <a class="btn btn-outline-secondary btn-sm" href="@_chosen.NewKindHref(NewWebhook)"><span class="bi bi-plus-lg" aria-hidden="true"></span> New webhook</a>
+        </section>
+    };
+
+    private static readonly RenderFragment HookAbout = __builder =>
+    {
+        <p class="small">TIDE posts JSON when an action is raised, when one becomes overdue, and when a brief is sent, checking every minute.
+            An action raised or a brief sent goes once it's at least 30 seconds old.
+            Each post carries <code>X-Tide-Signature: sha256=</code> and the HMAC-SHA256, with the webhook's secret, of the
+            <code>X-Tide-Timestamp</code> value, a dot and the body, so the receiver can tell it came from TIDE. A failed post is tried again
+            at the next run, with the same <code>X-Tide-Event-Id</code> (the body's <code>id</code>), so the receiver can drop a repeat.
+            An action is posted with its article's TLP as <code>marking</code>, and one raised from an article above the team edition's
+            ceiling isn't posted at all. Each webhook also has its own ceiling, GREEN unless you choose more, as its receiver may be
+            wider than the team edition's list: an event above it is posted without its title or subject (which team, which number,
+            where to look), or not at all, as you set it.</p>
+        <p class="small">A Microsoft Teams or Slack webhook gets a message it can post to a channel. Neither checks TIDE's signature,
+            though it's still sent: keep the address secret and use the channel's own controls on who can read it.</p>
+    };
+
+    // A token: what it may do and where from, how it's been used, and Renew or Revoke. It can't be changed once issued.
+    private RenderFragment TokenInspector(ApiTokenRow t) => __builder =>
+    {
+        var now = Time.GetUtcNow();
+        var (tone, state) = TokenLook(t);
+        <ListInspectorHead Title="@t.Name" Meta="@($"API token ending ····{t.Hint}")">
+            <Badges>
+                <Badge Tone="tone">@state</Badge>
+                <TlpBadge Level="t.MaxTlp" />
+            </Badges>
+            <Actions>
+                @if (t.Active(now))
                 {
-                    <div class="form-check form-check-inline">
-                        <input class="form-check-input" type="checkbox" id="@($"tok-team-{team.Id:N}")" checked="@_tokenTeams.Contains(team.Id)"
-                               @onchange="e => { if (e.Value is true) _tokenTeams.Add(team.Id); else _tokenTeams.Remove(team.Id); }" />
-                        <label class="form-check-label small" for="@($"tok-team-{team.Id:N}")">@team.Name</label>
-                    </div>
+                    <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_gate.Busy" @onclick="() => Renew(t)"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Renew</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_gate.Busy" @onclick="() => Revoke(t)">Revoke</button>
                 }
-                <div class="form-text">Ticked: it works those teams' actions as their members do, and no other team's. None ticked: every team's, as an analyst would.</div>
-            </fieldset>
-        }
-    </div>
-    <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="Issue"><span class="bi bi-plus-lg" aria-hidden="true"></span> Issue the token</button>
-</section>
+            </Actions>
+        </ListInspectorHead>
+        <section class="tide-card" aria-labelledby="tok-what-title">
+            <h3 id="tok-what-title">What it may do</h3>
+            <dl class="tide-meta-grid my-2">
+                <dt>Scopes</dt>
+                <dd>
+                    <ul class="list-unstyled mb-0">
+                        @foreach (var scope in t.Scopes)
+                        {
+                            <li><code>@scope</code>@(ApiScopes.All.FirstOrDefault(s => s.Name == scope) is { } known ? ": " + known.About : "")</li>
+                        }
+                    </ul>
+                </dd>
+                <dt>Reads up to</dt>
+                <dd><TlpBadge Level="t.MaxTlp" /></dd>
+                <dt>Only from</dt>
+                <dd class="@(t.Addresses.Count > 0 ? "tide-data" : "")">@(t.Addresses.Count > 0 ? string.Join(", ", t.Addresses) : "Anywhere")</dd>
+                <dt>Teams' actions</dt>
+                <dd>@(t.Teams.Count > 0 ? string.Join(", ", t.Teams.Select(TeamName)) : "Every team's, as an analyst would")</dd>
+            </dl>
+            <p class="small tide-muted mb-0">A token can't be changed: renew it for a new one with the same name, scopes and limits, or issue another.</p>
+        </section>
+        <section class="tide-card" aria-labelledby="tok-use-title">
+            <h3 id="tok-use-title">Use</h3>
+            <dl class="tide-meta-grid my-2">
+                <dt>Expires</dt>
+                <dd>@ExpiryText(t, now)@if (t.ExpiryStage(now) is not null) { <span class="badge text-bg-warning ms-1">expires soon</span> }</dd>
+                <dt>Last used</dt>
+                <dd>@(t.LastUsedAtUtc is { } u ? $"{Ui.When(Clock, u)} · {t.Calls:N0} calls" : "Never")@if (t.Unused(now)) { <span class="badge text-bg-secondary ms-1">unused</span> }</dd>
+            </dl>
+            @if (t.Active(now))
+            {
+                <p class="small tide-muted mb-0">Renewing leaves this one working until it expires, so the integration can be moved over: revoke it once it has the new one.</p>
+            }
+        </section>
+    };
 
-@if (_secret is { } added)
-{
-    <div class="alert alert-success" role="status">
-        <div class="fw-semibold mb-1">The signing secret for @added.Url. Copy it now into the receiver: TIDE can't show it again.</div>
-        <div class="d-flex gap-2 align-items-center flex-wrap">
-            <code class="tide-data">@added.Value</code>
-            <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Copy(added.Value)"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy</button>
-            <button type="button" class="btn btn-sm btn-link" @onclick="() => _secret = null">Done</button>
-        </div>
-    </div>
-}
-
-<section class="tide-card" aria-labelledby="api-hooks">
-    <h2 id="api-hooks"><span class="bi bi-broadcast" aria-hidden="true"></span> Webhooks</h2>
-    <p class="small">TIDE posts JSON when an action is raised, when one becomes overdue, and when a brief is sent, checking every minute.
-        An action raised or a brief sent goes once it's at least 30 seconds old.
-        Each post carries <code>X-Tide-Signature: sha256=</code> and the HMAC-SHA256, with the webhook's secret, of the
-        <code>X-Tide-Timestamp</code> value, a dot and the body, so the receiver can tell it came from TIDE. A failed post is tried again
-        at the next run, with the same <code>X-Tide-Event-Id</code> (the body's <code>id</code>), so the receiver can drop a repeat.
-        An action is posted with its article's TLP as <code>marking</code>, and one raised from an article above the team edition's
-        ceiling isn't posted at all. Each webhook also has its own ceiling, GREEN unless you choose more, as its receiver may be
-        wider than the team edition's list: an event above it is posted without its title or subject (which team, which number,
-        where to look), or not at all, as you set it.</p>
-    <p class="small">A Microsoft Teams or Slack webhook gets a message it can post to a channel. Neither checks TIDE's signature,
-        though it's still sent: keep the address secret and use the channel's own controls on who can read it.</p>
-    @if (_hooks is { Count: > 0 })
+    // A new token: who it's for, what it may do and where from, and for how long. Issued, its value is shown once.
+    private RenderFragment NewTokenInspector => __builder =>
     {
-        <TableScroll LabelledBy="api-hooks">
-            <table class="table table-sm align-middle">
-                <thead><tr><th scope="col">Address</th><th scope="col">Events</th><th scope="col">Carries up to</th><th scope="col">Last post</th><th scope="col"><span class="visually-hidden">Actions</span></th></tr></thead>
-                <tbody>
-                    @foreach (var h in _hooks)
+        <ListInspectorHead Title="New token" Meta="For one of the SOC's tools to call TIDE's API. Give it only the scopes it needs." />
+        <ListInspectorForm @ref="_tokenForm" Title="Token" Dirty="() => TokenDirty" Busy="_gate.Busy" SaveText="Issue the token" Save="async a => a.Saved = await Issue(go: !a.Leaving) && MayGoOn(a)"
+                           Discard="ResetTokenForm" LeaveMessage="The new token isn't issued yet.">
+            <SettingField Id="tok-name" Label="Caller" Help="What it's for, as the audit log names its changes.">
+                <input id="tok-name" class="form-control form-control-sm" maxlength="@Tide.Domain.Entities.ApiToken.MaxName" placeholder="XSOAR playbooks" @bind="TokenName" @bind:event="oninput" aria-describedby="tok-name-help" />
+            </SettingField>
+            <SettingField Id="tok-tlp" Label="Reads up to">
+                <TlpSelect Id="tok-tlp" Value="@_tlp" ValueChanged="v => _tlp = v" Label="The highest TLP it reads" />
+            </SettingField>
+            <SettingField Id="tok-days" Label="Lasts (days)" Help="@($"1 to {ApiTokenService.MaxDays}.")">
+                <input id="tok-days" type="number" class="form-control form-control-sm tide-maxw-xs" min="1" max="@ApiTokenService.MaxDays" @bind="_days" aria-describedby="tok-days-help" />
+            </SettingField>
+            <SettingField Id="tok-scopes" Group Label="Scopes">
+                <div role="group" aria-labelledby="tok-scopes-label">
+                    @foreach (var scope in ApiScopes.All)
                     {
-                        <tr class="@(h.Enabled ? "" : "tide-muted")">
-                            <td class="tide-data small">@h.Url
-                                @if (h.Format != WebhookFormat.Json) { <div class="tide-sub">@FormatName(h.Format)</div> }
-                            </td>
-                            <td class="small">@string.Join(" · ", h.Events)
-                                @if (h.Teams.Count > 0) { <div class="tide-sub">For @string.Join(", ", h.Teams.Select(HookTeamName))</div> }
-                            </td>
-                            <td class="small">
-                                <TlpBadge Level="h.Ceiling" />
-                                <div class="tide-sub">@(h.SkipAboveCeiling ? "Nothing posted above it" : "Posted without content above it")</div>
-                                @if (h.CeilingCarriedOver) { <div class="tide-field-error">Ceiling carried over from the team edition: review</div> }
-                            </td>
-                            <td class="small">
-                                @if (h.LastAtUtc is { } at)
-                                {
-                                    <span class="tide-badge @(h.LastError is null ? "tide-badge-ok" : "tide-badge-warn")">@(h.LastStatus?.ToString() ?? "failed")</span>
-                                    <span> @Ui.When(Clock, at)</span>
-                                    @if (h.LastError is { } err) { <div class="tide-field-error">@err</div> }
-                                }
-                                else { <span>none yet</span> }
-                            </td>
-                            <td class="text-end text-nowrap">
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Change(h)">Change</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" @onclick="() => Test(h)">Send a test</button>
-                                <button type="button" class="btn btn-sm btn-outline-secondary" @onclick="() => Enable(h, !h.Enabled)">@(h.Enabled ? "Turn off" : "Turn on")</button>
-                                <button type="button" class="btn btn-sm btn-outline-danger" @onclick="() => Remove(h)">Remove</button>
-                            </td>
-                        </tr>
+                        <div class="form-check">
+                            <input class="form-check-input" type="checkbox" id="@($"scope-{scope.Name.Replace(':', '-')}")" checked="@TokenScopes.Contains(scope.Name)"
+                                   @onchange="e => Toggle(TokenScopes, scope.Name, e)" />
+                            <label class="form-check-label small" for="@($"scope-{scope.Name.Replace(':', '-')}")"><code>@scope.Name</code>: @scope.About</label>
+                        </div>
                     }
-                </tbody>
-            </table>
-        </TableScroll>
-    }
-    <h3 class="tide-subhead mt-3">@(_changing is { } changing ? $"Change the webhook for {changing.Url}" : "Add a webhook")</h3>
-    @if (_changing is null)
+                </div>
+            </SettingField>
+            <SettingField Id="tok-addresses" Label="Only from (optional)" Help="IP addresses or CIDR ranges it may call from. A call from anywhere else is refused, and is a security event. Empty: anywhere.">
+                <input id="tok-addresses" class="form-control form-control-sm tide-data" maxlength="@Tide.Domain.Entities.ApiToken.MaxAddresses" placeholder="10.20.0.0/16 192.0.2.7" @bind="_addresses" @bind:event="oninput" aria-describedby="tok-addresses-help" />
+            </SettingField>
+            @if (ActiveTeams.Any())
+            {
+                <SettingField Id="tok-teams" Group Label="Only these teams' actions (optional, for actions:write)"
+                              Help="Ticked: it works those teams' actions as their members do, and no other team's. None ticked: every team's, as an analyst would.">
+                    <div role="group" aria-labelledby="tok-teams-label" aria-describedby="tok-teams-help">
+                        @foreach (var team in ActiveTeams)
+                        {
+                            <div class="form-check form-check-inline">
+                                <input class="form-check-input" type="checkbox" id="@($"tok-team-{team.Id:N}")" checked="@_tokenTeams.Contains(team.Id)"
+                                       @onchange="e => Toggle(_tokenTeams, team.Id, e)" />
+                                <label class="form-check-label small" for="@($"tok-team-{team.Id:N}")">@team.Name</label>
+                            </div>
+                        }
+                    </div>
+                </SettingField>
+            }
+        </ListInspectorForm>
+    };
+
+    // A webhook: its last post at the top with Send a test, Turn off and Remove, then its ceiling, format and teams,
+    // saved by the inspector's Save. Its address and events are as it was added.
+    private RenderFragment HookInspector(WebhookRow h) => __builder =>
     {
-        <div class="row g-2 align-items-end">
-            <div class="col-md-7">
-                <label class="tide-field-label" for="hook-url">Address (https)</label>
-                <input id="hook-url" type="url" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="https://xsoar.example.org/hooks/tide" @bind="_hookUrl" />
-            </div>
-            <div class="col-md-5">
-                <fieldset>
-                    <legend class="tide-field-label">Events</legend>
+        var (tone, state) = HookLook(h);
+        <ListInspectorHead Title="@HookName(h)" Meta="@($"{h.Url} · {string.Join(" · ", h.Events)}")">
+            <Badges>
+                <Badge Tone="tone">@state</Badge>
+                @if (h.Format != WebhookFormat.Json) { <Badge>@ShortFormat(h.Format)</Badge> }
+            </Badges>
+            <Actions>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_gate.Busy" @onclick="() => Test(h)">Send a test</button>
+                <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_gate.Busy" @onclick="() => Enable(h, !h.Enabled)">@(h.Enabled ? "Turn off" : "Turn on")</button>
+                <button type="button" class="btn btn-sm btn-outline-danger" disabled="@_gate.Busy" @onclick="() => Remove(h)">Remove</button>
+            </Actions>
+        </ListInspectorHead>
+        <section class="tide-card" aria-labelledby="hook-last-title">
+            <h3 id="hook-last-title">Last post</h3>
+            @if (h.LastAtUtc is { } at)
+            {
+                <p class="small mb-0">
+                    <span class="tide-badge @(h.LastError is null ? "tide-badge-ok" : "tide-badge-warn")">@(h.LastStatus?.ToString() ?? "failed")</span>
+                    <span> @Ui.When(Clock, at)</span>
+                </p>
+                @if (h.LastError is { } err) { <div class="tide-field-error small mt-1">@err</div> }
+            }
+            else { <SectionEmpty Icon="bi-broadcast">None yet. Send a test to check the receiver.</SectionEmpty> }
+        </section>
+        @if (h.CeilingCarriedOver)
+        {
+            <div class="alert alert-warning small" role="status">Ceiling carried over from the team edition: review it below, then save.</div>
+        }
+        <ListInspectorForm @ref="_hookForm" Title="What it carries" Dirty="() => HookDirty" Busy="_gate.Busy" SaveText="Save the webhook" Save="async a => a.Saved = await SaveHook(h)"
+                           Discard="() => Change(h)" LeaveMessage="@($"You've changed the webhook for {HookName(h)} and not saved it.")">
+            @HookFields
+        </ListInspectorForm>
+    };
+
+    // A new webhook: its address and events, then what it carries. Added, its signing secret is shown once.
+    private RenderFragment NewHookInspector => __builder =>
+    {
+        <ListInspectorHead Title="New webhook" Meta="An https address TIDE posts to when an action is raised or becomes overdue, or a brief is sent." />
+        <ListInspectorForm @ref="_hookForm" Title="Webhook" Dirty="() => HookDirty" Busy="_gate.Busy" SaveText="Add the webhook" Save="async a => a.Saved = await AddHook(go: !a.Leaving) && MayGoOn(a)"
+                           Discard="ResetHookForm" LeaveMessage="The new webhook isn't added yet.">
+            <SettingField Id="hook-url" Label="Address (https)">
+                <input id="hook-url" type="url" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="https://xsoar.example.org/hooks/tide" @bind="HookUrl" @bind:event="oninput" />
+            </SettingField>
+            <SettingField Id="hook-events" Group Label="Events">
+                <div role="group" aria-labelledby="hook-events-label">
                     @foreach (var e in WebhookService.Events)
                     {
                         <div class="form-check form-check-inline">
@@ -202,100 +265,200 @@
                             <label class="form-check-label small" for="@($"ev-{e.Replace('.', '-')}")">@e</label>
                         </div>
                     }
-                </fieldset>
-            </div>
-        </div>
-    }
-    <div class="row g-2 mt-1">
-        <div class="col-md-3">
-            <label class="tide-field-label" for="hook-tlp">Carries up to</label>
-            @* Never RED, and never above the team edition's ceiling. *@
+                </div>
+            </SettingField>
+            @HookFields
+        </ListInspectorForm>
+        <details class="tide-card">
+            <summary>How TIDE signs, retries and marks its posts</summary>
+            <div class="mt-2">@HookAbout</div>
+        </details>
+    };
+
+    // What a webhook carries: its ceiling, what happens above it, its format, and the teams whose actions it's sent.
+    private RenderFragment HookFields => __builder =>
+    {
+        <SettingField Id="hook-tlp" Label="Carries up to" Help="Never RED, and never above the team edition's ceiling.">
             <TlpSelect Id="hook-tlp" Value="@_hookTlp" ValueChanged="v => _hookTlp = v" Ceiling="@_hookTlpMax" Label="The highest TLP whose content it carries" />
-        </div>
-        <div class="col-md-4">
-            <label class="tide-field-label" for="hook-above">Above that</label>
+        </SettingField>
+        <SettingField Id="hook-above" Label="Above that">
             <select id="hook-above" class="form-select form-select-sm" @bind="_hookSkip">
                 <option value="False">Post it without its title or subject</option>
                 <option value="True">Post nothing</option>
             </select>
-        </div>
-        <div class="col-md-5">
-            <label class="tide-field-label" for="hook-format">Format</label>
+        </SettingField>
+        <SettingField Id="hook-format" Label="Format">
             <select id="hook-format" class="form-select form-select-sm" @bind="_hookFormat">
                 @foreach (var f in Enum.GetValues<WebhookFormat>())
                 {
                     <option value="@f">@FormatName(f)</option>
                 }
             </select>
-        </div>
-    </div>
-    @if (TeamChoices() is { Count: > 0 } choices)
-    {
-        <fieldset class="mt-2">
-            <legend class="tide-field-label">Actions for (none chosen: every team)</legend>
-            @foreach (var (id, name) in choices)
-            {
-                <div class="form-check form-check-inline">
-                    <input class="form-check-input" type="checkbox" id="@($"hook-team-{id:N}")" checked="@_hookTeams.Contains(id)" @onchange="x => Toggle(_hookTeams, id, x)" />
-                    <label class="form-check-label small" for="@($"hook-team-{id:N}")">@name</label>
+        </SettingField>
+        @if (TeamChoices() is { Count: > 0 } choices)
+        {
+            <SettingField Id="hook-teams" Group Label="Actions for" Help="None chosen: every team.">
+                <div role="group" aria-labelledby="hook-teams-label" aria-describedby="hook-teams-help">
+                    @foreach (var (id, name) in choices)
+                    {
+                        <div class="form-check form-check-inline">
+                            <input class="form-check-input" type="checkbox" id="@($"hook-team-{id:N}")" checked="@_hookTeams.Contains(id)" @onchange="x => Toggle(_hookTeams, id, x)" />
+                            <label class="form-check-label small" for="@($"hook-team-{id:N}")">@name</label>
+                        </div>
+                    }
                 </div>
-            }
-        </fieldset>
-    }
-    @if (_changing is { } editing)
-    {
-        <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="() => SaveHook(editing)">Save the webhook</button>
-        <button type="button" class="btn btn-link btn-sm mt-2" @onclick="ResetHookForm">Cancel</button>
-    }
-    else
-    {
-        <button type="button" class="btn btn-primary btn-sm mt-2" disabled="@_busy" @onclick="AddHook"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add the webhook</button>
-    }
-</section>
+            </SettingField>
+        }
+    };
 
-<ConfirmDialog @ref="_confirm" />
-
-@code {
     internal ConfirmDialog _confirm = default!;
-    private IReadOnlyList<ApiTokenRow>? _tokens;
-    private IReadOnlyList<WebhookRow>? _hooks;
-    private string? _name, _hookUrl;
-    private Tide.Domain.Enums.TlpLevel _tlp = Tide.Domain.Enums.TlpLevel.Green;
-    private int _days = 90;
-    private readonly HashSet<string> _scopes = [];
-    private readonly HashSet<string> _events = [WebhookService.ActionRaised];
-    private IReadOnlyList<Team> _hookTeamList = [];
-    private WebhookRow? _changing;
-    private TlpLevel _hookTlp = TlpLevel.Green, _hookTlpMax = TlpLevel.AmberStrict;
-    private bool _hookSkip;
-    private WebhookFormat _hookFormat;
-    private readonly HashSet<Guid> _hookTeams = [];
-    private bool _busy;
-    private sealed record Shown(string Name, string Value);
-    private sealed record ShownSecret(string Url, string Value);
-    private Shown? _issued;
-    private ShownSecret? _secret;
+    private ListInspectorForm? _tokenForm, _hookForm;
+    private IReadOnlyList<ApiTokenRow> _tokens = [];
+    private IReadOnlyList<WebhookRow> _hooks = [];
+    // Every team, retired ones too: a token or a webhook held to one retired since names it so, and only those in
+    // service are offered.
+    private IReadOnlyList<Team> _teams = [];
+    private BusyGate _gate = default!;
+
+    // A token's value or a webhook's signing secret, just made: shown once above the list, as TIDE keeps only a hash (a
+    // token) or an encrypted copy (a secret).
+    // Each stays until its own Done, so making another (a second token, a webhook) never hides one not yet copied.
+    private readonly List<ShownOnce> _shownOnce = [];
+    private sealed record ShownOnce(string Heading, string Value);
+
+    // ---- the list ----------------------------------------------------------------------------------------------------
+
+    /// <summary>The item chosen, by address (ListSelection): a token's or a webhook's id, "new-token" or "new-webhook" for
+    /// a new one's form, none for how it works.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private readonly ListSelection _chosen = new("admin/api", newKinds: [NewToken, NewWebhook]);
+
+    /// <summary>The kinds of new thing (ListSelection.NewKind): a token's form, and a webhook's.</summary>
+    internal const string NewToken = "token", NewWebhook = "webhook";
+
+    // The token or webhook shown, by id: the address's, once it's found.
+    private Guid? _shown;
+
+    /// <summary>One row of the list: a token or a webhook.</summary>
+    internal sealed record Item(ApiTokenRow? Token, WebhookRow? Hook);
+
+    /// <summary>The token or webhook the inspector shows; null for how it works, or a new one's form.</summary>
+    internal Item? Chosen => _shown is not { } id ? null
+        : _tokens.FirstOrDefault(t => t.Id == id) is { } t ? new Item(t, null)
+        : _hooks.FirstOrDefault(h => h.Id == id) is { } h ? new Item(null, h) : null;
+
+    private const string All = "all", TokensView = "tokens", HooksView = "webhooks", Ended = "ended";
+
+    /// <summary>The tokens, then the webhooks: All is the tokens in service and every webhook, then each kind, then the
+    /// tokens revoked or expired; the filter matches every word in a token's name, scopes and limits or a webhook's
+    /// address, events and format.</summary>
+    internal ListView<Item> List => _list;
+    private readonly ListView<Item> _list;
+
+    public ApiAdmin()
+    {
+        bool Live(Item i) => i.Token is { } t && t.Active(Time.GetUtcNow());
+        _list = new(
+        [
+            new(All, "All", i => i.Hook is not null || Live(i), "No tokens or webhooks yet."),
+            new(TokensView, "Tokens", Live, "No tokens in use."),
+            new(HooksView, "Webhooks", i => i.Hook is not null, "No webhooks yet."),
+            new(Ended, "Revoked or expired", i => i.Token is not null && !Live(i), "No token has been revoked or has expired."),
+        ], SearchText, fallback: All, one: "token or webhook", many: "tokens and webhooks",
+            // A token in use leaves Tokens for Revoked or expired as it expires.
+            now: () => Time.GetUtcNow(), changesAt: i => i.Token?.ExpiresAtUtc);
+    }
+
+    private string SearchText(Item i) => i.Token is { } t
+        ? string.Join('\n', t.Scopes.Concat(t.Addresses).Concat(t.Teams.Select(TeamName)).Prepend(t.Hint).Prepend(t.Name).Append("token"))
+        : string.Join('\n', i.Hook!.Events.Concat(i.Hook.Teams.Select(TeamName)).Prepend(FormatName(i.Hook.Format)).Prepend(i.Hook.Url).Append("webhook"));
+
+    // A token's standing, as its row's dot and its badge: ended (revoked or expired), expiring soon, unused, or live.
+    private (BadgeTone Tone, string Text) TokenLook(ApiTokenRow t)
+    {
+        var now = Time.GetUtcNow();
+        return t.RevokedAtUtc is not null ? (BadgeTone.Neutral, "Revoked")
+            : t.ExpiresAtUtc <= now ? (BadgeTone.Neutral, "Expired")
+            : t.ExpiryStage(now) is not null ? (BadgeTone.Warn, "Expires soon")
+            : t.Unused(now) ? (BadgeTone.Neutral, "Unused")
+            : (BadgeTone.Ok, "Active");
+    }
+
+    // A token's row line: how many scopes it has, whether it's gone unused, and when it expires (or ended). Its scopes
+    // are named in its inspector, and the filter finds them.
+    private string TokenMeta(ApiTokenRow t)
+    {
+        var now = Time.GetUtcNow();
+        var when = t.Active(now) ? "expires " + Ui.When(Clock, t.ExpiresAtUtc) : ExpiryText(t, now);
+        return $"{Ui.Plural(t.Scopes.Count, "scope")} · {(t.Unused(now) ? "unused · " : "")}{when}";
+    }
+
+    private string ExpiryText(ApiTokenRow t, DateTimeOffset now) =>
+        t.RevokedAtUtc is { } r ? $"revoked {Ui.When(Clock, r)}" : t.ExpiresAtUtc <= now ? $"expired {Ui.When(Clock, t.ExpiresAtUtc)}" : Ui.When(Clock, t.ExpiresAtUtc);
+
+    // A webhook's standing: off, its ceiling to review, its last post failed or went, or nothing posted yet.
+    private static (BadgeTone Tone, string Text) HookLook(WebhookRow h) =>
+        !h.Enabled ? (BadgeTone.Neutral, "Off")
+        : h.CeilingCarriedOver ? (BadgeTone.Warn, "Ceiling to review")
+        : h.LastError is not null ? (BadgeTone.Danger, "Last post failed")
+        : h.LastAtUtc is not null ? (BadgeTone.Ok, "Posting")
+        : (BadgeTone.Info, "Nothing posted yet");
+
+    // A webhook's row line: its events, where it's not JSON its format, its teams, and how it stands.
+    private string HookMeta(WebhookRow h, string state)
+    {
+        var parts = new List<string> { string.Join(" ", h.Events) };
+        if (h.Format != WebhookFormat.Json) parts.Add(ShortFormat(h.Format));
+        if (h.Teams.Count > 0) parts.Add("for " + string.Join(", ", h.Teams.Select(TeamName)));
+        parts.Add(state.ToLowerInvariant() + (h.LastError is null && h.LastAtUtc is { } at ? " " + Ui.When(Clock, at) : ""));
+        return string.Join(" · ", parts);
+    }
+
+    // A webhook as the list names it: its address without the scheme.
+    private static string HookName(WebhookRow h) => h.Url.StartsWith("https://", StringComparison.OrdinalIgnoreCase) ? h.Url[8..] : h.Url;
 
     protected override async Task OnInitializedAsync()
     {
+        _gate = new(Toasts, Load);
         await Load();
-        _hookTlp = TlpLevel.Green.Lower(_hookTlpMax);
+        ResetHookForm();
     }
 
-    private string? _addresses;
-    private IReadOnlyList<Tide.Domain.Entities.Team> _teams = [];
-    private readonly HashSet<Guid> _tokenTeams = [];
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        _shown = _chosen.Id;
+        if (Chosen is { } item)
+        {
+            if (item.Hook is { } h) Change(h);
+            // Opened by its address, an item the list's chip leaves out shows under the chip it's in.
+            _list.Reveal(item);
+        }
+        else
+        {
+            _shown = null;
+            if (_chosen.NewKind == NewToken) ResetTokenForm();
+            else if (_chosen.NewKind == NewWebhook) ResetHookForm();
+        }
+    }
 
-    private string TeamName(Guid id) => _teams.FirstOrDefault(t => t.Id == id)?.Name ?? "a removed team";
+    // A team as a token or a webhook held to it names it: marked when retired since, or gone.
+    private string TeamName(Guid id) => _teams.FirstOrDefault(t => t.Id == id) is { } t ? t.IsRetired ? $"{t.Name} (retired)" : t.Name : "a removed team";
+
+    private IEnumerable<Team> ActiveTeams => _teams.Where(t => !t.IsRetired);
 
     private async Task Load()
     {
-        _teams = await Teams.ListAsync();
+        _teams = await Teams.ListAsync(includeRetired: true);
         _tokens = await Tokens.ListAsync();
         _hooks = await Webhooks.ListAsync();
-        _hookTeamList = await Teams.ListAsync(includeRetired: true);
         // A webhook carries at most the team edition's ceiling, and never RED.
         _hookTlpMax = await Webhooks.HighestCeilingAsync();
+        _list.Load([.. _tokens.Select(t => new Item(t, null)), .. _hooks.Select(h => new Item(null, h))]);
+        // A change can take the item shown out of the chip's list (a token revoked under Tokens): the list shows the chip
+        // it's under then, so its row is still there to see.
+        if (Chosen is { } item) _list.Reveal(item);
     }
 
     private static void Toggle<T>(HashSet<T> set, T value, ChangeEventArgs e)
@@ -304,102 +467,165 @@
         else set.Remove(value);
     }
 
-    // A second click while one is being made does nothing: two would be two live tokens, one never shown.
-    internal async Task Issue()
+    // Makes a token or a webhook whose token or secret is shown once (Issue, Renew, Add the webhook): the value shown
+    // above the list as part of the change, so nothing after it (reading the list again) can lose it, and from its own
+    // form (go) the new one's inspector opened. True if it was made.
+    private async Task<bool> MakeShownOnce(Func<Task<(Guid Id, string Heading, string Value)>> make, bool go, Func<Exception, bool>? handled = null)
     {
-        if (_busy) return;
-        _busy = true;
-        var name = (_name ?? "").Trim();
-        try
-        {
-            var issued = await Tokens.IssueAsync(name, _scopes, _tlp, _days, addresses: _addresses, teams: _tokenTeams);
-            _issued = new Shown(name, issued.Token);
-            (_name, _days, _addresses) = (null, 90, null);
-            _scopes.Clear();
-            _tokenTeams.Clear();
-            await Load();
-        }
-        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        Guid? made = null;
+        if (!await _gate.Run(async () =>
+            {
+                var (id, heading, value) = await make();
+                _shownOnce.Add(new ShownOnce(heading, value));
+                made = id;
+            }, handled: handled) || made is not { } m) return false;
+        if (go) Nav.NavigateTo(_chosen.Href(m));
+        return true;
     }
 
-    // Roadmap 22.2: the same name, scopes and ceiling, for as long as the old one; shown once. The old one keeps working.
+    // The leave question's Save and leave on a new token's or webhook's form: once made, its value is shown above the
+    // list, which stays with this page. The page goes on to another of its own items, where the value is still shown; to
+    // another page it stays, as the value would go with it and can't be shown again.
+    private bool MayGoOn(ListInspectorForm.SaveArgs a)
+    {
+        if (!a.Leaving || a.To is { } to && Nav.ToAbsoluteUri(to).AbsolutePath == Nav.ToAbsoluteUri(_chosen.BaseHref).AbsolutePath) return true;
+        Toasts.Show("Copy it before you leave: TIDE can't show it again. Then choose Done.");
+        return false;
+    }
+
+    // ---- tokens ------------------------------------------------------------------------------------------------------
+
+    private const int DefaultDays = 90;
+
+    /// <summary>The new token's caller and scopes, as typed and ticked (a test fills them too).</summary>
+    internal string? TokenName { get; set; }
+    internal HashSet<string> TokenScopes { get; } = [];
+    private string? _addresses;
+    private TlpLevel _tlp = TlpLevel.Green;
+    private int _days = DefaultDays;
+    private readonly HashSet<Guid> _tokenTeams = [];
+
+    /// <summary>The new token's form holds something typed or chosen.</summary>
+    internal bool TokenDirty => !string.IsNullOrWhiteSpace(TokenName) || !string.IsNullOrWhiteSpace(_addresses) || TokenScopes.Count > 0 || _tokenTeams.Count > 0
+        || _days != DefaultDays || _tlp != TlpLevel.Green;
+
+    /// <summary>The new token's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? TokenGuard => _tokenForm?.Guard;
+
+    private void ResetTokenForm()
+    {
+        (TokenName, _days, _addresses, _tlp) = (null, DefaultDays, null, TlpLevel.Green);
+        TokenScopes.Clear();
+        _tokenTeams.Clear();
+    }
+
+    // A second click while one is being made does nothing: two would be two live tokens, one never shown. Issued as the
+    // leave question's Save and leave (not go), the page goes where it was going. True if it was issued.
+    internal Task<bool> Issue(bool go = false) => MakeShownOnce(async () =>
+    {
+        var name = (TokenName ?? "").Trim();
+        var issued = await Tokens.IssueAsync(name, TokenScopes, _tlp, _days, addresses: _addresses, teams: _tokenTeams);
+        ResetTokenForm();
+        return (issued.Id, $"The token for {name}. Copy it now: TIDE keeps only a hash and can't show it again.", issued.Token);
+    }, go);
+
+    // Roadmap 22.2: the same name, scopes and ceiling, for as long as the old one; shown once, and its inspector opened.
+    // The old one keeps working. One gone since the list was read is said, and the list read again.
     internal async Task Renew(ApiTokenRow t)
     {
-        if (_busy) return;
-        _busy = true;
-        try
+        var gone = false;
+        var renewed = await MakeShownOnce(async () =>
         {
             var issued = await Tokens.RenewAsync(t.Id);
-            _issued = new Shown(t.Name, issued.Token);
             var dropped = issued.DroppedTeams switch { 0 => "", 1 => " One of its teams has been removed, so the new token isn't held to it.", var n => $" {n} of its teams have been removed, so the new token isn't held to them." };
             Toasts.Show($"Renewed the token for {t.Name}. The old one works until it expires: revoke it once the integration has the new one.{dropped}");
-        }
-        catch (KeyNotFoundException) { Toasts.Show($"The token for {t.Name} no longer exists."); }
-        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
-        await Load();
+            return (issued.Id, $"The token for {t.Name}. Copy it now: TIDE keeps only a hash and can't show it again.", issued.Token);
+        }, go: true, handled: ex => gone = ex is KeyNotFoundException && TokenGone(t));
+        if (!renewed && gone) await _gate.ReadAgain();
     }
 
     internal async Task Revoke(ApiTokenRow t)
     {
         if (!await _confirm.Ask($"Revoke the token for {t.Name}?", "Calls with it are refused from now on. It can't be turned back on: issue a new one instead.", "Revoke")) return;
-        try
+        var gone = false;
+        await _gate.Run(async () =>
         {
             await Tokens.RevokeAsync(t.Id);
             Toasts.Show($"Revoked the token for {t.Name}.");
-        }
-        catch (KeyNotFoundException) { Toasts.Show($"The token for {t.Name} no longer exists."); }
-        await Load();
+        }, handled: ex => gone = ex is KeyNotFoundException && TokenGone(t));
+        if (gone) await _gate.ReadAgain();
     }
 
-    internal async Task AddHook()
+    private bool TokenGone(ApiTokenRow t)
     {
-        if (_busy) return;
-        _busy = true;
-        var url = (_hookUrl ?? "").Trim();
-        try
-        {
-            var added = await Webhooks.AddAsync(url, _events, HookSetup());
-            _secret = new ShownSecret(url, added.Secret);
-            ResetHookForm();
-            await Load();
-        }
-        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        Toasts.Show($"The token for {t.Name} no longer exists.");
+        return true;
     }
 
-    private WebhookSetup HookSetup() => new(_hookTlp, _hookSkip, _hookFormat, _hookTeams.ToList());
+    // ---- webhooks ----------------------------------------------------------------------------------------------------
 
-    // The form below the list, filled with the hook's settings: saving it changes them (and marks a carried-over
-    // ceiling reviewed).
-    internal void Change(WebhookRow h)
+    /// <summary>The new webhook's address, as typed (a test types it too).</summary>
+    internal string? HookUrl { get; set; }
+    private readonly HashSet<string> _events = [];
+    private TlpLevel _hookTlp, _hookTlpMax = TlpLevel.AmberStrict;
+    private bool _hookSkip;
+    private WebhookFormat _hookFormat;
+    private readonly HashSet<Guid> _hookTeams = [];
+
+    // What a new webhook starts as: GREEN (or the team edition's ceiling, if that's lower), posted without its content
+    // above that, TIDE's JSON, every team, sent when an action is raised.
+    private WebhookSetup NewHook => new(TlpLevel.Green.Lower(_hookTlpMax));
+    private static readonly string[] NewHookEvents = [WebhookService.ActionRaised];
+
+    /// <summary>The webhook's form holds changes not saved: the chosen one's settings changed, or a new one's address
+    /// typed or its events or settings chosen.</summary>
+    internal bool HookDirty => _chosen.NewKind == NewWebhook
+        ? !string.IsNullOrWhiteSpace(HookUrl) || !_events.SetEquals(NewHookEvents) || Key(FormSetup()) != Key(NewHook)
+        : Chosen is { Hook: { } h } && Key(FormSetup()) != Key(SetupOf(h));
+
+    /// <summary>The webhook's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? HookGuard => _hookForm?.Guard;
+
+    private WebhookSetup FormSetup() => new(_hookTlp, _hookSkip, _hookFormat, _hookTeams.ToList());
+
+    private static WebhookSetup SetupOf(WebhookRow h) => new(h.Ceiling, h.SkipAboveCeiling, h.Format, h.Teams);
+
+    // A setup as one text to compare: the teams in a set order.
+    private static string Key(WebhookSetup s) => string.Join('\n', s.Ceiling, s.SkipAboveCeiling, s.Format, string.Join(' ', (s.Teams ?? []).Order()));
+
+    private void Fill(WebhookSetup s)
     {
-        (_changing, _hookTlp, _hookSkip, _hookFormat) = (h, h.Ceiling, h.SkipAboveCeiling, h.Format);
+        (_hookTlp, _hookSkip, _hookFormat) = (s.Ceiling, s.SkipAboveCeiling, s.Format);
         _hookTeams.Clear();
-        _hookTeams.UnionWith(h.Teams);
+        _hookTeams.UnionWith(s.Teams ?? []);
     }
+
+    // Added as the leave question's Save and leave (not go), the page goes where it was going. True if it was added.
+    internal Task<bool> AddHook(bool go = false) => MakeShownOnce(async () =>
+    {
+        var url = (HookUrl ?? "").Trim();
+        var added = await Webhooks.AddAsync(url, _events, FormSetup());
+        ResetHookForm();
+        return (added.Id, $"The signing secret for {url}. Copy it now into the receiver: TIDE can't show it again.", added.Secret);
+    }, go);
+
+    // The form, filled with the hook's settings: saving it changes them (and marks a carried-over ceiling reviewed).
+    internal void Change(WebhookRow h) => Fill(SetupOf(h));
 
     private void ResetHookForm()
     {
-        (_changing, _hookUrl, _hookTlp, _hookSkip, _hookFormat) = (null, null, TlpLevel.Green.Lower(_hookTlpMax), false, WebhookFormat.Json);
-        _hookTeams.Clear();
+        HookUrl = null;
+        _events.Clear();
+        _events.UnionWith(NewHookEvents);
+        Fill(NewHook);
     }
 
-    internal async Task SaveHook(WebhookRow h)
+    internal async Task<bool> SaveHook(WebhookRow h)
     {
-        if (_busy) return;
-        _busy = true;
-        try
-        {
-            await Webhooks.UpdateAsync(h.Id, HookSetup());
-            Toasts.Show($"Saved the webhook for {h.Url}.");
-            ResetHookForm();
-            await Load();
-        }
-        catch (KeyNotFoundException) { Removed(h); ResetHookForm(); await Load(); }
-        catch (Exception ex) when (ex is ArgumentException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
+        if (!await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup()))) return false;
+        Toasts.Show($"Saved the webhook for {h.Url}.");
+        if (_hooks.FirstOrDefault(x => x.Id == h.Id) is { } now) Change(now);
+        return true;
     }
 
     private static string FormatName(WebhookFormat f) => f switch
@@ -409,47 +635,53 @@
         _ => "JSON (a SOAR, a ticket queue)",
     };
 
-    private string HookTeamName(Guid id) => _hookTeamList.FirstOrDefault(t => t.Id == id) is { } t ? t.IsRetired ? $"{t.Name} (retired)" : t.Name : "a removed team";
+    private static string ShortFormat(WebhookFormat f) => f switch { WebhookFormat.Teams => "Microsoft Teams", WebhookFormat.Slack => "Slack", _ => "JSON" };
 
     // The teams a hook can be filtered to: every active one, and any the hook already names that's since been retired or
     // removed, so it can be unticked. Never dropped unseen: saving without one the admin didn't untick would refuse,
     // rather than widen the filter.
     private List<(Guid Id, string Name)> TeamChoices() =>
-        [.. _hookTeamList.Where(t => !t.IsRetired).Select(t => (t.Id, t.Name)),
-         .. _hookTeams.Where(id => !_hookTeamList.Any(t => t.Id == id && !t.IsRetired)).Select(id => (id, HookTeamName(id)))];
+        [.. ActiveTeams.Select(t => (t.Id, t.Name)),
+         .. _hookTeams.Where(id => !ActiveTeams.Any(t => t.Id == id)).Select(id => (id, TeamName(id)))];
 
-    internal async Task Test(WebhookRow h)
+    internal Task Test(WebhookRow h) => OnHook(h, async () =>
     {
-        _busy = true;
-        try
-        {
-            var (status, error) = await Webhooks.TestAsync(h.Id);
-            if (error is null) Toasts.Show($"The test reached {h.Url} ({status}).");
-            else Toasts.Error(error);
-        }
-        catch (KeyNotFoundException) { Removed(h); }
-        finally { _busy = false; }
-        await Load();
-    }
+        var (status, error) = await Webhooks.TestAsync(h.Id);
+        if (error is null) Toasts.Show($"The test reached {h.Url} ({status}).");
+        else Toasts.Error(error);
+    });
 
-    internal async Task Enable(WebhookRow h, bool on)
-    {
-        try { await Webhooks.SetEnabledAsync(h.Id, on); }
-        catch (KeyNotFoundException) { Removed(h); }
-        await Load();
-    }
+    internal Task Enable(WebhookRow h, bool on) => OnHook(h, () => Webhooks.SetEnabledAsync(h.Id, on));
 
     internal async Task Remove(WebhookRow h)
     {
         if (!await _confirm.Ask("Remove the webhook?", $"TIDE stops posting to {h.Url}.", "Remove")) return;
-        try { await Webhooks.RemoveAsync(h.Id); }
-        catch (KeyNotFoundException) { Removed(h); }
-        await Load();
+        await OnHook(h, () => Webhooks.RemoveAsync(h.Id));
     }
 
-    // Another administrator removed it after this page listed it. Said in a toast and the list read again, rather than
-    // left to the error boundary, which would also lose a token or secret still on show here (neither can be shown again).
-    private void Removed(WebhookRow h) => Toasts.Show($"The webhook for {h.Url} was already removed.");
+    // A change to a webhook another administrator may have removed after this page listed it: that's said in a toast,
+    // rather than left to the error boundary, which would also lose a token or secret still on show here (neither can be
+    // shown again). The list is read again after the change, or after finding the webhook gone (never when another
+    // change was running, which reads it itself), and a webhook shown that's gone leaves its inspector for how it works,
+    // by address. True if the change was made.
+    private async Task<bool> OnHook(WebhookRow h, Func<Task> change)
+    {
+        var gone = false;
+        var done = await _gate.Run(change, handled: ex => gone = ex is KeyNotFoundException && Removed(h));
+        if (gone) await _gate.ReadAgain();
+        if (_shown == h.Id && Chosen is null)
+        {
+            _shown = null;
+            Nav.NavigateTo(_chosen.BaseHref);
+        }
+        return done;
+    }
+
+    private bool Removed(WebhookRow h)
+    {
+        Toasts.Show($"The webhook for {h.Url} was already removed.");
+        return true;
+    }
 
     private async Task Copy(string text)
     {

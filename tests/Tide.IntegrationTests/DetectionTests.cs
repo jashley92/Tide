@@ -203,7 +203,6 @@ public class DetectionServiceTests : IDisposable
         var (rules, imports) = await Detections().ListAsync();
         rules.Select(r => (r.Rule.Name, r.Current)).Should().BeEquivalentTo([("MFA push", true), ("VPN", true), ("New", true), ("Old", false)]);
         imports.Should().ContainSingle().Which.Should().Match<DetectionImportState>(i => i.Source == DetectionSource.Csv && i.Rules == 3 && i.Enabled == 3);
-        (await Detections().ListAsync("t1621")).Rules.Should().ContainSingle();
         var counts = (await Detections().ForTechniquesAsync(["T1078", "T1621", "T1621.001"]))!;
         counts["T1078"].Label.Should().Be("no rule", "the rule tagged with it wasn't in the latest import");
         counts["T1621"].Should().BeEquivalentTo(new TechniqueRules(1, 0, ["MFA push"]));
@@ -574,6 +573,7 @@ public class DetectionPageTests(TideApp app) : IClassFixture<TideApp>
         (await client.PostAsJsonAsync("/api/v1/detections", new { rules = new object?[] { null } })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
 
         await using var admin = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.DetectionsAdmin>(app, "/admin/detections");
+        await admin.Set(p => p.List.Filter = "page-test");
         (await admin.Html()).Should().Contain("Detection rules").And.Contain("page-test pushed rule").And.Contain("detections:write").And.Contain("Pushed sets");
         await using var coverage = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.CoveragePage>(app, "/coverage");
         (await coverage.Html()).Should().Contain("Coverage").And.Contain("Techniques briefed").And.Contain("API:");

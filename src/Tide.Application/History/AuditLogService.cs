@@ -555,14 +555,12 @@ internal static class AuditRecords
             case nameof(Story):
                 return (await db.Stories.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
                     .ToDictionary(x => x.Id, x => (x.Name, (string?)$"stories/{x.Id}"));
+            // A thing an administration page lists beside an inspector opens in its own (AdminItem): a source, a team, a
+            // card rule, a metric group, and a metric in its group's.
             case nameof(Source):
-                // Each source opens in its own inspector on Sources, as a team does on Teams & SLA.
-                return (await db.Sources.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
-                    .ToDictionary(x => x.Id, x => (x.Name, (string?)$"admin/sources?item={x.Id}"));
+                return Named(await db.Sources.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/sources", x.Id));
             case nameof(Team):
-                // Each team opens in its own inspector on Teams & SLA (TeamsAdmin.TeamHref).
-                return (await db.Teams.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct))
-                    .ToDictionary(x => x.Id, x => (x.Name, (string?)$"admin/teams?item={x.Id}"));
+                return Named(await db.Teams.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/teams", x.Id));
             case nameof(ScorecardTag):
                 return Named(await db.ScorecardTags.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/scorecard");
             case nameof(ScorecardCategory):
@@ -574,11 +572,11 @@ internal static class AuditRecords
             case nameof(OutreachTemplate):
                 return Named(await db.OutreachTemplates.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "library/templates");
             case nameof(ActionCardRule):
-                return Named(await db.ActionCardRules.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/card-rules");
+                return Named(await db.ActionCardRules.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/card-rules", x.Id));
             case nameof(MetricDefinition):
-                return Named(await db.MetricDefinitions.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/metrics");
+                return Named(await db.MetricDefinitions.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name, x.GroupId }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.GroupId));
             case nameof(MetricGroup):
-                return Named(await db.MetricGroups.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, "admin/metrics");
+                return Named(await db.MetricGroups.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.Id));
             case nameof(AdGroupRoleMapping):
                 return (await db.RoleMappings.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.AdGroup, x.RoleName }).ToListAsync(ct))
                     .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)"admin/access"));
@@ -588,7 +586,10 @@ internal static class AuditRecords
     }
 
     private static Dictionary<Guid, (string, string?)> Named<T>(List<T> rows, Func<T, Guid> id, Func<T, string> name, string href) =>
-        rows.ToDictionary(id, x => (name(x), (string?)href));
+        Named(rows, id, name, _ => href);
+
+    private static Dictionary<Guid, (string, string?)> Named<T>(List<T> rows, Func<T, Guid> id, Func<T, string> name, Func<T, string> href) =>
+        rows.ToDictionary(id, x => (name(x), (string?)href(x)));
 }
 
 /// <summary>The audit log as CSV: one line per field a save changed (a save that changed none still has its line), with

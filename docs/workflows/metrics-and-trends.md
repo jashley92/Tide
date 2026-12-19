@@ -45,7 +45,8 @@ erDiagram
 
 ### Defining them
 
-Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`):
+Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`), the groups as a list beside the chosen
+one's inspector (`?item=<group id>`, `?item=new` for a new one), retired groups under their own chip:
 
 - **Groups.** Add, rename (the key stays), move, retire, and pick the slide's chart (`MetricChart`: Trend, the default,
   a line per metric over 30 days; SmallMultiples; Stacked; Share, a donut; Bars; Bullet, today's value over its normal,
@@ -54,7 +55,7 @@ Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`
   (`HigherIsBetter`, `LowerIsBetter`, `Neutral`), optional warning and critical thresholds, and whether a missing value
   is flagged. A rename keeps the key and the history. Retiring keeps the values; a metric that never had a value is
   deleted instead.
-- **Example set.** "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
+- **Example set.** Under the list's first row, *Imports and examples*, "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
   count, an SLA split) that aren't there yet, by key, naming no product (`ImportExampleSetAsync`).
 
 Every change publishes the `metrics` topic, so every open numbers form re-reads.

@@ -351,15 +351,18 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
     public async Task AHookCarriedOverOnUpgrade_IsShownForReview()
     {
         const string url = "https://hooks.example.org/carried-over";
+        AddedWebhook hook;
         await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
         {
-            var hook = await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised],
+            hook = await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised],
                 new WebhookSetup(TlpLevel.Amber, Format: WebhookFormat.Teams));
             await using var db = await scope.ServiceProvider.GetRequiredService<Tide.Application.Abstractions.IAppDbContextFactory>().CreateAsync();
             await db.Webhooks.Where(w => w.Id == hook.Id).ExecuteUpdateAsync(u => u.SetProperty(w => w.CeilingCarriedOver, true));
         }
 
-        await using var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        await using (var list = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api"))
+            (await list.Html()).Should().Contain("ceiling to review", "its row says so");
+        await using var page = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, $"/admin/api?item={hook.Id}");
         var html = await page.Html();
         html.Should().Contain("Ceiling carried over from the team edition: review").And.Contain("Microsoft Teams")
             .And.Contain("Carries up to").And.Contain("Post nothing");
@@ -379,18 +382,19 @@ public class WebhookCeilingPageTests(TideApp app) : IClassFixture<TideApp>
         const string url = "https://hooks.example.org/retired-team";
         var gone = Guid.NewGuid();
         Guid retired;
+        AddedWebhook hook;
         await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
         {
             var teams = scope.ServiceProvider.GetRequiredService<TeamService>();
             retired = await teams.AddAsync("Retired Ops " + Guid.NewGuid().ToString("N")[..6], null, null);
-            var hook = await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised], new WebhookSetup(Teams: [retired]));
+            hook = await scope.ServiceProvider.GetRequiredService<WebhookService>().AddAsync(url, [WebhookService.ActionRaised], new WebhookSetup(Teams: [retired]));
             await teams.SetRetiredAsync(retired, true);
             // A filter that names a team gone some other way (a database from before teams named by a filter were kept).
             await using var db = await scope.ServiceProvider.GetRequiredService<Tide.Application.Abstractions.IAppDbContextFactory>().CreateAsync();
             await db.Webhooks.Where(w => w.Id == hook.Id).ExecuteUpdateAsync(u => u.SetProperty(w => w.Teams, $"{retired} {gone}"));
         }
 
-        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, "/admin/api");
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.ApiAdmin>(app, $"/admin/api?item={hook.Id}");
         WebhookRow row;
         await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
             row = (await scope.ServiceProvider.GetRequiredService<WebhookService>().ListAsync()).Single(h => h.Url == url);
