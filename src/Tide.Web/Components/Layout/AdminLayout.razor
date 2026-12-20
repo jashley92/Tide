@@ -81,7 +81,7 @@
     {
         var page = Groups.SelectMany(g => g.Items).FirstOrDefault(p => p.Href == s.EditedIn);
         var item = page?.ItemOf?.Invoke(s.Key);
-        return ListSelection.HrefOf(s.EditedIn, item) + "#" + SettingField.Anchor(s.Key);
+        return ListSelection.HrefOf(s.EditedIn ?? "", item) + "#" + SettingField.Anchor(s.Key);
     }
 
     /// <summary>
