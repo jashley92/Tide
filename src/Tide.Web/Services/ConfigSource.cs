@@ -80,7 +80,7 @@ public sealed class SystemSettings(IConfiguration config, IAppDbContextFactory d
 {
     public const string SavedInApp = "Saved in Administration";
 
-    /// <summary>A secret the server leaves blank, saved in Administration › Secrets (encrypted) and in force.</summary>
+    /// <summary>A secret the server leaves blank, saved in Administration › Server & secrets (encrypted) and in force.</summary>
     public const string SavedSecretInApp = "Saved in Administration, encrypted";
 
     public IReadOnlyList<SettingRow> Server()

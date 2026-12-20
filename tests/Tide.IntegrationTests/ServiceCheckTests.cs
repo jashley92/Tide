@@ -64,7 +64,7 @@ public class ServiceCheckTests
     private static readonly Dictionary<string, (Type? Outcome, string Why)> Reviewed = new()
     {
         ["ActionService.WorkersAsync(CancellationToken)"] = (null, "the caller's own working teams: none without WorkActions"),
-        ["ActionService.SuggestedDueAsync(Priority, ActionKind, CancellationToken)"] = (null, "an SLA date from the saved targets; no action is read"),
+        ["ActionService.SuggestedDueAsync(Priority, ActionKind, Nullable`1, CancellationToken)"] = (null, "an SLA date from the saved targets and the team's own; no action is read"),
         ["ActionService.TeamHasNoMembersAsync(Guid, CancellationToken)"] = (null, "whether a team has members, which the team list shows every signed-in reader"),
         ["TeamService.IsOutside(String)"] = (null, "checks an address against the organization boundary; reads nothing"),
         ["TeamService.NotEmailed(Team)"] = (null, "explains a team the caller already holds; reads nothing"),

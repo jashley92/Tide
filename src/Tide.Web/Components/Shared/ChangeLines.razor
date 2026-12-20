@@ -2,11 +2,12 @@
 
 @* The fields one save changed, as "Field: old → new" lines (HistoryFormatter), for the History panel and the audit log.
    A record created shows what it was created with, and one deleted what it held; a long value is cut short until its
-   "Show" is pressed. *@
+   "Show" is pressed. Given a Limit, only that many fields show until "Show N more" is pressed (the audit log, where one
+   record's dozens of fields would make its row a page long). *@
 @if (Changes.Count > 0)
 {
     <ul class="tide-history-changes">
-        @foreach (var (c, i) in Changes.Select((c, i) => (c, i)))
+        @foreach (var (c, i) in Changes.Select((c, i) => (c, i)).Take(Limit is { } most && !_all ? most : int.MaxValue))
         {
             var full = !c.IsLong || _shown.Contains(i);
             var index = i;
@@ -28,6 +29,10 @@
             </li>
         }
     </ul>
+    @if (Limit is { } limit && Changes.Count > limit)
+    {
+        <button type="button" class="btn btn-link btn-sm p-0" aria-expanded="@(_all ? "true" : "false")" @onclick="() => _all = !_all">@(_all ? "Show fewer" : $"Show {Changes.Count - limit} more")</button>
+    }
 }
 
 @code {
@@ -39,6 +44,11 @@
     /// <summary>A record deleted: its old values are the ones shown.</summary>
     [Parameter] public bool Deleted { get; set; }
 
+    /// <summary>How many fields show until "Show N more" is pressed; all of them when null.</summary>
+    [Parameter] public int? Limit { get; set; }
+
+    private bool _all;
+
     private readonly HashSet<int> _shown = [];
 
     private void Toggle(int i)
@@ -46,5 +56,6 @@
         if (!_shown.Remove(i)) _shown.Add(i);
     }
 
-    private static string Side(string? value, bool full) => value is null ? "(none)" : full ? value : HistoryChange.Short(value)!;
+    /// <summary>One side of a change as it's shown: "(none)" for nothing, cut short unless <paramref name="full"/>.</summary>
+    internal static string Side(string? value, bool full = false) => value is null ? "(none)" : full ? value : HistoryChange.Short(value)!;
 }

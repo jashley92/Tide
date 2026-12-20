@@ -387,7 +387,7 @@ public class TriageGroupingAdminTests(TideApp app) : IClassFixture<TideApp>
         r.Component.IgnoredWords = "Webinar\nransomware";
         await r.Drawn();
         (await r.Html()).Should().Contain("Always ignored already, so left out: ransomware", "a built-in word typed is pointed out before saving");
-        await r.Click(c => c.SaveGrouping());
+        await r.Click(c => c.SaveAll());
 
         (await Saved(OperationalSettings.GroupIgnoredWords)).Should().Be("webinar");
         (await Saved(OperationalSettings.GroupWindowHours)).Should().BeNull("the window wasn't changed, so the server's stands");

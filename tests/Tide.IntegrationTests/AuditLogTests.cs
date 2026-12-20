@@ -71,7 +71,7 @@ public class AuditLogServiceTests : IDisposable
         a.Should().Match<AuditRow>(r => r.Kind == "Article" && r.Record == "Edge VPN zero-day" && r.Href == $"articles/{article}"
                                        && r.Action == AuditAction.Created && r.UserName == "Test Analyst");
         a.Changes.Should().Contain(new HistoryChange("Title", null, "Edge VPN zero-day"));
-        page.Rows.Single(r => r.EntityType == nameof(Team)).Should().Match<AuditRow>(r => r.Record == "Vulnerability Management" && r.Href == "admin/teams");
+        page.Rows.Single(r => r.EntityType == nameof(Team)).Should().Match<AuditRow>(r => r.Record == "Vulnerability Management" && r.Href == $"admin/teams?item={r.EntityKey}");
         var setting = page.Rows.Single(r => r.EntityType == nameof(AppSetting));
         setting.Should().Match<AuditRow>(r => r.Kind == "Setting" && r.Record == "Distribution: Company-wide edition recipients" && r.Href == "admin/access");
         setting.Changes.Should().ContainSingle().Which.Should().Be(new HistoryChange("Value", null, "all@example.org"), "the stamps are bookkeeping");
@@ -167,13 +167,13 @@ public class AuditLogServiceTests : IDisposable
         foreach (var part in new[] { nameof(ActionEvent), nameof(ActionComment), nameof(ActionChecklistItem), nameof(HuntQuery), nameof(ActionItem) })
             rows[part].Should().Match<AuditRow>(r => r.Record == "A-42 Sweep for the IOCs" && r.Href == "actions/42", part);
         rows[nameof(PlaybookStep)].Href.Should().Be("library/playbooks");
-        rows[nameof(MetricValue)].Should().Match<AuditRow>(r => r.Record == "Open alerts" && r.Href == "admin/metrics");
+        rows[nameof(MetricValue)].Should().Match<AuditRow>(r => r.Record == "Open alerts" && r.Href == $"admin/metrics?item={group.Id}");
         rows[nameof(Story)].Href.Should().Be($"stories/{story.Id}");
-        rows[nameof(Source)].Should().Match<AuditRow>(r => r.Record == "CISA KEV" && r.Href == "admin/sources");
-        rows[nameof(ActionCardRule)].Href.Should().Be("admin/card-rules");
+        rows[nameof(Source)].Should().Match<AuditRow>(r => r.Record == "CISA KEV" && r.Href == $"admin/sources?item={source.Id}");
+        rows[nameof(ActionCardRule)].Href.Should().Be($"admin/card-rules?item={rule.Id}");
         rows[nameof(ScorecardTag)].Href.Should().Be("admin/scorecard");
         rows[nameof(ScorecardCategory)].Href.Should().Be("admin/scorecard");
-        rows[nameof(MetricGroup)].Record.Should().Be("SOC");
+        rows[nameof(MetricGroup)].Should().Match<AuditRow>(r => r.Record == "SOC" && r.Href == $"admin/metrics?item={group.Id}");
     }
 
     [Theory]

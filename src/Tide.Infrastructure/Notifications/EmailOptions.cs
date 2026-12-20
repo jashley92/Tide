@@ -16,7 +16,7 @@ public sealed class EmailOptions
     /// <summary>The account to sign in to the relay as (AUTH); blank sends without signing in.</summary>
     public string SmtpUsername { get; set; } = "";
 
-    /// <summary><see cref="SmtpUsername"/>'s password. Keep it out of the file: save it in Administration › Secrets
+    /// <summary><see cref="SmtpUsername"/>'s password. Keep it out of the file: save it in Administration › Server & secrets
     /// (encrypted), or set it as an environment variable (<c>Email__SmtpPassword</c>) on the app pool, which wins; or use
     /// <see cref="SmtpUseDefaultCredentials"/>.</summary>
     public string SmtpPassword { get; set; } = "";

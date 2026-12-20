@@ -328,13 +328,13 @@ public class JobHealthEndpointTests(TideApp app) : IClassFixture<TideApp>
         report.Checks.Should().Contain(c => c.Label == "Job lease" && c.Level == CheckLevel.Ok && c.Detail.Contains(Environment.MachineName));
         report.JobHistory.RecentFailures.Should().Contain(f => f.Job == "updates" && f.Error == "the release feed did not answer");
 
-        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system?item=jobs");
         var html = await page.HtmlOnce("Recent failures");
         html.Should().Contain("runs them").And.Contain("the release feed did not answer");
 
         // Once a run goes well, the job's row says only when it last failed; the error stays in Recent failures.
         jobs.Succeeded(JobMonitor.UpdateCheck, DateTimeOffset.UtcNow, "up to date");
-        await using var after = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await using var after = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system?item=jobs");
         var html2 = await after.HtmlOnce("Recent failures");
         html2.Should().Contain("Last failed");
         var row = html2[html2.IndexOf("up to date", StringComparison.Ordinal)..html2.IndexOf("Recent failures", StringComparison.Ordinal)];
@@ -439,7 +439,7 @@ public class RunNowOnAStandbyTests(StandbyApp app) : IClassFixture<StandbyApp>
     [Fact]
     public async Task Diagnostics_ShowsTheJobsAsStandingBy_NotAsNotRunYet()
     {
-        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system?item=jobs");
         var html = await page.HtmlOnce("Standing by");
         html.Should().Contain("Standing by").And.NotContain("Not run yet");
     }

@@ -158,17 +158,16 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         finally { guard.AllFinished(); }
     }
 
-    // Edit (or Add a source) opens the form above the list, which can be far up the page: the form's Name takes focus,
-    // and with it the view.
+    // Add source opens the new source's inspector, its form empty; with nothing chosen there's no source's form.
     [Fact]
-    public async Task Sources_EditingASource_BringsItsFormIntoFocus()
+    public async Task Sources_AddSource_OpensTheNewSourcesForm()
     {
-        await using var r = await RenderAsync<SourcesAdmin>(app, "/admin/sources", @as: Admin);
-        r.Component.FocusingForm.Should().BeFalse("nothing is open yet");
-        await r.Click(c => { c.Form = new SourceForm(); return Task.CompletedTask; });
-        r.Component.Form.Should().NotBeNull();
-        await r.Click(c => { c.Form = null; return Task.CompletedTask; });
-        r.Component.FocusingForm.Should().BeFalse("a closed form takes no focus");
+        await using (var r = await RenderAsync<SourcesAdmin>(app, "/admin/sources", @as: Admin))
+            r.Component.Form.Should().BeNull("the defaults are shown");
+        await using var added = await RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new", @as: Admin);
+        added.Component.Form.Should().NotBeNull();
+        added.Component.Form!.Id.Should().BeNull("it's a new source");
+        System.Net.WebUtility.HtmlDecode(await added.Html()).Should().Contain("id=\"s-name\"").And.Contain("Add source</button>");
     }
 
     // CVE enrichment says what's stored, not only what the last run fetched.
@@ -189,7 +188,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         try
         {
             r.Component.PulledBy = new TimeOnly(7, 45);
-            await r.Click(c => c.SaveIntake());
+            await r.Click(c => c.SaveAll());
             app.Services.GetRequiredService<IOptionsMonitor<IntakeOptions>>().CurrentValue.PulledByTime.Should().Be(new TimeOnly(7, 45));
         }
         finally { await Save(OperationalSettings.PulledBy, "08:00"); }
@@ -262,7 +261,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
         var toasts = r.Scope.ServiceProvider.GetRequiredService<ToastService>();
 
         await r.Click(c => c.PulledByBox!.OnChange(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = typed }));
-        await r.Click(c => c.SaveIntake());
+        await r.Click(c => c.SaveAll());
 
         var html = System.Net.WebUtility.HtmlDecode(await r.Html());
         html.Should().Contain("id=\"intake-pulled-by-error\"").And.Contain("Feeds pulled by is a 24-hour time such as 08:00.")
@@ -272,7 +271,7 @@ public class FeedsPullAllPageTests(FeedsApp app) : IClassFixture<FeedsApp>
 
         // Put right, it saves, and the message goes.
         await r.Click(c => c.PulledByBox!.OnChange(new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = "08:00" }));
-        await r.Click(c => c.SaveIntake());
+        await r.Click(c => c.SaveAll());
         (await r.Html()).Should().NotContain("intake-pulled-by-error");
         toasts.Toasts.Should().Contain(t => !t.IsError);
     }

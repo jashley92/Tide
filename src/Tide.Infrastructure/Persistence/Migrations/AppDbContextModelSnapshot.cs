@@ -15,7 +15,7 @@ namespace Tide.Infrastructure.Persistence.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.15");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("Tide.Domain.Entities.ActionCardRule", b =>
                 {
@@ -3126,8 +3126,11 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("INTEGER");
+                    b.Property<DateOnly?>("JoinsOn")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateOnly?>("LeavesOn")
+                        .HasColumnType("TEXT");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("INTEGER");
@@ -3178,6 +3181,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsException")
+                        .HasColumnType("INTEGER");
 
                     b.Property<long>("UpdatedAtUtc")
                         .HasColumnType("INTEGER");
@@ -3797,6 +3803,12 @@ namespace Tide.Infrastructure.Persistence.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("DigestDay")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<TimeOnly?>("DigestTime")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("EditVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("TEXT");
@@ -3816,6 +3828,9 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<string>("EscalationName")
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
+
+                    b.Property<bool?>("EscalationOn")
+                        .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsExternal")
                         .HasColumnType("INTEGER");
@@ -3849,7 +3864,22 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<int?>("RemindOverdueEveryDays")
                         .HasColumnType("INTEGER");
 
+                    b.Property<TimeOnly?>("ReminderTime")
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("RemindersOn")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SlaP1Days")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SlaP2Days")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SlaP3Days")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("SlaP4Days")
                         .HasColumnType("INTEGER");
 
                     b.Property<int>("SortOrder")

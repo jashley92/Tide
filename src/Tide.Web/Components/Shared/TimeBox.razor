@@ -43,6 +43,11 @@
     /// (half-typed, or past 23:59), so a form doesn't save the last whole time as if it were what's shown.</summary>
     internal bool Whole { get; private set; } = true;
 
+    /// <summary>What's wrong with a box, said on its field, or null: cleared or half typed, a save would otherwise save
+    /// the last whole time it held, as if it were what's shown. "The brief meets at is a 24-hour time such as 10:30."</summary>
+    internal static string? Problem(TimeBox? box, string label, string example) =>
+        box is { Whole: false } ? $"{label} is a 24-hour time such as {example}." : null;
+
     internal async Task OnChange(ChangeEventArgs e)
     {
         Whole = Read(e.Value?.ToString()) is not null;

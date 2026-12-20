@@ -3,8 +3,12 @@
 @layout AdminLayout
 @inject Tide.Application.Scorecard.ScorecardService Scorecard
 @inject ToastService Toasts
-@inject IJSRuntime JS
+@inject NavigationManager Nav
 
+@* Scorecard tags: the categories as a list beside an inspector (ListInspector), in the order the board's scorecard
+   shows them. Its first row, "How tags roll up", is the whole set at a glance with how it's read. A category's
+   inspector has its name and description (saved from its own Save), its place and retiring, and its tags, each
+   changed in a dialog; a new category is added from the new-category inspector. *@
 <PageTitle>Scorecard tags · TIDE</PageTitle>
 
 <div class="tide-page-head">
@@ -12,144 +16,356 @@
         <h1 class="tide-admin-title">Scorecard tags</h1>
         <div class="tide-sub">Tags roll up to their category. Renaming keeps history; a used tag is retired, not deleted.</div>
     </div>
-    <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="show-retired" @bind="_showRetired" @bind:after="Load" />
-        <label class="form-check-label" for="show-retired">Show retired</label>
-    </div>
 </div>
 
-@* Moved up or down, a category glides to its place, carried over the others (flip.js). *@
-<div data-tide-flip=":scope > .tide-card" data-tide-flip-carry>
-@foreach (var (cat, ci) in _cats.Select((c, i) => (c, i)))
-{
-    <div class="tide-card @(cat.IsRetired ? "tide-retired" : "")" @key="cat.Id">
-        <div class="d-flex flex-wrap gap-2 align-items-start mb-2">
-            @if (_editing == cat.Id)
+<ListInspector Title="Categories" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter categories" List="_list">
+    <Actions>
+        <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> New category</a>
+    </Actions>
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-diagram-2" Current="@(Chosen is null && !_chosen.IsNew)" Title="How tags roll up" Meta="@OverviewMeta" />
+        @foreach (var c in _list.Shown)
+        {
+            <ListInspectorRow @key="c.Id" Href="@_chosen.Href(c.Id)" Current="@(_editing == c.Id)" Title="@c.Name" Meta="@RowMeta(c)"
+                              Status="@(c.IsRetired ? BadgeTone.Neutral : null)">
+                @if (c.IsRetired) { <Badge>Retired</Badge> }
+            </ListInspectorRow>
+        }
+    </Rows>
+    <Inspector>
+        @if (_chosen.IsNew) { @NewCategoryInspector }
+        else if (Chosen is { } category) { @CategoryInspector(category) }
+        else { @OverviewInspector }
+    </Inspector>
+</ListInspector>
+
+<ConfirmDialog @ref="_confirm" />
+@* A tag's name and description, new or changed: saving closes it, and a refusal (a name taken) leaves it open. *@
+<ConfirmDialog @ref="_tagDialog" Form="true" Confirming="SaveTag">
+    <div class="mb-2">
+        <label class="tide-field-label" for="tag-name">Name</label>
+        <input id="tag-name" class="form-control form-control-sm" maxlength="100" @bind="_tagName" />
+    </div>
+    <label class="tide-field-label" for="tag-description">Description <span class="tide-muted">(optional)</span></label>
+    <input id="tag-description" class="form-control form-control-sm" maxlength="500" @bind="_tagDescription" />
+</ConfirmDialog>
+
+@code {
+    // Nothing chosen: every category in service with its tags, as the board's scorecard counts them, and how it's read.
+    private RenderFragment OverviewInspector => __builder =>
+    {
+        var inUse = Categories.Where(c => !c.IsRetired).ToList();
+        <ListInspectorHead Title="How tags roll up" Meta="Analysts tag articles; the board's scorecard counts each tag under its category." />
+        <section class="tide-card" aria-labelledby="scorecard-set-title">
+            <h3 id="scorecard-set-title">The set in use</h3>
+            @if (inUse.Count == 0)
             {
-                <input class="tide-maxw-md form-control form-control-sm" maxlength="100" @bind="_editName" aria-label="Category name" />
-                <input class="form-control form-control-sm" maxlength="500" @bind="_editDescription" placeholder="Description" aria-label="Category description" />
-                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => SaveCategory(cat.Id)">Save</button>
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => _editing = null">Cancel</button>
+                <SectionEmpty Icon="bi-tags" Class="mb-0">No categories yet: add the first one.</SectionEmpty>
             }
             else
             {
-                <div class="flex-grow-1">
-                    <h2 class="tide-card-title mb-0">@cat.Name @if (cat.IsRetired) { <Badge>Retired</Badge> }</h2>
-                    <div class="tide-muted small">@cat.Description <span class="tide-data ms-1">@cat.Key</span></div>
-                </div>
-                <button class="tide-icon-btn" title="Move up" aria-label="Move @cat.Name up" disabled="@(ci == 0)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                <button class="tide-icon-btn" title="Move down" aria-label="Move @cat.Name down" disabled="@(ci == _cats.Count - 1)" @onclick="() => Run(() => Scorecard.MoveCategoryAsync(cat.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(cat.Id, cat.Name, cat.Description)">Rename</button>
-                <button class="btn btn-outline-secondary btn-sm" aria-label="@(cat.IsRetired ? "Bring back" : "Retire") @cat.Name" @onclick="() => Retire(cat.Name, cat.IsRetired, () => Scorecard.SetCategoryRetiredAsync(cat.Id, !cat.IsRetired))">@(cat.IsRetired ? "Bring back" : "Retire")</button>
+                <ul class="tide-rowlist" aria-label="Categories and their tags">
+                    @foreach (var c in inUse)
+                    {
+                        var tags = c.Tags.Where(t => !t.IsRetired).ToList();
+                        <li @key="c.Id">
+                            <div class="tide-rowlist-what">
+                                <a class="fw-semibold" href="@_chosen.Href(c.Id)">@c.Name</a>
+                                <div class="small tide-muted">@(tags.Count == 0 ? "No tags yet" : string.Join(", ", tags.Select(t => t.Name)))</div>
+                            </div>
+                        </li>
+                    }
+                </ul>
             }
-        </div>
-        <table class="tide-table">
-            <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
-                @foreach (var (tag, ti) in cat.Tags.Select((t, i) => (t, i)))
+        </section>
+        <section class="tide-card" aria-labelledby="scorecard-how-title">
+            <h3 id="scorecard-how-title">How it's read</h3>
+            <ul class="small mb-0">
+                <li>An article's tags count under their category, so the board sees a category's whole activity even as its tags change.</li>
+                <li>Each category and tag keeps the key it was added with: renaming one keeps its history and the counts already made.</li>
+                <li>Retiring hides one from new articles and keeps it for history; one nothing has used yet is deleted instead.</li>
+                <li>The order here is the order the scorecard and the article's tag picker show them in.</li>
+            </ul>
+        </section>
+    };
+
+    // A category: its place and retiring at the top, its name and description (saved by the inspector's Save), then its
+    // tags.
+    private RenderFragment CategoryInspector(ScorecardCategory c) => __builder =>
+    {
+        var shown = Categories.Where(x => x.IsRetired == c.IsRetired).ToList();
+        var ci = shown.FindIndex(x => x.Id == c.Id);
+        var active = c.Tags.Where(t => !t.IsRetired).ToList();
+        var retired = c.Tags.Where(t => t.IsRetired).ToList();
+        <ListInspectorHead Title="@c.Name" Meta="@($"Key {c.Key} · {Ui.Plural(active.Count, "tag")}")">
+            <Badges>@if (c.IsRetired) { <Badge>Retired</Badge> }</Badges>
+            <Actions>
+                @if (!c.IsRetired)
                 {
-                    <tr @key="tag.Id" class="@(tag.IsRetired ? "tide-retired" : "")">
-                        @if (_editing == tag.Id)
-                        {
-                            <td><input class="form-control form-control-sm" maxlength="100" @bind="_editName" aria-label="Tag name" /></td>
-                            <td><input class="form-control form-control-sm" maxlength="500" @bind="_editDescription" placeholder="Description" aria-label="Tag description" /></td>
-                            <td class="text-end text-nowrap">
-                                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => SaveTag(tag.Id)">Save</button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => _editing = null">Cancel</button>
-                            </td>
-                        }
-                        else
-                        {
-                            <td class="tide-col-third"><span class="fw-semibold">@tag.Name</span> @if (tag.IsRetired) { <Badge>Retired</Badge> }</td>
-                            <td class="tide-muted small">@tag.Description</td>
-                            <td class="text-end text-nowrap">
-                                <button class="tide-icon-btn" title="Move up" aria-label="Move @tag.Name up" disabled="@(ti == 0)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, -1, _showRetired))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                                <button class="tide-icon-btn" title="Move down" aria-label="Move @tag.Name down" disabled="@(ti == cat.Tags.Count - 1)" @onclick="() => Run(() => Scorecard.MoveTagAsync(tag.Id, 1, _showRetired))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Edit(tag.Id, tag.Name, tag.Description)">Rename</button>
-                                <button class="btn btn-outline-secondary btn-sm" title="Unused tags are deleted; used ones are retired"
-                                        aria-label="@(tag.IsRetired ? "Bring back" : "Retire") @tag.Name" @onclick="() => Retire(tag.Name, tag.IsRetired, () => Scorecard.SetTagRetiredAsync(tag.Id, !tag.IsRetired))">@(tag.IsRetired ? "Bring back" : "Retire")</button>
-                            </td>
-                        }
-                    </tr>
+                    <MoveButtons Name="@c.Name" Index="ci" Count="shown.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => Scorecard.MoveCategoryAsync(c.Id, by))" />
                 }
-            </tbody>
-        </table>
-        @if (!cat.IsRetired)
-        {
-            <div class="d-flex gap-2 mt-2">
-                <input class="tide-maxw-md form-control form-control-sm" maxlength="100" placeholder="New tag" aria-label="New tag in @cat.Name"
-                       value="@_newTag.GetValueOrDefault(cat.Id)" @onchange="e => SetNewTag(cat.Id, e)" />
-                <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => AddTag(cat.Id)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add tag</button>
-            </div>
-        }
-    </div>
-}
-</div>
+                <button type="button" class="btn btn-outline-secondary btn-sm" title="A category nothing has used yet is deleted; otherwise it's retired" disabled="@_gate.Busy"
+                        aria-label="@(c.IsRetired ? "Bring back" : "Retire") @c.Name" @onclick="() => RetireCategory(c)">@(c.IsRetired ? "Bring back" : "Retire")</button>
+            </Actions>
+        </ListInspectorHead>
+        <ListInspectorForm @ref="_categoryForm" Title="Category" Dirty="() => CategoryDirty" Busy="_gate.Busy" SaveText="@($"Save {c.Name}")"
+                           Save="async a => a.Saved = await SaveCategory(go: !a.Leaving)" Discard="DiscardCategory" LeaveMessage="@($"You've changed {c.Name} and not saved it.")">
+            @CategoryFields(false)
+        </ListInspectorForm>
+        <section class="tide-card" aria-labelledby="category-tags-title">
+            <h3 id="category-tags-title">Tags</h3>
+            @if (active.Count == 0)
+            {
+                <SectionEmpty Icon="bi-tags" Class="mb-2">@(c.IsRetired ? "No tags in service." : "No tags yet: add the first one.")</SectionEmpty>
+            }
+            else { @TagList(c, active, true) }
+            @if (!c.IsRetired)
+            {
+                <div class="d-flex flex-wrap gap-2 mt-2">
+                    <input class="tide-maxw-md form-control form-control-sm" maxlength="100" placeholder="New tag" aria-label="@($"New tag in {c.Name}")"
+                           @bind="NewTag" @bind:event="oninput" @onkeydown="e => AddTagOnEnter(e, c.Id)" />
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_gate.Busy || string.IsNullOrWhiteSpace(NewTag))" @onclick="() => AddTag(c.Id)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add tag</button>
+                </div>
+            }
+            @if (retired.Count > 0)
+            {
+                <details class="mt-3">
+                    <summary>Retired tags (@retired.Count)</summary>
+                    @TagList(c, retired, false)
+                </details>
+            }
+        </section>
+    };
 
-<div class="tide-card">
-    <h2>New category</h2>
-    <div class="d-flex gap-2 flex-wrap">
-        <input class="tide-maxw-md form-control form-control-sm" maxlength="100" placeholder="Name" aria-label="New category name" @bind="_newCategory" />
-        <input class="tide-maxw-xl form-control form-control-sm" maxlength="500" placeholder="What the board reads it as (optional)" aria-label="New category description" @bind="_newCategoryDescription" />
-        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="AddCategory">Add category</button>
-    </div>
-</div>
+    // A category's tags, one a line: its name, description and key, and at its end moving it (one in service, among the
+    // others) and changing or retiring it.
+    private RenderFragment TagList(ScorecardCategory c, List<ScorecardTag> tags, bool inService) => __builder =>
+    {
+        @* Moved up or down, a tag glides to its place, carried over the others (flip.js). *@
+        <ul class="tide-rowlist" aria-label="@(inService ? $"Tags of {c.Name}" : $"Retired tags of {c.Name}")" data-tide-flip=":scope > li" data-tide-flip-carry>
+            @foreach (var (t, ti) in tags.Select((t, i) => (t, i)))
+            {
+                <li @key="t.Id">
+                    <div class="tide-rowlist-what">
+                        <div><span class="fw-semibold">@t.Name</span> @if (t.IsRetired) { <Badge>Retired</Badge> }</div>
+                        <div class="small tide-muted">@if (!string.IsNullOrWhiteSpace(t.Description)) { @t.Description<text> · </text> }<span class="tide-data">@t.Key</span></div>
+                    </div>
+                    <div class="tide-rowlist-acts">
+                        @if (inService)
+                        {
+                            <MoveButtons Name="@t.Name" Index="ti" Count="tags.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => Scorecard.MoveTagAsync(t.Id, by))" />
+                            <button type="button" class="btn btn-outline-secondary btn-sm" aria-label="Edit @t.Name" disabled="@_gate.Busy" @onclick="() => EditTag(t)">Edit</button>
+                        }
+                        <button type="button" class="btn btn-outline-secondary btn-sm" title="A tag nothing has used yet is deleted; otherwise it's retired" disabled="@_gate.Busy"
+                                aria-label="@(t.IsRetired ? "Bring back" : "Retire") @t.Name" @onclick="() => RetireTag(t)">@(t.IsRetired ? "Bring back" : "Retire")</button>
+                    </div>
+                </li>
+            }
+        </ul>
+    };
 
-<ConfirmDialog @ref="_confirm" />
+    // A new category: its name and description. Added, its own inspector opens, to add its tags.
+    private RenderFragment NewCategoryInspector => __builder =>
+    {
+        <ListInspectorHead Title="New category" Meta="A category is one line of the board's scorecard. Add its tags once it's added." />
+        <ListInspectorForm @ref="_categoryForm" Title="Category" Dirty="() => CategoryDirty" Busy="_gate.Busy" SaveText="Add category"
+                           Save="async a => a.Saved = await SaveCategory(go: !a.Leaving)" Discard="DiscardCategory" LeaveMessage="The new category isn't added yet.">
+            @CategoryFields(true)
+        </ListInspectorForm>
+    };
 
-@code {
-    private ConfirmDialog _confirm = default!;
-    private IReadOnlyList<ScorecardCategory> _cats = [];
-    private bool _showRetired, _busy;
+    private RenderFragment CategoryFields(bool isNew) => __builder =>
+    {
+        <SettingField Id="cat-name" Label="Name" Help="@(isNew ? null : "Renaming keeps its key, so the counts already made still find it.")">
+            <input id="cat-name" class="form-control form-control-sm" maxlength="100" placeholder="@(isNew ? "e.g. Third-party risk" : null)"
+                   @bind="CategoryName" @bind:event="oninput" />
+        </SettingField>
+        <SettingField Id="cat-description" Label="Description" Help="What the board reads it as. Optional.">
+            <input id="cat-description" class="form-control form-control-sm" maxlength="500" @bind="CategoryDescription" @bind:event="oninput" />
+        </SettingField>
+    };
+
+    private ConfirmDialog _confirm = default!, _tagDialog = default!;
+    private ListInspectorForm? _categoryForm;
+    private BusyGate _gate = default!;
+
+    /// <summary>The item chosen, by address (ListSelection): a category's id, "new" for a new category, none for how tags
+    /// roll up. An id that isn't one, or a category gone, shows that.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private readonly ListSelection _chosen = new("admin/scorecard");
+
+    private const string InUse = "in-use", Retired = "retired";
+
     private Guid? _editing;
-    private string? _editName, _editDescription, _newCategory, _newCategoryDescription;
-    private readonly Dictionary<Guid, string> _newTag = [];
 
-    protected override Task OnInitializedAsync() => Load();
+    /// <summary>The category the inspector shows; null for how tags roll up (or a new category).</summary>
+    internal ScorecardCategory? Chosen => _chosen.IsNew || _editing is not { } id ? null : CategoryOf(id);
 
-    private async Task Load() => _cats = await Scorecard.ListAsync(_showRetired);
+    private ScorecardCategory? CategoryOf(Guid id) => Categories.FirstOrDefault(c => c.Id == id);
 
-    private void SetNewTag(Guid categoryId, ChangeEventArgs e) => _newTag[categoryId] = e.Value?.ToString() ?? "";
+    // Every category, retired ones too, each with all its tags: the chips choose which the list shows, and a category's
+    // inspector folds its retired tags away.
+    private IReadOnlyList<ScorecardCategory> Categories => _list.All;
 
-    private void Edit(Guid id, string name, string? description)
+    /// <summary>The categories, in order, in use or retired; the filter matches every word in their name or a tag's.</summary>
+    internal ListView<ScorecardCategory> List => _list;
+    private readonly ListView<ScorecardCategory> _list = new(
+    [
+        new(InUse, "In use", c => !c.IsRetired, "No categories yet: add one."),
+        new(Retired, "Retired", c => c.IsRetired, "No retired categories."),
+    ], SearchText, one: "category", many: "categories");
+
+    private static string SearchText(ScorecardCategory c) =>
+        string.Join('\n', c.Tags.Select(t => t.Name).Prepend(c.Description ?? "").Prepend(c.Key).Prepend(c.Name));
+
+    // A row's line: its tags in service, the first few by name.
+    private static string RowMeta(ScorecardCategory c)
     {
-        _editing = id;
-        _editName = name;
-        _editDescription = description;
+        var tags = c.Tags.Where(t => !t.IsRetired).Select(t => t.Name).ToList();
+        return tags.Count == 0 ? "No tags" : Ui.Plural(tags.Count, "tag") + " · " + string.Join(", ", tags.Take(3)) + (tags.Count > 3 ? ", …" : "");
     }
 
-    private Task SaveCategory(Guid id) => Run(async () => { await Scorecard.UpdateCategoryAsync(id, _editName ?? "", _editDescription); _editing = null; });
-
-    private Task SaveTag(Guid id) => Run(async () => { await Scorecard.UpdateTagAsync(id, _editName ?? "", _editDescription); _editing = null; });
-
-    private Task AddTag(Guid categoryId) => Run(async () =>
+    // The pinned row's line: how big the set in use is.
+    private string OverviewMeta
     {
-        await Scorecard.AddTagAsync(categoryId, _newTag.GetValueOrDefault(categoryId) ?? "", null);
-        _newTag.Remove(categoryId);
-    });
-
-    private Task AddCategory() => Run(async () =>
-    {
-        await Scorecard.AddCategoryAsync(_newCategory ?? "", _newCategoryDescription);
-        _newCategory = _newCategoryDescription = null;
-    });
-
-    private async Task Retire(string name, bool isRetired, Func<Task> action)
-    {
-        if (await Retiring.ConfirmAsync(_confirm, name, isRetired)) await Run(action);
-    }
-
-    // One change at a time: a second click while one runs (a double-click on Add) does nothing, so nothing is added
-    // twice. The buttons are disabled meanwhile.
-    private async Task Run(Func<Task> action)
-    {
-        if (_busy) return;
-        _busy = true;
-        try
+        get
         {
-            await action();
-            await Load();
+            var inUse = Categories.Where(c => !c.IsRetired).ToList();
+            return $"{Ui.Plural(inUse.Count, "category", "categories")} · {Ui.Plural(inUse.Sum(c => c.Tags.Count(t => !t.IsRetired)), "tag")} in use";
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _busy = false; }
     }
+
+    protected override Task OnInitializedAsync()
+    {
+        // One change at a time: a second click while one runs (a double-click on Add tag) does nothing, so nothing is
+        // added twice; the categories are read again after each.
+        _gate = new(Toasts, Load);
+        return Load();
+    }
+
+    protected override void OnParametersSet()
+    {
+        if (!_chosen.Read(ItemParam)) return;
+        NewTag = "";
+        if (_chosen.Id is { } id && CategoryOf(id) is { } category)
+        {
+            EditCategory(category);
+            // Opened by its address, a category shows under the chip it's in.
+            _list.Reveal(category);
+        }
+        else
+        {
+            _editing = null;
+            (CategoryName, CategoryDescription) = ("", "");
+        }
+    }
+
+    private async Task Load() => _list.Load(await Scorecard.ListAsync(includeRetired: true));
+
+    // ---- a category's form ---------------------------------------------------------------------------------------
+
+    /// <summary>The category's name and description as typed (a test types them too).</summary>
+    internal string CategoryName { get; set; } = "";
+    internal string CategoryDescription { get; set; } = "";
+
+    private void EditCategory(ScorecardCategory c) => (_editing, CategoryName, CategoryDescription) = (c.Id, c.Name, c.Description ?? "");
+
+    /// <summary>The inspector holds edits not saved: the category's name or description changed, or a new category's
+    /// name typed.</summary>
+    internal bool CategoryDirty => _chosen.IsNew
+        ? !string.IsNullOrWhiteSpace(CategoryName) || !string.IsNullOrWhiteSpace(CategoryDescription)
+        : Chosen is { } c && (CategoryName.Trim() != c.Name || CategoryDescription.Trim() != (c.Description ?? "").Trim());
+
+    /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard? CategoryGuard => _categoryForm?.Guard;
+
+    private void DiscardCategory()
+    {
+        if (Chosen is { } c) EditCategory(c);
+        else (CategoryName, CategoryDescription) = ("", "");
+    }
+
+    // The inspector's Save: a new category added (its inspector opening, from its own Save), or the category's name and
+    // description as typed. True if it saved.
+    internal async Task<bool> SaveCategory(bool go = false)
+    {
+        var (name, description) = (CategoryName, CategoryDescription);
+        if (_chosen.IsNew)
+        {
+            Guid? added = null;
+            if (!await _gate.Run(async () =>
+                {
+                    added = await Scorecard.AddCategoryAsync(name, description);
+                    // Added, the form empties at once, so a second Add can't add it again.
+                    Toasts.Show($"{name.Trim()} added.");
+                    (CategoryName, CategoryDescription) = ("", "");
+                })) return false;
+            if (go && added is { } id) Nav.NavigateTo(_chosen.Href(id));
+            return true;
+        }
+        if (Chosen is not { } c) return false;
+        if (!await _gate.Run(() => Scorecard.UpdateCategoryAsync(c.Id, name, description))) return false;
+        Toasts.Show($"{name.Trim()} saved.");
+        if (CategoryOf(c.Id) is { } now) EditCategory(now);
+        return true;
+    }
+
+    // Retiring (or bringing back) asks about the name or description changed and not saved first; a category nothing has
+    // used is deleted instead, which leaves its inspector for how tags roll up.
+    private async Task RetireCategory(ScorecardCategory c)
+    {
+        if (CategoryGuard is { } guard && !await guard.MayLeave()) return;
+        if (!await Retiring.ConfirmAsync(_confirm, c.Name, c.IsRetired)) return;
+        if (!await _gate.Run(() => Scorecard.SetCategoryRetiredAsync(c.Id, !c.IsRetired))) return;
+        if (CategoryOf(c.Id) is { } now)
+        {
+            EditCategory(now);
+            _list.Reveal(now);
+        }
+        else
+        {
+            _editing = null;
+            Nav.NavigateTo(_chosen.BaseHref);
+        }
+    }
+
+    // ---- tags --------------------------------------------------------------------------------------------------------
+
+    /// <summary>The new tag's name as typed, in the chosen category (a test types it too).</summary>
+    internal string NewTag { get; set; } = "";
+
+    internal Task AddTag(Guid categoryId) => _gate.Run(async () =>
+    {
+        var name = NewTag.Trim();
+        await Scorecard.AddTagAsync(categoryId, name, null);
+        // Added, the box empties at once, so a second Add can't add it again.
+        NewTag = "";
+        Toasts.Show($"{name} added.");
+    });
+
+    private Task AddTagOnEnter(KeyboardEventArgs e, Guid categoryId) =>
+        e.Key == "Enter" && !string.IsNullOrWhiteSpace(NewTag) ? AddTag(categoryId) : Task.CompletedTask;
+
+    private ScorecardTag? _tag;
+    private string? _tagName, _tagDescription;
+
+    private async Task EditTag(ScorecardTag t)
+    {
+        (_tag, _tagName, _tagDescription) = (t, t.Name, t.Description);
+        await _tagDialog.Ask($"Edit {t.Name}", null, "Save", danger: false);
+        _tag = null;
+    }
+
+    private Task<bool> SaveTag() => _gate.Run(async () =>
+    {
+        await Scorecard.UpdateTagAsync(_tag!.Id, _tagName ?? "", _tagDescription);   // the service trims, and blank is none
+        Toasts.Show($"{(_tagName ?? "").Trim()} saved.");
+    });
+
+    private async Task RetireTag(ScorecardTag t)
+    {
+        if (await Retiring.ConfirmAsync(_confirm, t.Name, t.IsRetired)) await _gate.Run(() => Scorecard.SetTagRetiredAsync(t.Id, !t.IsRetired));
+    }
+
 }

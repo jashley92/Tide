@@ -1,0 +1,43 @@
+@* An administration page's one save: while anything on the page is changed and not saved, a bar stays at the bottom of
+   the window saying how much, with Discard and Save, and leaving the page asks first (UnsavedGuard: Save and leave,
+   Discard and leave, or Stay). Save says whether it worked, so a refused save keeps the page and the bar. Ctrl+Enter in
+   a setting's box presses Save: the bar is always drawn, hidden with Save disabled while nothing's changed, and Save is
+   the [data-submit] button of the admin pane's scope (AdminLayout), so submitkeys.js presses it once what was typed
+   lets it go. A form with its own scope on the page (Add a source) keeps its own button. Given the page's Draft, it
+   starts each of the page's renders afresh for the rows' marks (SettingsDraft.NewRender): it's drawn by the page that
+   draws them, so its parameters are set as the page renders, before the rows are drawn.
+       <PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="Reset" Busy="_busy" /> *@
+
+<div class="tide-savebar" hidden="@(Changed == 0)" role="region" aria-label="Unsaved changes">
+    <span class="bi bi-pencil-square" aria-hidden="true"></span>
+    <span role="status">@(Changed > 0 ? Ui.Plural(Changed, "change") + " not saved" : "")</span>
+    <button type="button" class="btn btn-outline-light btn-sm ms-auto" disabled="@(Busy || Changed == 0)" @onclick="Discard">Discard</button>
+    <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || Changed == 0)" data-submit @onclick="SaveClicked">Save changes</button>
+</div>
+<UnsavedGuard Dirty="Changed > 0" Message="You've changed settings on this page and not saved them." Save="Save" Discard="Discard" />
+
+@code {
+    /// <summary>How many settings are changed and not saved; the bar shows while it's above 0.</summary>
+    [Parameter] public int Changed { get; set; }
+
+    /// <summary>Saves everything changed on the page; true if it saved.</summary>
+    [Parameter, EditorRequired] public Func<Task<bool>> Save { get; set; } = default!;
+
+    /// <summary>Puts every changed setting back to its saved value.</summary>
+    [Parameter] public EventCallback Discard { get; set; }
+
+    /// <summary>A save is under way: the buttons wait.</summary>
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>The page's settings, whose rows read the fields once a render.</summary>
+    [Parameter] public SettingsDraft? Draft { get; set; }
+
+    protected override void OnParametersSet() => Draft?.NewRender();
+
+    // Save is the page's own method, so its click is handled as the page's: the page draws itself again once the save is
+    // done (its count, its marks, its list), as it would for a button of its own. Handled as this bar's, only the bar
+    // would, with the page's count from before the save.
+    private Task SaveClicked() => new EventCallback(
+        Save.Target as IHandleEvent ?? throw new InvalidOperationException("PageSaveBar's Save must be a method of the page, or a lambda that uses only the page, so the page draws again once it's saved."),
+        (Func<Task>)Save).InvokeAsync();
+}

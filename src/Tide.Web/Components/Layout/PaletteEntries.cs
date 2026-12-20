@@ -7,9 +7,9 @@ using Tide.Web.Services;
 
 namespace Tide.Web.Components.Layout;
 
-/// <summary>What a palette entry opens: a page, a tab of one (the Library's), a command (a verb: "New article", the
+/// <summary>What a palette entry opens: a page, a tab of one (the Library's), an administration page or setting, a command (a verb: "New article", the
 /// page's own "Mark the brief ready"), a search hit, or the search page itself.</summary>
-public enum PaletteKind { Page, Tab, Command, Article, Action, Story, Search }
+public enum PaletteKind { Page, Tab, Command, Article, Action, Story, Search, Setting }
 
 /// <summary>One line in the command palette: what it says, where it goes (or, for a page's verb, what it runs), and a
 /// word or two about what it is.</summary>
@@ -43,6 +43,14 @@ public static class PaletteEntries
             list.Add(new("Present today's brief", Ui.PresentUrl(briefDay), "bi-easel", PaletteKind.Command, "Command", "meeting slides"));
         return list;
     }
+
+    /// <summary>The administration pages and settings that match what an administrator typed (AdminSearch), each going to
+    /// the page, or to the setting's row on its page. None for anyone else, or before anything is typed.</summary>
+    public static IReadOnlyList<PaletteEntry> AdminSettings(string? query, ICurrentUser user) =>
+        !user.Has(Permission.Administer) || string.IsNullOrWhiteSpace(query) ? []
+            : AdminSearch.Find(query, HitsPerKind)
+                .Select(f => new PaletteEntry(f.Label, f.Href, f.Icon, PaletteKind.Setting, f.IsPage ? "Administration" : "Setting · " + f.Where))
+                .ToList();
 
     /// <summary>What starts a query that lists only the commands (verbs), as in an editor's command palette.</summary>
     public const char VerbsOnly = '>';
@@ -81,7 +89,8 @@ public static class PaletteEntries
 
     /// <summary>
     /// What the palette lists for <paramref name="query"/>: the page's verbs first, then a verb what's typed asks for
-    /// (unless the page has the same one), then the pages and commands; only the verbs (commands) after "&gt;". Without
+    /// (unless the page has the same one), then the pages and commands, then an administrator's settings that match; only
+    /// the verbs (commands) after "&gt;". Without
     /// <paramref name="verbs"/> (present mode, keys only), no verb at all.
     /// </summary>
     public static IReadOnlyList<PaletteEntry> Filter(IReadOnlyList<PaletteEntry> pageVerbs, IReadOnlyList<PaletteEntry> entries, string? query,
@@ -90,18 +99,24 @@ public static class PaletteEntries
         var only = OnlyVerbs(query, out var rest);
         if (!verbs) return only ? [] : Match(entries.Where(e => e.Kind != PaletteKind.Command).ToList(), rest);
         var typed = Typed(rest, user).Where(t => !pageVerbs.Any(v => string.Equals(v.Label, t.Label, StringComparison.OrdinalIgnoreCase)));
-        List<PaletteEntry> all = [.. Match(pageVerbs, rest), .. typed, .. Match(entries, rest)];
+        List<PaletteEntry> all = [.. Match(pageVerbs, rest), .. typed, .. Match(entries, rest), .. AdminSettings(rest, user)];
         return only ? all.Where(e => e.Kind == PaletteKind.Command).ToList() : all;
     }
 
     /// <summary>The entries whose name (or other words) has every word of <paramref name="query"/>; all of them when it's empty.</summary>
     public static IReadOnlyList<PaletteEntry> Match(IReadOnlyList<PaletteEntry> entries, string? query)
     {
-        var words = (query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        var words = Words(query);
         if (words.Length == 0) return entries;
-        return entries.Where(e => words.All(w =>
-            e.Label.Contains(w, StringComparison.OrdinalIgnoreCase) || (e.Keywords?.Contains(w, StringComparison.OrdinalIgnoreCase) ?? false))).ToList();
+        return entries.Where(e => HasEvery(words, e.Label, e.Keywords)).ToList();
     }
+
+    /// <summary>What's typed, as the words a match looks for.</summary>
+    public static string[] Words(string? query) => (query ?? "").Split(' ', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+
+    /// <summary>Whether each of <paramref name="words"/> is in one of <paramref name="texts"/>, case aside.</summary>
+    public static bool HasEvery(string[] words, params string?[] texts) =>
+        words.All(w => texts.Any(t => t?.Contains(w, StringComparison.OrdinalIgnoreCase) == true));
 
     /// <summary>
     /// What a search found, a few of each kind: actions first (a number typed is usually one), then articles and stories,

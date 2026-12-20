@@ -1,6 +1,7 @@
 using System.Globalization;
 using Tide.Application.Content;
 using Tide.Application.Org;
+using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
 namespace Tide.Application.Actions;
@@ -88,16 +89,29 @@ public sealed class EscalationOptions
     /// <summary>
     /// Whether the ladder emails people their actions' due-soon (<paramref name="late"/> false) or overdue reminders: it's
     /// on, can climb an internal team's actions, and has a step that reminds. Any such step may send the overdue one (a
-    /// step passed over runs late), only one on or before the due date the due-soon one.
+    /// step passed over runs late), only one on or before the due date the due-soon one. With <paramref name="team"/>, for
+    /// that team's actions (<see cref="IsOnFor"/>).
     /// </summary>
-    public bool RemindsPeople(bool late) =>
-        Enabled && Scope != EscalationScope.ExternalOnly
+    public bool RemindsPeople(bool late, Team? team = null) =>
+        (team is null ? Enabled : IsOnFor(team)) && Scope != EscalationScope.ExternalOnly
         && EscalationLadder.ParseOrNone(Steps).Any(s => s.Does.HasFlag(EscalationDoes.Remind) && (late || s.Offset <= 0));
 
-    /// <summary>Whether the ladder emails external teams' contacts: it's on and has a step that reminds. Any scope can climb
-    /// an external team's action, and external team reminders being off for everyone doesn't stop it.</summary>
-    public bool RemindsExternalTeams =>
-        Enabled && EscalationLadder.ParseOrNone(Steps).Any(s => s.Does.HasFlag(EscalationDoes.Remind));
+    /// <summary>Whether the ladder climbs <paramref name="team"/>'s actions: an internal team's own switch when it has one
+    /// (<see cref="Team.EscalationOn"/>), else this one.</summary>
+    public bool IsOnFor(Team team) => (team.HasOwnDefaults ? team.EscalationOn : null) ?? Enabled;
+
+    /// <summary>Whether the ladder climbs anyone's actions: it's on, or a team turned it on for its own.</summary>
+    public bool IsOnForAny(IEnumerable<Team> teams) => Enabled || teams.Any(IsOnFor);
+
+    /// <summary>Who an administrator's Run now climbs: every team but one that turned the ladder off, whatever this switch
+    /// says, as the other scans' Run now sends whatever theirs say.</summary>
+    public static bool RunNowClimbs(Team team) => !team.HasOwnDefaults || team.EscalationOn != false;
+
+    /// <summary>Whether the ladder emails <paramref name="team"/>'s contact (an external team's): it's on for the team and
+    /// has a step that reminds. Any scope can climb an external team's action, and external team reminders being off for
+    /// everyone doesn't stop it.</summary>
+    public bool RemindsExternalTeam(Team team) =>
+        IsOnFor(team) && EscalationLadder.ParseOrNone(Steps).Any(s => s.Does.HasFlag(EscalationDoes.Remind));
 }
 
 /// <summary>

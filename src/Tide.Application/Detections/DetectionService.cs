@@ -213,16 +213,14 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
 
     // --- reading ------------------------------------------------------------------------------------------------
 
-    /// <summary>The rules, matching <paramref name="search"/> in their name or techniques, and each source's latest import.</summary>
-    public async Task<(IReadOnlyList<DetectionRow> Rules, IReadOnlyList<DetectionImportState> Imports)> ListAsync(string? search = null, CancellationToken ct = default)
+    /// <summary>Every rule, by name, and each source's latest import.</summary>
+    public async Task<(IReadOnlyList<DetectionRow> Rules, IReadOnlyList<DetectionImportState> Imports)> ListAsync(CancellationToken ct = default)
     {
         RequireRead();
         await using var db = await dbs.CreateAsync(ct);
         var all = await db.DetectionRules.AsNoTracking().OrderByName(r => r.Name).ToListAsync(ct);
         var latest = await LatestAsync(db, all, time.GetUtcNow(), ct);
-        var q = search?.Trim();
-        var rows = all.Where(r => string.IsNullOrEmpty(q) || r.Name.Contains(q, StringComparison.OrdinalIgnoreCase) || r.Techniques.Contains(q, StringComparison.OrdinalIgnoreCase))
-            .Select(r => new DetectionRow(r, IsCurrent(r, latest))).ToList();
+        var rows = all.Select(r => new DetectionRow(r, IsCurrent(r, latest))).ToList();
         return (rows, Imports(all, latest));
     }
 

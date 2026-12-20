@@ -20,7 +20,7 @@ public sealed class CveOptions
     /// <summary>Hours between enrichment runs; EPSS is refreshed this often, NVD weekly.</summary>
     public int RefreshHours { get; set; } = 24;
 
-    /// <summary>An NVD API key raises its rate limit tenfold. Saved in Administration › Secrets (<see cref="Settings.StoredSecrets"/>)
+    /// <summary>An NVD API key raises its rate limit tenfold. Saved in Administration › Server & secrets (<see cref="Settings.StoredSecrets"/>)
     /// or set as the <c>Cve__NvdApiKey</c> environment variable, which wins.</summary>
     public string NvdApiKey { get; set; } = "";
 

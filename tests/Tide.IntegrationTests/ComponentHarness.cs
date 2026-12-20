@@ -10,6 +10,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Tide.Application.Security;
 using Tide.Web.Components.Layout;
+using Tide.Web.Components.Shared;
 
 namespace Tide.IntegrationTests;
 
@@ -89,6 +90,37 @@ public static class ComponentHarness
         /// <summary>Does what a button would, on the renderer's thread, and waits for it.</summary>
         public Task Click(Func<T, Task> what) => Renderer.Dispatcher.InvokeAsync(() => Pressed(what));
 
+        /// <summary>Sets what a control would (a chip chosen, a box typed in), on the renderer's thread.</summary>
+        public Task Set(Action<T> change) => Click(c =>
+        {
+            change(c);
+            return Task.CompletedTask;
+        });
+
+        /// <summary>The leave question <paramref name="guard"/> asks as a link to another address is followed (another
+        /// row of a list), answered Stay: its text, as asked.</summary>
+        public async Task<string> AskedAndStayed(Func<T, UnsavedGuard> guard)
+        {
+            var elsewhere = new LocationChangingContext { TargetLocation = "http://localhost/elsewhere" };
+            Task? asking = null;
+            await Renderer.Dispatcher.InvokeAsync(() => { asking = guard(Component).ConfirmLeave(elsewhere); });
+            var asked = System.Net.WebUtility.HtmlDecode(await HtmlOnce("Leave with unsaved changes?"));
+            await Renderer.Dispatcher.InvokeAsync(() => guard(Component).Leave.Stay());
+            await asking!;
+            return asked;
+        }
+
+        /// <summary>The leave question <paramref name="guard"/> asks before a change that leaves the item (Retire),
+        /// answered Discard and leave: whether it may go on.</summary>
+        public async Task<bool> AskedAndDiscarded(Func<T, UnsavedGuard> guard)
+        {
+            Task<bool>? leaving = null;
+            await Renderer.Dispatcher.InvokeAsync(() => { leaving = guard(Component).MayLeave(); });
+            await HtmlOnce("Leave with unsaved changes?");
+            await Renderer.Dispatcher.InvokeAsync(() => guard(Component).Leave.Close(LeaveDialog.Choice.Discard));
+            return await leaving!;
+        }
+
         /// <summary>The same, handing back what the button started.</summary>
         public Task Pressed(Func<T, Task> what)
         {
@@ -103,6 +135,19 @@ public static class ComponentHarness
             if (OwnsScope) await Scope.DisposeAsync();
         }
     }
+
+    /// <summary>The section headed by the heading with id <paramref name="headingId"/>, whole: one part of a page's markup
+    /// for a test to read alone.</summary>
+    public static string Section(string html, string headingId)
+    {
+        var heading = html.IndexOf($"id=\"{headingId}\"", StringComparison.Ordinal);
+        if (heading < 0) throw new InvalidOperationException($"No heading has the id {headingId}.");
+        var at = html.LastIndexOf("<section", heading, StringComparison.Ordinal);
+        return html[at..(html.IndexOf("</section>", at, StringComparison.Ordinal) + "</section>".Length)];
+    }
+
+    /// <summary>A name made unique to the test (a team, a rule), so tests sharing an app don't find each other's.</summary>
+    public static string Named(string name) => $"{name} {Guid.NewGuid().ToString("N")[..6]}";
 
     /// <summary>A scope of the app's services signed in as <paramref name="who"/>, for a test to set things up as them.</summary>
     public static AsyncServiceScope SignedIn(TideApp app, SignIn who)

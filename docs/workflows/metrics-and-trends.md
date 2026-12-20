@@ -45,7 +45,8 @@ erDiagram
 
 ### Defining them
 
-Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`):
+Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`), the groups as a list beside the chosen
+one's inspector (`?item=<group id>`, `?item=new` for a new one), retired groups under their own chip:
 
 - **Groups.** Add, rename (the key stays), move, retire, and pick the slide's chart (`MetricChart`: Trend, the default,
   a line per metric over 30 days; SmallMultiples; Stacked; Share, a donut; Bars; Bullet, today's value over its normal,
@@ -54,7 +55,7 @@ Administration › Brief › Opening metrics (`/admin/metrics`, `MetricsService`
   (`HigherIsBetter`, `LowerIsBetter`, `Neutral`), optional warning and critical thresholds, and whether a missing value
   is flagged. A rename keeps the key and the history. Retiring keeps the values; a metric that never had a value is
   deleted instead.
-- **Example set.** "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
+- **Example set.** Under the list's first row, *Imports and examples*, "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
   count, an SLA split) that aren't there yet, by key, naming no product (`ImportExampleSetAsync`).
 
 Every change publishes the `metrics` topic, so every open numbers form re-reads.
@@ -106,7 +107,7 @@ never went out (`FinishedNotSentAsync`).
 ### Importing from CSV
 
 Values can come from CSV ([ADR 0014](../decisions/0014-metric-values-from-csv.md)): an administrator's upload on
-Administration › Brief › Metric imports, or files a job elsewhere leaves in the drop folder.
+the Metric imports section of Administration › Brief › Opening metrics, or files a job elsewhere leaves in the drop folder.
 
 **The file** (`MetricCsv.Read`): RFC 4180, UTF-8 (with or without a byte-order mark, else read as Latin-1), at most 1 MB
 and 10,000 rows. The first row names the columns: `date`, `metric_key` and `value` are required, `note` is optional and
@@ -129,7 +130,7 @@ it; a note a person added to an imported value (`NoteByPerson`) stays, whatever 
 keeps the counts and the first 50 problems.
 
 **The drop folder** (`MetricDropFolder`): `metrics-inbox` under `Files:RootPath`. When
-`Metrics:Import:DropFolderEnabled` is on (an in-app setting on Metric imports), `MetricImportHostedService` reads it every
+`Metrics:Import:DropFolderEnabled` is on (an in-app setting in Opening metrics › Metric imports), `MetricImportHostedService` reads it every
 `Metrics:Import:PollMinutes` (1 to 60, default 5; both read on each pass, so a change needs no restart). Only `*.csv`
 files directly in the folder are read; links, hidden and temporary files are skipped, and a file is left until it has
 been unchanged for 30 seconds and no other process holds it open. Each file is imported once and moved to `processed`,
@@ -214,8 +215,10 @@ and the median days to close P1 and P2 actions (`TrendOutcome`).
 | Quarter | `2026-Q3` | 5 (so the same quarter a year back is in it) | 5, 8, 12 |
 
 The default end is the last complete period. A period still under way is marked "to date". The scorecard's
-categories and tags are administered on Scorecard tags (`ScorecardService`): a tag or category in use is retired, never
-deleted, so past articles keep their tags and the history holds.
+categories and tags are administered on Scorecard tags (`ScorecardService`), the categories listed beside an inspector
+as Opening metrics' groups are: with none chosen it shows the set in use, and a category's has its name and description,
+its place and its tags (each edited in a dialog). A tag or category in use is retired, never deleted, so past articles
+keep their tags and the history holds.
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
 view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a
@@ -405,5 +408,5 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | Reports | `src/Tide.Application/Trends/ReportService.cs` |
 | Team commitments | `src/Tide.Application/Trends/TeamScorecardService.cs` (`BuildAsync`, `ToCsv`) |
 | Scorecard | `src/Tide.Application/Scorecard/ScorecardService.cs`, `ScorecardTagSearch.cs` |
-| Pages | `src/Tide.Web/Components/Shared/MetricEntry.razor`, `Pages/MetricsHistory.razor`, `Pages/Trends.razor`, `Pages/Reports.razor`, `Shared/TrendHighlightsStrip.razor`, `Pages/TeamCommitments.razor`, `Pages/Admin/MetricsAdmin.razor`, `Pages/Admin/MetricImportsAdmin.razor`, `Pages/Admin/ScorecardAdmin.razor` |
+| Pages | `src/Tide.Web/Components/Shared/MetricEntry.razor`, `Pages/MetricsHistory.razor`, `Pages/Trends.razor`, `Pages/Reports.razor`, `Shared/TrendHighlightsStrip.razor`, `Pages/TeamCommitments.razor`, `Pages/Admin/MetricsAdmin.razor`, `Pages/Admin/MetricImportsPanel.razor`, `Pages/Admin/ScorecardAdmin.razor` |
 | Export endpoints | `src/Tide.Web/Program.cs` (`/metrics/export.csv`, `/trends/export.csv`, `/trends/articles.csv`, `/reports/export.csv`, `/reports/teams/export.csv`) |

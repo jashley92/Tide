@@ -126,6 +126,9 @@ mark.tide-mark { background: var(--tide-accent-soft); color: var(--tide-text); p
 .tide-table { width: 100%; border-collapse: collapse; font-size: .92rem; }
 /* A wide table scrolls sideways; a sub-pixel rounding at its foot mustn't add a vertical scrollbar beside a short one. */
 .table-responsive { overflow-y: hidden; }
+/* TableScroll's box: relative, so a cell's visually hidden text (positioned absolutely) stays inside the box rather than
+   widening the page. */
+.tide-table-scroll { position: relative; }
 /* TableScroll's box and the action rail's hunt query take focus, so the keyboard can scroll them: the ring sits just outside, clear of the table's lines. */
 .tide-table-scroll:focus-visible, #rail-hunt-query:focus-visible { outline: 2px solid var(--tide-focus-ring); outline-offset: 2px; border-radius: var(--tide-radius-sm); }
 .tide-table th { font-size: .74rem; text-transform: uppercase; letter-spacing: .05em; color: var(--tide-text-muted); font-weight: var(--tide-weight-semibold); padding: .5rem .6rem; border-bottom: 1px solid var(--tide-border); text-align: left; white-space: nowrap; }
@@ -158,11 +161,14 @@ mark.tide-mark { background: var(--tide-accent-soft); color: var(--tide-text); p
     margin: -.3rem -.5rem -.3rem -.45rem; color: inherit; border-radius: var(--tide-radius-pill); font-size: .7rem; text-decoration: none; }
 .tide-chip-remove:hover { background: var(--tide-surface-2); color: var(--tide-text); }
 .tide-chip-remove:focus-visible { outline: 2px solid var(--tide-focus-ring); outline-offset: 1px; }
+/* What the edge shadows' covers are painted in: what the table sits on, the page's background, or a card's or a list's
+   where it's in one. In another colour they'd show as bands down its edges with nothing to scroll. */
+.tide-card, .tide-li-list, .tide-li-inspector, .tide-library-list { --tide-dt-cover: var(--tide-surface); }
 /* A table that scrolls inside its card. Positioned, so a visually hidden header label in it (absolutely placed) is
    clipped with the rest of the table rather than widening the page. */
 .tide-dt-scroll { overflow-x: auto; overflow-y: hidden; -webkit-overflow-scrolling: touch; position: relative;
-    background: linear-gradient(to right, var(--tide-surface) 30%, transparent) left center / 2rem 100% no-repeat local,
-        linear-gradient(to left, var(--tide-surface) 30%, transparent) right center / 2rem 100% no-repeat local,
+    background: linear-gradient(to right, var(--tide-dt-cover, var(--tide-bg)) 30%, transparent) left center / 2rem 100% no-repeat local,
+        linear-gradient(to left, var(--tide-dt-cover, var(--tide-bg)) 30%, transparent) right center / 2rem 100% no-repeat local,
         radial-gradient(farthest-side at 0 50%, var(--tide-shadow), transparent) left center / .75rem 100% no-repeat scroll,
         radial-gradient(farthest-side at 100% 50%, var(--tide-shadow), transparent) right center / .75rem 100% no-repeat scroll; }
 .tide-dt-scroll:focus-visible { outline: 2px solid var(--tide-focus-ring); outline-offset: 2px; border-radius: var(--tide-radius-sm); }
@@ -186,6 +192,9 @@ mark.tide-mark { background: var(--tide-accent-soft); color: var(--tide-text); p
 .tide-pager-pages { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1); list-style: none; margin: 0; padding: 0; }
 .tide-pager-pages .btn { min-width: 2.25rem; font-variant-numeric: tabular-nums; }
 .tide-pager-gap { padding: 0 var(--tide-space-1); color: var(--tide-text-muted); }
+/* With a Summary (a narrow list's pager), which rows are shown sits between Previous and Next in place of the numbers. */
+.tide-pager-compact > .btn { flex: none; white-space: nowrap; }
+.tide-pager-summary { font-size: var(--tide-text-xs); color: var(--tide-text-muted); text-align: center; font-variant-numeric: tabular-nums; }
 
 
 /* ---- Badges and chips ---- */

@@ -62,6 +62,41 @@ public class Team : AuditableEntity
     /// external: their name and email. Optional; with no email, a step that copies them copies no one.</summary>
     public string? EscalationName { get; set; }
     public string? EscalationEmail { get; set; }
+
+    // The organization-wide defaults an internal team may override, each null to follow the default (Teams & SLA's
+    // Defaults). An external team's are never set (its form has none); a retired team's are kept, for if it comes back.
+    // Neither's are read (HasOwnDefaults).
+
+    /// <summary>Business days a new action of each priority gets on this team, overriding the organization's target for
+    /// that priority. A kind's own target still wins over either.</summary>
+    public int? SlaP1Days { get; set; }
+    public int? SlaP2Days { get; set; }
+    public int? SlaP3Days { get; set; }
+    public int? SlaP4Days { get; set; }
+
+    /// <summary>When, in the organization's time zone, the team's due-soon and overdue reminders go.</summary>
+    public TimeOnly? ReminderTime { get; set; }
+
+    /// <summary>The day and time the team's weekly digest goes. A person's own digest keeps the organization's.</summary>
+    public DayOfWeek? DigestDay { get; set; }
+    public TimeOnly? DigestTime { get; set; }
+
+    /// <summary>Whether the escalation ladder climbs the team's actions: on or off whatever the organization's switch says.
+    /// The ladder's steps and scope stay the organization's.</summary>
+    public bool? EscalationOn { get; set; }
+
+    /// <summary>Whether the team's own values for the defaults are read: an internal team's in service. A retired team's
+    /// open actions follow the defaults.</summary>
+    public bool HasOwnDefaults => !IsExternal && !IsRetired;
+
+    /// <summary>The team's own target for a priority, or null for the organization's.</summary>
+    public int? SlaDaysFor(Priority p) => p switch
+    {
+        Priority.P1 => SlaP1Days,
+        Priority.P2 => SlaP2Days,
+        Priority.P3 => SlaP3Days,
+        _ => SlaP4Days,
+    };
 }
 
 /// <summary>A person on a team, by user id (as mirrored from AD on sign-in).</summary>

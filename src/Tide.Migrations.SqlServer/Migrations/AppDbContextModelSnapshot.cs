@@ -17,7 +17,7 @@ namespace Tide.Migrations.SqlServer.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.15")
+                .HasAnnotation("ProductVersion", "10.0.16")
                 .HasAnnotation("Relational:MaxIdentifierLength", 128);
 
             SqlServerModelBuilderExtensions.UseIdentityColumns(modelBuilder);
@@ -3131,8 +3131,11 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
 
-                    b.Property<bool>("IsActive")
-                        .HasColumnType("bit");
+                    b.Property<DateOnly?>("JoinsOn")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("LeavesOn")
+                        .HasColumnType("date");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");
@@ -3183,6 +3186,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .IsRequired()
                         .HasMaxLength(256)
                         .HasColumnType("nvarchar(256)");
+
+                    b.Property<bool>("IsException")
+                        .HasColumnType("bit");
 
                     b.Property<DateTimeOffset>("UpdatedAtUtc")
                         .HasColumnType("datetimeoffset");
@@ -3802,6 +3808,12 @@ namespace Tide.Migrations.SqlServer.Migrations
                         .HasMaxLength(500)
                         .HasColumnType("nvarchar(500)");
 
+                    b.Property<int?>("DigestDay")
+                        .HasColumnType("int");
+
+                    b.Property<TimeOnly?>("DigestTime")
+                        .HasColumnType("time");
+
                     b.Property<Guid>("EditVersion")
                         .IsConcurrencyToken()
                         .HasColumnType("uniqueidentifier");
@@ -3821,6 +3833,9 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<string>("EscalationName")
                         .HasMaxLength(200)
                         .HasColumnType("nvarchar(200)");
+
+                    b.Property<bool?>("EscalationOn")
+                        .HasColumnType("bit");
 
                     b.Property<bool>("IsExternal")
                         .HasColumnType("bit");
@@ -3854,8 +3869,23 @@ namespace Tide.Migrations.SqlServer.Migrations
                     b.Property<int?>("RemindOverdueEveryDays")
                         .HasColumnType("int");
 
+                    b.Property<TimeOnly?>("ReminderTime")
+                        .HasColumnType("time");
+
                     b.Property<bool>("RemindersOn")
                         .HasColumnType("bit");
+
+                    b.Property<int?>("SlaP1Days")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SlaP2Days")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SlaP3Days")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("SlaP4Days")
+                        .HasColumnType("int");
 
                     b.Property<int>("SortOrder")
                         .HasColumnType("int");

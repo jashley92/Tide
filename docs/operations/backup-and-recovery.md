@@ -23,7 +23,7 @@ A TIDE install is four things. Back them up on the same schedule, and restore th
 |---|---|---|---|
 | **The database** | SQL Server, the database the connection string names | Every article, brief, send, action, comment, the audit trail, users, role mappings, sources, and the in-app settings (the `Settings` table: ceilings, recipients, SLA, reminders, email templates; `Holidays`) | Everything. |
 | **The files** | `Files:RootPath` (`<data root>\files`) | Screenshots, files on actions and their comments, hunt evidence, frozen copies of sent images, and the metrics drop folder (`metrics-inbox`) | Every image and file. The database lists each one by id, size and SHA-256 (ADR [0003](../decisions/0003-files-on-disk.md)), so a database restored without them shows broken images and downloads that 404. |
-| **The key ring** | `DataProtection:KeyPath` (`<data root>\dp-keys`) | The keys that protect antiforgery tokens, circuit state, webhook signing secrets and the secrets saved in Administration › Secrets | Sign-ins and open forms reset (harmless). Webhook secrets and saved secrets can't be decrypted, so every webhook has to be added again and each saved secret saved again (Secrets marks them *Won't decrypt*). |
+| **The key ring** | `DataProtection:KeyPath` (`<data root>\dp-keys`) | The keys that protect antiforgery tokens, circuit state, webhook signing secrets and the secrets saved in Administration › Server & secrets | Sign-ins and open forms reset (harmless). Webhook secrets and saved secrets can't be decrypted, so every webhook has to be added again and each saved secret saved again (Secrets marks them *Won't decrypt*). |
 | **The server's settings** | The site's `appsettings.Production.json`, and the app pool's environment variables | The connection string, the data folders, email, intake limits, AI, sign-in mode; secrets (`Email__SmtpPassword`, `Cve__NvdApiKey`, `Ai__ApiKey`) | The app won't start, or starts against the wrong database or folders. |
 
 **Why together.** The database and the files are one record: a row points at a file by id and hash, and a file is
@@ -258,6 +258,7 @@ in a row) …"), with an event id of its own per job, for an alert rule on one j
 | 7113 | Archiving the audit log |
 | 7114 | Purging removed files' bytes |
 | 7115 | API token expiry warnings |
+| 7116 | Brief rotation's coming weeks |
 
 | Job (Diagnostics name) | Service | How often | When it does something |
 |---|---|---|---|
@@ -275,6 +276,7 @@ in a row) …"), with an event id of its own per job, for an alert rule on one j
 | Search index | `SearchIndexHostedService` | Every 10 seconds | Rebuilds the search text of articles edited since; after an upgrade, every article's, a run at a time. Its work is recorded as one run every 5 minutes |
 | Daily statistics | `SystemStatsHostedService` | Every 5 minutes | Once a day: a snapshot of the tables', files' and disk's sizes (`SystemStats`) for Data & retention on Diagnostics. Every pass: reads the newest backup `Backup-Tide.ps1` recorded, and warns of a low disk (7203) or a stale backup (7205) |
 | API token expiry warnings | `TokenExpiryHostedService` | Hourly, from 5 minutes after start-up | Only when a token used in the last 30 days expires within 14 days: one email to administrators, and another within 3 days |
+| Brief rotation's coming weeks | `RotationCycleHostedService` | Daily, from 3 minutes after start-up | Only when someone is in the rotation: gives each of the next 16 weeks nobody has, or that the cycle now gives someone else, to whoever the cycle gives it; leaves exceptions and this week's presenter |
 | Local model host (Diagnostics' line, not a job) | `LocalModelProbe` | 30 seconds after start, then every 5 minutes | Only with a local model set up (`Ai:Providers:Local`): a GET of its model list |
 | Purging removed files' bytes | `FilePurgeHostedService` | Daily, from an hour after start-up | Only with `Files:PurgeRemovedAfterDays` set: the bytes of files removed (or on actions deleted) longer ago, used nowhere else; rows and hashes stay |
 
@@ -345,7 +347,7 @@ page's connection and everyone's since start); and whether a newer release is ou
 | "A database command took …", event id 7201 | Application log | A command ran past `Diagnostics:SlowSqlMs`. A few are normal (a big export); many point at an index, statistics or a busy server. Diagnostics › Performance lists the last 20 with their SQL. |
 | "An event on … took …", event id 7202 | Application log | A click or keystroke on that page took past `Diagnostics:SlowEventMs`. |
 | Performance on Diagnostics | The page | Requests, page events and database commands in the last hour and day (median, 95th percentile, slowest), memory and the thread pool. Open pages are under Connections. |
-| "Background job … failed", event ids 7101 to 7115 | Application log | A background job failed (see [troubleshooting.md](troubleshooting.md)). |
+| "Background job … failed", event ids 7101 to 7116 | Application log | A background job failed (see [troubleshooting.md](troubleshooting.md)). |
 | Disk on the data root and SQL log volume | Your monitor | Files grow with screenshots; the log grows without log backups. |
 | "The weekly check of stored files found problems", event id 7112 | Application log | A file the database names is missing (restore it from the newest set), a file has no row (left by a failed delete or an older database: harmless), or a file's bytes changed (disk fault or tampering: restore it and look into the disk). Nothing was changed. |
 | Diagnostics checks not Ok | The page | Anything above, explained, with where to fix it. |

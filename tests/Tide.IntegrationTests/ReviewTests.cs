@@ -572,7 +572,7 @@ public class ReviewPageTests(TideApp app) : IClassFixture<TideApp>
 
         await using var review = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.ReviewPage>(app, $"/articles/{article}/review", new() { ["Id"] = article });
         (await review.Html()).Should().Contain("Review: review-page story").And.Contain("No review requested.");
-        await using var access = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
+        await using var access = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access?item=review");
         (await access.Html()).Should().Contain("Review before send").And.Contain("Required for threats");
     }
 

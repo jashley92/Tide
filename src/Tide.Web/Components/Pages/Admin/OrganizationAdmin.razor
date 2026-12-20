@@ -18,211 +18,245 @@
     </div>
 </div>
 
-<section class="tide-card" aria-labelledby="org-title">
-    <h2 id="org-title"><span class="bi bi-building" aria-hidden="true"></span> Organization</h2>
-    <div class="row g-3">
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-name">Team name</label>
-            <input id="org-name" class="form-control form-control-sm" maxlength="@OperationalSettings.MaxTeamName" @bind="_teamName" aria-describedby="org-name-help" />
-            <div class="form-text" id="org-name-help">Shown in the header, on slides and in the brief's email.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-zone">Time zone</label>
-            <select id="org-zone" class="form-select form-select-sm" @bind="Zone" aria-describedby="org-zone-help">
-                @foreach (var (id, label) in _zones)
-                {
-                    <option value="@id">@label</option>
-                }
-            </select>
-            <div class="form-text" id="org-zone-help">Used for all dates and times in TIDE.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-meeting">The brief meets at</label>
-            <TimeBox @ref="MeetingBox" Id="org-meeting" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_meeting" Invalid="@(_meetingProblem is not null)"
-                     DescribedBy="@(_meetingProblem is null ? "org-meeting-help" : "org-meeting-error org-meeting-help")" />
-            @if (_meetingProblem is { } problem) { <div class="invalid-feedback d-block" id="org-meeting-error">@problem</div> }
-            <div class="form-text" id="org-meeting-help">The brief-not-ready nudge stops at this time.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-meeting-minutes">The meeting takes</label>
-            <div class="input-group input-group-sm tide-maxw-xs">
-                <input id="org-meeting-minutes" type="number" class="form-control" min="@OrgOptions.MinMeetingMinutes" max="@OrgOptions.MaxMeetingMinutes" step="1"
-                       @bind="MeetingMinutes" aria-describedby="org-meeting-minutes-help" />
-                <span class="input-group-text">minutes</span>
-            </div>
-            <div class="form-text" id="org-meeting-minutes-help">Present mode's footer shows the time gone against it, as "4 of 30 min". 5 to 180.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-sent-by">The brief is due sent by</label>
-            <TimeBox @ref="SentByBox" Id="org-sent-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_sentBy" Invalid="@(_sentByProblem is not null)"
-                     DescribedBy="@(_sentByProblem is null ? "org-sent-by-help" : "org-sent-by-error org-sent-by-help")" />
-            @if (_sentByProblem is { } sentProblem) { <div class="invalid-feedback d-block" id="org-sent-by-error">@sentProblem</div> }
-            <div class="form-text" id="org-sent-by-help">Both editions out by this time on each business day, or the day's analyst is late
-                (Reports, Brief timeliness). A test copy doesn't count.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-posted-by">Its SharePoint copy is due posted by</label>
-            <TimeBox @ref="PostedByBox" Id="org-posted-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_postedBy" Invalid="@(_postedByProblem is not null)"
-                     DescribedBy="@(_postedByProblem is null ? "org-posted-by-help" : "org-posted-by-error org-posted-by-help")" />
-            @if (_postedByProblem is { } postedProblem) { <div class="invalid-feedback d-block" id="org-posted-by-error">@postedProblem</div> }
-            <div class="form-text" id="org-posted-by-help">Only where posting to SharePoint is required (Access &amp; distribution). Both times
-                judge every day in the report, earlier ones too.</div>
-        </div>
-        <div class="col-12">
-            <div class="form-check">
-                <input id="org-beside" type="checkbox" class="form-check-input" @bind="ActionBeside" aria-describedby="org-beside-help" />
-                <label class="form-check-label" for="org-beside">In a meeting, an action opens beside the slide</label>
-            </div>
-            <div class="form-text" id="org-beside-help">The slide narrows so the room reads it and the action together; off, the action opens over the slide.
-                Try it in a rehearsal in the meeting room before turning it on.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-stale-open">An open action needs review after</label>
-            <div class="input-group input-group-sm tide-maxw-xs">
-                <input id="org-stale-open" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
-                       @bind="StaleOpen" aria-describedby="org-stale-open-help" />
-                <span class="input-group-text">business days</span>
-            </div>
-            <div class="form-text" id="org-stale-open-help">An Open or In progress action nobody has updated for this long is on the meeting's
-                Actions that need review slide. A comment, a status change, a checklist tick or any other edit is an update; reminders and
-                escalations aren't. An external team's action is listed only once it's overdue. 1 to 30.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-stale-blocked">A blocked action needs review after</label>
-            <div class="input-group input-group-sm tide-maxw-xs">
-                <input id="org-stale-blocked" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
-                       @bind="StaleBlocked" aria-describedby="org-stale-blocked-help" />
-                <span class="input-group-text">business days</span>
-            </div>
-            <div class="form-text" id="org-stale-blocked-help">The same for a Blocked action, which usually waits on someone else. Weekends and
-                the holidays below don't count. 1 to 30.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-roll">Go through the other open actions</label>
-            <select id="org-roll" class="form-select form-select-sm tide-maxw-xs" @bind="RollWhen" aria-describedby="org-roll-help">
-                <option value="@RollOff">Never</option>
-                <option value="@RollEvery">At every meeting</option>
-                <option value="@RollDays">On these days</option>
-            </select>
-            @if (RollWhen == RollDays)
-            {
-                <div class="d-flex flex-wrap gap-3 mt-2" role="group" aria-label="The days to go through them">
-                    @foreach (var d in Tide.Application.Actions.OpenActionsRoll.Week)
-                    {
-                        var day = d;
-                        <div class="form-check">
-                            <input class="form-check-input" type="checkbox" id="org-roll-@day" checked="@RollOn.Contains(day)" @onchange="e => RollDay(day, e)" />
-                            <label class="form-check-label" for="org-roll-@day">@day</label>
-                        </div>
-                    }
-                </div>
-            }
-            <div class="form-text" id="org-roll-help">Lists the other open actions after Actions that need review, ten per slide. The
-                presenter can skip it for a meeting.</div>
-        </div>
-        <div class="col-md-6">
-            <label class="tide-field-label" for="org-guide-link-days">Show me around links show for</label>
-            <div class="input-group input-group-sm tide-maxw-xs">
-                <input id="org-guide-link-days" type="number" class="form-control" min="@OrgOptions.MinGuideLinkDays" max="@OrgOptions.MaxGuideLinkDays" step="1"
-                       @bind="GuideLinkDays" aria-describedby="org-guide-link-days-help" />
-                <span class="input-group-text">days</span>
-            </div>
-            <div class="form-text" id="org-guide-link-days-help">A page's Show me around link, under its title, shows for this long after
-                someone's first sign-in, and after a release changes the page, until they run its guide or close the link. The ? menu
-                always has it. 1 to 90.</div>
-        </div>
-    </div>
-    <button type="button" class="btn btn-primary btn-sm mt-3" disabled="@_busy" @onclick="Save">Save</button>
-</section>
-
-@* What each confidence level is called and what it means (ConfidenceLabels): ICD 203's words until saved here. The
-   level stays what's stored and exported; only its words change. *@
-<section class="tide-card" aria-labelledby="conf-title">
-    <h2 id="conf-title"><span class="bi bi-speedometer2" aria-hidden="true"></span> Confidence levels</h2>
-    <p class="small tide-muted">What analysts choose from in the editor, and what readers see beside each bottom line, on the slide and in
-        both editions ("Confidence: High"). ICD 203's words until you change them here. Each label must differ from the others.
-        Exports keep the level itself: STIX gives Low 15, Moderate 50 and High 85, whatever they're called.</p>
-    <div class="row g-3">
-        @foreach (var level in Confidences.All)
+<ListInspector Title="Settings" Selection="_chosen" Chosen="@(Part is not null)" List="_list">
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-building" Current="@(Part is null)" Title="Organization" Meta="@PartMeta(null)" Status="@PartTone(null)" />
+        @foreach (var p in _list.Shown)
         {
-            var key = level.ToString().ToLowerInvariant();
-            <div class="col-lg-4" @key="level">
-                <label class="tide-field-label" for="conf-label-@key">Label for @level</label>
-                <input id="conf-label-@key" class="form-control form-control-sm mb-2" maxlength="@ConfidenceLabels.MaxLabel"
-                       value="@ConfidenceLabel[level]" @onchange="e => ConfidenceLabel[level] = Typed(e)" />
-                <label class="tide-field-label" for="conf-desc-@key">What @level means</label>
-                <textarea id="conf-desc-@key" class="form-control form-control-sm" rows="4" maxlength="@ConfidenceLabels.MaxDescription"
-                          value="@ConfidenceDescription[level]" @onchange="e => ConfidenceDescription[level] = Typed(e)"></textarea>
-            </div>
+            <ListInspectorRow @key="p.Key" Href="@_chosen.Href(p.Key)" Current="@(Part?.Key == p.Key)" Icon="@p.Icon" Title="@p.Title" Meta="@PartMeta(p)" Status="@PartTone(p)" />
         }
-    </div>
-    <div class="form-text">A label is 1 to @ConfidenceLabels.MaxLabel characters; a description, on one line, 1 to @ConfidenceLabels.MaxDescription.
-        The editor shows the description of the level chosen.</div>
-    <button type="button" class="btn btn-primary btn-sm mt-3" disabled="@_busy" @onclick="SaveConfidence">Save confidence levels</button>
-</section>
-
-@* EP-82: the days the team doesn't work besides weekends. *@
-<section class="tide-card" aria-labelledby="holidays-title">
-    <h2 id="holidays-title"><span class="bi bi-calendar-x" aria-hidden="true"></span> Holidays</h2>
-    <p class="small tide-muted">Days off besides weekends: no brief is expected, no reminders are sent, and they don't count towards action deadlines.</p>
-    @if (_shown.Count == 0)
-    {
-        <p class="small mb-2">No holidays from @_thisYear on. Add them below, or import your organization's calendar.</p>
-    }
-    else
-    {
-        <table class="tide-table mb-2" aria-label="Holidays">
-            <thead><tr><th scope="col">Date</th><th scope="col">Holiday</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
-            <tbody>
-                @foreach (var h in _shown)
-                {
-                    <tr @key="h.Date">
-                        <td class="text-nowrap tide-data">@h.Date.ToString("ddd MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)</td>
-                        <td>@h.Name</td>
-                        <td class="text-end"><button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"Remove {h.Name}")" @onclick="() => Remove(h)">Remove</button></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    }
-    @if (_earlier > 0) { <p class="small tide-muted">@Ui.Plural(_earlier, "earlier holiday") kept, for the rota and deadlines of those days.</p> }
-    <div class="row g-2 align-items-end">
-        <div class="col-sm-4 col-md-3">
-            <label class="tide-field-label" for="holiday-date">Date</label>
-            <input id="holiday-date" type="date" min="2000-01-01" max="2100-12-31" class="form-control form-control-sm" @bind="_newDate" />
-        </div>
-        <div class="col-sm-8 col-md-5">
-            <label class="tide-field-label" for="holiday-name">Name</label>
-            <input id="holiday-name" class="form-control form-control-sm" maxlength="@Holiday.MaxName" placeholder="Thanksgiving" @bind="_newName" />
-        </div>
-        <div class="col-md-4">
-            <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Add">Add holiday</button>
-        </div>
-    </div>
-    <div class="d-flex flex-wrap gap-3 align-items-center mt-3">
-        <div>
-            <label class="tide-field-label" for="holiday-ics">Import a calendar (.ics)</label>
-            <InputFile id="holiday-ics" OnChange="Import" accept=".ics,text/calendar" disabled="@_busy" class="form-control form-control-sm" />
-        </div>
-        @if (_copyFrom is { } year)
+    </Rows>
+    <Inspector>
+        @switch (Part?.Key)
         {
-            <button type="button" class="btn btn-outline-secondary btn-sm align-self-end" disabled="@_busy" @onclick="() => Copy(year)">Copy @year to @(year + 1)</button>
+            case MeetingItem: @MeetingPart break;
+            case ReviewItem: @ReviewPart break;
+            case GuidesItem: @GuidesPart break;
+            case ConfidenceItem: @ConfidencePart break;
+            case HolidaysItem: @HolidaysPart break;
+            default: @OrganizationPart break;
         }
-    </div>
-    <div class="form-text">A calendar file from Outlook or your government's holiday list adds each all-day event. Copying a year keeps each date
-        and name; check the ones that move, such as the 4th Thursday of November.</div>
-    @if (_skipped.Count > 0)
-    {
-        <div class="alert alert-warning small mt-2 mb-0" role="status">
-            <strong>Not added:</strong>
-            <ul class="mb-0">@foreach (var s in _skipped) { <li>@s</li> }</ul>
-        </div>
-    }
-</section>
+    </Inspector>
+</ListInspector>
 
+
+<PageSaveBar Draft="_draft" Changed="ChangedCount" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
+    private RenderFragment OrganizationPart => __builder =>
+    {
+        <ListInspectorHead Title="Organization" Meta="The team's name, shown everywhere, and the time zone every date and time is in." />
+        <section class="tide-card" aria-labelledby="org-title">
+            <h3 class="visually-hidden" id="org-title">Organization</h3>
+            <SettingField Id="org-name" Label="Team name" Help="Shown in the header, on slides and in the brief's email." Key="@OperationalSettings.TeamName" Draft="_draft">
+                <input id="org-name" class="form-control form-control-sm" maxlength="@OperationalSettings.MaxTeamName" @bind="_teamName" aria-describedby="org-name-help" />
+            </SettingField>
+            <SettingField Id="org-zone" Label="Time zone" Help="Used for all dates and times in TIDE." Key="@OperationalSettings.TimeZone" Draft="_draft">
+                <select id="org-zone" class="form-select form-select-sm" @bind="Zone" aria-describedby="org-zone-help">
+                    @foreach (var (id, label) in _zones)
+                    {
+                        <option value="@id">@label</option>
+                    }
+                </select>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment MeetingPart => __builder =>
+    {
+        <ListInspectorHead Title="The brief and its meeting" Meta="When the brief meets and how long, when it's due sent and posted, and where a meeting's action opens." />
+        <section class="tide-card" aria-labelledby="meeting-title">
+            <h3 class="visually-hidden" id="meeting-title">The brief and its meeting</h3>
+            <SettingField Id="org-meeting" Label="The brief meets at" Help="The brief-not-ready nudge stops at this time." Key="@OperationalSettings.MeetingTime" Draft="_draft">
+                <TimeBox @ref="MeetingBox" @key="_draft.Generation" Id="org-meeting" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_meeting" Invalid="@(_meetingProblem is not null)"
+                         DescribedBy="@(_meetingProblem is null ? "org-meeting-help" : "org-meeting-error org-meeting-help")" />
+                @if (_meetingProblem is { } problem) { <div class="invalid-feedback d-block" id="org-meeting-error">@problem</div> }
+            </SettingField>
+            <SettingField Id="org-meeting-minutes" Label="The meeting takes" Help="@("Present mode's footer shows the time gone against it, as \"4 of 30 min\". 5 to 180.")"
+                        Key="@OperationalSettings.MeetingMinutes" Draft="_draft">
+                <div class="input-group input-group-sm tide-maxw-xs">
+                    <input id="org-meeting-minutes" type="number" class="form-control" min="@OrgOptions.MinMeetingMinutes" max="@OrgOptions.MaxMeetingMinutes" step="1"
+                           @bind="MeetingMinutes" aria-describedby="org-meeting-minutes-help" />
+                    <span class="input-group-text">minutes</span>
+                </div>
+            </SettingField>
+            <SettingField Id="org-sent-by" Label="The brief is due sent by" Key="@OperationalSettings.SentBy" Draft="_draft"
+                        Help="Both editions out by this time on each business day, or the day's analyst is late (Reports, Brief timeliness). A test copy doesn't count.">
+                <TimeBox @ref="SentByBox" @key="_draft.Generation" Id="org-sent-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_sentBy" Invalid="@(_sentByProblem is not null)"
+                         DescribedBy="@(_sentByProblem is null ? "org-sent-by-help" : "org-sent-by-error org-sent-by-help")" />
+                @if (_sentByProblem is { } sentProblem) { <div class="invalid-feedback d-block" id="org-sent-by-error">@sentProblem</div> }
+            </SettingField>
+            <SettingField Id="org-posted-by" Label="Its SharePoint copy is due posted by" Key="@OperationalSettings.PostedBy" Draft="_draft"
+                        Help="Only where posting to SharePoint is required (Access & distribution). Both times judge every day in the report, earlier ones too.">
+                <TimeBox @ref="PostedByBox" @key="_draft.Generation" Id="org-posted-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="_postedBy" Invalid="@(_postedByProblem is not null)"
+                         DescribedBy="@(_postedByProblem is null ? "org-posted-by-help" : "org-posted-by-error org-posted-by-help")" />
+                @if (_postedByProblem is { } postedProblem) { <div class="invalid-feedback d-block" id="org-posted-by-error">@postedProblem</div> }
+            </SettingField>
+            <SettingField Id="org-beside" Label="In a meeting, an action opens beside the slide" Key="@OperationalSettings.ActionBesideSlide" Draft="_draft"
+                        Help="The slide narrows so the room reads it and the action together; off, the action opens over the slide. Try it in a rehearsal in the meeting room before turning it on.">
+                <div class="form-check form-switch">
+                    <input id="org-beside" type="checkbox" role="switch" class="form-check-input" @bind="ActionBeside" aria-describedby="org-beside-help" />
+                </div>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment ReviewPart => __builder =>
+    {
+        <ListInspectorHead Title="Actions the meeting reviews" Meta="When an action needs the meeting's review, and whether the meeting goes through the rest." />
+        <section class="tide-card" aria-labelledby="review-title">
+            <h3 class="visually-hidden" id="review-title">Actions the meeting reviews</h3>
+            <SettingField Id="org-stale-open" Label="An open action needs review after" Key="@OperationalSettings.StaleOpenDays" Draft="_draft"
+                        Help="An Open or In progress action nobody has updated for this long is on the meeting's Actions that need review slide. A comment, a status change, a checklist tick or any other edit is an update; reminders and escalations aren't. An external team's action is listed only once it's overdue. 1 to 30.">
+                <div class="input-group input-group-sm tide-maxw-xs">
+                    <input id="org-stale-open" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
+                           @bind="StaleOpen" aria-describedby="org-stale-open-help" />
+                    <span class="input-group-text">business days</span>
+                </div>
+            </SettingField>
+            <SettingField Id="org-stale-blocked" Label="A blocked action needs review after" Key="@OperationalSettings.StaleBlockedDays" Draft="_draft"
+                        Help="The same for a Blocked action, which usually waits on someone else. Weekends and the holidays below don't count. 1 to 30.">
+                <div class="input-group input-group-sm tide-maxw-xs">
+                    <input id="org-stale-blocked" type="number" class="form-control" min="@StaleLimits.MinDays" max="@StaleLimits.MaxDays" step="1"
+                           @bind="StaleBlocked" aria-describedby="org-stale-blocked-help" />
+                    <span class="input-group-text">business days</span>
+                </div>
+            </SettingField>
+            <SettingField Id="org-roll" Label="Go through the other open actions" Key="@OperationalSettings.OpenActionsReview" Draft="_draft"
+                        Help="Lists the other open actions after Actions that need review, ten per slide. The presenter can skip it for a meeting.">
+                <select id="org-roll" class="form-select form-select-sm tide-maxw-xs" @bind="RollWhen" aria-describedby="org-roll-help">
+                    <option value="@RollOff">Never</option>
+                    <option value="@RollEvery">At every meeting</option>
+                    <option value="@RollDays">On these days</option>
+                </select>
+                @if (RollWhen == RollDays)
+                {
+                    <div class="d-flex flex-wrap gap-3 mt-2" role="group" aria-label="The days to go through them">
+                        @foreach (var d in Tide.Application.Actions.OpenActionsRoll.Week)
+                        {
+                            var day = d;
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="org-roll-@day" checked="@RollOn.Contains(day)" @onchange="e => RollDay(day, e)" />
+                                <label class="form-check-label" for="org-roll-@day">@day</label>
+                            </div>
+                        }
+                    </div>
+                }
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment GuidesPart => __builder =>
+    {
+        <ListInspectorHead Title="Guides" Meta="How long a page's Show me around link shows." />
+        <section class="tide-card" aria-labelledby="guides-title">
+            <h3 class="visually-hidden" id="guides-title">Guides</h3>
+            <SettingField Id="org-guide-link-days" Label="Show me around links show for" Key="@OperationalSettings.GuideLinkDays" Draft="_draft"
+                        Help="A page's Show me around link, under its title, shows for this long after someone's first sign-in, and after a release changes the page, until they run its guide or close the link. The ? menu always has it. 1 to 90.">
+                <div class="input-group input-group-sm tide-maxw-xs">
+                    <input id="org-guide-link-days" type="number" class="form-control" min="@OrgOptions.MinGuideLinkDays" max="@OrgOptions.MaxGuideLinkDays" step="1"
+                           @bind="GuideLinkDays" aria-describedby="org-guide-link-days-help" />
+                    <span class="input-group-text">days</span>
+                </div>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment ConfidencePart => __builder =>
+    {
+        <ListInspectorHead Title="Confidence levels" Meta="What analysts choose from, and what readers see beside each bottom line." />
+        <section class="tide-card" aria-labelledby="conf-title">
+            <h3 class="visually-hidden" id="conf-title">Confidence levels</h3>
+            <p class="small tide-muted">What analysts choose from in the editor, and what readers see beside each bottom line, on the slide and in
+                both editions ("Confidence: High"). ICD 203's words until you change them here. Each label must differ from the others.
+                Exports keep the level itself: STIX gives Low 15, Moderate 50 and High 85, whatever they're called.</p>
+            <SettingField Label="Labels" Id="conf-labels" Group Key="@OperationalSettings.ConfidenceLabels" Draft="_draft"
+                          Help="@($"Each 1 to {ConfidenceLabels.MaxLabel} characters.")">
+                <div class="d-flex flex-wrap gap-2" role="group" aria-labelledby="conf-labels-label" aria-describedby="conf-labels-help">
+                    @foreach (var level in Confidences.All)
+                    {
+                        var key = level.ToString().ToLowerInvariant();
+                        <input id="conf-label-@key" @key="level" class="form-control form-control-sm tide-conf-label" maxlength="@ConfidenceLabels.MaxLabel"
+                               aria-label="@($"Label for {level}")" value="@ConfidenceLabel[level]" @onchange="e => ConfidenceLabel[level] = Typed(e)" />
+                    }
+                </div>
+            </SettingField>
+            @foreach (var level in Confidences.All)
+            {
+                var key = level.ToString().ToLowerInvariant();
+                <SettingField @key="level" Id="@($"conf-desc-{key}")" Label="@($"What {level} means")" Key="@ConfidenceLabels.DescriptionKey(level)" Draft="_draft"
+                              Help="@($"On one line, 1 to {ConfidenceLabels.MaxDescription} characters. The editor shows the description of the level chosen.")">
+                    <textarea id="conf-desc-@key" class="form-control form-control-sm" rows="3" maxlength="@ConfidenceLabels.MaxDescription"
+                              aria-describedby="@($"conf-desc-{key}-help")" value="@ConfidenceDescription[level]" @onchange="e => ConfidenceDescription[level] = Typed(e)"></textarea>
+                </SettingField>
+            }
+        </section>
+    };
+
+    private RenderFragment HolidaysPart => __builder =>
+    {
+        <ListInspectorHead Title="Holidays" Meta="Days off besides weekends." />
+        <section class="tide-card" aria-labelledby="holidays-title">
+            <h3 class="visually-hidden" id="holidays-title">Holidays</h3>
+            <p class="small tide-muted">Days off besides weekends: no brief is expected, no reminders are sent, and they don't count towards action deadlines.</p>
+            @if (_shown.Count == 0)
+            {
+                <p class="small mb-2">No holidays from @_thisYear on. Add them below, or import your organization's calendar.</p>
+            }
+            else
+            {
+                <table class="tide-table mb-2" aria-label="Holidays">
+                    <thead><tr><th scope="col">Date</th><th scope="col">Holiday</th><th scope="col"><span class="visually-hidden">Remove</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var h in _shown)
+                        {
+                            <tr @key="h.Date">
+                                <td class="text-nowrap tide-data">@h.Date.ToString("ddd MMM d, yyyy", System.Globalization.CultureInfo.InvariantCulture)</td>
+                                <td>@h.Name</td>
+                                <td class="text-end"><button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"Remove {h.Name}")" @onclick="() => Remove(h)">Remove</button></td>
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            }
+            @if (_earlier > 0) { <p class="small tide-muted">@Ui.Plural(_earlier, "earlier holiday") kept, for the rota and deadlines of those days.</p> }
+            <div class="row g-2 align-items-end">
+                <div class="col-sm-4 col-md-3">
+                    <label class="tide-field-label" for="holiday-date">Date</label>
+                    <input id="holiday-date" type="date" min="2000-01-01" max="2100-12-31" class="form-control form-control-sm" @bind="_newDate" />
+                </div>
+                <div class="col-sm-8 col-md-5">
+                    <label class="tide-field-label" for="holiday-name">Name</label>
+                    <input id="holiday-name" class="form-control form-control-sm" maxlength="@Holiday.MaxName" placeholder="Thanksgiving" @bind="_newName" />
+                </div>
+                <div class="col-md-4">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Add">Add holiday</button>
+                </div>
+            </div>
+            <div class="d-flex flex-wrap gap-3 align-items-center mt-3">
+                <div>
+                    <label class="tide-field-label" for="holiday-ics">Import a calendar (.ics) or a list (.csv)</label>
+                    <InputFile id="holiday-ics" OnChange="Import" accept=".ics,text/calendar,.csv,text/csv" disabled="@_busy" class="form-control form-control-sm" />
+                </div>
+                @if (_copyFrom is { } year)
+                {
+                    <button type="button" class="btn btn-outline-secondary btn-sm align-self-end" disabled="@_busy" @onclick="() => Copy(year)">Copy @year to @(year + 1)</button>
+                }
+            </div>
+            <div class="form-text">A calendar file from Outlook or your government's holiday list adds each all-day event. A list from a spreadsheet adds a
+                date and name a row, such as <span class="tide-data">2027-01-01,New Year's Day</span> (or 1 Jan 2027; never 01/02/2027, which could be
+                either month). Copying a year keeps each date and name; check the ones that move, such as the 4th Thursday of November.</div>
+            @if (_skipped.Count > 0)
+            {
+                <div class="alert alert-warning small mt-2 mb-0" role="status">
+                    <strong>Not added:</strong>
+                    <ul class="mb-0">@foreach (var s in _skipped) { <li>@s</li> }</ul>
+                </div>
+            }
+        </section>
+    };
+
     private ConfirmDialog _confirm = default!;
     private IReadOnlyList<(string Id, string Label)> _zones = [];
     private string _teamName = "";
@@ -289,15 +323,46 @@
     // Each level's label and description as shown and typed (internal so a test can type them).
     internal Dictionary<Confidence, string> ConfidenceLabel { get; } = [];
     internal Dictionary<Confidence, string> ConfidenceDescription { get; } = [];
-    private Dictionary<string, string?> _confidenceLoaded = [];
+
+    // The settings and the confidence levels as loaded beside what's typed: each row's mark and the save bar's count.
+    private SettingsDraft _draft = default!;
+
+    private Dictionary<string, string?> AllValues()
+    {
+        var values = Values();
+        foreach (var (key, value) in ConfidenceValues()) values[key] = value;
+        return values;
+    }
+
+    private Dictionary<string, TimeBox?> TimeBoxes() => new()
+    {
+        [OperationalSettings.MeetingTime] = MeetingBox,
+        [OperationalSettings.SentBy] = SentByBox,
+        [OperationalSettings.PostedBy] = PostedByBox,
+    };
+
+    // How many settings on the page are changed and not saved (internal so a test can read it).
+    internal int ChangedCount => _draft.Count;
+
+    // The save bar's Save: the settings (whose check catches a half-typed time), then the confidence levels, each only if
+    // changed; true if all of it saved.
+    internal Task<bool> SaveAll() => _draft.SaveChangedAsync((Values().Keys, Save), (ConfidenceValues().Keys, SaveConfidence));
+
+    // The save bar's Discard: every field back to what's saved.
+    internal void DiscardChanges()
+    {
+        Read();
+        ReadConfidence();
+        _draft.Load();
+        (_meetingProblem, _sentByProblem, _postedByProblem) = (null, null, null);
+    }
 
     private static string Typed(ChangeEventArgs e) => e.Value?.ToString() ?? "";
 
-    private void LoadConfidence()
+    private void ReadConfidence()
     {
         var words = ConfidenceLabels.Of(ConfidenceOptionsMonitor);
         foreach (var level in Confidences.All) (ConfidenceLabel[level], ConfidenceDescription[level]) = (words.Label(level), words.Description(level));
-        _confidenceLoaded = ConfidenceValues();
     }
 
     private Dictionary<string, string?> ConfidenceValues()
@@ -311,24 +376,104 @@
     }
 
     // Saves only what was changed here, as the other settings do.
-    internal async Task SaveConfidence()
+    internal async Task<bool> SaveConfidence()
     {
-        if (_busy) return;
+        if (_busy) return false;
         _busy = true;
         try
         {
-            await Settings.SaveAsync(ConfidenceValues(), loaded: _confidenceLoaded);
-            LoadConfidence();
+            await Settings.SaveAsync(ConfidenceValues(), loaded: _draft.Loaded);
+            ReadConfidence();
+            _draft.Load(ConfidenceValues().Keys);
             Toasts.Show("Confidence levels saved.");
+            return true;
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _busy = false; }
     }
 
+    /// <summary>A section of the page, as the list shows it: its key in the address (?item=meeting), its name and icon.</summary>
+
+    internal const string MeetingItem = "meeting", ReviewItem = "review", GuidesItem = "guides", ConfidenceItem = "confidence", HolidaysItem = "holidays";
+
+    private static readonly ListPart[] Parts =
+    [
+        new(MeetingItem, "The brief and its meeting", "bi-clock"),
+        new(ReviewItem, "Actions the meeting reviews", "bi-hourglass-split"),
+        new(GuidesItem, "Guides", "bi-signpost"),
+        new(ConfidenceItem, "Confidence levels", "bi-speedometer2"),
+        new(HolidaysItem, "Holidays", "bi-calendar-x"),
+    ];
+
+    /// <summary>The section a setting's row is in: the settings search goes there (AdminLayout.SettingHref). Null for the
+    /// one the page opens on.</summary>
+    public static string? ItemOf(string key) => Sections.GetValueOrDefault(key);
+
+    private static readonly Dictionary<string, string> Sections = new()
+    {
+        [OperationalSettings.MeetingTime] = MeetingItem,
+        [OperationalSettings.MeetingMinutes] = MeetingItem,
+        [OperationalSettings.SentBy] = MeetingItem,
+        [OperationalSettings.PostedBy] = MeetingItem,
+        [OperationalSettings.ActionBesideSlide] = MeetingItem,
+        [OperationalSettings.StaleOpenDays] = ReviewItem,
+        [OperationalSettings.StaleBlockedDays] = ReviewItem,
+        [OperationalSettings.OpenActionsReview] = ReviewItem,
+        [OperationalSettings.GuideLinkDays] = GuidesItem,
+        [OperationalSettings.ConfidenceLabels] = ConfidenceItem,
+        [OperationalSettings.ConfidenceLowDescription] = ConfidenceItem,
+        [OperationalSettings.ConfidenceModerateDescription] = ConfidenceItem,
+        [OperationalSettings.ConfidenceHighDescription] = ConfidenceItem,
+    };
+
+    /// <summary>The section chosen, by address (ListSelection): a section's key, none for the team's name and time zone.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private readonly ListSelection _chosen = new("admin/organization", newKinds: []);
+
+    // The sections, always whole: the list has no filter.
+    private readonly ListView<ListPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
+
+    /// <summary>The section the inspector shows; null for the team's name and time zone.</summary>
+    internal ListPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
+
+    protected override void OnParametersSet()
+    {
+        // A section left takes its time boxes with it: what was half typed in one is gone, not a change to save or to
+        // refuse a save for. A section shown draws its boxes afresh, and @ref gives them back.
+        if (_chosen.Read(ItemParam)) MeetingBox = SentByBox = PostedByBox = null;
+    }
+
+    // A section's settings changed and not saved, or refused: its row says so, as its fields may be out of sight.
+    private int ChangedIn(string? item) => _draft?.CountChanged(k => ItemOf(k) == item) ?? 0;
+
+    private bool RefusedIn(string? item) => item == MeetingItem && (_meetingProblem ?? _sentByProblem ?? _postedByProblem) is not null;
+
+    // A section's row: what's set there, and whether something there isn't saved.
+    private string PartMeta(ListPart? p)
+    {
+        var item = p?.Key;
+        var what = item switch
+        {
+            null => $"{_teamName} · {Zone}",
+            MeetingItem => $"Meets at {TimeBox.Format(_meeting)} for {MeetingMinutes} min · sent by {TimeBox.Format(_sentBy)}",
+            ReviewItem => $"Open after {StaleOpen}, blocked after {StaleBlocked} business days",
+            GuidesItem => $"Show me around links for {GuideLinkDays} days",
+            ConfidenceItem => string.Join(" · ", ConfidenceLabel.Values),
+            _ => _shown.Count == 0 ? "None from this year on" : $"{Ui.Plural(_shown.Count, "holiday")} from this year on",
+        };
+        return SettingsDraft.WithUnsaved(ChangedIn(item), what);
+    }
+
+    private BadgeTone? PartTone(ListPart? p) => RefusedIn(p?.Key) ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
+
     protected override async Task OnInitializedAsync()
     {
-        Load();
-        LoadConfidence();
+        _list.Load(Parts);
+        _draft = new(AllValues, TimeBoxes);
+        Read();
+        ReadConfidence();
+        _draft.Load();
         _newDate = Clock.Today;
         await LoadHolidays();
     }
@@ -363,7 +508,8 @@
         await using var stream = e.File.OpenReadStream(maxAllowedSize: HolidayService.MaxCalendarBytes);
         using var copy = new MemoryStream();
         await stream.CopyToAsync(copy);
-        Report(await Holidays.ImportAsync(copy.ToArray()), $"from {e.File.Name}");
+        var csv = e.File.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) || e.File.ContentType == "text/csv";
+        Report(await (csv ? Holidays.ImportCsvAsync(copy.ToArray()) : Holidays.ImportAsync(copy.ToArray())), $"from {e.File.Name}");
     });
 
     private Task Copy(int year) => Change(async () => Report(await Holidays.CopyYearAsync(year), $"from {year}; check the dates that move"));
@@ -387,7 +533,7 @@
         finally { _busy = false; }
     }
 
-    private void Load()
+    private void Read()
     {
         _teamName = Clock.TeamName;
         Zone = Clock.Zone.Id;
@@ -402,13 +548,10 @@
         _zones = OperationalSettings.TimeZoneChoices(Zone);
         // A Windows id from the server (Eastern Standard Time) is shown as its IANA one, which is what's saved.
         if (!_zones.Any(z => z.Id == Zone) && TimeZoneInfo.TryConvertWindowsIdToIanaId(Zone, out var iana)) Zone = iana;
-        _loaded = Values();
     }
 
-    // What the page showed when it loaded: a save sends only what was changed here, so another administrator's change
-    // to the rest stands, and one to a setting changed here too is refused rather than put back.
-    private Dictionary<string, string?> _loaded = [];
-
+    // What the fields hold, by key. A save sends it with what the page loaded (_draft.Loaded), so another
+    // administrator's change to the rest stands, and one to a setting changed here too is refused rather than put back.
     private Dictionary<string, string?> Values() => new()
     {
         [OperationalSettings.TeamName] = _teamName,
@@ -424,37 +567,36 @@
         [OperationalSettings.MeetingMinutes] = MeetingMinutes,
     };
 
-    // What's wrong with a time box: cleared or half typed, it would otherwise save the last whole time it held.
-    private static string? TimeProblem(TimeBox? box, string label, string example) =>
-        box is { Whole: false } ? $"{label} is a 24-hour time such as {example}." : null;
-
     // Changing the time zone asks first: brief dates and reminder times follow it.
-    internal async Task Save()
+    internal async Task<bool> Save()
     {
-        if (_busy) return;
+        if (_busy) return false;
         // A cleared box would otherwise save the last whole time, under "Saved.", as if it were what's shown.
-        _meetingProblem = TimeProblem(MeetingBox, "The brief meets at", "10:30");
-        _sentByProblem = TimeProblem(SentByBox, "The sent-by time", TimeBox.Format(OrgOptions.DefaultSentBy));
-        _postedByProblem = TimeProblem(PostedByBox, "The posted-by time", TimeBox.Format(OrgOptions.DefaultPostedBy));
+        _meetingProblem = TimeBox.Problem(MeetingBox, "The brief meets at", "10:30");
+        _sentByProblem = TimeBox.Problem(SentByBox, "The sent-by time", TimeBox.Format(OrgOptions.DefaultSentBy));
+        _postedByProblem = TimeBox.Problem(PostedByBox, "The posted-by time", TimeBox.Format(OrgOptions.DefaultPostedBy));
         StateHasChanged();
         if ((_meetingProblem ?? _sentByProblem ?? _postedByProblem) is { } problem)
         {
             Toasts.Error("The settings weren't saved: " + problem);
-            return;
+            return false;
         }
         var zoneChanged = !string.Equals(Zone, Clock.Zone.Id, StringComparison.Ordinal)
                           && !(TimeZoneInfo.TryConvertWindowsIdToIanaId(Clock.Zone.Id, out var was) && was == Zone);
-        if (zoneChanged && !await _confirm.Ask($"Change the time zone to {Zone}?",
-                "Brief dates, the meeting time and reminder times follow the time zone: \"today's\" brief, the reminder and digest " +
-                "times and the brief-not-ready nudge all move to it at once, and times already shown are shown in it.", "Change time zone")) return;
+        // Busy from the question on, so a second Save while it's open doesn't ask again.
         _busy = true;
         try
         {
-            await Settings.SaveAsync(Values(), loaded: _loaded);
-            Load();
+            if (zoneChanged && !await _confirm.Ask($"Change the time zone to {Zone}?",
+                    "Brief dates, the meeting time and reminder times follow the time zone: \"today's\" brief, the reminder and digest " +
+                    "times and the brief-not-ready nudge all move to it at once, and times already shown are shown in it.", "Change time zone")) return false;
+            await Settings.SaveAsync(Values(), loaded: _draft.Loaded);
+            Read();
+            _draft.Load(Values().Keys);
             Toasts.Show("Saved.");
+            return true;
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); return false; }
         finally { _busy = false; }
     }
 }

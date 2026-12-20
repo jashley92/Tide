@@ -157,8 +157,8 @@ public sealed class ProviderCeilingTests : IDisposable
         };
 
         SystemDiagnostics.AiChecks(ai).Should().Equal(
-            new HealthItem("AI limit", CheckLevel.Attention, "Ai:Providers:Azure:MaxTlp AMBER+STRICT goes only to a provider on our network; using AMBER.", "admin/system/server"),
-            new HealthItem("AI providers", CheckLevel.Ok, "Azure OpenAI (outside our network) up to AMBER; gpu01 (on our network) up to AMBER+STRICT."));
+            new HealthItem("AI limit", CheckLevel.Attention, "Ai:Providers:Azure:MaxTlp AMBER+STRICT goes only to a provider on our network; using AMBER.", "admin/system/server") { Part = HealthPart.Ai },
+            new HealthItem("AI providers", CheckLevel.Ok, "Azure OpenAI (outside our network) up to AMBER; gpu01 (on our network) up to AMBER+STRICT.") { Part = HealthPart.Ai });
 
         ai.Providers.Local.InternalHosts = [];
         ai.Providers.Local.BaseUrl = "https://gpu01.example.com/v1";

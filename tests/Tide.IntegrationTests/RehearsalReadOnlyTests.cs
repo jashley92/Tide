@@ -43,12 +43,17 @@ public partial class RehearsalReadOnlyTests(WeekdayApp app) : IClassFixture<Week
         return (day, number);
     }
 
-    private async Task<(int Events, int Audit, string Status)> Saved(int number)
+    // What a rehearsal could change: the action's status and history, and the audit trail as the rehearsing person
+    // writes it (each row by id, said as its kind, action and author). The app's own background work (the meeting sweep
+    // closing another test's attendance, say) audits as the system, so it doesn't count here.
+    private async Task<(string Status, int Events, IReadOnlyDictionary<Guid, string> Audited)> Saved(int number)
     {
         await using var scope = SignedIn(app, SignIn.Analyst);
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         var action = await db.Actions.AsNoTracking().SingleAsync(a => a.Number == number);
-        return (await db.ActionEvents.CountAsync(), await db.AuditLog.CountAsync(), action.Status.ToString());
+        var audited = await db.AuditLog.AsNoTracking().Where(e => e.UserId == SignIn.Analyst.UserId)
+            .ToDictionaryAsync(e => e.Id, e => $"{e.EntityType} {e.Action} by {e.UserName}");
+        return (action.Status.ToString(), await db.ActionEvents.CountAsync(e => e.ActionId == action.Id), audited);
     }
 
     [Fact]
@@ -66,7 +71,9 @@ public partial class RehearsalReadOnlyTests(WeekdayApp app) : IClassFixture<Week
             .Should().BeEmpty("no checklist item can be ticked");
         await Do(r, p => p.OnActionChanged());
         await Do(r, p => p.CloseAction());
-        (await Saved(number)).Should().Be(before, "a rehearsal saves nothing and records nothing");
+        var after = await Saved(number);
+        (after.Status, after.Events).Should().Be((before.Status, before.Events), "a rehearsal saves nothing and records nothing");
+        after.Audited.Where(e => !before.Audited.ContainsKey(e.Key)).Select(e => e.Value).Should().BeEmpty("a rehearsal audits nothing");
     }
 
     [Fact]

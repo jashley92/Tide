@@ -313,13 +313,20 @@ public sealed class HuntBadge : ComponentBase
 }
 
 /// <summary>Display helpers shared by pages.</summary>
-public static class Ui
+public static partial class Ui
 {
     /// <summary>"1 tag", "3 tags" (<see cref="Words.Plural"/>).</summary>
     public static string Plural(int n, string one, string? many = null) => Words.Plural(n, one, many);
 
     /// <summary>An element id of its own for one copy of a component ("menu-1a2b3c4d"), for its aria references.</summary>
     public static string NewId(string prefix) => prefix + "-" + Guid.NewGuid().ToString("N")[..8];
+
+    /// <summary>Words as a stable id part: lower case, each run of anything but letters and digits one hyphen
+    /// ("People &amp; distribution" is "people-distribution").</summary>
+    public static string Slug(string text) => NotWord().Replace(text.ToLowerInvariant(), "-").Trim('-');
+
+    [System.Text.RegularExpressions.GeneratedRegex("[^a-z0-9]+")]
+    private static partial System.Text.RegularExpressions.Regex NotWord();
 
     /// <summary>How many avatar colours there are: the <c>--tide-avatar-1</c> to <c>-8</c> tokens in app.css.</summary>
     public const int AvatarSwatches = 8;
@@ -500,15 +507,18 @@ public sealed class CheckBadge : ComponentBase
 
     protected override void BuildRenderTree(RenderTreeBuilder b)
     {
-        var (text, icon, tone) = Level switch
-        {
-            Services.CheckLevel.Ok => ("OK", "bi-check-circle-fill", BadgeTone.Ok),
-            Services.CheckLevel.Info => ("Note", "bi-info-circle", BadgeTone.Info),
-            Services.CheckLevel.Attention => ("See to it", "bi-exclamation-circle", BadgeTone.Warn),
-            _ => ("Problem", "bi-x-octagon-fill", BadgeTone.Danger),
-        };
+        var (text, icon, tone) = Look(Level);
         Badge.Write(b, tone, false, text, icon);
     }
+
+    /// <summary>How a level is said and shown: its word, its icon and its tone.</summary>
+    public static (string Text, string Icon, BadgeTone Tone) Look(Services.CheckLevel level) => level switch
+    {
+        Services.CheckLevel.Ok => ("OK", "bi-check-circle-fill", BadgeTone.Ok),
+        Services.CheckLevel.Info => ("Note", "bi-info-circle", BadgeTone.Info),
+        Services.CheckLevel.Attention => ("See to it", "bi-exclamation-circle", BadgeTone.Warn),
+        _ => ("Problem", "bi-x-octagon-fill", BadgeTone.Danger),
+    };
 }
 
 /// <summary>Where a setting's value came from (Setting sources): the app, the installer's file, the environment, or

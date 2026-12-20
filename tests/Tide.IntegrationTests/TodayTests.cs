@@ -143,12 +143,12 @@ public partial class TodayTests(TideApp app) : IClassFixture<TideApp>
     public async Task TheMeeting_ShowsWhenAndWhoPresents_AndOpensItsFormFromItsButtons()
     {
         await using var r = await ComponentHarness.RenderAsync<BriefPage>(app, "/", new() { ["Day"] = $"{Today:yyyy-MM-dd}", ["AsToday"] = true });
-        var meeting = Section(await r.Html(), "meeting-h");
+        var meeting = ComponentHarness.Section(await r.Html(), "meeting-h");
         meeting.Should().Contain("<dt>When</dt>").And.Contain("<dt>Presenter</dt>").And.Contain(">Change presenter</button>")
             .And.NotContain("id=\"analyst\"").And.NotContain("id=\"intro\"");
 
         await r.Click(p => p.OpenMeeting());
-        Section(await r.Html(), "meeting-h").Should().Contain("id=\"analyst\"").And.Contain("id=\"intro\"").And.Contain(">Save</button>");
+        ComponentHarness.Section(await r.Html(), "meeting-h").Should().Contain("id=\"analyst\"").And.Contain("id=\"intro\"").And.Contain(">Save</button>");
     }
 
     [Fact]
@@ -157,12 +157,12 @@ public partial class TodayTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await ComponentHarness.RenderAsync<BriefPage>(app, "/", new() { ["Day"] = $"{Today:yyyy-MM-dd}", ["AsToday"] = true },
             new ComponentHarness.SignIn("dev:layout-analyst", "Layout Analyst", "Analyst"));
         var html = await r.Html();
-        Section(html, "reviews-h").Should().Contain("Reviews asked of you").And.Contain("tide-section-empty").And.Contain("None waiting.",
+        ComponentHarness.Section(html, "reviews-h").Should().Contain("Reviews asked of you").And.Contain("tide-section-empty").And.Contain("None waiting.",
             "the section is there when none are waiting");
-        Section(html, "my-actions-h").Should().Contain("tide-section-empty").And.Contain("Nothing assigned to you.")
+        ComponentHarness.Section(html, "my-actions-h").Should().Contain("tide-section-empty").And.Contain("Nothing assigned to you.")
             .And.NotContain("tide-empty-state", "an empty card says so in a line");
-        Section(html, "recent-h").Should().MatchRegex(@"(?s)<h2 id=""recent-h""[^>]*>Not on a brief yet.*href=""articles\?new=1"".*</h2>", "New article is in the heading");
-        Section(html, "meeting-h").Should().Contain("<dl class=\"tide-facts tide-facts-side tide-meeting-facts\"><div class=\"tide-fact\"><dt>When</dt>")
+        ComponentHarness.Section(html, "recent-h").Should().MatchRegex(@"(?s)<h2 id=""recent-h""[^>]*>Not on a brief yet.*href=""articles\?new=1"".*</h2>", "New article is in the heading");
+        ComponentHarness.Section(html, "meeting-h").Should().Contain("<dl class=\"tide-facts tide-facts-side tide-meeting-facts\"><div class=\"tide-fact\"><dt>When</dt>")
             .And.Contain("<div class=\"tide-fact\"><dt>Presenter</dt>").And.Contain("<div class=\"tide-fact tide-fact-wide\">");
     }
 
@@ -176,13 +176,6 @@ public partial class TodayTests(TideApp app) : IClassFixture<TideApp>
         // the layout check's: this app has no metrics to show).
         new[] { "id=\"running-order-h\"", "id=\"team-note-h\"", "id=\"my-actions-h\"", "id=\"recent-h\"" }
             .Select(h => At(html, h)).Should().BeInAscendingOrder().And.OnlyContain(at => at < rail);
-    }
-
-    // The section headed by the heading with this id, whole.
-    private static string Section(string html, string headingId)
-    {
-        var at = html.LastIndexOf("<section", At(html, $"id=\"{headingId}\""), StringComparison.Ordinal);
-        return html[at..(html.IndexOf("</section>", at, StringComparison.Ordinal) + "</section>".Length)];
     }
 
     [Fact]

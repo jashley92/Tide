@@ -214,7 +214,7 @@ public sealed class LocalModelTests : IAsyncDisposable
         (sent.Method, sent.Path, sent.Headers["Authorization"]).Should().Be(("GET", "/v1/models", "Bearer local-key"));
         health.Current.Should().BeEquivalentTo(new AiHostHealth.State(Noon, ["qwen-test"], 0, null));
         Tide.Web.Services.SystemDiagnostics.AiChecks(o, health.Current).Last().Should().Be(new Tide.Web.Services.HealthItem(
-            "Local model host", Tide.Web.Services.CheckLevel.Ok, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC; model qwen-test."));
+            "Local model host", Tide.Web.Services.CheckLevel.Ok, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC; model qwen-test.") { Part = Tide.Web.Services.HealthPart.Ai });
     }
 
     [Fact]
@@ -246,7 +246,7 @@ public sealed class LocalModelTests : IAsyncDisposable
         var state = new AiHostHealth.State(Noon, ["llama3:8b"], 0, null);
 
         Tide.Web.Services.SystemDiagnostics.LocalHostCheck(Options().Providers.Local, state).Should().Be(new Tide.Web.Services.HealthItem("Local model host",
-            Tide.Web.Services.CheckLevel.Attention, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC, but doesn't list the model qwen-test (it serves llama3:8b)."));
+            Tide.Web.Services.CheckLevel.Attention, "Local (127.0.0.1) last answered 2026-12-10 12:00 UTC, but doesn't list the model qwen-test (it serves llama3:8b).") { Part = Tide.Web.Services.HealthPart.Ai });
     }
 
     [Fact]

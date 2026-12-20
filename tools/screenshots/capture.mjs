@@ -57,7 +57,8 @@ const actionBesideSlide = on => async page => {
   const box = page.getByLabel('In a meeting, an action opens beside the slide');
   if ((await box.isChecked()) === on) return;
   await box.setChecked(on);
-  await page.locator('.tide-card').filter({ has: box }).getByRole('button', { name: 'Save', exact: true }).click();
+  // Saved from the page's save bar, which shows once the switch has changed.
+  await page.locator('.tide-savebar').getByRole('button', { name: 'Save changes', exact: true }).click();
   await idle(page);
 };
 
@@ -119,14 +120,18 @@ export const shots = [
     ] },
   { name: 'doc-admin-settings', route: '/admin/organization', viewport: desktop,
     annotate: [
-      ['.tide-admin-tabs', 1, 'l'], ['.tide-admin-subtabs', 2, 'l'], ['.tide-admin-pane .tide-card:nth-of-type(1)', 3, 'l'],
-      ['.tide-admin-pane .tide-card:has(h2:has-text("Holidays"))', 4, 'l'],
+      ['.tide-admin-find', 1, 'r'], ['.tide-admin-pane .tide-setrow-control', 2, 'r'],
+      ['.tide-admin-pane .tide-card:has(h2:has-text("The brief and its meeting"))', 3, 'l'],
     ] },
   { name: 'doc-api-tokens', route: '/admin/api', viewport: desktop,
+    setup: async page => {
+      await page.locator('.tide-li-row').first().click();
+      await page.locator('.tide-li-inspect-name').waitFor();
+      await idle(page);
+    },
     annotate: [
-      ['.tide-card:has(h2:has-text("Callers")) table', 1, 'l'], ['.tide-card:has(h2:has-text("Callers")) td .tide-tlp', 2, 'l'],
-      ['.tide-card:has(h2:has-text("Callers")) button:has-text("Revoke")', 3, 'l'], ['h3:has-text("Issue a token")', 4, 'l'],
-      ['button:has-text("Issue the token")', 5, 'r'],
+      ['.tide-li-rows', 1, 'l'], ['.tide-li-inspect-head .tide-tlp', 2, 'l'],
+      ['.tide-li-inspect-actions button:has-text("Revoke")', 3, 'r'], ['.tide-li-headline a:has-text("Token")', 4, 'r'],
     ] },
   // ---- the context rail, Triage's groups and Sources, the board, and present mode ----
   { name: 'context-rail-docked', route: '/', viewport: wide },

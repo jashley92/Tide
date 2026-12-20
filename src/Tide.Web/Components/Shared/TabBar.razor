@@ -7,11 +7,12 @@
      stop; Left/Right/Home/End move to another and show it (tabs.js).
    - With OnSelect alone, toggle buttons that choose what a list shows (the Actions views, Triage's inboxes): a group of
      aria-pressed buttons.
-   With OnSelect, items are current by Key, and an item's Count is shown beside it. *@
+   With OnSelect, items are current by Key, and an item's Count is shown beside it. HideEmpty leaves out an item whose
+   Count is 0 (a list's chip with nothing under it), but the first (everything) and the current one. *@
 @if (!OnSelect.HasDelegate)
 {
     <nav class="@Css" aria-label="@Label">
-        @foreach (var i in Items)
+        @foreach (var i in Shown)
         {
             @if (i.Key is not null)
             {
@@ -30,7 +31,7 @@
 else if (PanelId is not null)
 {
     <div class="@Css" role="tablist" aria-label="@Label">
-        @foreach (var i in Items)
+        @foreach (var i in Shown)
         {
             var on = IsActive(i);
             <button type="button" role="tab" id="@TabId(PanelId, i.Key)" class="@ItemCss(i, on)"
@@ -44,7 +45,7 @@ else if (PanelId is not null)
 else
 {
     <div class="@Css" role="group" aria-label="@Label">
-        @foreach (var i in Items)
+        @foreach (var i in Shown)
         {
             var on = IsActive(i);
             <button type="button" class="@ItemCss(i, on)" aria-pressed="@(on ? "true" : "false")"
@@ -61,6 +62,11 @@ else
 
     /// <summary>For items with a Key: the key of the current one.</summary>
     [Parameter] public string? Active { get; set; }
+
+    /// <summary>Leave out the items counting 0, but the first and the current one.</summary>
+    [Parameter] public bool HideEmpty { get; set; }
+
+    private IEnumerable<TabBarItem> Shown => HideEmpty ? Items.Where((i, n) => n == 0 || i.Count != 0 || IsActive(i)) : Items;
 
     /// <summary>The bar's accessible name ("Administration").</summary>
     [Parameter, EditorRequired] public string Label { get; set; } = "";

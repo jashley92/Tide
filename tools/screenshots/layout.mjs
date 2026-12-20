@@ -935,13 +935,18 @@ const navigateToAdmin = async page => {
 // LETTER_SPACING=.12em widens it further by hand, near what a Linux runner's fonts do.
 const wideFont = async page => { await page.addStyleTag({ content: `* { letter-spacing: ${process.env.LETTER_SPACING ?? '.07em'} !important; }` }); };
 
-/** Setup: on Sources, the user agent card set to Custom with a long string typed, and a new source's form with a custom
- *  user agent of its own; wider letters. Nothing is saved. */
+/** Setup: on Sources' defaults, the user agent card set to Custom with a long string typed; wider letters. Nothing is
+ *  saved. */
 const userAgentCustom = async page => {
   await wideFont(page);
   await page.locator('#agent-choice').selectOption('Custom');
   await page.locator('#agent-custom').fill('Mozilla/5.0 (compatible; ExampleThreatIntelReader/2.4; +https://cti.example.org/reader-information-for-site-owners)');
-  await page.getByRole('button', { name: 'Add a source' }).click();
+  await settle(page);
+};
+
+/** Setup: on Sources' new-source inspector, a custom user agent of its own typed; wider letters. Nothing is saved. */
+const sourceAgentCustom = async page => {
+  await wideFont(page);
   await page.locator('#s-ua').selectOption('Custom');
   await page.locator('#s-ua-custom').fill('FeedReader/3.1 (+https://cti.example.org/feeds)');
   await settle(page);
@@ -1614,6 +1619,97 @@ async function openMeeting(page) {
   await idle(page);
 }
 
+/** A ListInspector page's first item (after the pinned row) chosen in its list, its inspector open: its name. */
+async function firstItem(page) {
+  const row = page.locator('.tide-li-row:not(.tide-li-row-pinned)').first();
+  const team = (await row.locator('.tide-li-name').innerText()).trim();
+  await row.click();
+  await page.locator('.tide-li-inspect-name', { hasText: team }).waitFor();
+  await idle(page);
+  return team;
+}
+
+/** A ListInspector page's last item chosen, far down its list: the page scrolled to its end first, then the last row
+ *  (after the pinned one) brought into view and clicked, its inspector open: its name. */
+async function lastItem(page) {
+  await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+  const row = page.locator('.tide-li-row:not(.tide-li-row-pinned)').last();
+  const name = (await row.locator('.tide-li-name').innerText()).trim();
+  await row.scrollIntoViewIfNeeded();
+  await row.click();
+  await page.locator('.tide-li-inspect-name', { hasText: name }).waitFor();
+  await idle(page);
+  return name;
+}
+
+/** Setup: Card rules with three rules in its list, each added from New rule and turned off, so the board's and the list's
+ *  labels stay as the demo has them; a page run before has added them already. Then `then`, on the list. */
+const withCardRules = (then = async () => {}) => async page => {
+  const to = route => new URL(route, page.url()).href;
+  if (await page.locator('.tide-li-row').count() < 3) {
+    for (const [name, colour, condition] of [['Overdue P1s', 'Red', '#cr-checklist'], ['Nobody has it', 'Amber', '#cr-unassigned'], ['Part of a sweep', 'Teal', '#cr-part']]) {
+      await page.goto(to('/admin/card-rules?item=new'), { waitUntil: 'load' });
+      await settle(page);
+      await page.locator('#cr-name').fill(name);
+      await page.locator('#cr-colour').selectOption(colour);
+      await page.locator(condition).check();
+      await page.locator('#cr-active').uncheck();
+      await page.getByRole('button', { name: 'Add rule', exact: true }).click();
+      await page.locator('.tide-li-inspect-name', { hasText: name }).waitFor();
+    }
+    await page.goto(to('/admin/card-rules'), { waitUntil: 'load' });
+    await settle(page);
+  }
+  await then(page);
+};
+
+/** Setup: the sample CSV imported on Detection rules, its rules in the list (a page run before has imported it already).
+ *  Then `then`, on the list. */
+const withDetectionRules = (then = async () => {}) => async page => {
+  if (!await page.locator('.tide-li-row:not(.tide-li-row-pinned)').count()) {
+    await page.locator('#det-source').selectOption('Csv');
+    await page.locator('#det-file').setInputFiles(path.resolve(import.meta.dirname, '../../src/Tide.Web/wwwroot/samples/detection-rules.csv'));
+    await page.locator('.tide-li-row:not(.tide-li-row-pinned)').first().waitFor();
+    await idle(page);
+  }
+  await then(page);
+};
+
+/** Setup: API access's webhook chosen: added from New webhook and turned off, so nothing is posted to it, when a page run
+ *  before hasn't added it. Its signing secret shows above the list, as it does once it's added. */
+async function aWebhook(page) {
+  const row = page.locator('.tide-li-row:has(.bi-broadcast)').first();
+  if (!await row.count()) {
+    await page.goto(new URL('/admin/api?item=new-webhook', page.url()).href, { waitUntil: 'load' });
+    await settle(page);
+    await page.locator('#hook-url').fill('https://hooks.example.org/tide');
+    await page.getByRole('button', { name: 'Add the webhook', exact: true }).click();
+    await page.locator('.tide-li-inspect-name', { hasText: 'hooks.example.org' }).waitFor();
+    await page.getByRole('button', { name: 'Turn off', exact: true }).click();
+    await page.getByRole('button', { name: 'Turn on', exact: true }).waitFor();
+  } else {
+    await row.click();
+    await page.locator('.tide-li-inspect-name', { hasText: 'hooks.example.org' }).waitFor();
+  }
+  await idle(page);
+}
+
+/** Setup: a ListInspector page's first item chosen, then its address (?item=) opened afresh, as a link to it is. */
+async function openedByLink(page) {
+  await firstItem(page);
+  await page.goto(page.url(), { waitUntil: 'load' });
+  await settle(page);
+}
+
+/** The page is at its top with focus not moved to an item's name: where a page load leaves it. */
+const arrivedAtTop = {
+  name: 'arrived at the top, focus not moved',
+  check: page => page.evaluate(() => [
+    ...(scrollY > 0 ? [`the page is scrolled ${Math.round(scrollY)}px down`] : []),
+    ...(document.activeElement?.matches('.tide-li-inspect-name') ? ['focus moved to the item\'s name'] : []),
+  ]),
+};
+
 /**
  * Setup: a colleague takes the action whose Take it has focus in the rail's queue. The demo's dev analyst and a second
  * person (Olive, an action owner) go on the first team, with two actions nobody has; focus goes to the first one's
@@ -1628,6 +1724,7 @@ async function colleagueTakesFocusedRow(page) {
     await her.goto(`${new URL(page.url()).origin}/?as=Olive&roles=ActionOwner`, { waitUntil: 'load' });
     await page.goto(new URL('/admin/teams', page.url()).href, { waitUntil: 'load' });
     await settle(page);
+    await firstItem(page);
     const pick = page.locator('select[aria-label^="Person to add to"]').first();
     const team = (await pick.getAttribute('aria-label')).replace('Person to add to ', '');
     for (const who of ['Dev Analyst', 'Olive']) {
@@ -1668,17 +1765,14 @@ async function overLimitCancelled(page, demo) {
   const to = route => new URL(route, page.url()).href;
   await page.goto(to('/admin/teams'), { waitUntil: 'load' });
   await settle(page);
-  const card = page.locator('.tide-card').filter({ has: page.getByRole('button', { name: 'Edit', exact: true }) }).first();
-  const team = (await card.locator('.tide-card-title').innerText()).trim();
-  await card.getByRole('button', { name: 'Edit', exact: true }).click();
-  await idle(page);
-  const form = page.locator('.tide-card').filter({ has: page.getByLabel('Active limit') });   // one team's at a time
+  const team = await firstItem(page);
+  const form = page.locator('.tide-li-inspector');   // one team's at a time
   await form.getByLabel('Active limit').fill('1');
   await form.getByLabel('Active limit').press('Tab');
   await form.getByLabel('At the limit').selectOption({ label: 'Warn, and ask why' });
   await idle(page);
-  await form.getByRole('button', { name: 'Save', exact: true }).click();
-  await page.getByText('Limit: 1 active, warn, and ask why').waitFor();
+  await form.getByRole('button', { name: `Save ${team}`, exact: true }).click();
+  await page.locator('.tide-li-row[aria-current] .tide-badge', { hasText: 'Limit 1' }).waitFor({ state: 'attached' });
   await page.goto(to(`/present/${demo.Today}`), { waitUntil: 'load' });
   await settle(page);
   await page.keyboard.press('Escape');   // an action the last page left open for the room
@@ -3394,6 +3488,7 @@ const headingsOverColumns = {
 async function analystOnATeam(page) {
   await page.goto(new URL('/admin/teams', page.url()).href, { waitUntil: 'load' });
   await settle(page);
+  await firstItem(page);
   const pick = page.locator('select[aria-label^="Person to add to"]').first();
   if (await pick.locator('option', { hasText: 'Dev Analyst' }).count()) {
     await pick.selectOption({ label: 'Dev Analyst' });
@@ -4958,6 +5053,18 @@ const pages = [
   // every detail stays readable (stacked under its check at a narrow width, not crushed to a few letters a line).
   { name: 'admin-system-long-detail', route: '/admin/system', setup: longCheckDetail, widths: [1440, 1100, 780, [400, 800]],
     rules: [noSidewaysScroll, fits('.tide-card:has(.tide-diag-checks)'), everyAtLeast('.tide-diag-checks td:last-child', 120)] },
+  // Diagnostics' parts, each beside the list: this server (its database and storage), connections and sign-in, and the
+  // background jobs, whose table scrolls within its card.
+  { name: 'admin-system-parts', route: '/admin/system?item=server', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-build'), visible('#diag-db'), visible('#diag-storage')] },
+  { name: 'admin-system-jobs', route: '/admin/system?item=jobs', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector table')] },
+  // AI quality, the last part, chosen in the list (a location change: its panel, first drawn then, mustn't read the
+  // address itself, or the circuit fails).
+  { name: 'admin-system-last', route: '/admin/system', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name'), visible('#aq-summary')] },
+  { name: 'admin-system-connections', route: '/admin/system?item=connections', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-connections'), visible('#diag-signin')] },
   // Reports' tabs (Monthly report, Team commitments, Brief timeliness) on one row under each page's header (wrapping only
   // where it's narrow), wider letters
   // too; and Brief timeliness for a manager (the team summary, the rate by week, every day with its excuse button) and an
@@ -4974,29 +5081,137 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#tl-days'), hidden('#tl-team')] },
   // The organization's settings: the two business-day limits for Actions that need review, each box with its unit, and
   // the brief's sent-by and posted-by times, with wider letters too.
-  // Edit on the last source in the list (far down the page): its form, drawn above the list, takes focus on its Name and
-  // is in view.
-  { name: 'admin-sources-edit-focus', route: '/admin/sources', setup: async page => {
-      const edit = page.locator('button:text-is("Edit")').last();
-      await edit.scrollIntoViewIfNeeded();
-      await edit.click();
-      await page.waitForFunction(() => document.activeElement?.id === 's-name', null, { timeout: 5000 }).catch(() => {});
-    }, widths: [1440, 780],
-    rules: [focusOn('#s-name'), inWindow('#s-name')] },
-  // AI quality (Administration): the window's choice, the summary and the by-month table, each table scrolling in its
-  // card rather than the page, wider letters too.
-  { name: 'admin-ai-quality', route: '/admin/ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+  // AI quality (Diagnostics' section): the window's choice, the summary and the by-month table, each table scrolling in
+  // its card rather than the page, wider letters too.
+  { name: 'admin-ai-quality', route: '/admin/system?item=ai-quality#ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#aq-summary'), visible('#aq-months'), visible('.btn-group[aria-label="Window"]')] },
-  // The sources list at a narrow window: the table scrolls in its own box, never the page.
+  // Pages that took in another page: Sources with Source health, Opening metrics with Metric imports, and Server &
+  // secrets (server configuration, secrets and setting sources). Each section in its card, its tables scrolling there.
+  { name: 'admin-sources-health', route: '/admin/sources#source-health', setup: wideFont, widths: [1920, 1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#source-health')] },
+  { name: 'admin-metrics-imports', route: '/admin/metrics#metric-imports', setup: wideFont, widths: [1920, 1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#metric-imports'), visible('#drop-on'), visible('#drop-every')] },
+  // Administration's Overview: the health strip once Diagnostics' checks are read (a row of parts where they fit, one
+  // line each on a phone), Needs you beside Recently changed where both fit, and every page in as many columns as fit.
+  { name: 'admin-overview', route: '/admin', setup: async page => { await wideFont(page); await page.waitForSelector('.tide-ov-cell'); },
+    widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-ov-cell'), noOverlap('.tide-ov-cell'), fits('.tide-ov-cols > .tide-card'), noOverlap('.tide-ov-cols > .tide-card'),
+      fits('.tide-ov-pages'), visible('#ov-needs'), visible('#ov-recent'), visible('#ov-pages'), visible('.tide-ov-group .tide-admin-link')] },
+  { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
+  // A group of the server's settings, and the settings changed in the app: each one's value and where it comes from.
+  { name: 'admin-server-group', route: '/admin/system/server?item=email', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector .tide-setting-value')] },
+  { name: 'admin-server-in-app', route: '/admin/system/server?item=in-app', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector details summary')] },
+  // The sources list at a narrow window: the list and the defaults one under the other, nothing wider than the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
-  { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
-    rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'), visible('#org-sent-by'), visible('#org-posted-by'),
+  // Organization settings, a section a list item: the meeting's and the review's fields, wider letters too.
+  { name: 'admin-organization', route: '/admin/organization?item=review', setup: wideFont, widths: [1920, 1440, 1100, 780],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'),
       oneRow('.input-group:has(#org-stale-open)'), oneRow('.input-group:has(#org-stale-blocked)')] },
+  { name: 'admin-organization-meeting', route: '/admin/organization?item=meeting', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#org-sent-by'), visible('#org-posted-by')] },
+  { name: 'admin-organization-holidays', route: '/admin/organization?item=holidays', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#holidays-title ~ *')] },
+  // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
+  { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-access-roles', route: '/admin/access?item=roles', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#role-abilities')] },
+  // Brief rotation: the roster and its managers beside the weekly rota from a laptop's width.
+  { name: 'admin-rotation', route: '/admin/rotation', widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#rota-title'), visible('#cycle-title'), visible('.tide-rot-cell')] },
+  // Teams & SLA: the list beside the inspector where there's room, one under the other where there isn't; the defaults
+  // (every team's settings) shown with no team chosen, and the first team's inspector once it's chosen (alone on a narrow
+  // page, with its way back to the list).
+  { name: 'admin-teams-defaults', route: '/admin/teams', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#sla-priority-P1'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-teams-inspector', route: '/admin/teams', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#team-name'), visible('.tide-li-foot .btn-primary')] },
+  // Sources, likewise: the defaults (every source's settings and Source health) with no source chosen, and the first
+  // source's inspector (its form, last poll and health) once it's chosen.
+  { name: 'admin-sources-defaults', route: '/admin/sources', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#intake-on'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-sources-inspector', route: '/admin/sources', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-name'), visible('.tide-li-foot .btn-primary')] },
+  // The last item chosen, far down the list: its inspector's head is in the window (alone on a narrow page, beside the
+  // list on a wide one), and focus is on it, where reading the item starts.
+  { name: 'admin-sources-last', route: '/admin/sources', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-teams-last', route: '/admin/teams', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  // A link to an item (?item=), opened afresh: the page arrives at its top, focus left where a page load leaves it,
+  // not moved to the item's name as choosing it in the list does.
+  { name: 'admin-sources-linked', route: '/admin/sources', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  { name: 'admin-teams-linked', route: '/admin/teams', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
   // Sources: the user agent card with Custom chosen (the choice and the custom box side by side, stacking narrow) and what
   // it sends wrapping within the card; and a new source's form with a custom user agent of its own. Wider letters too.
   { name: 'admin-sources-user-agent', route: '/admin/sources', setup: userAgentCustom, widths: [1920, 1440, 1100, 780, 400],
-    rules: [noSidewaysScroll, fits('.tide-card-form'), fits('.tide-card:has(#agent-choice)'), visible('#agent-choice'), visible('#agent-custom'),
-      visible('#agent-sent'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'), selectShowsOptions('#agent-choice'), selectShowsOptions('#s-ua')] },
+    rules: [noSidewaysScroll, fits('.tide-card:has(#agent-choice)'), visible('#agent-choice'), visible('#agent-custom'),
+      visible('#agent-sent'), selectShowsOptions('#agent-choice')] },
+  { name: 'admin-sources-new-agent', route: '/admin/sources?item=new', setup: sourceAgentCustom, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'),
+      selectShowsOptions('#s-ua')] },
+  // The starter sources, their own item: the groups side by side, each one's Add beside it, and the More sources.
+  { name: 'admin-sources-starter', route: '/admin/sources?item=starter', widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#starter'), visible('#starter details summary')] },
+  // Card rules, likewise, with no pinned row: how the rules work (their labels in order) with no rule chosen, and the
+  // first rule's form once it's chosen; the last rule far down the list; and a rule opened by its link.
+  { name: 'admin-card-rules-defaults', route: '/admin/card-rules', setup: withCardRules(), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#cr-order-title'), visible('.tide-li-row')] },
+  { name: 'admin-card-rules-inspector', route: '/admin/card-rules', setup: withCardRules(firstItem), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#cr-name'), visible('#cr-colour'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-card-rules-last', route: '/admin/card-rules', setup: withCardRules(lastItem), widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-card-rules-linked', route: '/admin/card-rules', setup: withCardRules(openedByLink), widths: [1440, 780], rules: [arrivedAtTop] },
+  // API access: how it works with nothing chosen; the first token (what it may do, and its use); a webhook's last post
+  // and its form; the last row far down the list; and a new token's form.
+  { name: 'admin-api-defaults', route: '/admin/api', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#api-callers'), visible('.tide-li-row')] },
+  { name: 'admin-api-inspector', route: '/admin/api', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#tok-what-title'), visible('#tok-use-title')] },
+  { name: 'admin-api-webhook', route: '/admin/api', setup: aWebhook, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#hook-tlp'), visible('#hook-format'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-api-last', route: '/admin/api', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-api-new-token', route: '/admin/api?item=new-token', setup: wideFont, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#tok-name'), visible('#tok-days'), visible('.tide-li-foot .btn-primary')] },
+  // Detection rules: the pinned Imports (the import, the latest imports and the pushed sets) with no rule chosen, and
+  // the first rule's techniques once it's chosen; the last rule; and a rule opened by its link.
+  { name: 'admin-detections-defaults', route: '/admin/detections', setup: withDetectionRules(), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#det-source'), visible('#det-file'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-detections-inspector', route: '/admin/detections', setup: withDetectionRules(firstItem), widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#det-rule-title')] },
+  { name: 'admin-detections-last', route: '/admin/detections', setup: withDetectionRules(lastItem), widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-detections-linked', route: '/admin/detections', setup: withDetectionRules(openedByLink), widths: [1440, 780], rules: [arrivedAtTop] },
+  // Opening metrics: the pinned Imports and examples (the example set and Metric imports' settings) with no group chosen,
+  // and the first group's name, chart and metrics once it's chosen; the last group; and a group opened by its link.
+  { name: 'admin-metrics-defaults', route: '/admin/metrics', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#metrics-examples-title'), visible('#drop-on'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-metrics-inspector', route: '/admin/metrics', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#group-name'), visible('.tide-li-inspector select[id^="chart-"]'), visible('#group-metrics-title'),
+      visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-metrics-last', route: '/admin/metrics', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-metrics-linked', route: '/admin/metrics', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  // Scorecard tags, as Opening metrics: the set in use with no category chosen, the first category's form and tags, the
+  // last far down the list, and one opened by its link.
+  { name: 'admin-scorecard-defaults', route: '/admin/scorecard', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#scorecard-set-title'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-scorecard-inspector', route: '/admin/scorecard', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#cat-name'), visible('#category-tags-title'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-scorecard-last', route: '/admin/scorecard', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-scorecard-linked', route: '/admin/scorecard', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  // Query templates, as the other list pages: how templates work with none chosen, a template's box, and the last one.
+  { name: 'admin-queries-defaults', route: '/admin/queries', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#query-how-title'), visible('.tide-li-chips')] },
+  { name: 'admin-queries-inspector', route: '/admin/queries', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#query-text'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-queries-last', route: '/admin/queries', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
   // Help: each release's highlights for the reader's roles, the full notes folded under them, linked to as "See all
   // changes" (that release's notes open).
   { name: 'help', route: '/help?release=1.13.0', setup: wideFont, widths: [1920, 1440, 780],

@@ -268,11 +268,187 @@
 .tide-tabbar-sub > .tide-tabbar-item { padding: .25rem .6rem; font-size: .86rem; border-radius: var(--tide-radius-md); }
 .tide-tabbar-sub > .tide-tabbar-item.active { color: var(--tide-text); -webkit-text-stroke: .03em currentColor; background: var(--tide-surface-2); box-shadow: inset 0 0 0 1px var(--tide-border-strong); }
 
-/* The Administration frame (AdminLayout): the heading, the groups as tabs, a group's pages as sub-tabs, the page. */
-.tide-admin-head { display: flex; align-items: center; justify-content: space-between; gap: 1rem; margin-bottom: .5rem; }
-.tide-admin-head .tide-admin-name { margin: 0; }
-.tide-admin-tabs { margin-bottom: .75rem; }
-.tide-admin-subtabs { margin-bottom: 1rem; }
+/* The Administration frame (AdminLayout): a rail of every admin page, by group, beside the page. Where the two don't fit
+   side by side (a window under 1100px, or 900px with the sidebar folded to icons), the rail folds into a menu button over
+   the page that opens the same list. (By the window, not a container query: a container would hold the page's dialogs
+   to the frame instead of the window.) */
+.tide-admin-name { font-size: var(--tide-text-lg); margin: 0 var(--tide-space-3) var(--tide-space-3) 0; }
+.tide-admin-group { margin: var(--tide-space-3) 0 var(--tide-space-1); padding: 0 .55rem; font-size: var(--tide-text-xs);
+    font-weight: var(--tide-weight-semibold); color: var(--tide-text-muted); }
+.tide-admin-list { list-style: none; margin: 0; padding: 0; }
+.tide-admin-navlink { display: flex; align-items: center; gap: .55rem; padding: .22rem .55rem; border-radius: var(--tide-radius-md);
+    color: var(--tide-text); text-decoration: none; font-size: var(--tide-text-sm); }
+.tide-admin-navlink .bi { color: var(--tide-text-muted); width: 1rem; text-align: center; }
+.tide-admin-navlink:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-admin-navlink.active { background: var(--tide-accent-soft); color: var(--tide-accent-text); font-weight: var(--tide-weight-semibold); }
+.tide-admin-navlink.active .bi { color: var(--tide-accent-text); }
+.tide-admin-navlink:focus-visible { outline: 2px solid var(--tide-accent); outline-offset: -2px; }
+/* Folded (the default): "Administration" and the menu button on one line, the list dropping down over the page. */
+.tide-admin-rail { position: relative; margin-bottom: var(--tide-space-4); }
+.tide-admin-name { display: inline-block; }
+.tide-admin-menu { display: inline-flex; align-items: center; gap: .45rem; min-width: min(100%, var(--tide-width-sm)); }
+.tide-admin-nav { display: none; position: absolute; z-index: var(--tide-z-popover); left: 0; top: 100%; margin-top: var(--tide-space-1);
+    width: min(100%, var(--tide-width-md)); max-height: 70vh; overflow-y: auto; padding: var(--tide-space-2); background: var(--tide-surface);
+    border: 1px solid var(--tide-border); border-radius: var(--tide-radius-lg); box-shadow: var(--tide-elev-2); }
+.tide-admin-nav.open { display: block; }
+/* Side by side: the rail in its column, sticky, the menu button gone and the list always shown. */
+@media (min-width: 1100px) {
+    html:not([data-nav="collapsed"]) .tide-admin-frame { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: var(--tide-space-6); align-items: start; }
+    html:not([data-nav="collapsed"]) .tide-admin-rail { position: sticky; top: calc(var(--tide-height-top) + var(--tide-space-4)); margin: 0;
+        max-height: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); overflow-y: auto; scrollbar-width: thin; padding-right: var(--tide-space-2); }
+    html:not([data-nav="collapsed"]) .tide-admin-name { display: block; }
+    html:not([data-nav="collapsed"]) .tide-admin-menu { display: none; }
+    html:not([data-nav="collapsed"]) .tide-admin-nav { display: block; position: static; width: auto; max-height: none; overflow: visible; padding: 0;
+        background: none; border: 0; box-shadow: none; }
+}
+@media (min-width: 900px) {
+    html[data-nav="collapsed"] .tide-admin-frame { display: grid; grid-template-columns: 14.5rem minmax(0, 1fr); gap: var(--tide-space-6); align-items: start; }
+    html[data-nav="collapsed"] .tide-admin-rail { position: sticky; top: calc(var(--tide-height-top) + var(--tide-space-4)); margin: 0;
+        max-height: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); overflow-y: auto; scrollbar-width: thin; padding-right: var(--tide-space-2); }
+    html[data-nav="collapsed"] .tide-admin-name { display: block; }
+    html[data-nav="collapsed"] .tide-admin-menu { display: none; }
+    html[data-nav="collapsed"] .tide-admin-nav { display: block; position: static; width: auto; max-height: none; overflow: visible; padding: 0;
+        background: none; border: 0; box-shadow: none; }
+}
+.tide-admin-navlink .tide-tabbar-new { margin-left: auto; }
+/* The rail's settings search (a .tide-dt-filter box, the rail's width), and what it finds: each a setting, with the page
+   it's on under it. */
+.tide-admin-find { max-width: none; margin-bottom: var(--tide-space-2); }
+.tide-admin-found .tide-admin-navlink { align-items: flex-start; padding-block: .35rem; }
+.tide-admin-found .bi { margin-top: .15rem; }
+.tide-admin-where { font-size: var(--tide-text-xs); color: var(--tide-text-muted); }
+/* An admin page in two columns (Brief rotation): side by side where the page beside the rail has room for both, one
+   under the other where it hasn't. */
+.tide-admin-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 28rem), 1fr)); gap: var(--tide-space-4); align-items: start; }
+/* ListInspector: an admin page of things (Teams & SLA) as a list beside an inspector for the one chosen. One pane by
+   default: the list, with the pinned row's inspector under it, or the chosen item alone with Back to the list. Side by
+   side where the pane beside the rail has room for both (a window from 1200px, or 1100px with the sidebar folded to
+   icons), the list sticky as the inspector scrolls: the media queries at the end set the --tide-li-* switches the rules
+   read. (By the window, not a container query, as the frame is.) */
+.tide-li { display: grid; grid-template-columns: var(--tide-li-cols, minmax(0, 1fr)); gap: var(--tide-space-4) var(--tide-space-5); align-items: start; }
+.tide-li-list, .tide-li-inspector { background: var(--tide-surface); border: 1px solid var(--tide-border); border-radius: var(--tide-radius-lg); }
+.tide-li-list { display: flex; flex-direction: column; overflow: hidden; position: var(--tide-li-stick, static);
+    top: calc(var(--tide-height-top) + var(--tide-space-4)); max-height: var(--tide-li-max, none); }
+.tide-li-chosen > .tide-li-list { display: var(--tide-li-chosen-list, none); }
+.tide-li-head { padding: var(--tide-space-3) var(--tide-space-4); border-bottom: 1px solid var(--tide-border); }
+.tide-li-headline { display: flex; align-items: center; justify-content: space-between; gap: var(--tide-space-3); margin-bottom: var(--tide-space-2); }
+.tide-li-title { font-size: var(--tide-text-md); margin: 0; }
+.tide-li-filter { max-width: none; }
+.tide-li-head .tide-tabbar { margin-top: var(--tide-space-2); flex-wrap: wrap; }
+.tide-li-chips > .tide-tabbar-item { padding: .2rem .5rem; font-size: var(--tide-text-xs); }
+/* The chips stay on one line, scrolling sideways in a narrow list rather than wrapping into rows. */
+.tide-li-head .tide-li-chips { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.tide-li-rows { list-style: none; margin: 0; padding: 0; overflow-y: auto; scrollbar-width: thin; }
+.tide-li-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .1rem var(--tide-space-3); align-items: center;
+    padding: .6rem var(--tide-space-4); border-bottom: 1px solid var(--tide-border); color: var(--tide-text); text-decoration: none;
+    transition: background-color var(--tide-dur-fast) var(--tide-ease-out); }
+.tide-li-rows > li:last-child > .tide-li-row { border-bottom: 0; }
+.tide-li-row:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-li-row:focus-visible { outline: 2px solid var(--tide-accent); outline-offset: -2px; }
+.tide-li-row-pinned { background: var(--tide-surface-2); }
+.tide-li-row[aria-current] { background: var(--tide-accent-soft); box-shadow: inset 3px 0 0 var(--tide-accent); }
+.tide-li-name { font-weight: var(--tide-weight-semibold); font-size: var(--tide-text-sm); overflow-wrap: anywhere; }
+.tide-li-name .bi { margin-right: .4rem; color: var(--tide-accent-text); }
+.tide-li-meta { grid-column: 1 / -1; font-size: var(--tide-text-xs); color: var(--tide-text-muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tide-li-row-pinned .tide-li-meta { white-space: normal; }
+.tide-li-end { display: flex; gap: var(--tide-space-1); }
+.tide-li-note { padding: var(--tide-space-3) var(--tide-space-4); font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+.tide-li-note a { display: inline-block; margin-top: var(--tide-space-1); }
+.tide-li-inspector { padding: var(--tide-space-4) var(--tide-space-5) var(--tide-space-2); min-width: 0; }
+.tide-li-back { display: var(--tide-li-back, inline-flex); align-items: center; gap: .35rem; margin-bottom: var(--tide-space-3); font-size: var(--tide-text-sm); }
+/* ListInspectorHead: the item's name and a line about it, its actions at the right. */
+.tide-li-inspect-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: var(--tide-space-3);
+    padding-bottom: var(--tide-space-3); margin-bottom: var(--tide-space-4); border-bottom: 1px solid var(--tide-border); }
+.tide-li-inspect-what { flex: 1 1 16rem; min-width: 0; }
+.tide-li-inspect-name { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); font-size: var(--tide-text-lg); margin: 0; overflow-wrap: anywhere; }
+/* Focused as an item is chosen (ListInspector), clear of the top bar; it's a place to read from, not a control, so it
+   shows no ring then, though a keyboard user's own focus would. */
+.tide-li-inspect-name { scroll-margin-top: calc(var(--tide-height-top) + var(--tide-space-4)); }
+.tide-li-inspect-name:focus:not(:focus-visible) { outline: none; }
+.tide-li-inspect-meta { margin: var(--tide-space-1) 0 0; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+.tide-li-inspect-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-2); }
+.tide-li-jump { display: flex; flex-wrap: wrap; gap: var(--tide-space-1) var(--tide-space-4); margin: 0 0 var(--tide-space-6); font-size: var(--tide-text-sm); }
+/* ListInspectorForm's footer: "Changes not saved" at the left, Discard and Save at the right. */
+.tide-li-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tide-space-2);
+    padding-top: var(--tide-space-3); margin-top: var(--tide-space-2); border-top: 1px solid var(--tide-border); }
+/* The form's last row runs into the footer's rule: one line between them, not two. */
+.tide-setrow:has(+ .tide-li-foot) { border-bottom: 0; }
+.tide-li-foot-note { margin-right: auto; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
+/* Its settings' rows take less room for the label than a page's own, so the control stays beside it in the narrower
+   inspector. */
+.tide-li-inspector .tide-setrow-text { flex-basis: 12rem; }
+.tide-li-inspector .tide-setrow-control { flex-basis: 19rem; }
+/* A team's members, as chips (Teams & SLA). */
+.tide-team-members { display: flex; flex-wrap: wrap; gap: var(--tide-space-1); }
+/* A row's status dot (ListInspectorRow's Status), in its badge tone's colour, before the words on its line that say the
+   same. */
+.tide-li-dot { display: inline-block; width: .5rem; height: .5rem; margin-right: .4rem; border-radius: var(--tide-radius-round); vertical-align: .05rem;
+    background: var(--tide-badge-fg, var(--tide-text-muted)); }
+.tide-li-end .tide-spark polyline { stroke: var(--tide-text-muted); }
+.tide-li-row[aria-current] .tide-li-end .tide-spark polyline { stroke: var(--tide-accent); }
+/* A source's last fortnight: a bar a day of items in, the part the team used drawn over it in the accent. */
+.tide-src-days { display: block; width: 100%; max-width: 32rem; height: 4.5rem; }
+.tide-src-days-in { fill: var(--tide-border-strong); }
+.tide-src-days-used { fill: var(--tide-accent); }
+/* The starter sources, by group in columns where there's room: each one's name with its Add (or Added) at the right. */
+.tide-starter { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr)); gap: var(--tide-space-2) var(--tide-space-5); }
+/* A long list's pager (Pager's Summary) under ListInspector's rows: Previous, which rows are shown, Next, on one line. */
+.tide-li-list > .tide-pager { flex: none; flex-wrap: nowrap; justify-content: space-between; margin: 0; padding: var(--tide-space-2) var(--tide-space-3);
+    border-top: 1px solid var(--tide-border); }
+/* A list of things one a line, ruled between (a metric group's metrics, the starter sources): what it is at the left,
+   its buttons at the right, wrapping under it where there isn't room. Tight: shorter lines in smaller type, its button kept
+   beside it. */
+.tide-rowlist { list-style: none; margin: 0; padding: 0; }
+.tide-rowlist > li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--tide-space-2) var(--tide-space-3);
+    padding: var(--tide-space-2) 0; border-bottom: 1px solid var(--tide-border); }
+.tide-rowlist > li:last-child { border-bottom: 0; }
+.tide-rowlist-tight > li { flex-wrap: nowrap; padding: var(--tide-space-1) 0; font-size: var(--tide-text-sm); }
+.tide-rowlist-what { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
+.tide-rowlist-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1); }
+/* A setting's value and where it comes from (Server & secrets): beside its name, wrapping a long path within it. */
+.tide-setting-value { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
+/* Card rules' labels in the order they're tried, as the board shows them. */
+.tide-cr-order { display: flex; flex-direction: column; gap: var(--tide-space-2); margin: 0; padding-left: 1.4rem; font-size: var(--tide-text-sm); }
+.tide-cr-order a { text-decoration: none; }
+@media (min-width: 1100px) {
+    .tide-li { --tide-li-cols: 17rem minmax(0, 1fr); --tide-li-chosen-list: flex; --tide-li-stick: sticky; --tide-li-back: none;
+        --tide-li-max: calc(100vh - var(--tide-height-top) - var(--tide-space-8)); }
+}
+/* With the sidebar open, the pane beside the rail has room for both only from 1200px. */
+@media (min-width: 1100px) and (max-width: 1199.98px) {
+    html:not([data-nav="collapsed"]) .tide-li { --tide-li-cols: initial; --tide-li-chosen-list: initial; --tide-li-stick: initial; --tide-li-back: initial; --tide-li-max: initial; }
+}
+/* An admin page's sections are flat: no box, a rule under each heading, and space between them; so are each column's
+   sections, and the cards of a grid or pane marked tide-admin-flat (Diagnostics' facts, an email template's parts, the
+   query templates, an inspector's sections). A card inside a section, or one item of a list, keeps its box. A
+   little room either side holds a Bootstrap row's gutters. Nested, so the sections are named once for both rules. */
+:is(.tide-admin-pane > .tide-card, .tide-admin-pane > .tide-admin-cols > * > section.tide-card, .tide-admin-pane .tide-admin-flat > .tide-card) {
+    background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8);
+    & > :is(h2, h3) { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
+}
+/* SettingField: what a setting is, and its help, on the left; its control on the right; a rule between rows. Where both
+   don't fit, the control wraps under. A changed one is marked by a bar at its left and a "changed" flag until it's saved. */
+.tide-setrow { display: flex; flex-wrap: wrap; gap: var(--tide-space-2) var(--tide-space-6); align-items: center;
+    padding: var(--tide-space-3) 0; border-bottom: 1px solid var(--tide-border); }
+.tide-setrow-text { flex: 1 1 18rem; }
+.tide-setrow-control { flex: 0 1 20rem; min-width: min(100%, 14rem); }
+.tide-setrow:last-child { border-bottom: 0; }
+.tide-setrow .tide-field-label { display: inline; margin: 0; font-weight: var(--tide-weight-semibold); }
+.tide-setrow .form-text { margin-top: var(--tide-space-1); }
+.tide-setrow-changed { box-shadow: inset 3px 0 0 var(--tide-accent); padding-left: var(--tide-space-3); }
+/* The setting a search or a link went to (hash.js), so it stands out among rows that look alike. */
+.tide-setrow.tide-found { background: var(--tide-accent-soft); }
+.tide-setrow-text .tide-tabbar-new { margin-left: var(--tide-space-2); }
+.tide-setrow-wide .tide-setrow-text, .tide-setrow-wide .tide-setrow-control { flex-basis: 100%; }
+/* Organization settings: the confidence levels' three labels, side by side in one row. */
+.tide-conf-label { flex: 1 1 6rem; }
+/* PageSaveBar: the page's unsaved changes, at the bottom of the window while there are any (drawn hidden while there
+   are none); what's scrolled to or focused (a setting the search went to) stops clear of it. */
+html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
+.tide-savebar[hidden] { display: none; }
+.tide-savebar { position: sticky; bottom: var(--tide-space-3); z-index: var(--tide-z-panel); display: flex; flex-wrap: wrap; align-items: center;
+    gap: var(--tide-space-3); margin-top: var(--tide-space-6); padding: var(--tide-space-3) var(--tide-space-4); border-radius: var(--tide-radius-lg);
+    background: var(--tide-text); color: var(--tide-bg); box-shadow: var(--tide-elev-3); }
 /* An admin page's title is its h1, drawn at the size it had as a section heading under "Administration". */
 .tide-admin-title, .tide-page-head .tide-admin-title { font-size: 1.35rem; font-weight: var(--tide-weight-medium); letter-spacing: normal; margin: 0; }
 .tide-admin-index { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 320px), 1fr)); gap: 1rem; }
@@ -284,6 +460,68 @@
 .tide-setup li:last-child { border-bottom: 0; }
 .tide-setup .bi { margin-top: .15rem; }
 .tide-ok { color: var(--tide-ok); }
+/* The Administration Overview: the health strip (each part a link to its section on Diagnostics), Needs you beside
+   Recently changed where both fit, and every page by group in as many columns as fit. */
+.tide-ov-health { margin-bottom: var(--tide-space-6); }
+.tide-ov-health ul { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 9.5rem), 1fr)); gap: var(--tide-space-2); }
+.tide-ov-cell { display: flex; flex-direction: column; align-items: flex-start; gap: var(--tide-space-1); height: 100%; padding: var(--tide-space-3);
+    border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); background: var(--tide-surface); color: var(--tide-text); text-decoration: none; }
+.tide-ov-cell:hover { background: var(--tide-surface-2); color: var(--tide-text); }
+.tide-ov-cell-label { font-weight: var(--tide-weight-semibold); }
+.tide-ov-cell-figure { font-size: var(--tide-text-sm); color: var(--tide-text-muted); overflow-wrap: anywhere; }
+/* On a phone, one line each: the part, its state, then the figure. */
+@media (max-width: 640.98px) {
+    .tide-ov-health ul { grid-template-columns: 1fr; gap: 0; border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); background: var(--tide-surface); }
+    .tide-ov-health li + li { border-top: 1px solid var(--tide-border); }
+    .tide-ov-cell { flex-direction: row; flex-wrap: wrap; align-items: center; column-gap: var(--tide-space-2); padding: var(--tide-space-2) var(--tide-space-3); border: 0; border-radius: 0; background: none; }
+    .tide-ov-cell-label { flex: 0 0 8rem; }
+}
+.tide-admin-cols.tide-ov-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
+/* Brief rotation: the week strip, a row a person and a column a week (a row a week on a phone). A cell is a button:
+   filled in the person's own colour when the week is theirs, ringed amber when that's an exception, hatched when
+   they aren't in the cycle that week. */
+.tide-rot-wide, .tide-rot-narrow { overflow-x: auto; }
+.tide-rot-narrow { display: none; }
+@media (max-width: 640.98px) {
+    .tide-rot-wide { display: none; }
+    .tide-rot-narrow { display: block; }
+}
+.tide-rot-strip { border-collapse: separate; border-spacing: 3px; width: 100%; font-size: var(--tide-text-sm); }
+.tide-rot-strip th { font-weight: 600; text-align: center; white-space: nowrap; color: var(--tide-text-muted); }
+.tide-rot-strip thead th b { display: block; color: var(--tide-text); font-size: var(--tide-text-base); }
+.tide-rot-strip tbody th { text-align: left; color: var(--tide-text); padding-right: var(--tide-space-2); }
+.tide-rot-strip :is(th, tr).is-now, .tide-rot-strip tr.is-now > th { color: var(--tide-accent); }
+.tide-rot-strip td { padding: 0; }
+.tide-rot-cell { display: block; width: 100%; min-width: 1.75rem; height: 1.75rem; border-radius: var(--tide-radius-sm);
+    border: 1px solid var(--tide-border); background: var(--tide-surface-2); padding: 0; cursor: pointer; }
+.tide-rot-cell:hover:not(:disabled) { border-color: var(--tide-accent); }
+.tide-rot-cell.is-theirs { background: var(--presence-bg); border-color: var(--presence-bg); }
+.tide-rot-cell:disabled { cursor: default; opacity: 1; }
+.tide-rot-exc { box-shadow: inset 0 0 0 2px var(--tide-surface), 0 0 0 2px var(--tide-warn); }
+/* And a dot in its corner, so it reads apart from a presenter whose own colour is close to amber. */
+.tide-rot-cell.tide-rot-exc { position: relative; }
+.tide-rot-cell.tide-rot-exc::after { content: ""; position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--tide-warn); border: 1.5px solid var(--tide-surface); }
+.tide-rot-off { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--tide-border) 4px 5px); }
+.tide-rot-key { display: inline-block; width: .9rem; height: .9rem; vertical-align: -.1rem; border-radius: 3px; border: 1px solid var(--tide-border); background-color: var(--tide-surface-2); }
+.tide-rot-key.tide-rot-exc { margin: 0 .2rem; }
+/* Someone's name: their own colour's initials, the name, and when they join or leave. */
+.tide-rot-who { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1) var(--tide-space-2); }
+:is(.tide-rot-who, .tide-rot-strip) .tide-presence-dot { margin-left: 0; animation: none; border-color: transparent; box-shadow: none; }
+.tide-rot-date, .tide-rot-add { flex-basis: 100%; margin-top: var(--tide-space-2); }
+.tide-rot-add { border-top: 1px solid var(--tide-border); padding-top: var(--tide-space-3); margin-top: var(--tide-space-3); }
+@media (forced-colors: active) {
+    .tide-rot-cell.is-theirs { background: Highlight; }
+    .tide-rot-exc { outline: 2px dashed CanvasText; }
+}
+:is(.tide-ov-needs, .tide-ov-recent) li > div { min-width: 0; overflow-wrap: anywhere; }
+.tide-ov-needs li > .bi { color: var(--tide-badge-fg); }
+.tide-ov-recent a { color: var(--tide-text); text-decoration: none; }
+.tide-ov-recent a:hover { text-decoration: underline; }
+.tide-ov-pages { columns: 17rem; column-gap: var(--tide-space-6); }
+/* A group stays whole in its column, so each reads as the rail's does. */
+.tide-ov-group { break-inside: avoid; margin-bottom: var(--tide-space-4); }
+.tide-ov-group-title { font-size: var(--tide-text-sm); font-weight: var(--tide-weight-semibold); color: var(--tide-text-muted); margin: 0 0 var(--tide-space-1); }
 
 /* Phones (≤640px): the sidebar becomes a bar across the top with a menu button, its links open below
    it, and the page takes the full width. The desktop collapse-to-icons state doesn't apply here. Wide tables scroll
@@ -479,7 +717,6 @@
 .tide-w-count { width: 7rem; }
 .tide-page-head-main { flex: 1; min-width: 18.75rem; }
 .tide-inactive { opacity: .55; }
-.tide-query-auto { min-height: 0; }
 .tide-evidence-thumb { max-width: 17.5rem; max-height: 10rem; }
 
 /* How far further out the brackets are as they close in: a length, so the keyframes below can move it. */
@@ -594,8 +831,9 @@
 .tide-kv th { width: 34%; font-weight: var(--tide-weight-medium); color: var(--tide-text-muted); padding: .45rem .6rem .45rem 0; vertical-align: top; border-bottom: 1px solid var(--tide-border); }
 .tide-kv td { padding: .45rem 0; border-bottom: 1px solid var(--tide-border); vertical-align: top; overflow-wrap: anywhere; }
 .tide-kv tr:last-child th, .tide-kv tr:last-child td { border-bottom: 0; }
-/* Secrets: a password box of a sensible width beside its buttons. */
+/* Secrets: a password box of a sensible width beside its buttons, and a rule between one secret and the next. */
 .tide-secret-input { flex: 1 1 16rem; max-width: 28rem; }
+.tide-secret + .tide-secret { border-top: 1px solid var(--tide-border); margin-top: var(--tide-space-3); padding-top: var(--tide-space-3); }
 .tide-system-cmd { white-space: pre-wrap; overflow-wrap: anywhere; }
 .tide-release-notes { max-height: 22rem; overflow: auto; border-top: 1px solid var(--tide-border); padding-top: .6rem; }
 /* Triage's bar for the chosen items takes over from the decision row: it fades in (and out, flip.js), not in a frame. */

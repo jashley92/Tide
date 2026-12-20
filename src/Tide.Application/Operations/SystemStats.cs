@@ -109,13 +109,19 @@ public sealed class SystemStats(IAppDbContextFactory dbs, IDataUsage usage, IFil
     private static Task<BackupRun?> LastBackupAsync(IAppDbContext db, string kind, CancellationToken ct) =>
         db.BackupRuns.AsNoTracking().Where(b => b.Kind == kind && b.Succeeded).OrderByDescending(b => b.FinishedAtUtc).FirstOrDefaultAsync(ct);
 
-    /// <summary>A sentence when the data root's disk is below <see cref="DiskFloor"/> free, else null. Asks the disk only.</summary>
-    public string? DiskProblem()
+    /// <summary>The share of the data root's disk that's free (0 to 1); null when it can't be read. Asks the disk only.</summary>
+    public double? DiskFreeShare()
     {
         var (free, total) = Disk(Root);
-        return free is { } f && total is > 0 && (double)f / total.Value < DiskFloor
-            ? $"The data root's disk has {f * 100.0 / total.Value:0.#}% free, under {DiskFloor:P0}." : null;
+        return free is { } f && total is > 0 ? (double)f / total.Value : null;
     }
+
+    /// <summary>A sentence when the data root's disk is below <see cref="DiskFloor"/> free, else null. Asks the disk only.</summary>
+    public string? DiskProblem() => DiskProblem(DiskFreeShare());
+
+    /// <summary>A sentence when <paramref name="freeShare"/> is below <see cref="DiskFloor"/>, else null.</summary>
+    public static string? DiskProblem(double? freeShare) =>
+        freeShare is { } share && share < DiskFloor ? $"The data root's disk has {share * 100:0.#}% free, under {DiskFloor:P0}." : null;
 
     /// <summary>A sentence when <c>Backup:StaleAfterHours</c> is set and the newest successful full backup (as last read)
     /// is older, or there's none; else null.</summary>

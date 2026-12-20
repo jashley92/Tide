@@ -76,11 +76,15 @@ sequenceDiagram
 
 ![Administration › API access](screenshots/doc-api-tokens.png)
 
-1. The callers: each token's name and last four characters, its scopes, expiry and last use.
+1. The callers, in the list with the webhooks: each token's name, how many scopes it has, whether it's gone unused and
+   when it expires; revoked and expired ones are under their own chip. Choosing one shows its scopes, addresses,
+   teams, expiry and last use.
 2. Each token's own TLP ceiling (*Reads up to*).
 3. *Renew* issues a new token like it (the old one keeps working until it expires); *Revoke* stops a token at once.
-4. *Issue a token*: name the caller, choose the ceiling, the days it lasts, and only the scopes it needs.
-5. The token is shown once, when issued. Only its hash is kept.
+4. *+ Token* (`?item=new-token`): name the caller, choose the ceiling, the days it lasts, and only the scopes it needs,
+   then *Issue the token*.
+5. The token is shown once, when issued, above the list, until its *Done* (each token and secret has its own). Issued
+   as the page is left for another page (*Save and leave*), the page stays so it can be copied. Only its hash is kept.
 
 An administrator issues tokens in **Administration › API access** (`/admin/api`, page
 `src/Tide.Web/Components/Pages/Admin/ApiAdmin.razor`, service `ApiTokenService` in
@@ -694,9 +698,10 @@ webhook's last successful run. Nothing in the services changed for them, and a f
 
 ### Configure a webhook
 
-In **Administration › API access › Webhooks** (administrators only):
+In **Administration › API access** (administrators only), where the webhooks are listed with the tokens (and alone
+under the Webhooks chip):
 
-1. **Add a webhook.** Give an `https` address (at most 2,000 characters) and choose one or more events, then:
+1. **+ Webhook** (`?item=new-webhook`). Give an `https` address (at most 2,000 characters) and choose one or more events, then:
    - **Carries up to**: the highest TLP whose content it carries. GREEN by default; never above the team edition's
      ceiling, and never RED. See [TLP](#tlp) below.
    - **Above that**: post the event without its title or subject (the default), or post nothing.
@@ -710,10 +715,10 @@ In **Administration › API access › Webhooks** (administrators only):
 
    TIDE shows the **signing secret once**: 64 hex characters. Copy it into the receiver; TIDE keeps it encrypted with
    the server's data protection keys (`DataProtection:KeyPath`) and can't show it again.
-2. **Change** fills the form with the webhook's ceiling, format and teams; **Save the webhook** saves them. The address
-   and events can't be changed: add another webhook instead. Only what was changed on the form is saved, so another
-   administrator's change since the page listed the webhook stands. A setting changed on the form that they changed
-   too is refused with a message, the list is read again, and **Change** starts from theirs.
+2. **Choose it** in the list: its inspector's form holds its ceiling, format and teams; **Save the webhook** saves them.
+   The address and events can't be changed: add another webhook instead. Only what was changed on the form is saved,
+   so another administrator's change since the page listed the webhook stands. A setting changed on the form that they
+   changed too is refused with a message, the list is read again, and the form starts from theirs.
 3. **Send a test.** Posts a `ping` event now, in the webhook's format, and shows the status the address answered.
 4. **Turn off / Turn on.** A webhook turned back on starts from that moment: what happened while it was off isn't sent
    in a burst. Turning on one that's already on (another administrator turned it on after the page listed it) changes
@@ -723,7 +728,7 @@ In **Administration › API access › Webhooks** (administrators only):
 If another administrator removed a webhook after the page listed it, any of these says so in a message and the list
 is read again; a token or secret still on show stays.
 
-The table shows each webhook's last post: its HTTP status and time, or the error. If the server's data protection
+Each webhook's row and its inspector show its last post: its HTTP status and time, or the error. If the server's data protection
 keys are lost or replaced, the secret can't be read: every post fails with "The signing secret can't be read", and
 the webhook must be added again.
 

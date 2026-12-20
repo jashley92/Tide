@@ -57,7 +57,7 @@ snapshot is right.
 | **Org dates are `date`** | Business days are `DateOnly` (`date`) in the organization's time zone, never UTC: `Briefs.BriefDate`, `MetricValues.BriefDate`, `Actions.DueDate`/`RaisedOn`/`ClosedDate`, `Holidays.Date`, `RotationWeeks.WeekStart`, `RotationOverrides.Date`, `RotationChanges.GiveFrom`/`GiveTo`/`TakeFrom`/`TakeTo`, `StackProducts.CheckedOn`, `Webhooks.OverdueSentFor`, and the KEV dates on `CveRecords`. `OrgClock` (`src/Tide.Application/Org/OrgClock.cs`) works out "today" from `Org:TimeZone`, so the brief for "today" doesn't change at UTC midnight. |
 | **Stamps** | `AuditInterceptor` stamps **S** tables on every save. An insert sets `CreatedAtUtc` and `CreatedBy`; an update sets `ModifiedAtUtc` and `ModifiedBy`. Services don't set these columns. Tables that aren't **S** keep their own "who and when" columns, set by the service (`UpdatedAtUtc`/`UpdatedBy`, `AddedAtUtc`/`AddedByName`, `SentAtUtc`…). Some **S** tables also keep the person's display name (`SavedQueries.CreatedByName`), because `CreatedBy` holds only the id. |
 | **Concurrency** | These tables carry `EditVersion uniqueidentifier`, mapped with `IsConcurrencyToken()`: `Articles`, `Briefs`, `Actions`, `ActionComments`, `SavedQueries`, `OutreachTemplates`, `Playbooks`, `OutreachMessages`, `StackProducts`, `Adversaries`, `Sources`, `Teams` and `Stories`. The service gives it a new Guid on each save, and EF adds `WHERE EditVersion = @original` to the update. A save from an older copy fails with `DbUpdateConcurrencyException`, and the service rethrows it as `StaleEditException` (`src/Tide.Application/Articles/ArticleService.cs`), which the page shows. Nothing uses `rowversion`. |
-| **Retire, don't delete** | No table has an `IsDeleted` column, and there are no global query filters. Admin-managed lists use one rule: **delete a record nothing uses yet, otherwise retire it**. Retired records are marked with `IsRetired` (`Sources`, `Teams`, `ScorecardCategories`, `ScorecardTags`, `MetricGroups`, `MetricDefinitions`, `Adversaries`, `StackProducts`, `SavedQueries`, `OutreachTemplates`, `Playbooks`) or `IsActive = false` (`ActionCardRules`, `RotationMembers`). Examples: `TeamService.SetRetiredAsync`, `PlaybookService.DeleteAsync` (refused for one an action was started from) and `IntakeService` for sources. Retired records are hidden from pickers but stay readable in history. |
+| **Retire, don't delete** | No table has an `IsDeleted` column, and there are no global query filters. Admin-managed lists use one rule: **delete a record nothing uses yet, otherwise retire it**. Retired records are marked with `IsRetired` (`Sources`, `Teams`, `ScorecardCategories`, `ScorecardTags`, `MetricGroups`, `MetricDefinitions`, `Adversaries`, `StackProducts`, `SavedQueries`, `OutreachTemplates`, `Playbooks`) or `IsActive = false` (`ActionCardRules`); someone who leaves the rotation keeps their row with a `LeavesOn` week (`RotationMembers`). Examples: `TeamService.SetRetiredAsync`, `PlaybookService.DeleteAsync` (refused for one an action was started from) and `IntakeService` for sources. Retired records are hidden from pickers but stay readable in history. |
 | **Kept for the record** | An article that was briefed or had an action raised from it can't be deleted (`ArticleService.DeleteAsync`). Only a draft on no brief can. A story with articles is closed, not deleted (`StoryService.DeleteAsync`). Files on actions and comments are "removed": the record is hidden but its bytes, hash and row stay (`IRemovableFile` in `src/Tide.Domain/Entities/Actions.cs`). Sends, corrections, audit rows and action events are never deleted. |
 | **Pruned** | Two kinds of rows are deleted on a schedule by `IntakeHostedService`'s daily prune. `FeedItems` older than `Intake:RetentionDays` (minimum 7) are deleted if they're still New, Dismissed or Duplicate (`IntakeService.PruneAsync`). A dismissed or duplicate item the feed gave no usable date for is kept: without a past date, a feed still listing it would store it again as New. `FeedItemTexts` older than `Intake:ReadingDays` (1 to 30) are deleted by `ReadingService.PruneAsync`. Their `TriageSplits` rows and kept text go with them by cascade. |
 | **String lengths** | `HasMaxLength` sets every bounded string. On SQL Server a length over 4,000 becomes `nvarchar(max)`, so for those columns the bound exists only in code: `ActionItem.Description` 8,000, `MeetingNote.Text` 8,000, `HuntQuery.MaxText` 200,000 (of which a person writes at most `HuntQuery.MaxWritten`, 20,000), `SavedQuery.MaxText` 19,500, `OutreachMessage.MaxBody` 40,000, `AiDraft.MaxSuggestions` 60,000, `ArticleText.MaxChars` 40,000. Columns with no configured length are also `nvarchar(max)`: `Articles.WhyItMatters`, `Articles.RecommendedActions`, `Briefs.MeetingNotes`, the `EmailHtml`/`WebHtml` columns and `AuditLog.ChangesJson`. Most entities declare their bounds as `const int Max…` (for example `StackProduct.MaxNotes`), and both the services and `OnModelCreating` use those constants. |
@@ -355,6 +355,9 @@ erDiagram
         bool IsExternal
         int ActiveLimit
         string EscalationEmail
+        int SlaP1Days "null: the default"
+        time ReminderTime "null: the default"
+        bool EscalationOn "null: the default"
     }
     TeamMembers {
         uuid TeamId PK
@@ -492,11 +495,13 @@ erDiagram
     RotationMembers {
         string UserId PK
         int SortOrder
-        bool IsActive
+        date JoinsOn "null: from the start"
+        date LeavesOn "null: not leaving"
     }
     RotationWeeks {
         date WeekStart PK "a Monday"
         string AnalystId
+        bool IsException
     }
     RotationChanges {
         uuid Id PK
@@ -864,7 +869,7 @@ assessment or a brief's title slide line. It records who asked, which provider a
 and its TLP, the suggestions that passed the checks, and how the checks went, as counts. The source text itself is never
 kept. Written by `SuggestionPipeline` for `AssistService` (articles) and `ProseAssistService` (the other kinds), with
 the check counts each feature's check returns (`DraftCheckCounts`). Read, as counts only, by `AiQualityService`
-(Administration › AI quality).
+(Administration › Diagnostics › AI quality).
 
 | Column | Type | Null | Meaning |
 |---|---|---|---|
@@ -1044,7 +1049,7 @@ action on (`Actions.HandedFromTeamId`) counts as having owned one, so it's retir
 
 `EditVersion` (uniqueidentifier, concurrency token, from `TeamEditVersion`) moves on every change someone makes to the
 team's own fields: its name, description and mailbox, an external team's profile and reminders, its limit, its
-escalation contact, and retiring or bringing it back. Moving it in the list (`SortOrder`) and adding or taking off
+escalation contact, the defaults it overrides, and retiring or bringing it back. Moving it in the list (`SortOrder`) and adding or taking off
 members don't, since no form saves them; nothing in the background writes a team. A form opened before any of those
 changes is refused. Rows from before the column have the empty Guid.
 
@@ -1068,6 +1073,18 @@ The escalation contact (EP-88 part C), on any team, internal or external:
 |---|---|---|---|
 | `EscalationName` | nvarchar(200) | yes | Who the escalation ladder copies when the team's actions slip: a manager, a duty lead. |
 | `EscalationEmail` | nvarchar(256) | yes | Where a step that copies the escalation contact emails; null copies no one. An internal team's is set by an administrator, an external team's by anyone with `WorkActions` (the team's form: `TeamService.UpdateAsync`, `UpdateExternalAsync`). The migration left existing rows null. |
+
+The defaults an internal team overrides (set on its inspector on Teams & SLA, with its form: `TeamService.UpdateAsync`;
+an external team's are never set; a retired team's are kept but not read: `Team.HasOwnDefaults`). Each is null to follow the organization-wide setting, and the migration left existing rows
+null, so every team started on the defaults:
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `SlaP1Days` … `SlaP4Days` | int | yes | Business days a new action of that priority gets on the team, 1 to 260 (`ActionSla.MaxDays`; 0 on the form is saved as null), in place of `Actions:Sla:Priority:<p>`. A kind's target (`Actions:Sla:Kind:<k>`) still wins over it (`SlaTargets.DaysFor`). |
+| `ReminderTime` | time (SQLite: text) | yes | When the team's due-soon and overdue reminders go, in place of `Notifications:ReminderTime`. The escalation ladder keeps the organization's time. Kept to the minute. |
+| `DigestDay` | int | yes | `DayOfWeek` (0 Sunday … 6 Saturday): the day the team digest goes, in place of `Notifications:Digest:Day`. A personal digest keeps the organization's. |
+| `DigestTime` | time (SQLite: text) | yes | When the team digest goes, in place of `Notifications:Digest:Time`. |
+| `EscalationOn` | bit | yes | Whether the escalation ladder climbs the team's actions, whatever `Notifications:Escalation:Enabled` says. Its steps and scope stay the organization's. |
 
 `TeamMembers` has key `(TeamId, UserId)` and is cascade-deleted with its team. Columns: `UserId`/`DisplayName`
 nvarchar(256) and `AddedAtUtc`. `UserId` is indexed. Members are the people who may work the team's actions, with
@@ -1519,7 +1536,7 @@ Only a hash is kept. Written by `ApiTokenService` (`Api/ApiTokens.cs`). See [../
 
 ### `StoredSecrets` (S, A)
 
-A secret an administrator saved in Administration › Secrets in place of the server's configuration: the mail relay
+A secret an administrator saved in Administration › Server & secrets in place of the server's configuration: the mail relay
 password (`Email:SmtpPassword`), the NVD key (`Cve:NvdApiKey`), the Azure OpenAI key (`Ai:ApiKey`) or the local model
 server's key (`Ai:Providers:Local:ApiKey`). Written by
 `StoredSecretService`; read into memory by `StoredSecrets` at start-up and after each change, and laid into the options

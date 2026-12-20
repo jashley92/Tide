@@ -2,10 +2,11 @@
    run), Next. One page's rows are drawn at a time, so a long list never grows the page. The current page is marked
    for screen readers (aria-current), and nothing is drawn when everything fits on one page.
    With Href the pages are links to their addresses (the address is the page's, so a reload, Back or a copied link
-   keeps it, and a middle-click opens one in a new tab); without it they're buttons that call OnPage. *@
+   keeps it, and a middle-click opens one in a new tab); without it they're buttons that call OnPage. With Summary, in
+   a narrow list (ListInspector's), it says which rows are shown ("1–100 of 4,213 rules") in place of the numbers. *@
 @if (Pages > 1)
 {
-    <nav class="tide-pager" aria-label="@($"Pages of {Many}")">
+    <nav class="tide-pager@(Summary is null ? "" : " tide-pager-compact")" aria-label="@($"Pages of {Many}")">
         @if (Href is null)
         {
             <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(Busy || Page <= 1)" @onclick="() => Go(Page - 1)">
@@ -15,34 +16,41 @@
         {
             @Step(Page - 1, "Previous", "prev")
         }
-        <ul class="tide-pager-pages">
-            @foreach (var n in TableView.PageNumbers(Page, Pages))
-            {
-                if (n is not { } number)
+        @if (Summary is not null)
+        {
+            <span class="tide-pager-summary" role="status">@Summary</span>
+        }
+        else
+        {
+            <ul class="tide-pager-pages">
+                @foreach (var n in TableView.PageNumbers(Page, Pages))
                 {
-                    <li class="tide-pager-gap" aria-hidden="true">…</li>
-                }
-                else if (number == Page)
-                {
-                    @if (Href is null)
+                    if (n is not { } number)
                     {
-                        <li><button type="button" class="btn btn-primary btn-sm" aria-current="page" aria-label="@($"Page {number}, this page")" disabled="@Busy">@number</button></li>
+                        <li class="tide-pager-gap" aria-hidden="true">…</li>
+                    }
+                    else if (number == Page)
+                    {
+                        @if (Href is null)
+                        {
+                            <li><button type="button" class="btn btn-primary btn-sm" aria-current="page" aria-label="@($"Page {number}, this page")" disabled="@Busy">@number</button></li>
+                        }
+                        else
+                        {
+                            <li><a class="btn btn-primary btn-sm" href="@Href(number)" aria-current="page" aria-label="@($"Page {number}, this page")">@number</a></li>
+                        }
+                    }
+                    else if (Href is null)
+                    {
+                        <li><button type="button" class="btn btn-outline-secondary btn-sm" aria-label="@($"Page {number}")" disabled="@Busy" @onclick="() => Go(number)">@number</button></li>
                     }
                     else
                     {
-                        <li><a class="btn btn-primary btn-sm" href="@Href(number)" aria-current="page" aria-label="@($"Page {number}, this page")">@number</a></li>
+                        <li><a class="btn btn-outline-secondary btn-sm" href="@Href(number)" aria-label="@($"Page {number}")">@number</a></li>
                     }
                 }
-                else if (Href is null)
-                {
-                    <li><button type="button" class="btn btn-outline-secondary btn-sm" aria-label="@($"Page {number}")" disabled="@Busy" @onclick="() => Go(number)">@number</button></li>
-                }
-                else
-                {
-                    <li><a class="btn btn-outline-secondary btn-sm" href="@Href(number)" aria-label="@($"Page {number}")">@number</a></li>
-                }
-            }
-        </ul>
+            </ul>
+        }
         @if (Href is null)
         {
             <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(Busy || Page >= Pages)" @onclick="() => Go(Page + 1)">
@@ -66,6 +74,9 @@
     /// <summary>A page is being read: the buttons wait (links can't; the page reads the address it lands on).</summary>
     [Parameter] public bool Busy { get; set; }
     [Parameter] public EventCallback<int> OnPage { get; set; }
+
+    /// <summary>Which rows are shown, said in place of the page numbers (a narrow list's pager).</summary>
+    [Parameter] public string? Summary { get; set; }
 
     /// <summary>A page's address, which makes the pages links. Built as the page builds its other links (NavigationManager,
     /// or a relative address under the base), so it holds under a path base such as /tide.</summary>

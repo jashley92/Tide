@@ -113,7 +113,7 @@ public class ConfidenceLabelPagesTests(TideApp app) : IClassFixture<TideApp>
         }
         try
         {
-            await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization"))
+            await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=confidence"))
             {
                 (await page.Html()).Should().Contain("id=\"conf-title\"").And.Contain("id=\"conf-label-high\"").And.Contain("value=\"High\"")
                     .And.Contain("What Moderate means");

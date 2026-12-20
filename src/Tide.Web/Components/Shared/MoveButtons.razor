@@ -1,0 +1,22 @@
+@* Move up and Move down for one of a list kept in order (a team, a card rule, a metric, an escalation step): icon
+   buttons named for the thing ("Move Network up"), each disabled at its end of the list and while a change runs. An
+   Index below 0 (the thing isn't among those moved, as a retired one isn't) disables both.
+       <MoveButtons Name="@t.Name" Index="i" Count="active.Count" Busy="_gate.Busy" OnMove="by => Move(t, by)" /> *@
+<button type="button" class="tide-icon-btn" title="Move up" aria-label="@($"Move {Name} up")" disabled="@(Busy || Index <= 0)" @onclick="() => OnMove.InvokeAsync(-1)"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
+<button type="button" class="tide-icon-btn" title="Move down" aria-label="@($"Move {Name} down")" disabled="@(Busy || Index < 0 || Index >= Count - 1)" @onclick="() => OnMove.InvokeAsync(1)"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
+
+@code {
+    /// <summary>What's moved, as the buttons name it ("Network", "step 2").</summary>
+    [Parameter, EditorRequired] public string Name { get; set; } = "";
+
+    /// <summary>Its place among those moved, from 0; below 0 for none.</summary>
+    [Parameter] public int Index { get; set; }
+
+    /// <summary>How many are moved among.</summary>
+    [Parameter] public int Count { get; set; }
+
+    [Parameter] public bool Busy { get; set; }
+
+    /// <summary>Moves it: -1 up, 1 down.</summary>
+    [Parameter] public EventCallback<int> OnMove { get; set; }
+}

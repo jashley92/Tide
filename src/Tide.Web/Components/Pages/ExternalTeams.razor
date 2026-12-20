@@ -100,7 +100,8 @@
     internal ExternalTeamForm EditForm => _form;
     internal IReadOnlyList<Team> Shown => _teams;
 
-    /// <summary><c>?edit={id}</c> opens that team's form (the "Add a contact email" fix links here).</summary>
+    /// <summary><c>?edit={id}</c> opens that team's form (the "Add a contact email" fix and Teams & SLA link here); a
+    /// retired team's too, with the retired ones shown.</summary>
     [SupplyParameterFromQuery(Name = "edit")] public string? EditParam { get; set; }
 
     protected override async Task OnInitializedAsync()
@@ -108,7 +109,18 @@
         // A new team's reminders start as an administrator set for new teams (Teams & SLA).
         _new = TeamSvc.NewExternalForm();
         await Load();
-        if (TeamSvc.CanManageExternal && Guid.TryParse(EditParam, out var id) && _teams.FirstOrDefault(t => t.Id == id) is { } team) Edit(team);
+        if (!TeamSvc.CanManageExternal || !Guid.TryParse(EditParam, out var id)) return;
+        if (_teams.All(t => t.Id != id))
+        {
+            _showRetired = true;
+            await Load();
+            if (_teams.All(t => t.Id != id))
+            {
+                _showRetired = false;
+                await Load();
+            }
+        }
+        if (_teams.FirstOrDefault(t => t.Id == id) is { } team) Edit(team);
     }
 
     // A colleague added, edited or retired a team: the list is read again. The add and edit forms are the page's own

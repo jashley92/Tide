@@ -24,6 +24,23 @@ public sealed class ReminderOptions
     /// <summary>When, in the organization's time zone, the day's due-soon and overdue reminders go ("08:00").</summary>
     public string ReminderTime { get; set; } = "08:00";
 
+    /// <summary><see cref="ReminderTime"/> as a time of day: 08:00 when it doesn't read.</summary>
+    public TimeOnly ReminderTimeOfDay => TimeOf(ReminderTime, 8);
+
+    /// <summary>When <paramref name="team"/>'s due-soon and overdue reminders go: an internal team's own time
+    /// (<see cref="Team.ReminderTime"/>), else <see cref="ReminderTimeOfDay"/>.</summary>
+    public TimeOnly ReminderTimeFor(Team team) => (team.HasOwnDefaults ? team.ReminderTime : null) ?? ReminderTimeOfDay;
+
+    /// <summary>When <paramref name="team"/>'s weekly digest goes: an internal team's own day and time, each where it has
+    /// one, else the digest's.</summary>
+    public (DayOfWeek Day, TimeOnly Time) DigestAtFor(Team team) => team.HasOwnDefaults
+        ? (team.DigestDay ?? Digest.Day, team.DigestTime ?? Digest.TimeOfDay)
+        : (Digest.Day, Digest.TimeOfDay);
+
+    /// <summary>A setting's time of day, or <paramref name="fallbackHour"/> o'clock when it doesn't read.</summary>
+    public static TimeOnly TimeOf(string? text, int fallbackHour) =>
+        TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(fallbackHour, 0);
+
     public Toggle DueSoon { get; set; } = new();
 
     /// <summary>At <see cref="ReminderTime"/>, tell whoever presents the brief the next business day (and doesn't today).</summary>
@@ -104,6 +121,9 @@ public sealed class ReminderOptions
         /// <summary>The day and local time each team's weekly digest goes.</summary>
         public DayOfWeek Day { get; set; } = DayOfWeek.Monday;
         public string Time { get; set; } = "08:00";
+
+        /// <summary><see cref="Time"/> as a time of day: 08:00 when it doesn't read.</summary>
+        public TimeOnly TimeOfDay => TimeOf(Time, 8);
     }
 
     public sealed class FollowUpOptions
@@ -125,6 +145,9 @@ public sealed class ReminderOptions
 
         /// <summary>When, on a business day, the presenting analyst is nudged if today's brief isn't ready ("10:00").</summary>
         public string Time { get; set; } = "10:00";
+
+        /// <summary><see cref="Time"/> as a time of day: 10:00 when it doesn't read.</summary>
+        public TimeOnly TimeOfDay => TimeOf(Time, 10);
 
         /// <summary>Who's told when there's no brief yet (or its analyst has no address): the team lead, a team mailbox.</summary>
         public string[] Recipients { get; set; } = [];
@@ -215,11 +238,27 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var sent = 0;
         var failed = new List<ReminderRun>();
         var unsure = new List<ReminderRun>();
+        // The teams are read once a pass, and only when a scan that goes by them may be due; a failed read counts against
+        // that scan, as any of its own failures does.
+        IReadOnlyList<Team>? teams = null;
         foreach (var kind in Enum.GetValues<ReminderKind>())
         {
-            if (!IsEnabled(kind) || !IsTime(kind)) continue;
+            if (!MayBeDue(kind)) continue;
+            if (GoesByTeam(kind))
+            {
+                try { teams ??= await TeamsAsync(ct); }
+                catch (Exception ex) when (ex is not OperationCanceledException)
+                {
+                    logger?.LogWarning(ex, "The {Kind} scan couldn't read the teams; it's tried again at the next pass.", kind);
+                    var unread = new ReminderRun(kind, clock.Now.ToUniversalTime(), 0, ex.GetType().Name + ": " + ex.Message);
+                    log.Record(unread);
+                    failed.Add(unread);
+                    continue;
+                }
+                if (!IsDueFor(kind, teams)) continue;
+            }
             var before = log.Last(kind);
-            sent += await RunAsync(kind, rethrow: false, scheduled: true, ct);
+            sent += await RunAsync(kind, rethrow: false, teams ?? [], ct);
             if (log.Last(kind) is not { } run || ReferenceEquals(run, before)) continue;
             if (run.Error is not null) failed.Add(run);
             else if (run.Unsure > 0) unsure.Add(run);
@@ -250,7 +289,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     public ReminderRun? LastRun(ReminderKind kind) => log.Last(kind);
 
     /// <summary>Runs one scan now, whatever the time (marks still stop repeats). Returns how many emails went.</summary>
-    public Task<int> RunAsync(ReminderKind kind, CancellationToken ct = default) => RunAsync(kind, rethrow: true, scheduled: false, ct);
+    public Task<int> RunAsync(ReminderKind kind, CancellationToken ct = default) => RunAsync(kind, rethrow: true, scheduled: null, ct);
 
     // What a scan did: the emails that went, the people left out because they opted out, and what stopped it doing more
     // (a setting that doesn't read).
@@ -308,9 +347,11 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         return result;
     }
 
-    // A failure is logged either way; the scheduled run doesn't rethrow it, so the next scan still runs. A scheduled
-    // personal digest goes only to those whose time has come (daily or weekly); run now, to everyone who chose one.
-    private async Task<int> RunAsync(ReminderKind kind, bool rethrow, bool scheduled, CancellationToken ct)
+    // A failure is logged either way; the scheduled run doesn't rethrow it, so the next scan still runs. A scheduled run
+    // has the pass's teams (TeamsAsync): its personal digest goes only to those whose time has come (daily or weekly), its
+    // team reminders and digest only to the teams whose own time has come, and its ladder climbs the teams it's on for.
+    // Run now (no teams given) sends to everyone, and climbs every team but one that turned the ladder off.
+    private async Task<int> RunAsync(ReminderKind kind, bool rethrow, IReadOnlyList<Team>? scheduled, CancellationToken ct)
     {
         await Running.WaitAsync(ct);
         (_unsure, _refusedCopies, _failed, _failedWhy) = (0, 0, 0, null);
@@ -319,20 +360,20 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         {
             var scan = kind switch
             {
-                ReminderKind.DueSoon => await DueAsync(overdue: false, ct),
-                ReminderKind.Overdue => await DueAsync(overdue: true, ct),
-                ReminderKind.Digest => await DigestAsync(ct),
+                ReminderKind.DueSoon => await DueAsync(overdue: false, scheduled, ct),
+                ReminderKind.Overdue => await DueAsync(overdue: true, scheduled, ct),
+                ReminderKind.Digest => await DigestAsync(scheduled ?? await TeamsAsync(ct), scheduled is not null, ct),
                 ReminderKind.Presenting => await PresentingAsync(ct),
-                ReminderKind.PersonalDigest => await PersonalDigestAsync(scheduled, ct),
+                ReminderKind.PersonalDigest => await PersonalDigestAsync(scheduled is not null, ct),
                 ReminderKind.OutreachFollowUp => await FollowUpAsync(ct),
                 ReminderKind.ExternalReminder => await ExternalAsync(ct),
-                ReminderKind.Escalation => await EscalateAsync(ct),
+                ReminderKind.Escalation => await EscalateAsync(scheduled ?? await TeamsAsync(ct), scheduled is not null, ct),
                 _ => await BriefNotReadyAsync(ct),
             };
             // The poll comes round every few minutes after the scan's time, and most find nothing new to send (or only
             // people who opted out). That mustn't overwrite what the day's real run sent.
             var last = log.Last(kind);
-            var quiet = scheduled && scan.Sent == 0 && scan.Problem is null && _unsure == 0 && _refusedCopies == 0 && _failed == 0 && last is { Error: null, Sent: > 0 }
+            var quiet = scheduled is not null && scan.Sent == 0 && scan.Problem is null && _unsure == 0 && _refusedCopies == 0 && _failed == 0 && last is { Error: null, Sent: > 0 }
                         && clock.ToLocal(last.AtUtc).Date == clock.Now.Date;
             var notes = new[]
             {
@@ -377,33 +418,67 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         return added;
     }
 
-    private bool IsTime(ReminderKind kind)
+    // Every team, with its members, read once a pass (and once a Run now of the scans that need them): when each one's
+    // reminders and digest go, whether the ladder climbs it, and the digest's recipients.
+    private async Task<IReadOnlyList<Team>> TeamsAsync(CancellationToken ct)
     {
+        await using var db = await dbs.CreateAsync(ct);
+        return await db.Teams.AsNoTracking().Include(t => t.Members).ToListAsync(ct);
+    }
+
+    // Whether a scan may run at this pass, by what needs no team: it's on and its time has come. The team reminders and
+    // the team digest go by each team's own time, and the ladder may be on for a team with the switch off, so those are
+    // then asked of the teams (IsDueFor). The ladder runs at the organization's reminder time, whatever a team's own.
+    private bool MayBeDue(ReminderKind kind)
+    {
+        if (kind == ReminderKind.Escalation) return OrgRemindsNow;
+        if (!IsEnabled(kind)) return false;
         var time = TimeOnly.FromDateTime(clock.Now.DateTime);
         return kind switch
         {
-            ReminderKind.Digest => IsWeeklyTime(),
-            ReminderKind.BriefNotReady => clock.Days.IsWorkingDay(clock.Today) && time >= Parse(Options.BriefNotReady.Time, 10) && time < clock.MeetingTime,
-            ReminderKind.PersonalDigest => IsDailyTime() || IsWeeklyTime(),
-            _ => IsDailyTime(),
+            _ when GoesByTeam(kind) => true,
+            ReminderKind.BriefNotReady => clock.Days.IsWorkingDay(clock.Today) && time >= Options.BriefNotReady.TimeOfDay && time < clock.MeetingTime,
+            ReminderKind.PersonalDigest => OrgRemindsNow || OrgDigestsNow,
+            _ => OrgRemindsNow,
         };
     }
 
-    // The reminders' time on a business day (a daily digest's too), and the digest's day and time (a weekly one's).
-    // A weekly one stays due for the rest of its week (Monday to Sunday, the week its mark is kept for), so a digest
-    // day the server was down or standing by for sends it at the next poll.
-    private bool IsDailyTime() =>
-        clock.Days.IsWorkingDay(clock.Today) && TimeOnly.FromDateTime(clock.Now.DateTime) >= Parse(Options.ReminderTime, 8);
+    private static bool GoesByTeam(ReminderKind kind) =>
+        kind is ReminderKind.DueSoon or ReminderKind.Overdue or ReminderKind.Digest or ReminderKind.Escalation;
 
-    private bool IsWeeklyTime() =>
-        clock.Now.DateTime >= Rotation.RotationService.WeekStart(clock.Today).AddDays(Rotation.RotationService.DaysFromMonday(Options.Digest.Day)).ToDateTime(Parse(Options.Digest.Time, 8));
+    // Whether a scan that goes by the teams is due: the ladder once it's on for any, the others once any team's own time
+    // (else the organization's) has come; the scan then sends only to the teams whose time it is (RemindsNow, DigestsNow).
+    private bool IsDueFor(ReminderKind kind, IReadOnlyList<Team> teams) => kind switch
+    {
+        ReminderKind.Escalation => Options.Escalation.IsOnForAny(teams),
+        ReminderKind.Digest => OrgDigestsNow || teams.Any(DigestsNow),
+        _ => OrgRemindsNow || teams.Any(RemindsNow),
+    };
 
-    private static TimeOnly Parse(string? text, int fallbackHour) =>
-        TimeOnly.TryParse(text, CultureInfo.InvariantCulture, out var t) ? t : new TimeOnly(fallbackHour, 0);
+    // A reminder time come on a business day, and a weekly day and time come this week. A weekly one stays due for the
+    // rest of its week (Monday to Sunday, the week its mark is kept for), so a digest day the server was down or standing
+    // by for sends it at the next poll.
+    private bool IsDailyTime(TimeOnly at) => clock.Days.IsWorkingDay(clock.Today) && TimeOnly.FromDateTime(clock.Now.DateTime) >= at;
+
+    private bool IsWeeklyTime(DayOfWeek day, TimeOnly at) =>
+        clock.Now.DateTime >= Rotation.RotationService.WeekStart(clock.Today).AddDays(Rotation.RotationService.DaysFromMonday(day)).ToDateTime(at);
+
+    // Whether the organization's reminder time, and its digest day and time, have come; and a team's own (else the
+    // organization's).
+    private bool OrgRemindsNow => IsDailyTime(Options.ReminderTimeOfDay);
+    private bool OrgDigestsNow => IsWeeklyTime(Options.Digest.Day, Options.Digest.TimeOfDay);
+
+    private bool RemindsNow(Team team) => IsDailyTime(Options.ReminderTimeFor(team));
+
+    private bool DigestsNow(Team team)
+    {
+        var (day, at) = Options.DigestAtFor(team);
+        return IsWeeklyTime(day, at);
+    }
 
     // --- due soon and overdue -----------------------------------------------------------------------------------
 
-    private async Task<Scan> DueAsync(bool overdue, CancellationToken ct)
+    private async Task<Scan> DueAsync(bool overdue, IReadOnlyList<Team>? scheduled, CancellationToken ct)
     {
         var today = clock.Today;
         var soon = clock.Days.Next(today);
@@ -411,6 +486,14 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         await using var db = await dbs.CreateAsync(ct);
         var open = db.Actions.AsNoTracking().WhereOpen().Where(a => a.DueDate != null);
         open = overdue ? open.Where(a => a.DueDate < today) : open.Where(a => a.DueDate >= today && a.DueDate <= soon);
+        // A scheduled run reaches only the teams whose own reminder time has come today (as the pass read them); the
+        // others' actions are left for a later poll: unmarked, they're sent then, once.
+        if (scheduled is not null)
+        {
+            var now = scheduled.Where(RemindsNow).Select(t => t.Id).ToList();
+            if (now.Count == 0) return 0;
+            open = open.Where(a => now.Contains(a.TeamId));
+        }
 
         // The candidates' keys first, then only their marks (an action's own, and its recipients', which start with it),
         // so an action already reminded about isn't loaded with its team, and the kind's older marks aren't read at all.
@@ -509,24 +592,27 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
 
     // --- weekly digest ------------------------------------------------------------------------------------------
 
-    private async Task<Scan> DigestAsync(CancellationToken ct)
+    // Each team in service not yet sent this week's: on a scheduled run, once its own day and time (else the
+    // organization's) have come. Only those teams' members are looked up.
+    private async Task<Scan> DigestAsync(IReadOnlyList<Team> teams, bool scheduled, CancellationToken ct)
     {
         var today = clock.Today;
         var weekStart = Rotation.RotationService.WeekStart(today);
         var weekAgo = ActionQueries.LastSevenDaysFrom(today);
-        await using var db = await dbs.CreateAsync(ct);
-        var teams = await db.Teams.AsNoTracking().Include(t => t.Members).Where(t => !t.IsRetired).ToListAsync(ct);
         string KeyOf(Team team) => $"{team.Id:N}:{weekStart:yyyy-MM-dd}";
-        var keys = teams.Select(KeyOf).ToList();
+        var waiting = teams.Where(t => !t.IsRetired && (!scheduled || DigestsNow(t))).ToList();
+        if (waiting.Count == 0) return 0;
+        await using var db = await dbs.CreateAsync(ct);
+        var keys = waiting.Select(KeyOf).ToList();
         var marks = (await db.NotificationMarks.AsNoTracking().Where(m => m.Kind == "digest" && keys.Contains(m.Key)).Select(m => m.Key).ToListAsync(ct)).ToHashSet();
+        waiting = [.. waiting.Where(t => !marks.Contains(KeyOf(t)))];
+        if (waiting.Count == 0) return 0;
         var members = await RecipientResolver.ResolveAsync(db, NotificationKinds.For(ReminderKind.Digest),
-            teams.SelectMany(t => t.Members.Select(m => m.UserId)), ct, Active(Permission.ReadActions));
+            waiting.Where(t => string.IsNullOrWhiteSpace(t.Email)).SelectMany(t => t.Members.Select(m => m.UserId)), ct, Active(Permission.ReadActions));
         var leftOut = new HashSet<string>();
         var due = new List<(Team Team, string Key, IReadOnlyList<string> To)>();
-        foreach (var team in teams)
+        foreach (var team in waiting)
         {
-            var key = KeyOf(team);
-            if (marks.Contains(key)) continue;
             IReadOnlyList<string> to = [team.Email!];
             if (string.IsNullOrWhiteSpace(team.Email))
             {
@@ -534,7 +620,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
                 leftOut.UnionWith(skipped);
                 Inactive(inactive);
             }
-            if (to.Count > 0) due.Add((team, key, to));
+            if (to.Count > 0) due.Add((team, KeyOf(team), to));
         }
 
         // Every team's actions in one query, rather than one per team.
@@ -655,7 +741,7 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var today = clock.Today;
         var soon = clock.Days.Next(today);
         var weekStart = Rotation.RotationService.WeekStart(today);
-        bool daily = !scheduled || IsDailyTime(), weekly = !scheduled || IsWeeklyTime();
+        bool daily = !scheduled || OrgRemindsNow, weekly = !scheduled || OrgDigestsNow;
         await using var db = await dbs.CreateAsync(ct);
         var choices = await db.UserPreferences.AsNoTracking()
             .Where(p => p.Name == UserPreferences.NotifyDigest && (p.Value == UserPreferences.Daily || p.Value == UserPreferences.Weekly)).ToListAsync(ct);

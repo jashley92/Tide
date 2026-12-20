@@ -263,8 +263,11 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
 
 ## SLA and due dates
 
-A new action's due date is a number of business days from today: the kind's target when one is set, else the
-priority's (`SlaTargets.DaysFor`). The defaults are in `Actions:Sla` (P1 1, P2 3, P3 10, P4 20 business days; no kind
+A new action's due date is a number of business days from today: the kind's target when one is set, else the owning
+team's own target for the priority (`Team.SlaP1Days` … `SlaP4Days`, set on its inspector on Teams & SLA), else the
+organization's for the priority (`SlaTargets.DaysFor`). A kind's target wins over a team's because it says how urgent
+that work is wherever it lands (an IOC sweep is a day on any team). The editor's suggested date, and the date it offers
+when a saved action's priority changes, follow the team chosen (`ActionService.SuggestedDueAsync`). The defaults are in `Actions:Sla` (P1 1, P2 3, P3 10, P4 20 business days; no kind
 overrides) and an administrator overrides them on Teams & SLA (`SlaSettings`, a `Settings` row per value, 260 business
 days at most). The page saves only the targets changed on it, so another administrator's change to another target
 since it opened stands, and a target left alone still follows the server's default; one changed here that someone else
@@ -844,7 +847,7 @@ is an administrator's to change there too. Teams already added keep theirs. They
 external team, TIDE says when that team won't hear about it, and why: the team's own reminders are off, or it has no
 contact email. While external team reminders are off for everyone, the note says nothing: that's an administrator's
 choice, not the team's gap, and *Not emailed* on External teams still says so, unless the escalation ladder is on with
-a step that reminds (`EscalationOptions.RemindsExternalTeams`), as its contact is then emailed. It shows under the hand-off dialog's
+a step that reminds (`EscalationOptions.RemindsExternalTeam`), as its contact is then emailed. It shows under the hand-off dialog's
 team, the action editor's team (a new action, or a team change), each external part ticked in the split dialog, on an
 external action's team card and under Coverage's *Raise action*, never on the meeting's slides. Each comes with its fix,
 for whoever may make it: *Turn their reminders on* (`TeamService.TurnRemindersOnAsync`: audited, its schedule kept) or *Add a contact email*
@@ -881,7 +884,11 @@ unchanged.
 An administrator lists a few steps on Teams & SLA (*Escalation*) that run by themselves on an open action as it slips.
 It's off until it's turned on there (`Notifications:Escalation:Enabled`), and it runs in the reminder sweep
 (`ReminderKind.Escalation`, `ReminderService.EscalateAsync` in `EscalationScan.cs`) at the reminder time on business
-days. ADR [0021](../decisions/0021-escalation-is-an-administered-ladder.md).
+days. ADR [0021](../decisions/0021-escalation-is-an-administered-ladder.md). An internal team can turn it on or off for its
+own actions (`Team.EscalationOn`, on its inspector): its switch wins over the organization's either way, and null follows
+it (`EscalationOptions.IsOnFor`). The steps, scope and time stay the organization's. Run now climbs every team but
+one turned off, whatever the organization's switch (`RunNowClimbs`). Its people can then choose about the ladder's
+reminders in My notifications (`NotificationKind.IsOnFor`, with their teams).
 
 **A step** is a *when* and what it does (`EscalationStep`). When: so many business days before the due date, on the
 due day, or so many business days after it, in the organization's working days with its holidays
@@ -930,14 +937,19 @@ all actions, only parts of a split, or only external teams' actions (`Escalation
 
 `ReminderService` (`src/Tide.Application/Actions/Reminders.cs`) holds the scans. `ReminderHostedService` calls
 `RunDueAsync` every five minutes; each enabled scan whose time of day has come runs, one at a time in the process
-(a static semaphore). A scan that fails is logged and recorded in `ReminderLog` (memory only) without stopping the
+(a static semaphore). An internal team may have its own reminder time and team digest day and time
+(`Team.ReminderTime`, `DigestDay`, `DigestTime`, read through `ReminderOptions.ReminderTimeFor` and `DigestAtFor`): the
+due-soon and overdue reminders and the team digest are then due once any team's time has come (`ReminderService.IsDue`,
+on the teams read once a pass), and a scheduled run sends to only the teams whose own time it is; the rest wait for a
+later poll. The escalation ladder, the external teams' reminders and the other scans keep the organization's time. The marks below stop repeats as ever, so a team
+whose time moves after its reminder went isn't sent it again. Run now sends to every team whatever its time. A scan that fails is logged and recorded in `ReminderLog` (memory only) without stopping the
 others. An administrator can run any scan now from Teams & SLA.
 
 | Scan (`ReminderKind`) | When | To | Mark key |
 |---|---|---|---|
-| Due soon | reminder time on business days | assignee; unassigned: the team mailbox, else its members | `due-soon` per action per due date and recipient |
+| Due soon | reminder time on business days (the team's own, if it has one) | assignee; unassigned: the team mailbox, else its members | `due-soon` per action per due date and recipient |
 | Overdue | reminder time | as due soon | `overdue` |
-| Weekly team digest | the digest's day and time, or the next poll that week (Monday to Sunday) if it was missed | team mailbox, else members | `digest` |
+| Weekly team digest | the digest's day and time (the team's own, if it has them), or the next poll that week (Monday to Sunday) if it was missed | team mailbox, else members | `digest` |
 | Personal digest | daily at reminder time, or weekly as the team digest | each person who chose one | `personal-digest`, `digest-seen` |
 | Brief not ready | its time on business days, before the meeting | the presenting analyst, else the fallback recipients | per day |
 | Presenting next | reminder time, the business day before a stretch | the analyst presenting next | per stretch |

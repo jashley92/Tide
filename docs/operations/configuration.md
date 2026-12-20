@@ -99,11 +99,12 @@ update check's on/off (`UpdateSettings`) and the rotation's manager emails (`Rot
 
 ### Seeing where a value comes from
 
-- **Administration › System › Server configuration** lists every server setting in `SettingsCatalog.Server`, read-only.
-  Secrets show only whether they're set.
-- **Administration › System › Setting sources** shows each setting's effective value and its source: "Saved in
-  Administration", `appsettings.Production.json (installer)`, an environment variable, `appsettings.json`, or
-  "Default (unset)". `ConfigSource.Resolve` walks the live provider chain, so the answer is the real precedence.
+- **Administration › System › Server & secrets** lists every server setting in `SettingsCatalog.Server`, read-only, a group
+  a row (Hosting, Database, Email and the rest; the settings search goes to a setting's group). Each shows its effective
+  value and its source: `appsettings.Production.json (installer)`, an environment variable, `appsettings.json`, "Default
+  (unset)", or, for a secret the server leaves blank, the one saved there. Secrets show only whether they're set.
+- Its **Changed in the app** row shows the settings saved in Administration, under the page each is changed on, with
+  who saved each and when, and, folded under them, the ones still following the server or their default. `ConfigSource.Resolve` walks the live provider chain, so the answer is the real precedence.
 
 `SettingsCatalog` doesn't list a few keys that are read: `Auth:AllowDevSignInOutsideDevelopment`, `DevAuth:*`,
 `Intake:ReadingDays`, `Cve:MaxNvdPerRun`, `Cve:NvdDelayMs` and `Logging:*`. They work as described below but don't
@@ -124,7 +125,7 @@ the file changes nothing until the saved row is gone. Setting sources shows whic
 
 ## Secrets and environment variables
 
-Never put a secret in a JSON file. Save it in **Administration › Secrets**, where it's encrypted with the server's
+Never put a secret in a JSON file. Save it in **Administration › Server & secrets**, where it's encrypted with the server's
 Data Protection keys (`DataProtection:KeyPath`, themselves encrypted with DPAPI) before it's stored, so neither the
 database nor any file holds it in plain text. Or set it as an environment variable on the app pool, which IIS keeps in
 `applicationHost.config` unencrypted, readable by Administrators and SYSTEM. An environment variable wins over a saved
@@ -252,9 +253,15 @@ send. See [integrations.md](integrations.md#smtp-relay) for behaviour.
 A key saved under a kind's earlier name (`Actions:Sla:Kind:VendorInquiry`, ADR 0019) is moved by a migration, and
 `SettingsCatalog.Renamed` reads it from an older bundle.
 
+These are the defaults for every team. An internal team can override the priority targets on its own inspector on
+Teams & SLA (1 to 260 business days, blank or 0 following the default, kept on the team, not here); a kind's target still wins over a team's.
+
 ### Notifications
 
-All are in app on **Teams & SLA** and take effect at once. Times are in `Org:TimeZone`. Each scan is off until enabled
+All are in app on **Teams & SLA** and take effect at once. Times are in `Org:TimeZone`. An internal team can override
+`ReminderTime`, the digest's `Day` and `Time` (its team digest only) and `Escalation:Enabled` on its own inspector there,
+kept on the team (`Teams`), not as settings: its due-soon and overdue reminders and its digest then go at its own time
+(the escalation ladder keeps the organization's). Each scan is off until enabled
 except the personal digest's offer. What each sends is in [INSTALL.md](../INSTALL.md#reminders-and-digests) and
 [actions-and-hunting.md](../workflows/actions-and-hunting.md).
 
@@ -350,8 +357,8 @@ lowers every webhook's with it. See [API.md](../API.md#webhooks).
 
 | Key | Default | Allowed values | Where | Effect |
 |---|---|---|---|---|
-| `Metrics:Import:DropFolderEnabled` | `false` | Reads CSV files left in `metrics-inbox` under `Files:RootPath`. | In app: **Metric imports** | At once (within a minute) |
-| `Metrics:Import:PollMinutes` | `5` | 1 to 60. | In app: **Metric imports** | At once |
+| `Metrics:Import:DropFolderEnabled` | `false` | Reads CSV files left in `metrics-inbox` under `Files:RootPath`. | In app: **Opening metrics › Metric imports** | At once (within a minute) |
+| `Metrics:Import:PollMinutes` | `5` | 1 to 60. | In app: **Opening metrics › Metric imports** | At once |
 
 ### AI drafting
 
@@ -366,10 +373,10 @@ All server-only, read on each draft through `IOptionsMonitor<AiOptions>`. ADR
 | `Ai:Providers:Azure:MaxTlp` | blank | Azure's own ceiling, `Clear`, `Green` or `Amber`; blank for `Ai:MaxTlp`. It only lowers `Ai:MaxTlp`, and Azure is never sent AMBER+STRICT (it isn't on our network). | Server | Next draft |
 | `Ai:Providers:Azure:ApiKey` | blank | Secret. Set as `Ai__Providers__Azure__ApiKey`, or leave it blank and use `Ai:ApiKey`. | Server (environment) | Recycle |
 | `Ai:Endpoint`, `Ai:Deployment` | blank | Azure's settings before `Ai:Providers:Azure`, still read for one release where the new key is blank. **Diagnostics** says to move them. | Server | Next draft |
-| `Ai:ApiKey` | blank | Secret: Azure's key where `Ai:Providers:Azure:ApiKey` is blank. Save it in **Administration › Secrets**, or set `Ai__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
+| `Ai:ApiKey` | blank | Secret: Azure's key where `Ai:Providers:Azure:ApiKey` is blank. Save it in **Administration › Server & secrets**, or set `Ai__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
 | `Ai:Providers:Local:BaseUrl` | blank | An OpenAI-compatible server's API address, the part before `/chat/completions` (`http://gpu01.corp.example:11434/v1`). Plain `http` only to this machine (`localhost`, a loopback address) or a host in `InternalHosts`; anywhere else `https`. | Server | Next draft |
 | `Ai:Providers:Local:Model` | blank | The model's name as the server knows it (`qwen2.5:14b-instruct`). It must support a strict JSON schema (`response_format`). | Server | Next draft |
-| `Ai:Providers:Local:ApiKey` | blank | Secret, sent as a bearer token; most local servers need none. Save it in **Administration › Secrets**, or set `Ai__Providers__Local__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
+| `Ai:Providers:Local:ApiKey` | blank | Secret, sent as a bearer token; most local servers need none. Save it in **Administration › Server & secrets**, or set `Ai__Providers__Local__ApiKey`. | Server (environment) or in the app | Recycle, or at once when saved |
 | `Ai:Providers:Local:Name` | blank | How drafts name the server ("Sent to gpu01 (on our network) at AMBER"); blank for `Local`. | Server | Next draft |
 | `Ai:Providers:Local:OnOurNetwork` | `false` | The administrator's statement that the server is on our own network. It counts only when `BaseUrl`'s host is this machine or in `InternalHosts` (**Diagnostics** says when it doesn't), and only then may the provider take AMBER+STRICT. Shown on every draft. | Server | Next draft |
 | `Ai:Providers:Local:MaxTlp` | blank | The local model's own ceiling; blank for `Ai:MaxTlp`. It only lowers `Ai:MaxTlp`. | Server | Next draft |
@@ -395,7 +402,7 @@ The limit also holds against a TLP marking written in the title or the text: pas
 `TLP:AMBER-STRICT`, `TLP:RED`, in any case) is never sent or copied under a GREEN limit, and within the limit the draft
 is recorded at the marking (`TlpMarkings`). Text marked `TLP:RED` is never sent at all.
 
-No setting turns on **AI quality** (Administration): it reads the drafts already recorded, whichever provider made them.
+No setting turns on **AI quality** (Administration › Diagnostics): it reads the drafts already recorded, whichever provider made them.
 The offline evaluation set reads the same keys as environment variables (`Ai__Provider`, `Ai__Endpoint`,
 `Ai__Deployment`, `Ai__ApiKey`, `Ai__TimeoutSeconds`) on a developer's machine only, never from a server's
 configuration ([testing.md](../development/testing.md#the-ai-evaluation-set)).

@@ -1,0 +1,72 @@
+@using Tide.Application.Operations
+@inject SystemSettings Settings
+@inject OrgClock Clock
+@inject ToastService Toasts
+
+@* Changed in the app, on the Server & secrets page: the settings saved in Administration, under the page each is changed
+   on, each with its value in force (who saved it, and when) and a link to its row there; then, folded, the ones that still
+   follow the server or their default. *@
+@if (_inApp is null)
+{
+    <LoadingBlock />
+}
+else
+{
+    var saved = _inApp.Where(r => r.FromDatabase).ToList();
+    var rest = _inApp.Where(r => !r.FromDatabase).ToList();
+    @if (saved.Count == 0)
+    {
+        <SectionEmpty Icon="bi-sliders" Class="mb-3">Nothing's been changed in the app yet: every setting follows the server or its default.</SectionEmpty>
+    }
+    else { @ByPage(saved, "saved") }
+    @if (rest.Count > 0)
+    {
+        <details class="mt-3">
+            <summary>Following the server or the default (@rest.Count)</summary>
+            @ByPage(rest, "rest")
+        </details>
+    }
+}
+
+@code {
+    private IReadOnlyList<SettingRow>? _inApp;
+
+    protected override async Task OnInitializedAsync()
+    {
+        try { _inApp = await Settings.InAppAsync(); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); _inApp = []; }
+    }
+
+    // The settings under the page each is changed on: its name (to its row there) and key, its value in force and where
+    // it comes from.
+    private RenderFragment ByPage(IEnumerable<SettingRow> rows, string part) => __builder =>
+    {
+        @foreach (var page in rows.GroupBy(r => r.Info.EditedIn ?? ""))
+        {
+            var id = $"src-{part}-{Ui.Slug(page.Key)}";
+            <section class="tide-card" aria-labelledby="@id">
+                <h3 id="@id">@PageTitle(page.Key)</h3>
+                <ul class="tide-rowlist">
+                    @foreach (var r in page)
+                    {
+                        <li>
+                            <div class="tide-rowlist-what">
+                                <a href="@AdminLayout.SettingHref(r.Info)">@r.Info.Label</a>
+                                <code class="d-block small tide-muted">@r.Info.Key</code>
+                            </div>
+                            <div class="tide-setting-value">
+                                <span class="tide-data small">@(r.Shown ?? "—")</span>
+                                <div><SettingSourceBadge Source="@r.Source" /></div>
+                                @if (r.FromDatabase) { <div class="small tide-muted">@r.SavedBy, @Ui.When(Clock, r.SavedAtUtc!.Value)</div> }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    };
+
+    // The administration page a setting is changed on, by its title.
+    private static string PageTitle(string href) =>
+        AdminLayout.Groups.SelectMany(g => g.Items).FirstOrDefault(p => p.Href == href)?.Title ?? href;
+}

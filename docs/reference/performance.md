@@ -87,7 +87,7 @@ too. Timings stay with the opt-in harness.
 | Trends | 6 months, 5 quarters or 8 weeks by default; up to 2 years of months or 3 of quarters | `TrendsService.Span`, `Spans` |
 | Metrics history range | At most 3 × 366 days | `MetricsService.MaxRangeDays` |
 | Metrics sparklines, trend charts, look-back | 20, 30 and 120 days | `MetricsService.SparkDays`, `TrendDays`, `LookBackDays` |
-| Detection rules shown on the admin page | 500 | `DetectionsAdmin.razor` |
+| Detection rules a page of the admin page's list | 100 | `DetectionsAdmin.PageSize` |
 | Detection coverage window | 90 days | `DetectionService.CoverageDays` |
 | A table view's largest page | 100,000 | `TableView.MaxPage` |
 

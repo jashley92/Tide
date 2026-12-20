@@ -1630,9 +1630,18 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         }).ToList();
     }
 
-    /// <summary>The due date the SLA targets suggest for a new action of this priority and kind, from today.</summary>
-    public async Task<DateOnly?> SuggestedDueAsync(Priority priority, ActionKind kind, CancellationToken ct = default) =>
-        ActionSla.DueDate(clock.Today, (await sla.GetAsync(ct)).DaysFor(priority, kind), clock.Days);
+    /// <summary>The due date the SLA targets suggest for a new action of this priority and kind, from today: the team's
+    /// own target for the priority when <paramref name="teamId"/> names a team that has one.</summary>
+    public async Task<DateOnly?> SuggestedDueAsync(Priority priority, ActionKind kind, Guid? teamId = null, CancellationToken ct = default)
+    {
+        if (teamId is not { } id || id == Guid.Empty) return await SlaDueAsync(priority, kind, null, ct);
+        await using var db = await dbs.CreateAsync(ct);
+        return await SlaDueAsync(priority, kind, await db.Teams.AsNoTracking().FirstOrDefaultAsync(t => t.Id == id, ct), ct);
+    }
+
+    // The SLA due date from today for an action of this priority and kind on the team (SlaTargets.DaysFor).
+    private async Task<DateOnly?> SlaDueAsync(Priority priority, ActionKind kind, Team? team, CancellationToken ct) =>
+        ActionSla.DueDate(clock.Today, (await sla.GetAsync(ct)).DaysFor(priority, kind, team), clock.Days);
 
     // --- creating and editing -----------------------------------------------------------------------------------
 
@@ -1651,7 +1660,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
             if (linking is not null) await linking(db, a);
             if (form.RecommendationLine is { } recommended)
                 a.RecommendationLine = await RecommendationLineAsync(db, a.ArticleId ?? throw new ArgumentException("A recommendation is an article's: raise it from the article."), recommended, ct);
-            a.DueDate ??= ActionSla.DueDate(clock.Today, (await sla.GetAsync(ct)).DaysFor(a.Priority, a.Kind), clock.Days);
+            // The team Apply read is tracked: found without another query.
+            a.DueDate ??= await SlaDueAsync(a.Priority, a.Kind, await db.Teams.FindAsync([a.TeamId], ct), ct);
             if (form.RaisedOn is { } raised && raised != clock.Today)
             {
                 if (raised > clock.Today) throw new ArgumentException("An action can't be raised for a day still to come.");

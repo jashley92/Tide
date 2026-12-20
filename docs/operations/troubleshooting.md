@@ -27,10 +27,10 @@ in [configuration.md](configuration.md), [integrations.md](integrations.md) and 
 | `logs\stdout_*.log` in the site folder | Console output when the app can't start at all | Set `stdoutLogEnabled="true"` in `web.config`, recycle, reproduce, turn it off again. An upgrade replaces `web.config`. |
 | An error reference | The exact failure behind a message | A page's error shows a trace id such as `00-4bf92f…-…`: search the log for the 32-character part. An action's message ending `(reference 9C41F07A)`: search for it; the `Tide.Errors` entry ("Unexpected error 9C41F07A for … in …") has who and the full exception. |
 | **Administration › System › Diagnostics** | Database and schema, folders, key ring, email, failing sources, each background job's last run, role mappings, WebSockets | Administrators. Each check links to where it's fixed. |
-| **Administration › System › Setting sources** | Each setting's value in force and where it came from | Administrators. |
-| **Administration › Sources**, Triage's **Sources** tab | Each source's last poll, new items and error; the last CVE run | |
+| **Administration › System › Server & secrets › Setting sources** | Each setting's value in force and where it came from | Administrators. |
+| **Administration › Sources** (and its Source health), Triage's **Sources** tab | Each source's last poll, new items and error; the last CVE run | |
 | **Administration › Teams & SLA** | Each reminder scan's last run, emails sent, opt-outs, error; **Run now** | |
-| **Administration › Metric imports** | What each import did, row by row | |
+| **Administration › Opening metrics › Metric imports** | What each import did, row by row | |
 | The brief's **Send** step | The send log: each send's status, error, and "outcome unknown" | |
 | `/health`, `/health/live`, `/health/jobs` | Database readiness; the process up; the background jobs | Anonymous; status word only. |
 | Browser developer tools (F12) | The `_blazor` WebSocket (101), console errors, 4xx and 5xx on files | Network and Console tabs. |
@@ -105,7 +105,7 @@ failure and counts, not content.
   intervals, at least 15 minutes), or failing (its last 3 or more runs failed: `Degraded`).
 - **Where to look:** Diagnostics › Health checks › "Background jobs" names the job and why; the jobs table shows its
   last error and the recent failures. The log has a Warning per failed run, "Background job … failed (N in a row)",
-  under the job's event id (7101 to 7115, listed in
+  under the job's event id (7101 to 7116, listed in
   [backup-and-recovery.md](backup-and-recovery.md#hosted-services-inside-the-app)).
 - **Fix:** fix what the error names (the relay for reminders, the proxy for feeds and the CVE data). A hung job
   usually waits on a host that never answers: recycle the pool to start it again. Overdue with no failures means the

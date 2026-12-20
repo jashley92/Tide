@@ -77,8 +77,9 @@ public sealed partial class ReminderService
     // still to do and sends only the emails that didn't go. Then every action's own changes (its priority, its flag), its
     // history line and its step marks are saved together. An action whose
     // every email failed waits for the next poll, as a reminder does. Steps that don't read (a hand-edited server value)
-    // climb nothing, and the run says why.
-    private async Task<Scan> EscalateAsync(CancellationToken ct)
+    // climb nothing, and the run says why. A scheduled run climbs only the teams the ladder is on for
+    // (EscalationOptions.IsOnFor); Run now, those EscalationOptions.RunNowClimbs.
+    private async Task<Scan> EscalateAsync(IReadOnlyList<Team> teams, bool scheduled, CancellationToken ct)
     {
         var o = Options.Escalation;
         IReadOnlyList<EscalationStep> steps;
@@ -91,7 +92,9 @@ public sealed partial class ReminderService
         if (steps.Count == 0) return 0;
         var today = clock.Today;
         await using var db = await dbs.CreateAsync(ct);
-        var climbs = await PlanClimbsAsync(db, steps, o.Scope, today, ct);
+        var climbed = teams.Where(scheduled ? o.IsOnFor : EscalationOptions.RunNowClimbs).ToDictionary(t => t.Id);
+        if (climbed.Count == 0) return 0;
+        var climbs = await PlanClimbsAsync(db, steps, o.Scope, climbed, today, ct);
         if (climbs.Count == 0) return 0;
 
         // Where replies go, read once for every email that names it.
@@ -118,12 +121,14 @@ public sealed partial class ReminderService
         c.Does.HasFlag(EscalationDoes.CopyContact) || (c.Does.HasFlag(EscalationDoes.Remind) && c.Team.IsExternal);
 
     // Which actions have a step to run: the candidates' ids and due dates only, planned, and what's marked left out; then
-    // just those read in full for their emails (no article but its marking), with their teams and members.
-    private async Task<List<Climb>> PlanClimbsAsync(IAppDbContext db, IReadOnlyList<EscalationStep> steps, EscalationScope scope, DateOnly today,
-        CancellationToken ct)
+    // just those read in full for their emails (no article but its marking). Only <paramref name="teams"/>' actions climb,
+    // and each is given its team, with its members, from them.
+    private async Task<List<Climb>> PlanClimbsAsync(IAppDbContext db, IReadOnlyList<EscalationStep> steps, EscalationScope scope,
+        IReadOnlyDictionary<Guid, Team> teams, DateOnly today, CancellationToken ct)
     {
         var latest = ExternalCadence.LastDueInReach(today, Math.Max(0, -steps.Min(s => s.Offset)), clock.Days);
-        var q = db.Actions.AsNoTracking().WhereOpen().Where(a => a.DueDate != null && a.DueDate <= latest);
+        var teamIds = teams.Keys.ToList();
+        var q = db.Actions.AsNoTracking().WhereOpen().Where(a => a.DueDate != null && a.DueDate <= latest && teamIds.Contains(a.TeamId));
         q = scope switch
         {
             EscalationScope.PartsOnly => q.Where(a => a.ParentId != null),
@@ -150,8 +155,6 @@ public sealed partial class ReminderService
                 Article = a.Article == null ? null : new Article { Tlp = a.Article.Tlp },
             })
             .ToListAsync(ct);
-        var teamIds = actions.Select(a => a.TeamId).Distinct().ToList();
-        var teams = await db.Teams.AsNoTracking().Include(t => t.Members).Where(t => teamIds.Contains(t.Id)).ToDictionaryAsync(t => t.Id, ct);
         foreach (var a in actions) a.Team = teams[a.TeamId];
         var climbs = actions.Select(a => new Climb(a, todo[a.Id].Due, todo[a.Id].Run)).ToList();
 

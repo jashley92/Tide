@@ -940,9 +940,10 @@ public sealed class ServiceWorld : IDisposable
             ("Stories.Link", () => db.Stories().LinkAsync(Article, Story)),
             ("Stories.Delete", () => db.Stories().DeleteAsync(Story)),
             ("Rotation.AddMember", () => db.Rotation().AddMemberAsync("eve", "Eve")),
-            ("Rotation.SetMemberActive", () => db.Rotation().SetMemberActiveAsync(Robin, false)),
+            ("Rotation.SetLeaving", () => db.Rotation().SetLeavingAsync(Robin, Week)),
+            ("Rotation.SetJoining", () => db.Rotation().SetJoiningAsync(Robin, Week)),
             ("Rotation.MoveMember", () => db.Rotation().MoveMemberAsync(Robin, 1)),
-            ("Rotation.Generate", () => db.Rotation().GenerateAsync(Week, 2)),
+            ("Rotation.ResetWeek", () => db.Rotation().ResetWeekAsync(Week)),
             ("Rotation.SetWeek", () => db.Rotation().SetWeekAsync(Week, Robin)),
             ("Rotation.SaveManagerEmails", () => db.Rotation().SaveManagerEmailsAsync("eve@example.org")),
             ("Rotation.Request", () => db.Rotation().RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = Week, GiveTo = Week })),
@@ -991,6 +992,7 @@ public sealed class ServiceWorld : IDisposable
             ("Rotation.Upcoming", () => db.Rotation().UpcomingAsync()),
             ("Rotation.Changes", () => db.Rotation().ChangesAsync()),
             ("Rotation.Members", () => db.Rotation().MembersAsync()),
+            ("Rotation.Rota", () => db.Rotation().RotaAsync(Week, 4)),
             ("Rotation.MyCalendar", () => db.Rotation().MyCalendarAsync()),
             ("Search", () => new Tide.Application.Search.SearchService(db, db.User).SearchAsync("seed")),
             ("Trends.Report", () => new Tide.Application.Trends.TrendsService(db, db.User, db.Clock).ReportAsync(Tide.Application.Trends.Period.Parse("2026-09")!.Value)),
@@ -1178,7 +1180,7 @@ public class AnalystAgainstTheServicesTests : IAsyncLifetime
             ("Cves.EnrichNow", () => db.Cves().EnrichNowAsync()),
             ("Rotation.AddMember", () => db.Rotation().AddMemberAsync("eve", "Eve")),
             ("Rotation.SetWeek", () => db.Rotation().SetWeekAsync(_w.Week, ServiceWorld.Robin)),
-            ("Rotation.Generate", () => db.Rotation().GenerateAsync(_w.Week, 2)),
+            ("Rotation.ResetWeek", () => db.Rotation().ResetWeekAsync(_w.Week)),
             ("Rotation.SaveManagerEmails", () => db.Rotation().SaveManagerEmailsAsync("eve@example.org")),
             ("Rotation.RequestForSomeoneElse", () => db.Rotation().RequestAsync(new RotationRequest { RequesterId = ServiceWorld.Robin, PartnerId = ServiceWorld.Me, GiveFrom = _w.Week, GiveTo = _w.Week })),
             ("Reminders.RunNow", () => db.Reminders().RunNowAsync(ReminderKind.Overdue)),
@@ -2152,7 +2154,7 @@ public class BusyGuardChallengeTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task AccessAdmin_AFailedGrant_LeavesTheButtonsEnabled_AndTheNextGrantWorks()
     {
-        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access?item=roles");
         Set(r.Component, "_group", "");   // an empty group name is refused by the service
         await r.Click(a => a.Add());
         Field<bool>(r.Component, "_busy").Should().BeFalse("the guard lets go after a failure");
@@ -3224,6 +3226,9 @@ public class ErrorStatePagesChallengeTests(TideApp app) : IClassFixture<TideApp>
     private static T Field<T>(object target, string name) =>
         (T)target.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.GetValue(target)!;
 
+    private static void Set(object target, string name, object? value) =>
+        target.GetType().GetField(name, System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.SetValue(target, value);
+
     [Fact]
     public async Task Workload_WhenTheReadIsRefused_SaysSo_InsteadOfLoadingForever()
     {
@@ -3243,17 +3248,22 @@ public class ErrorStatePagesChallengeTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task Updates_ARefusedToggle_RedrawsTheSwitchAsTheSettingIs()
+    public async Task Updates_ARefusedSwitch_KeepsTheSaveBar_AndDiscardShowsTheSettingAsItIs()
     {
         await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.UpdatesAdmin>(app, "/admin/system/updates", @as: new("dev:analyst", "Analyst", "Analyst"));
         var updates = app.Services.GetRequiredService<Tide.Application.Operations.UpdateCheckService>();
         var before = updates.Enabled;
-        var drawnBefore = Field<int>(r.Component, "_drawn");
-        var toggle = r.Component.GetType().GetMethod("Toggle", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
-        await r.Click(c => (Task)toggle.Invoke(c, [new Microsoft.AspNetCore.Components.ChangeEventArgs { Value = !before }])!);
+        Set(r.Component, "_enabled", !before);
+        var saved = true;
+        await r.Click(async c => saved = await c.SaveAll());
+        saved.Should().BeFalse("an analyst can't turn the check on or off");
         updates.Enabled.Should().Be(before, "a refused change doesn't take");
-        Field<int>(r.Component, "_drawn").Should().Be(drawnBefore + 1, "the switch is drawn afresh");
         Field<bool>(r.Component, "_saving").Should().BeFalse();
-        (await r.Html()).Should().Contain(before ? "checked" : "upd-enabled");
+        Field<Tide.Web.Components.Shared.SettingsDraft>(r.Component, "_draft").Count.Should().Be(1, "the bar stays, to save again or discard");
+
+        var discard = r.Component.GetType().GetMethod("DiscardChanges", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        await r.Click(c => { discard.Invoke(c, null); return Task.CompletedTask; });
+        Field<bool>(r.Component, "_enabled").Should().Be(before, "the switch shows the setting as it is");
+        Field<Tide.Web.Components.Shared.SettingsDraft>(r.Component, "_draft").Count.Should().Be(0);
     }
 }

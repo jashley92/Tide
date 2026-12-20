@@ -218,6 +218,7 @@ builder.Services.AddHostedService<AuditArchiveHostedService>();
 builder.Services.AddHostedService<SystemStatsHostedService>();
 builder.Services.AddHostedService<FilePurgeHostedService>();
 builder.Services.AddHostedService<TokenExpiryHostedService>();
+builder.Services.AddHostedService<RotationCycleHostedService>();
 builder.Services.AddHostedService<IndicatorKeyFillHostedService>();
 builder.Services.AddHostedService<SearchIndexHostedService>();
 builder.Services.AddHostedService<MeetingAttendanceHostedService>();
@@ -573,9 +574,9 @@ app.MapGet("/admin/system/audit.csv", async (HttpContext http, Tide.Application.
     return CsvFile(Tide.Application.History.AuditCsv.Write(rows, clock), $"tide-audit-log-{clock.Today:yyyy-MM-dd}.csv");
 }).AsExport(Policies.Administer, AuditedWhen.Always);
 
-// Administration > Intelligence > AI quality over the last ?days= (30, 90, 180 or 365; 90 otherwise), a row per month for
+// Administration > Diagnostics > AI quality over the last ?days= (30, 90, 180 or 365; 90 otherwise), a row per month for
 // each kind, provider, model and prompt version, as CSV. Counts only: no draft's text. The service checks the user too.
-app.MapGet("/admin/ai-quality/export.csv", async (int? days, AiQualityService quality, CancellationToken ct) =>
+app.MapGet("/" + AiQualityService.CsvHref, async (int? days, AiQualityService quality, CancellationToken ct) =>
 {
     var report = await quality.BuildAsync(days, ct);
     return CsvFile(AiQualityService.ToCsv(report), $"tide-ai-quality-{report.To:yyyy-MM-dd}-{report.Days}d.csv");

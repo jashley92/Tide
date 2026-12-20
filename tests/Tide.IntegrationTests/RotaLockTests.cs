@@ -78,8 +78,12 @@ public class RotaLockTests : IDisposable
     public async Task ClearingTheWeek_StillKeepsWhoPresentedItsPresentedDays()
     {
         var days = await SamsWeekPartlyPresented();
+        // Once the week's gone by: a coming one can't be left empty, as the cycle fills it.
+        var local = _week.AddDays(9).ToDateTime(new TimeOnly(15, 0));
+        var later = new Tide.Application.Org.OrgClock(Microsoft.Extensions.Options.Options.Create(new Tide.Application.Org.OrgOptions()),
+            new TestClock(new DateTimeOffset(local, _db.Clock.Zone.GetUtcOffset(local))));
 
-        (await _db.Rotation().SetWeekAsync(_week, null)).Kept.Should().HaveCount(3);
+        (await _db.Rotation(later).SetWeekAsync(_week, null)).Kept.Should().HaveCount(3);
 
         (await _db.Rotation().CalendarAsync(days[0], days[4])).Select(d => d.AnalystName).Should().Equal("Sam", "Sam", "Sam", null, null);
     }
@@ -139,7 +143,12 @@ public class RotaLockTests : IDisposable
     public async Task AssigningOrFillingAnEmptyWeek_KeepsWhoPresentedItsPresentedDays()
     {
         var r = _db.Rotation();
-        await r.AddMemberAsync(Robin, "Robin");
+        // Straight in the database: adding Robin on the page would give Robin the empty weeks at once.
+        await using (var ctx = _db.Context())
+        {
+            ctx.RotationMembers.Add(new RotationMember { UserId = Robin, DisplayName = "Robin" });
+            await ctx.SaveChangesAsync();
+        }
         var nextWeek = _week.AddDays(7);
         foreach (var d in new[] { _week, nextWeek })
         {
@@ -150,7 +159,7 @@ public class RotaLockTests : IDisposable
         }
 
         await r.SetWeekAsync(_week, Robin);
-        await r.GenerateAsync(nextWeek, 1);
+        await r.KeepFilledAsync();
 
         (await r.PresenterAsync(_week))!.Value.Name.Should().Be(_db.User.DisplayName, "assigning an empty week keeps who presented its held day");
         (await r.PresenterAsync(nextWeek))!.Value.Name.Should().Be(_db.User.DisplayName, "filling an empty week keeps who presented its held day");
@@ -216,34 +225,32 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
         page.Component._correctPast.Should().BeFalse("a correction is one deliberate step, not a mode left on");
     }
 
-    // A week's select shows what the rota holds: a change that isn't saved (refused, or picked while another week's
-    // change was still saving) puts the select back, rather than leaving it on the person who doesn't have the week.
+    // A week's cell that's chosen but not saved (refused, or chosen while another change is still saving) leaves the week
+    // as it was, and says why.
     [Fact]
-    public async Task AWeekChangeThatIsntSaved_PutsTheSelectBackToTheStoredPresenter()
+    public async Task AWeekChangeThatIsntSaved_LeavesTheWeek_AndSaysWhy()
     {
         await using var admin = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
         var rotation = admin.ServiceProvider.GetRequiredService<RotationService>();
         await rotation.AddMemberAsync("dev:back-robin", "Robin Back");
+        await rotation.AddMemberAsync("dev:back-sam", "Sam Back");
         var week = RotationService.WeekStart(rotation.Today).AddDays(7 * 14);
-        await rotation.SetWeekAsync(week, null);
-        await rotation.SetWeekAsync(week.AddDays(7), null);
+        var holder = (await rotation.CalendarAsync(week, week))[0].RegularId;
+        var other = holder == "dev:back-robin" ? "dev:back-sam" : "dev:back-robin";
+        // The page's save bar guards leaving it, which needs the address it's at.
+        if (admin.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>() is Microsoft.AspNetCore.Components.Routing.IHostEnvironmentNavigationManager nav)
+            nav.Initialize("http://localhost/", "http://localhost/admin/rotation");
         using var page = new RecordingRenderer(admin.ServiceProvider);
         var component = await page.Mount<RotationAdmin>();
-        page.ValuesSent.Clear();
+        var toasts = admin.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>();
 
-        await await page.Choose($"Presenting the week of {week}", "dev:not-in-the-rotation");
+        await page.Dispatcher.InvokeAsync(() => component.SetWeek(week, "dev:not-in-the-rotation"));
+        toasts.Toasts.Should().Contain(t => t.IsError && t.Message == "Add them to the rotation first.");
 
-        page.ValuesSent.Should().Equal([""], "the browser is told to show the week's stored presenter (nobody) again");
-
-        // A week picked while another change is still saving (SQLite answers at once, so the page is held as saving): not
-        // saved, said so, and put back.
-        page.ValuesSent.Clear();
+        // Chosen while another change is still saving (SQLite answers at once, so the page is held as saving).
         await page.Do(() => component._busy = true);
-        await await page.Choose($"Presenting the week of {week.AddDays(7)}", "dev:back-robin");
-
-        admin.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should()
-            .Contain(t => t.IsError && t.Message == "The last change is still saving. Choose again once it's saved.");
-        (await rotation.CalendarAsync(week.AddDays(7), week.AddDays(7)))[0].RegularId.Should().BeNull("the change wasn't saved");
-        page.ValuesSent.Should().Equal([""], "the week goes back to nobody");
+        await page.Dispatcher.InvokeAsync(() => component.SetWeek(week, other));
+        toasts.Toasts.Should().Contain(t => t.IsError && t.Message == "The last change is still saving. Choose again once it's saved.");
+        (await rotation.CalendarAsync(week, week))[0].RegularId.Should().Be(holder, "neither change was saved");
     }
 }

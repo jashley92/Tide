@@ -24,7 +24,7 @@ public class ActionsAdminFinalPassPageTests(TideApp app) : IClassFixture<TideApp
     public async Task ABlankMeetingTime_IsRefusedOnTheField_AndNothingSaysSaved()
     {
         var was = app.Services.GetRequiredService<OrgClock>().MeetingTime;
-        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
+        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=meeting");
         var toasts = r.Scope.ServiceProvider.GetRequiredService<ToastService>();
 
         await r.Click(c => c.MeetingBox!.OnChange(new ChangeEventArgs { Value = "" }));
@@ -48,7 +48,7 @@ public class ActionsAdminFinalPassPageTests(TideApp app) : IClassFixture<TideApp
     {
         var clock = app.Services.GetRequiredService<OrgClock>();
         var (sentBy, postedBy) = (clock.SentBy, clock.PostedBy);
-        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
+        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=meeting");
         try
         {
             await r.Click(c => c.SentByBox!.OnChange(new ChangeEventArgs { Value = "" }));

@@ -6,14 +6,15 @@
 
 @* How fast this process has been: kept in memory since it started (at most a day), so a restart clears it. *@
 <section class="tide-card" aria-labelledby="diag-perf">
-    <h2 id="diag-perf"><span class="bi bi-speedometer2" aria-hidden="true"></span> Performance</h2>
+    @* Shown in Diagnostics\' inspector, whose head names it already: this heading is for a screen reader. *@
+    <h2 id="diag-perf" class="visually-hidden"><span class="bi bi-speedometer2" aria-hidden="true"></span> Performance</h2>
     <p class="small tide-muted">
         Timed in this process since the app started (at most the last day; a restart starts again). The pages open now are
         under Connections. Memory @DiagnosticsAdmin.FormatBytes(Environment.WorkingSet), of which
         @DiagnosticsAdmin.FormatBytes(GC.GetGCMemoryInfo().HeapSizeBytes) is the .NET heap. Thread pool: @ThreadPool.ThreadCount threads,
         @ThreadPool.PendingWorkItemCount waiting.
     </p>
-    <div class="tide-card-scroll">
+    <TableScroll LabelledBy="diag-perf">
         <table class="tide-table tide-perf" aria-labelledby="diag-perf">
             <thead>
                 <tr>
@@ -49,7 +50,7 @@
                 }
             </tbody>
         </table>
-    </div>
+    </TableScroll>
     <p class="small tide-muted mt-2">
         Times are estimates within about 40%. Requests are pages and files the browser asks for; page events are clicks and
         typing on an open page. A database command over @Threshold(Options.CurrentValue.SlowSqlMs) is logged as a
