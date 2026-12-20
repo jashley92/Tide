@@ -219,8 +219,10 @@
             new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go.",
                 [new("Add a team", "new team create"), new("Team members", "people person add member"), new("External teams", "outside contact outreach"),
                  new("Escalation ladder", "escalate overdue steps manager", "esc-title"), new("Action files", "attachments zip password download", "files-title")]),
-            new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the weekly rota, and who's told about swaps and cover.",
-                [new("Rota and presenters", "rotation roster weekly who presents swap cover", "rota-title")]),
+            new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the cycle that fills the weeks, and who's told about swaps and cover.",
+                [new("Coming weeks", "rotation rota weekly who presents week strip", "rota-title"),
+                 new("The cycle", "roster order join leave new person add starts leaves", "cycle-title"),
+                 new("Exceptions", "by hand swap week back to the cycle", "exceptions-title")]),
         ]),
         new("Actions",
         [

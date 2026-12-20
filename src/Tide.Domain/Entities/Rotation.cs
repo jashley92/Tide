@@ -3,13 +3,24 @@ using Tide.Domain.Enums;
 
 namespace Tide.Domain.Entities;
 
-/// <summary>An analyst in the brief rotation, in the order weeks are handed out.</summary>
+/// <summary>
+/// An analyst in the brief rotation's cycle, in the order weeks go round: from the week they join to the week they leave,
+/// either set ahead of time. Before <see cref="JoinsOn"/> and from <see cref="LeavesOn"/> the cycle passes them by.
+/// </summary>
 public class RotationMember
 {
     public string UserId { get; set; } = string.Empty;
     public string DisplayName { get; set; } = string.Empty;
     public int SortOrder { get; set; }
-    public bool IsActive { get; set; } = true;
+
+    /// <summary>The Monday of the first week they're in the cycle; null: from the start.</summary>
+    public DateOnly? JoinsOn { get; set; }
+
+    /// <summary>The Monday of the first week they're out of it; null: not leaving.</summary>
+    public DateOnly? LeavesOn { get; set; }
+
+    /// <summary>Whether they're in the cycle the week starting <paramref name="weekStart"/>.</summary>
+    public bool InOn(DateOnly weekStart) => (JoinsOn is not { } joins || weekStart >= joins) && (LeavesOn is not { } leaves || weekStart < leaves);
 }
 
 /// <summary>Who presents the brief for a week (Monday to Friday), by its Monday. Days can be overridden by an approved swap or cover.</summary>
@@ -20,6 +31,9 @@ public class RotationWeek
     public string AnalystName { get; set; } = string.Empty;
     public DateTimeOffset UpdatedAtUtc { get; set; }
     public string UpdatedBy { get; set; } = string.Empty;
+
+    /// <summary>Given by hand to someone other than the cycle gives it: the cycle leaves it be until it's put back.</summary>
+    public bool IsException { get; set; }
 }
 
 /// <summary>

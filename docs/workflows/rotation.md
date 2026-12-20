@@ -26,8 +26,8 @@ colleague, and the manager is told). Holidays: [ADR 0018](../decisions/0018-holi
 
 | Entity | Holds |
 |---|---|
-| `RotationMember` | An analyst in the rotation, their place in the roster (`SortOrder`) and whether they're active. |
-| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday. |
+| `RotationMember` | An analyst in the rotation's cycle, their place in its order (`SortOrder`), and the weeks they join (`JoinsOn`) and leave (`LeavesOn`), either set ahead or empty (`InOn(week)`). |
+| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday, and whether it was given by hand to someone other than the cycle gives (`IsException`). |
 | `RotationChange` | A request: a cover (the requester's days `GiveFrom`–`GiveTo` go to the partner) or a swap (also the partner's days `TakeFrom`–`TakeTo` go to the requester), a note, a status, who asked and who decided. |
 | `RotationOverride` | One business day whose presenter differs from the week's, written when a change is approved, pointing at that change (`ChangeId`); or, with no `ChangeId`, a day kept for whoever presented it when its week was given to someone else afterwards (below). |
 
@@ -51,7 +51,7 @@ On the Brief rotation page (`/rotation`) an analyst fills in the request form: c
 given, for a swap the days taken in return, and an optional note (500 characters). *Send the request* calls
 `RotationService.RequestAsync`, which checks:
 
-- the requester and the partner are both in the rotation, the partner is active, and they're different people;
+- the requester and the partner are both in the rotation, the partner is in the cycle the week of the first day given, and they're different people;
 - each range is in the future, has at least one business day and at most 20;
 - for a swap, the days given and taken don't overlap;
 - the requester presents every day they give, and for a swap the partner presents every day they give back
@@ -173,9 +173,25 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 
 | Section | What it does | Service |
 |---|---|---|
-| Roster | Add an analyst (from the user directory), take one out (`IsActive` false: past and assigned weeks stay, and the page says how many of the weeks shown they still have), move up or down | `AddMemberAsync`, `SetMemberActiveAsync`, `MoveMemberAsync` |
+| Coming weeks | Sixteen weeks at a time (this week marked), a row a person and a column a week (on a phone, a row a week and a column a person). A week's cell is filled in its presenter's colour, ringed amber when it's an exception, and hatched for a week the person isn't in the cycle. Choosing someone else's cell gives them that week; choosing an exception puts it back to the cycle. *Correct past days* changes days already presented too. A cell chosen while another change is still saving isn't saved and says so ("The last change is still saving…") | `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync` |
+| The cycle | The order weeks go round in, moved up or down; each person's joining week (*Change start*, while it's ahead) and leaving week (*Leave…*, then *Change* or *Keep them*). *Add someone to the rotation*: who (from the user directory), from the week of, and who they go after. Someone who left is added back the same way | `AddMemberAsync`, `SetJoiningAsync`, `SetLeavingAsync`, `MoveMemberAsync` |
+| Exceptions | The weeks shown given by hand, each with who the cycle would give it and *Back to the cycle* | `ResetWeekAsync` |
 | Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
-| Weekly rota | Sixteen weeks at a time (this week marked), each showing who presents it in their own colour, or Nobody; its *Change* opens a select for that week alone (Escape or Cancel closes it), and a week whose presenter is out of the roster is marked Out. Set or clear a week's analyst; *fill* the empty weeks shown in roster order, carrying on after whoever had the last assigned week; *Correct past days* to change days already presented too. A week picked while another change is still saving isn't saved and says so ("The last change is still saving…"); a change not saved, for that or because it was refused, puts the week's select back to whoever the rota holds | `SetWeekAsync`, `GenerateAsync` |
+
+**The cycle fills the weeks.** `RotationService.KeepFilledAsync` keeps the next 16 weeks (`CycleWeeks`) as the cycle
+gives them: the next person in its order after the last, passing by whoever isn't in it that week (`Plan`). It carries
+on after the last week up to this one that the cycle gave (an exception doesn't move it), so reordering, someone joining
+or someone leaving changes only the weeks to come. This week, once someone has it, isn't moved, and an exception is
+left as it is. A week the cycle passes to someone else goes through `SetWeekAsync`'s rules below, so its presented days
+keep their presenter. It runs after each change to the cycle on the page, and daily as the `rotation-cycle` job
+(`RotationCycleHostedService`, event id 7116), so a week coming into the sixteen has its presenter and a joining or
+leaving week set ahead takes effect.
+
+**Exceptions.** A week given by hand to someone other than the cycle gives (or cleared) is an exception
+(`RotationWeek.IsException`); given to whoever the cycle gives, it isn't. A week gone by set by hand is always one. The
+first time the cycle fills the rota (the `Rotation:CycleSince` setting records when), weeks already set to someone the
+cycle wouldn't give become exceptions rather than being given away. Approved swaps and cover change single days on top
+of the weeks (`RotationOverride`), so they're not exceptions: they show on the calendar.
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days
 whose meeting hasn't been held. A day whose brief was presented or sent, or held and put back to ready (the same test
@@ -212,7 +228,7 @@ templates ([administration.md](administration.md#email-templates)).
 |---|---|
 | Two changes approved at once over the same days | `Deciding` serializes them; the second rechecks who holds the days and is refused if the first moved them. |
 | A holiday added inside a pending request | The day drops out (holidays have no presenter); a request left with no days is refused on approval. |
-| The partner leaves the rotation before deciding | They can still decide; a new request can't name an inactive partner. |
+| The partner leaves the rotation before deciding | They can still decide; a new request can't name a partner out of the cycle that week. |
 | A swap partly in the past | Approval refuses it; decline and ask again. |
 | The requester's days moved by another change meanwhile | Approval's `CheckHolds` refuses it, naming the days. |
 | An email fails to send | The change stands; sending is after the save. |
@@ -224,7 +240,7 @@ templates ([administration.md](administration.md#email-templates)).
 |---|---|
 | Entities | `src/Tide.Domain/Entities/Rotation.cs` (`RotationMember`, `RotationWeek`, `RotationChange`, `RotationOverride`) |
 | Kinds and statuses | `src/Tide.Domain/Enums/AppEnums.cs` (`RotationChangeKind`, `RotationChangeStatus`) |
-| Service | `src/Tide.Application/Rotation/RotationService.cs` (`RequestAsync`, `ApproveAsync`, `DeclineAsync`, `CancelAsync`, `RecordPastCoverAsync`, `FollowAsync`, `HeldAsync`, `GenerateAsync`, `MyCalendarAsync`, `Ics`) |
+| Service | `src/Tide.Application/Rotation/RotationService.cs` (`RequestAsync`, `ApproveAsync`, `DeclineAsync`, `CancelAsync`, `RecordPastCoverAsync`, `FollowAsync`, `HeldAsync`, `KeepFilledAsync`, `Plan`, `MyCalendarAsync`, `Ics`) |
 | Presenter lookup | `IPresenterLookup` in the same file; used by `BriefService` and `ReminderService` |
 | Email wording | `src/Tide.Application/Distribution/EmailTemplates.cs` (`RotationRequest`, `RotationApproved`, `RotationRecorded`, `RotationDeclined`, `Presenting`, `BriefNotReady`) |
 | Pages | `src/Tide.Web/Components/Pages/RotationPage.razor`, `Admin/RotationAdmin.razor`; the calendar endpoint in `src/Tide.Web/Program.cs` (`/rotation/my.ics`) |

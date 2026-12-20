@@ -9,6 +9,11 @@
 
 <PageTitle>Rotation · TIDE</PageTitle>
 
+@* Brief rotation: the cycle sets the weeks (RotationService.KeepFilledAsync keeps the coming ones filled from it), and
+   the week strip shows them, a row a person and a column a week, where a week is given to someone else by hand (an
+   exception, put back to the cycle from the same cell or the exceptions' list). Under it, the cycle's order, who joins
+   and leaves it and when, the exceptions, and the managers told of each swap and cover. On a narrow screen the strip
+   turns: a row a week, a column a person. *@
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Brief rotation</h1>
@@ -17,33 +22,188 @@
     <a class="btn btn-outline-secondary" href="rotation"><span class="bi bi-calendar3" aria-hidden="true"></span> The calendar</a>
 </div>
 
-<div class="tide-admin-cols tide-rot-cols">
-    <div>
-        <section class="tide-card" aria-labelledby="roster-title">
-            <h2 id="roster-title"><span class="bi bi-people" aria-hidden="true"></span> Roster <span class="tide-count">(@_members.Count(m => m.IsActive))</span></h2>
-            <table class="tide-table mb-2">
-                <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
-                    @foreach (var (m, i) in _members.Select((m, i) => (m, i)))
+<section class="tide-card" aria-labelledby="rota-title">
+    <h2 id="rota-title"><span class="bi bi-calendar-week" aria-hidden="true"></span> Coming weeks</h2>
+    <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+        <div class="btn-group btn-group-sm" role="group" aria-label="Weeks shown">
+            <button type="button" class="btn btn-outline-secondary" title="Earlier weeks" aria-label="Earlier weeks" @onclick="() => Shift(-Page)"><span class="bi bi-chevron-left" aria-hidden="true"></span></button>
+            <button type="button" class="btn btn-outline-secondary" disabled="@(_start == ThisWeek)" @onclick="() => Shift(0)">This week</button>
+            <button type="button" class="btn btn-outline-secondary" title="Later weeks" aria-label="Later weeks" @onclick="() => Shift(Page)"><span class="bi bi-chevron-right" aria-hidden="true"></span></button>
+        </div>
+        <span class="small tide-muted" role="status">@Words.MonthDayYear(_start) to @Words.MonthDayYear(_start.AddDays(7 * (Page - 1)))</span>
+    </div>
+    @if (_weekNote is not null)
+    {
+        <div class="alert alert-info py-2 small" role="status" data-week-note>@_weekNote</div>
+    }
+
+    @* Wide: a row a person, a column a week. *@
+    <div class="tide-rot-wide">
+        <table class="tide-rot-strip" aria-labelledby="rota-title">
+            <thead>
+                <tr>
+                    <th scope="col"><span class="visually-hidden">Who</span></th>
+                    @foreach (var w in _rota)
                     {
-                        <tr @key="m.UserId" class="@(m.IsActive ? null : "tide-inactive")">
-                            <td><span class="tide-muted me-1">@(i + 1).</span>@m.DisplayName @if (!m.IsActive) { <Badge>Out</Badge> }</td>
-                            <td class="text-end text-nowrap">
-                                <MoveButtons Name="@m.DisplayName" Index="i" Count="_members.Count" Busy="_busy" OnMove="by => Run(() => Rotation.MoveMemberAsync(m.UserId, by))" />
-                                <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"{(m.IsActive ? "Take out" : "Put back")} {m.DisplayName}")"
-                                        @onclick="() => SetActive(m, !m.IsActive)">@(m.IsActive ? "Take out" : "Put back")</button>
-                            </td>
-                        </tr>
+                        <th scope="col" class="@(w.Week == ThisWeek ? "is-now" : null)">@w.Week.ToString("MMM", CultureInfo.InvariantCulture)<b>@w.Week.Day</b></th>
                     }
-                </tbody>
-            </table>
-            <div class="d-flex gap-2">
-                <select class="form-select form-select-sm" aria-label="Person to add" @bind="_add">
-                    <option value="">Add an analyst&hellip;</option>
-                    @foreach (var p in _people.Where(p => _members.All(m => m.UserId != p.Sid))) { <option value="@p.Sid">@p.DisplayName</option> }
-                </select>
-                <button class="btn btn-outline-secondary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_add))" @onclick="Add">Add</button>
+                    <th scope="col" class="text-end">Weeks</th>
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var m in Shown)
+                {
+                    <tr @key="m.UserId">
+                        <th scope="row">@Who(m)</th>
+                        @foreach (var w in _rota) { <td>@Cell(m, w)</td> }
+                        <td class="text-end fw-semibold">@_rota.Count(w => w.AnalystId == m.UserId)</td>
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    @* Narrow: a row a week, a column a person. *@
+    <div class="tide-rot-narrow">
+        <table class="tide-rot-strip" aria-labelledby="rota-title">
+            <thead>
+                <tr>
+                    <th scope="col"><span class="visually-hidden">Week of</span></th>
+                    @foreach (var m in Shown)
+                    {
+                        <th scope="col" @key="m.UserId"><span class="tide-presence-dot tide-avatar-@Ui.AvatarSwatch(m.UserId)" title="@m.DisplayName" aria-hidden="true">@MainLayout.Initials(m.DisplayName)</span><span class="visually-hidden">@m.DisplayName</span></th>
+                    }
+                </tr>
+            </thead>
+            <tbody>
+                @foreach (var w in _rota)
+                {
+                    <tr @key="w.Week" class="@(w.Week == ThisWeek ? "is-now" : null)">
+                        <th scope="row">@w.Week.ToString("MMM d", CultureInfo.InvariantCulture)</th>
+                        @foreach (var m in Shown) { <td>@Cell(m, w)</td> }
+                    </tr>
+                }
+            </tbody>
+        </table>
+    </div>
+    <p class="small tide-muted mt-2 mb-2">
+        <span class="tide-rot-key tide-rot-off" aria-hidden="true"></span> Not in the cycle that week ·
+        <span class="tide-rot-key tide-rot-exc" aria-hidden="true"></span> An exception: not who the cycle gives ·
+        Choose a cell to give that week to that person; choose an exception again to put it back to the cycle.
+        @if (_rota.Count(w => w.AnalystId is null) is var empty and > 0) { <strong>@Ui.Plural(empty, "week") shown with nobody.</strong> }
+    </p>
+    @if (_start <= ThisWeek)
+    {
+        @* This week's days gone by, or weeks gone by, can have been presented. *@
+        <div class="form-check small mb-0">
+            <input class="form-check-input" type="checkbox" id="correct-past" @bind="_correctPast" aria-describedby="correct-past-help" />
+            <label class="form-check-label" for="correct-past">Correct past days</label>
+            <div class="form-text" id="correct-past-help">Changing a week keeps the presenter of its days already presented or sent. Tick this to change those days too; the audit log records it as a correction.</div>
+        </div>
+    }
+</section>
+
+<div class="tide-admin-cols">
+    <div>
+        <section class="tide-card" aria-labelledby="cycle-title">
+            <h2 id="cycle-title"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> The cycle</h2>
+            <p class="small tide-muted">Weeks go round in this order, and TIDE keeps the next @RotationService.CycleWeeks filled from it. Someone joins and leaves on the weeks set here; until then the cycle passes them by. An exception stays as it is.</p>
+            <ul class="tide-rowlist" aria-labelledby="cycle-title" data-tide-flip=":scope > li" data-tide-flip-carry>
+                @foreach (var (m, i) in _members.Select((m, i) => (m, i)))
+                {
+                    <li @key="m.UserId" class="@(m.InOn(ThisWeek) ? null : "tide-inactive")">
+                        <div class="tide-rowlist-what">
+                            <span class="tide-muted me-1">@(i + 1).</span>@Who(m)
+                        </div>
+                        <div class="tide-rowlist-acts">
+                            <MoveButtons Name="@m.DisplayName" Index="i" Count="_members.Count" Busy="_busy" OnMove="by => Change(() => Rotation.MoveMemberAsync(m.UserId, by), null)" />
+                            @if (m.JoinsOn > ThisWeek)
+                            {
+                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => OpenDate(m, DateKind.Joins)">Change start</button>
+                            }
+                            <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"{(m.LeavesOn is null ? "Leave" : "Change when")} {m.DisplayName}{(m.LeavesOn is null ? "…" : " leaves")}")"
+                                    @onclick="() => OpenDate(m, DateKind.Leaves)">@(m.LeavesOn is null ? "Leave…" : "Change")</button>
+                        </div>
+                        @if (_dating?.UserId == m.UserId)
+                        {
+                            <div class="tide-rot-date" role="group" aria-label="@($"When {m.DisplayName} {(_datingKind == DateKind.Joins ? "joins" : "leaves")}")">
+                                <label class="tide-field-label" for="rot-date">@(_datingKind == DateKind.Joins ? "Joins from the week of" : "Leaves from the week of")</label>
+                                <div class="d-flex flex-wrap gap-2 align-items-center">
+                                    <input id="rot-date" type="date" class="form-control form-control-sm tide-maxw-xs" @bind="_date" />
+                                    <button type="button" class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveDate">Save</button>
+                                    @if (_datingKind == DateKind.Leaves && m.LeavesOn is not null)
+                                    {
+                                        <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="KeepThem">Keep them</button>
+                                    }
+                                    <button type="button" class="btn btn-link btn-sm" @onclick="() => _dating = null">Cancel</button>
+                                </div>
+                                <div class="form-text">@(_datingKind == DateKind.Joins ? "Weeks before stay as they are; their first turn comes from then." : "Their weeks from then go round to the others; weeks before stay theirs.")</div>
+                            </div>
+                        }
+                    </li>
+                }
+            </ul>
+            @if (_members.Count == 0) { <SectionEmpty Icon="bi-people" Class="mb-2">Nobody's in the cycle yet: add the first analyst.</SectionEmpty> }
+    
+            <div class="tide-rot-add" role="group" aria-labelledby="rot-add-title">
+                <h3 class="h6" id="rot-add-title">Add someone to the rotation</h3>
+                <div class="row g-2 align-items-end">
+                    <div class="col-sm-5">
+                        <label class="tide-field-label" for="rot-add-who">Who</label>
+                        <select id="rot-add-who" class="form-select form-select-sm" @bind="_addWho">
+                            <option value="">Choose…</option>
+                            @foreach (var p in Addable) { <option value="@p.Sid">@p.DisplayName</option> }
+                        </select>
+                    </div>
+                    <div class="col-sm-4">
+                        <label class="tide-field-label" for="rot-add-from">From the week of</label>
+                        <input id="rot-add-from" type="date" class="form-control form-control-sm" @bind="_addFrom" />
+                    </div>
+                    <div class="col-sm-3">
+                        <label class="tide-field-label" for="rot-add-after">Goes after</label>
+                        <select id="rot-add-after" class="form-select form-select-sm" @bind="_addAfter">
+                            <option value="@AtTheEnd">The end</option>
+                            <option value="">The start</option>
+                            @foreach (var m in _members.Where(m => m.UserId != _addWho)) { <option value="@m.UserId">@m.DisplayName</option> }
+                        </select>
+                    </div>
+                </div>
+                <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
+                    <button type="button" class="btn btn-primary btn-sm" disabled="@(_busy || string.IsNullOrEmpty(_addWho))" @onclick="Add">Add to the rotation</button>
+                    <span class="form-text m-0">People appear here once they've signed in to TIDE. Someone who left comes back from the week chosen.</span>
+                </div>
             </div>
-            <div class="form-text">People appear here once they've signed in to TIDE.</div>
+        </section>
+    </div>
+
+    <div>
+        <section class="tide-card" aria-labelledby="exceptions-title">
+            <h2 id="exceptions-title"><span class="bi bi-shuffle" aria-hidden="true"></span> Exceptions <span class="tide-count">(@Exceptions.Count)</span></h2>
+            @if (Exceptions.Count == 0)
+            {
+                <SectionEmpty Icon="bi-shuffle" Class="mb-0">None in the weeks shown: every week is who the cycle gives it.</SectionEmpty>
+            }
+            else
+            {
+                <ul class="tide-rowlist" aria-labelledby="exceptions-title">
+                    @foreach (var w in Exceptions)
+                    {
+                        <li @key="w.Week">
+                            <div class="tide-rowlist-what">
+                                <span class="fw-semibold">@Words.MonthDayYear(w.Week)</span>
+                                <div class="small">@(w.AnalystName ?? "Nobody")<span class="tide-muted"> instead of @(w.CycleName ?? "nobody")</span></div>
+                            </div>
+                            <div class="tide-rowlist-acts">
+                                @if (w.Week >= ThisWeek)
+                                {
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"Put the week of {Words.MonthDayYear(w.Week)} back to the cycle")"
+                                            @onclick="() => Reset(w.Week)">Back to the cycle</button>
+                                }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            }
+            <p class="small tide-muted mt-2 mb-0">Approved swaps and cover change single days, on top of the weeks: they're on <a href="rotation">the calendar</a>.</p>
         </section>
 
         <section class="tide-card" aria-labelledby="managers-title">
@@ -55,207 +215,120 @@
             </SettingField>
         </section>
     </div>
-
-    <div>
-        <section class="tide-card" aria-labelledby="rota-title">
-            <h2 id="rota-title"><span class="bi bi-calendar-week" aria-hidden="true"></span> Weekly rota</h2>
-            @* The weeks shown, paged a screen at a time; this week's row is marked. *@
-            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-                <div class="btn-group btn-group-sm" role="group" aria-label="Weeks shown">
-                    <button type="button" class="btn btn-outline-secondary" title="Earlier weeks" aria-label="Earlier weeks" @onclick="() => Shift(-Page)"><span class="bi bi-chevron-left" aria-hidden="true"></span></button>
-                    <button type="button" class="btn btn-outline-secondary" disabled="@(_start == ThisWeek)" @onclick="() => Shift(0)">This week</button>
-                    <button type="button" class="btn btn-outline-secondary" title="Later weeks" aria-label="Later weeks" @onclick="() => Shift(Page)"><span class="bi bi-chevron-right" aria-hidden="true"></span></button>
-                </div>
-                <span class="small tide-muted" role="status">@Words.MonthDayYear(_start) to @Words.MonthDayYear(_start.AddDays(7 * (Page - 1)))</span>
-            </div>
-            <div class="form-check mb-2">
-                <input class="form-check-input" type="checkbox" id="correct-past" @bind="_correctPast" aria-describedby="correct-past-help" />
-                <label class="form-check-label" for="correct-past">Correct past days</label>
-                <div class="form-text" id="correct-past-help">Changing a week keeps the presenter of its days already presented or sent. Tick this to change those days too; the audit log records it as a correction.</div>
-            </div>
-            @if (_weekNote is not null)
-            {
-                <div class="alert alert-info py-2 small" role="status" data-week-note>@_weekNote</div>
-            }
-            <table class="tide-table">
-                <thead><tr><th scope="col">Week of</th><th scope="col">Presenting</th></tr></thead>
-                <tbody>
-                    @foreach (var week in _rota)
-                    {
-                        var holder = _members.FirstOrDefault(m => m.UserId == week.Value);
-                        <tr @key="week.Key" class="@(week.Key == ThisWeek ? "tide-rot-now" : null)">
-                            <td class="text-nowrap">
-                                @week.Key.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture)
-                                @if (week.Key == ThisWeek) { <Badge Tone="BadgeTone.Info">This week</Badge> }
-                            </td>
-                            <td>
-                                @if (_editing == week.Key)
-                                {
-                                    @* Keyed, so a roster reordered moves each person's option rather than relabelling it.
-                                       Someone out of the roster is offered only on a week they still have, marked. *@
-                                    <div class="d-flex gap-2 align-items-center">
-                                        <select @ref="_editor" class="tide-maxw-md form-select form-select-sm" aria-label="Presenting the week of @week.Key"
-                                                @bind:get="@(week.Value ?? "")" @bind:set="v => SetWeek(week.Key, v)" @onkeydown="EditorKeys">
-                                            <option value="">Nobody</option>
-                                            @foreach (var m in _members.Where(m => m.IsActive || m.UserId == week.Value))
-                                            {
-                                                <option @key="m.UserId" value="@m.UserId">@m.DisplayName@(m.IsActive ? "" : " (out)")</option>
-                                            }
-                                        </select>
-                                        <button type="button" class="btn btn-link btn-sm" @onclick="() => _editing = null">Cancel</button>
-                                    </div>
-                                }
-                                else
-                                {
-                                    <div class="tide-rot-who">
-                                        @if (holder is { } h)
-                                        {
-                                            <span class="tide-presence-dot tide-avatar-@Ui.AvatarSwatch(h.UserId)" aria-hidden="true">@MainLayout.Initials(h.DisplayName)</span>
-                                            <span>@h.DisplayName</span>
-                                            @if (!h.IsActive) { <Badge Tone="BadgeTone.Warn" Title="Out of the roster: choose who presents instead">Out</Badge> }
-                                        }
-                                        else if (week.Value is not null) { <span>Someone no longer in the roster</span> }
-                                        else { <span class="tide-muted">Nobody</span> }
-                                        <button type="button" class="btn btn-link btn-sm ms-auto" disabled="@_busy" aria-label="@($"Change who presents the week of {Words.MonthDayYear(week.Key)}")"
-                                                @onclick="() => { Edit(week.Key); _focusEditor = true; }">Change</button>
-                                    </div>
-                                }
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-            <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
-                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="Generate">Fill the empty weeks shown, in roster order</button>
-            </div>
-        </section>
-    </div>
 </div>
 
 <PageSaveBar Draft="_draft" Changed="_draft.Count" Save="() => SaveManagers()" Discard="DiscardChanges" Busy="_busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
-    private ConfirmDialog _confirm = default!;
+    // Someone's name in their own colour, and when they join or leave.
+    private RenderFragment Who(RotationMember m) => __builder =>
+    {
+        <span class="tide-rot-who">
+            <span class="tide-presence-dot tide-avatar-@Ui.AvatarSwatch(m.UserId)" aria-hidden="true">@MainLayout.Initials(m.DisplayName)</span>
+            <span>@m.DisplayName</span>
+            @if (m.JoinsOn is { } joins && joins > ThisWeek) { <Badge Tone="BadgeTone.Ok">@($"Joins {Short(joins)}")</Badge> }
+            @if (m.LeavesOn is { } leaves) { <Badge>@(leaves > ThisWeek ? $"Leaves {Short(leaves)}" : "Left")</Badge> }
+        </span>
+    };
+
+    // A week's cell for someone: theirs (marked when an exception), out of the cycle that week, or free to give them.
+    private RenderFragment Cell(RotationMember m, RotaWeek w) => __builder =>
+    {
+        var theirs = w.AnalystId == m.UserId;
+        var label = CellLabel(m, w);
+        var css = string.Join(' ', new[] { "tide-rot-cell", theirs ? "is-theirs tide-avatar-" + Ui.AvatarSwatch(m.UserId) : null, theirs && w.IsException ? "tide-rot-exc" : null, m.InOn(w.Week) ? null : "tide-rot-off" }.OfType<string>());
+        <button type="button" class="@css" aria-label="@label" title="@label" aria-pressed="@(theirs ? "true" : "false")" disabled="@(_busy || (theirs && !w.IsException))" @onclick="() => Choose(m, w)"></button>
+    };
+
+    // What a cell says to a screen reader and on hover.
+    private static string CellLabel(RotationMember m, RotaWeek w)
+    {
+        var when = Words.MonthDayYear(w.Week);
+        if (w.AnalystId != m.UserId) return $"Give the week of {when} to {m.DisplayName}";
+        var cycle = w.CycleName ?? "nobody";
+        return w.IsException
+            ? $"{m.DisplayName} presents the week of {when}, an exception (the cycle gives {cycle}): choose to put it back"
+            : $"{m.DisplayName} presents the week of {when}";
+    }
+
+    // The rota shown: 16 weeks from _start, which pages back (to see or correct past weeks) and forward.
+    private const int Page = RotationService.CycleWeeks;
+    private DateOnly _start;
     private IReadOnlyList<RotationMember> _members = [];
+    private IReadOnlyList<RotaWeek> _rota = [];
     private IReadOnlyList<AppUser> _people = [];
-    private List<KeyValuePair<DateOnly, string?>> _rota = [];
-    private string? _add, _managers;
+    private string? _managers;
     internal string? _weekNote;
     internal bool _correctPast;
     internal bool _busy;
+    private ConfirmDialog _confirm = default!;
+
+    private DateOnly ThisWeek => RotationService.WeekStart(Rotation.Today);
+
+    private static string Short(DateOnly d) => d.ToString("MMM d", CultureInfo.InvariantCulture);
+
+    // Who the strip has a row for: everyone in the cycle in a week shown, or who has one.
+    private IEnumerable<RotationMember> Shown => _members.Where(m => _rota.Any(w => m.InOn(w.Week) || w.AnalystId == m.UserId));
+
+    // The weeks shown given by hand.
+    private List<RotaWeek> Exceptions => [.. _rota.Where(w => w.IsException)];
 
     protected override async Task OnInitializedAsync()
     {
         // Before the first await: the save bar reads the draft at every render, the ones while this reads too.
         _draft = new(() => new Dictionary<string, string?> { [RotationService.ManagerEmailsKey] = _managers ?? "" });
+        _start = ThisWeek;
+        _addFrom = ThisWeek.AddDays(7);
         _people = await Users.ListAsync();
         await LoadManagers();
-        await Load();
-    }
-
-    // The managers as loaded beside what's typed: the row's mark and the save bar.
-    private SettingsDraft _draft = default!;
-
-    private async Task LoadManagers()
-    {
-        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
-        _draft.Load();
-    }
-
-    // The save bar's Discard: the managers as saved.
-    private Task DiscardChanges() => LoadManagers();
-
-    // The rota shown: 16 weeks from _start, which pages back (to see or correct past weeks) and forward.
-    private const int Page = 16;
-    private DateOnly _start;
-
-    private async Task Shift(int weeks)
-    {
-        _start = weeks == 0 ? RotationService.WeekStart(Rotation.Today) : _start.AddDays(7 * weeks);
         await Load();
     }
 
     private async Task Load()
     {
         _members = await Rotation.MembersAsync();
-        if (_start == default) _start = RotationService.WeekStart(Rotation.Today);
         var start = _start;
-        var days = await Rotation.CalendarAsync(start, start.AddDays(7 * Page - 1));
-        if (start != _start) return;   // paged on again meanwhile: the later page's read draws it
-        _rota = days.GroupBy(d => RotationService.WeekStart(d.Date))
-            .Select(g => new KeyValuePair<DateOnly, string?>(g.Key, g.First().RegularId)).ToList();
+        var rota = await Rotation.RotaAsync(start, Page);
+        if (start == _start) _rota = rota;   // paged on again meanwhile: the later page's read draws it
     }
 
-    private Task Add() => Run(async () =>
+    private async Task Shift(int weeks)
     {
-        var p = _people.First(x => x.Sid == _add);
-        await Rotation.AddMemberAsync(p.Sid, p.DisplayName);
-        _add = null;
-    });
-
-    // The week whose presenter is being chosen: its select shows, focused, in place of who has it; null for none.
-    internal DateOnly? _editing;
-    private ElementReference _editor;
-    private bool _focusEditor;
-
-    /// <summary>Opens a week's select (a test opens one so); its Change button focuses it too.</summary>
-    internal void Edit(DateOnly week)
-    {
-        _editing = week;
-        StateHasChanged();
+        _start = weeks == 0 ? ThisWeek : _start.AddDays(7 * weeks);
+        _correctPast = false;
+        await Load();
     }
 
-    private void EditorKeys(KeyboardEventArgs e)
-    {
-        if (e.Key == "Escape") _editing = null;
-    }
+    // ---- the weeks ---------------------------------------------------------------------------------------------------
 
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!_focusEditor || _editing is null) return;
-        _focusEditor = false;
-        try { await _editor.FocusAsync(); }
-        catch (JSDisconnectedException) { /* the page has gone */ }
-    }
-
-    // This week's Monday: its row is marked, and This week is off while it's the first shown.
-    private DateOnly ThisWeek => RotationService.WeekStart(Rotation.Today);
-
-    // Fills the weeks shown that have nobody, in roster order.
-    private Task Generate() => Run(async () =>
-    {
-        var n = await Rotation.GenerateAsync(_start, Page);
-        Toasts.Show(n == 0 ? "No week shown is empty." : $"Filled {Ui.Plural(n, "empty week")}.");
-    });
-
-    // Taking someone out (or putting them back) says what it means for the weeks they have.
-    private Task SetActive(RotationMember m, bool active) => Run(async () =>
-    {
-        await Rotation.SetMemberActiveAsync(m.UserId, active);
-        var weeks = _rota.Count(w => w.Value == m.UserId);
-        Toasts.Show(active ? $"{m.DisplayName} is back in the roster." : weeks == 0
-            ? $"{m.DisplayName} is out of the roster: the next fill passes them by."
-            : $"{m.DisplayName} is out of the roster, and still has {Ui.Plural(weeks, "week")} shown: choose who presents those.");
-    });
+    // A cell chosen: someone else's week given to them, or their exception put back to the cycle.
+    private Task Choose(RotationMember m, RotaWeek w) =>
+        w.AnalystId == m.UserId ? Reset(w.Week) : SetWeek(w.Week, m.UserId);
 
     // Says which presented days the change kept, and why, or which it corrected. A correction is one deliberate step:
-    // the box clears after it. The select is bound, so a change that isn't saved (refused, or picked while another is
-    // still saving) puts it back to the week's stored presenter.
+    // the box clears after it. A change picked while another is still saving isn't made, and says so.
     internal Task SetWeek(DateOnly week, string? userId)
     {
-        if (!_busy)
-            return Run(async () =>
-            {
-                _weekNote = WeekNote(await Rotation.SetWeekAsync(week, userId, _correctPast));
-                _correctPast = false;
-                _editing = null;
-                var who = _members.FirstOrDefault(m => m.UserId == userId)?.DisplayName;
-                Toasts.Show(who is null ? $"Nobody presents the week of {Words.MonthDayYear(week)}." : $"{who} presents the week of {Words.MonthDayYear(week)}.");
-            });
-        Toasts.Error("The last change is still saving. Choose again once it's saved.");
-        return Task.CompletedTask;
+        if (_busy)
+        {
+            Toasts.Error("The last change is still saving. Choose again once it's saved.");
+            return Task.CompletedTask;
+        }
+        return Run(async () =>
+        {
+            _weekNote = WeekNote(await Rotation.SetWeekAsync(week, userId, _correctPast));
+            _correctPast = false;
+            var who = _members.FirstOrDefault(m => m.UserId == userId)?.DisplayName;
+            Toasts.Show(who is null ? $"Nobody presents the week of {Words.MonthDayYear(week)}." : $"{who} presents the week of {Words.MonthDayYear(week)}.");
+        });
     }
+
+    private Task Reset(DateOnly week) => Run(async () =>
+    {
+        _weekNote = WeekNote(await Rotation.ResetWeekAsync(week));
+        Toasts.Show($"The week of {Words.MonthDayYear(week)} is back to the cycle.");
+    });
 
     /// <summary>What setting a week says: the presented days it kept, and for whom, or those it corrected; null for neither.</summary>
     internal static string? WeekNote(WeekSet set)
@@ -271,6 +344,84 @@
     }
 
     private static string Days(IEnumerable<DateOnly> days) => string.Join(", ", days.Select(Ui.ShortDay));
+
+    // ---- the cycle ---------------------------------------------------------------------------------------------------
+
+    // A change to the cycle, then the coming weeks kept filled from it, said in a toast.
+    private Task Change(Func<Task> change, string? said) => Run(async () =>
+    {
+        await change();
+        var moved = await Rotation.KeepFilledAsync();
+        if (said is not null || moved > 0)
+            Toasts.Show($"{said}{(said is null ? "" : " ")}{(moved > 0 ? $"{Ui.Plural(moved, "coming week")} now follow{(moved == 1 ? "s" : "")} the cycle." : "")}".Trim());
+    });
+
+    private enum DateKind { Joins, Leaves }
+
+    private RotationMember? _dating;
+    private DateKind _datingKind;
+    private DateOnly? _date;
+
+    private void OpenDate(RotationMember m, DateKind kind)
+    {
+        (_dating, _datingKind) = (m, kind);
+        _date = (kind == DateKind.Joins ? m.JoinsOn : m.LeavesOn) ?? ThisWeek.AddDays(7);
+    }
+
+    private Task SaveDate()
+    {
+        if (_dating is not { } m) return Task.CompletedTask;
+        var (kind, date) = (_datingKind, _date);
+        _dating = null;
+        // A week already begun is now, as the service takes it.
+        var week = date is { } d && RotationService.WeekStart(d) > ThisWeek ? RotationService.WeekStart(d) : (DateOnly?)null;
+        var when = week is { } w ? $"from the week of {Words.MonthDayYear(w)}" : "from now";
+        return kind == DateKind.Joins
+            ? Change(() => Rotation.SetJoiningAsync(m.UserId, week), $"{m.DisplayName} is in the cycle {when}.")
+            : Change(() => Rotation.SetLeavingAsync(m.UserId, week ?? ThisWeek), $"{m.DisplayName} leaves the cycle {when}.");
+    }
+
+    private Task KeepThem()
+    {
+        if (_dating is not { } m) return Task.CompletedTask;
+        _dating = null;
+        return Change(() => Rotation.SetLeavingAsync(m.UserId, null), $"{m.DisplayName} stays in the cycle.");
+    }
+
+    // ---- adding someone ----------------------------------------------------------------------------------------------
+
+    // The add form's "Goes after" for the end of the cycle; "" is its start.
+    private const string AtTheEnd = "\u0000end";
+
+    private string? _addWho;
+    private DateOnly? _addFrom;
+    private string? _addAfter = AtTheEnd;
+
+    // Who can be added: anyone signed in who isn't in the cycle, or who left it.
+    private IEnumerable<AppUser> Addable => _people.Where(p => _members.FirstOrDefault(m => m.UserId == p.Sid) is not { } m || m.LeavesOn is { } l && l <= ThisWeek);
+
+    private Task Add()
+    {
+        if (_people.FirstOrDefault(x => x.Sid == _addWho) is not { } p) return Task.CompletedTask;
+        var (from, after) = (_addFrom, _addAfter == AtTheEnd ? null : _addAfter);
+        _addWho = null;
+        var when = from is { } f && RotationService.WeekStart(f) > ThisWeek ? $"from the week of {Words.MonthDayYear(RotationService.WeekStart(f))}" : "from now";
+        return Change(() => Rotation.AddMemberAsync(p.Sid, p.DisplayName, from, after), $"{p.DisplayName} joins the rotation {when}.");
+    }
+
+    // ---- the managers ------------------------------------------------------------------------------------------------
+
+    // The managers as loaded beside what's typed: the row's mark and the save bar.
+    private SettingsDraft _draft = default!;
+
+    private async Task LoadManagers()
+    {
+        _managers = string.Join(Environment.NewLine, await Rotation.ManagerEmailsAsync());
+        _draft.Load();
+    }
+
+    // The save bar's Discard: the managers as saved.
+    private Task DiscardChanges() => LoadManagers();
 
     // An address outside the organization added to the managers is asked about first.
     internal async Task<bool> SaveManagers(bool confirmOutside = false)

@@ -5121,7 +5121,7 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#role-abilities')] },
   // Brief rotation: the roster and its managers beside the weekly rota from a laptop's width.
   { name: 'admin-rotation', route: '/admin/rotation', widths: [1920, 1440, 1100, 780, 400],
-    rules: [noSidewaysScroll, fits('.tide-card'), visible('#roster-title'), visible('#rota-title')] },
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#rota-title'), visible('#cycle-title'), visible('.tide-rot-cell')] },
   // Teams & SLA: the list beside the inspector where there's room, one under the other where there isn't; the defaults
   // (every team's settings) shown with no team chosen, and the first team's inspector once it's chosen (alone on a narrow
   // page, with its way back to the list).

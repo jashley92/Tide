@@ -477,13 +477,43 @@ html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
     .tide-ov-cell-label { flex: 0 0 8rem; }
 }
 .tide-admin-cols.tide-ov-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
-/* Brief rotation: the roster and its managers beside the weekly rota from a laptop's width, each narrow enough to. */
-/* The rota's row for this week. */
-.tide-rot-now > td { background: var(--tide-accent-soft); }
-/* Who presents a week: their own colour's initials and name, and Change at the end. */
-.tide-rot-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1) var(--tide-space-2); min-height: 2rem; }
-.tide-rot-who .tide-presence-dot { margin-left: 0; animation: none; border-color: transparent; box-shadow: none; }
-.tide-admin-cols.tide-rot-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
+/* Brief rotation: the week strip, a row a person and a column a week (a row a week on a phone). A cell is a button:
+   filled in the person's own colour when the week is theirs, ringed amber when that's an exception, hatched when
+   they aren't in the cycle that week. */
+.tide-rot-wide, .tide-rot-narrow { overflow-x: auto; }
+.tide-rot-narrow { display: none; }
+@media (max-width: 640.98px) {
+    .tide-rot-wide { display: none; }
+    .tide-rot-narrow { display: block; }
+}
+.tide-rot-strip { border-collapse: separate; border-spacing: 3px; width: 100%; font-size: var(--tide-text-sm); }
+.tide-rot-strip th { font-weight: 600; text-align: center; white-space: nowrap; color: var(--tide-text-muted); }
+.tide-rot-strip thead th b { display: block; color: var(--tide-text); font-size: var(--tide-text-base); }
+.tide-rot-strip tbody th { text-align: left; color: var(--tide-text); padding-right: var(--tide-space-2); }
+.tide-rot-strip :is(th, tr).is-now, .tide-rot-strip tr.is-now > th { color: var(--tide-accent); }
+.tide-rot-strip td { padding: 0; }
+.tide-rot-cell { display: block; width: 100%; min-width: 1.75rem; height: 1.75rem; border-radius: var(--tide-radius-sm);
+    border: 1px solid var(--tide-border); background: var(--tide-surface-2); padding: 0; cursor: pointer; }
+.tide-rot-cell:hover:not(:disabled) { border-color: var(--tide-accent); }
+.tide-rot-cell.is-theirs { background: var(--presence-bg); border-color: var(--presence-bg); }
+.tide-rot-cell:disabled { cursor: default; opacity: 1; }
+.tide-rot-exc { box-shadow: inset 0 0 0 2px var(--tide-surface), 0 0 0 2px var(--tide-warn); }
+/* And a dot in its corner, so it reads apart from a presenter whose own colour is close to amber. */
+.tide-rot-cell.tide-rot-exc { position: relative; }
+.tide-rot-cell.tide-rot-exc::after { content: ""; position: absolute; top: -4px; right: -4px; width: 8px; height: 8px; border-radius: 50%;
+    background: var(--tide-warn); border: 1.5px solid var(--tide-surface); }
+.tide-rot-off { background-image: repeating-linear-gradient(135deg, transparent 0 4px, var(--tide-border) 4px 5px); }
+.tide-rot-key { display: inline-block; width: .9rem; height: .9rem; vertical-align: -.1rem; border-radius: 3px; border: 1px solid var(--tide-border); background-color: var(--tide-surface-2); }
+.tide-rot-key.tide-rot-exc { margin: 0 .2rem; }
+/* Someone's name: their own colour's initials, the name, and when they join or leave. */
+.tide-rot-who { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1) var(--tide-space-2); }
+:is(.tide-rot-who, .tide-rot-strip) .tide-presence-dot { margin-left: 0; animation: none; border-color: transparent; box-shadow: none; }
+.tide-rot-date, .tide-rot-add { flex-basis: 100%; margin-top: var(--tide-space-2); }
+.tide-rot-add { border-top: 1px solid var(--tide-border); padding-top: var(--tide-space-3); margin-top: var(--tide-space-3); }
+@media (forced-colors: active) {
+    .tide-rot-cell.is-theirs { background: Highlight; }
+    .tide-rot-exc { outline: 2px dashed CanvasText; }
+}
 :is(.tide-ov-needs, .tide-ov-recent) li > div { min-width: 0; overflow-wrap: anywhere; }
 .tide-ov-needs li > .bi { color: var(--tide-badge-fg); }
 .tide-ov-recent a { color: var(--tide-text); text-decoration: none; }

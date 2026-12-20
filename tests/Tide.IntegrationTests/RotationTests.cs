@@ -44,6 +44,19 @@ public class RotationServiceTests : IDisposable
         await ctx.SaveChangesAsync();
     }
 
+    // A rotation from before the cycle, as an upgrade finds it: the roster in its order, and these weeks (from this one)
+    // already set.
+    private async Task Upgraded(params string?[] weeks)
+    {
+        await using var ctx = _db.Context();
+        var names = new Dictionary<string, string> { [Me] = "Test Analyst", [Robin] = "Robin", [Sam] = "Sam" };
+        ctx.RotationMembers.AddRange(names.Select((p, i) => new RotationMember { UserId = p.Key, DisplayName = p.Value, SortOrder = i }));
+        var thisWeek = RotationService.WeekStart(_db.Clock.Today);
+        for (var i = 0; i < weeks.Length; i++)
+            if (weeks[i] is { } id) ctx.RotationWeeks.Add(new RotationWeek { WeekStart = thisWeek.AddDays(7 * i), AnalystId = id, AnalystName = names[id], UpdatedBy = "x" });
+        await ctx.SaveChangesAsync();
+    }
+
     private void As(string id, params AppRole[] roles)
     {
         _db.User.UserId = id;
@@ -72,36 +85,143 @@ public class RotationServiceTests : IDisposable
         (await r.ManagerEmailsAsync()).Should().Equal("manager@example.org", "lead@example.org");
     }
 
+    // Who has each of the coming weeks, from this one.
+    private async Task<List<string?>> Weeks(RotationService r, int count = 6) =>
+        [.. (await r.RotaAsync(RotationService.WeekStart(_db.Clock.Today), count)).Select(w => w.AnalystName)];
+
     [Fact]
-    public async Task Generate_FillsEmptyWeeksInRosterOrder_CarryingOnAfterTheLastAssigned()
+    public async Task KeepFilled_GivesTheComingWeeksRoundTheCycle_InItsOrder()
     {
         await Roster();
         var r = _db.Rotation();
-        await r.SetWeekAsync(_week1, Robin);
 
-        (await r.GenerateAsync(_week1, 4)).Should().Be(3, "the first week was already Robin's");
+        (await r.KeepFilledAsync()).Should().Be(RotationService.CycleWeeks, "every coming week was empty: adding people to the cycle sets no week");
 
-        var weeks = (await r.CalendarAsync(_week1, _week1.AddDays(27))).GroupBy(d => RotationService.WeekStart(d.Date)).Select(g => g.First().RegularName).ToList();
-        weeks.Should().Equal("Robin", "Sam", "Test Analyst", "Robin");
+        (await Weeks(r)).Should().Equal("Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Sam");
+        (await r.KeepFilledAsync()).Should().Be(0, "the weeks already follow the cycle");
     }
 
     [Fact]
-    public async Task Generate_CarriesOnAfterTheLastAssignedsPlace_WhenTheyHaveBeenTakenOut()
+    public async Task AWeekGivenByHand_IsAnException_TheCycleLeavesBe_UntilPutBack()
     {
+        await Roster();
         var r = _db.Rotation();
-        await r.AddMemberAsync("a", "Alice");
-        await r.AddMemberAsync("b", "Bob");
-        await r.AddMemberAsync("c", "Carol");
-        await r.AddMemberAsync("d", "Dan");
-        await r.SetWeekAsync(_week1, "a");
-        await r.SetWeekAsync(_week1.AddDays(7), "b");
-        await r.SetWeekAsync(_week1.AddDays(14), "c");
-        await r.SetMemberActiveAsync("c", false);
+        await r.KeepFilledAsync();
 
-        (await r.GenerateAsync(_week1.AddDays(21), 2)).Should().Be(2);
+        await r.SetWeekAsync(_week1, Sam);
+        var rota = await r.RotaAsync(_week1, 2);
+        rota[0].Should().Match<RotaWeek>(w => w.AnalystName == "Sam" && w.IsException && w.CycleName == "Robin");
+        rota[1].Should().Match<RotaWeek>(w => w.AnalystName == "Sam" && !w.IsException, "the cycle carries on as it was: Sam's turn is still the week after");
 
-        var weeks = (await r.CalendarAsync(_week1, _week1.AddDays(34))).GroupBy(d => RotationService.WeekStart(d.Date)).Select(g => g.First().RegularName).ToList();
-        weeks.Should().Equal(new[] { "Alice", "Bob", "Carol", "Dan", "Alice" }, "Dan comes after Carol's place in the roster");
+        await r.KeepFilledAsync();
+        (await Weeks(r, 3)).Should().Equal("Test Analyst", "Sam", "Sam");
+
+        await r.ResetWeekAsync(_week1);
+        (await r.RotaAsync(_week1, 1))[0].Should().Match<RotaWeek>(w => w.AnalystName == "Robin" && !w.IsException);
+
+        await r.SetWeekAsync(_week1, Robin);
+        (await r.RotaAsync(_week1, 1))[0].IsException.Should().BeFalse("giving the week to whoever the cycle gives it isn't an exception");
+    }
+
+    [Fact]
+    public async Task SomeoneJoiningAhead_TakesTheirTurnFromTheirWeek_AndWeeksBeforeStay()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+
+        // Dana joins in three weeks' time, after Robin.
+        await r.AddMemberAsync("dev:dana", "Dana", _week1.AddDays(14), after: Robin);
+        await r.KeepFilledAsync();
+
+        (await Weeks(r, 7)).Should().Equal("Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Dana", "Sam");
+        (await r.MembersAsync(activeOnly: true)).Select(m => m.DisplayName).Should().NotContain("Dana", "Dana isn't in the cycle yet");
+    }
+
+    [Fact]
+    public async Task SomeoneLeaving_TheirWeeksFromThenGoRound_TheirsBeforeAndExceptionsStay()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        await r.SetWeekAsync(_week1.AddDays(35), Sam);   // an exception, in Test Analyst's turn
+
+        await r.SetLeavingAsync(Sam, _week2.AddDays(7));
+        await r.KeepFilledAsync();
+
+        (await Weeks(r, 7)).Should().Equal("Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Test Analyst", "Sam");
+        await r.SetLeavingAsync(Sam, null);
+        await r.KeepFilledAsync();
+        (await Weeks(r, 6)).Should().Equal(new[] { "Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Sam" }, "keeping Sam puts Sam's turns back");
+    }
+
+    [Fact]
+    public async Task Reordering_MovesTheComingWeeks_ButNotThisWeekOrOnesGoneBy()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+
+        await r.MoveMemberAsync(Sam, -1);   // Test Analyst, Sam, Robin
+        await r.KeepFilledAsync();
+
+        // This week stays Test Analyst's; the cycle carries on after it in the new order.
+        (await Weeks(r, 4)).Should().Equal("Test Analyst", "Sam", "Robin", "Test Analyst");
+
+        // A week on, Sam has this week; back in the first order, the cycle carries on after Sam, and the week gone by
+        // stays as it was.
+        var later = _db.Rotation(Later(days: 0));
+        await later.MoveMemberAsync(Sam, 1);   // Test Analyst, Robin, Sam
+        await later.KeepFilledAsync();
+        (await later.RotaAsync(RotationService.WeekStart(_db.Clock.Today), 4)).Select(w => w.AnalystName)
+            .Should().Equal("Test Analyst", "Sam", "Test Analyst", "Robin");
+    }
+
+    [Fact]
+    public async Task TheFirstFill_KeepsWeeksAlreadySet_AsExceptions()
+    {
+        // Next week already Sam's, where the cycle would give Robin.
+        await Upgraded(null, Sam);
+        var r = _db.Rotation();
+
+        await r.KeepFilledAsync();
+
+        (await r.RotaAsync(_week1, 1))[0].Should().Match<RotaWeek>(w => w.AnalystName == "Sam" && w.IsException);
+        (await Weeks(r, 3)).Should().Equal("Test Analyst", "Sam", "Sam");
+        await r.SetWeekAsync(_week2, Robin);
+        await r.ResetWeekAsync(_week2);
+        (await r.RotaAsync(_week2, 1))[0].AnalystName.Should().Be("Sam", "later, a week put back goes to the cycle's person");
+    }
+
+    [Fact]
+    public async Task TheCyclesFirstChange_KeepsTheRotaAsItWas_NotAsExceptionsAgainstTheChange()
+    {
+        await Upgraded(Me, Robin, Sam);
+        var r = _db.Rotation();
+
+        // The first change to the cycle: Dana joins after Test Analyst from next week.
+        await r.AddMemberAsync("dev:dana", "Dana", _week1, after: Me);
+        await r.KeepFilledAsync();
+
+        var rota = await r.RotaAsync(RotationService.WeekStart(_db.Clock.Today), 4);
+        rota.Should().NotContain(w => w.IsException, "the weeks set before followed the cycle as it was; the change moves them");
+        rota.Select(w => w.AnalystName).Should().Equal("Test Analyst", "Dana", "Robin", "Sam");
+    }
+
+    [Fact]
+    public void Plan_PassesByWhoeverIsntInTheCycleThatWeek_AndGivesNobodyWhenNoOneIs()
+    {
+        var monday = new DateOnly(2027, 1, 4);
+        var order = new List<RotationMember>
+        {
+            new() { UserId = "a", DisplayName = "A" },
+            new() { UserId = "b", DisplayName = "B", JoinsOn = monday.AddDays(14) },
+            new() { UserId = "c", DisplayName = "C", LeavesOn = monday.AddDays(7) },
+        };
+
+        RotationService.Plan(order, "a", monday, 4).Select(m => m?.UserId).Should().Equal("c", "a", "b", "a");
+        RotationService.Plan(order, null, monday, 1).Select(m => m?.UserId).Should().Equal(new[] { "a" }, "with no week before, the cycle starts at its start");
+        RotationService.Plan([new() { UserId = "x", LeavesOn = monday }], "x", monday, 2).Select(m => m?.UserId).Should().Equal(null, null);
     }
 
     [Fact]
@@ -401,7 +521,7 @@ public class RotationServiceTests : IDisposable
 
         var nextTuesday = _week2.AddDays(1);
         (await _db.Briefs().GetOrStartAsync(nextTuesday)).AnalystName.Should().Be("Test Analyst");
-        (await r.GenerateAsync(_week2, 1)).Should().Be(1, "Sam comes after Robin");
+        await r.KeepFilledAsync();   // the cycle gives Sam the week after Robin's
         (await r.PresenterAsync(nextTuesday))!.Value.Name.Should().Be("Sam");
         (await _db.Briefs().GetAsync(nextTuesday))!.AnalystName.Should().Be("Sam", "filling the week gives it to Sam");
     }

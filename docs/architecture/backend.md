@@ -122,7 +122,7 @@ list's default order. Saved queries, outreach templates and playbooks, libraries
 
 | Service | File | Owns | Main methods | Checks |
 |---|---|---|---|---|
-| `RotationService` | `Rotation/RotationService.cs` | Who presents when; swaps and cover approved by the colleague (ADR [0010](../decisions/0010-rotation-changes-approved-by-the-colleague.md)); the .ics feed | `CalendarAsync`, `UpcomingAsync`, `RequestAsync`, `ApproveAsync`, `DeclineAsync`, `CancelAsync`, `RecordPastCoverAsync`, `GenerateAsync`, `SetWeekAsync`, `MembersAsync`, `MyCalendarAsync`, `PresenterAsync`, `PresenterOfAsync` | ReadTeamEdition; WriteArticles to ask; Administer for the roster and to undo |
+| `RotationService` | `Rotation/RotationService.cs` | Who presents when; swaps and cover approved by the colleague (ADR [0010](../decisions/0010-rotation-changes-approved-by-the-colleague.md)); the .ics feed | `CalendarAsync`, `UpcomingAsync`, `RequestAsync`, `ApproveAsync`, `DeclineAsync`, `CancelAsync`, `RecordPastCoverAsync`, `KeepFilledAsync`, `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync`, `MembersAsync`, `MyCalendarAsync`, `PresenterAsync`, `PresenterOfAsync` | ReadTeamEdition; WriteArticles to ask; Administer for the roster and to undo |
 | `HolidayService` | `Org/HolidayService.cs` | The organization's holidays (ADR [0018](../decisions/0018-holidays-are-days-off-like-weekends.md)) | `ListAsync`, `AddAsync`, `RemoveAsync`, `ImportAsync`, `CopyYearAsync`, `LoadAsync` | Administer to change |
 | `MetricsService` | `Metrics/MetricsService.cs` | The opening metrics: groups, definitions, a day's values, history | `ListAsync`, `GetDayAsync`, `SaveValueAsync`, `HistoryAsync`, `AddGroupAsync`, `SaveMetricAsync`, `SetMetricRetiredAsync`, `IsLockedAsync` | ReadTeamEdition; EnterMetrics for values; Administer for definitions and fixed days |
 | `MetricImportService` | `Metrics/MetricImportService.cs` | Metric values from CSV (ADR [0014](../decisions/0014-metric-values-from-csv.md)) | `ImportDroppedAsync`, `UploadAsync`, `RecentAsync` | Administer to upload; none for the drop folder |
@@ -257,7 +257,7 @@ None of them can stop the app.
   in-process locks (`RotationService.Deciding`, `MetricImportService.Gate`, `ReminderService.Running`) rely on one
   process ([ADR 0001](../decisions/0001-blazor-server-on-prem.md)).
 - **Reporting.** Each run is reported to `JobMonitor` (Administration › System › Diagnostics, `/health/jobs`), which
-  logs a failure as a Warning under the job's event id (7101 to 7115) and queues the run for the job history.
+  logs a failure as a Warning under the job's event id (7101 to 7116) and queues the run for the job history.
 - **Upkeep.** `JobUpkeepHostedService` (`src/Tide.Web/Services/JobUpkeepHostedService.cs`), registered first so it
   stops last, renews the lease every 30 seconds whatever the jobs are doing, writes the queued runs to `JobRuns`, and
   prunes runs older than 30 days daily while it holds the lease. At shutdown it writes what's left and lets the lease

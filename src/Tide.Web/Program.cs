@@ -218,6 +218,7 @@ builder.Services.AddHostedService<AuditArchiveHostedService>();
 builder.Services.AddHostedService<SystemStatsHostedService>();
 builder.Services.AddHostedService<FilePurgeHostedService>();
 builder.Services.AddHostedService<TokenExpiryHostedService>();
+builder.Services.AddHostedService<RotationCycleHostedService>();
 builder.Services.AddHostedService<IndicatorKeyFillHostedService>();
 builder.Services.AddHostedService<SearchIndexHostedService>();
 builder.Services.AddHostedService<MeetingAttendanceHostedService>();

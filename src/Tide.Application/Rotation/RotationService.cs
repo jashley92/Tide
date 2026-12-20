@@ -26,6 +26,10 @@ public sealed record RotationDay(DateOnly Date, string? AnalystId, string? Analy
 /// What setting a week did to its presented days: those kept for whoever presented them, or, as a correction, those
 /// changed to the new analyst.
 /// </summary>
+/// <summary>A week of the rota as the admin page shows it: who has it, whether by hand (an exception), and, from this week
+/// on, who the cycle gives it.</summary>
+public sealed record RotaWeek(DateOnly Week, string? AnalystId, string? AnalystName, bool IsException, string? CycleId, string? CycleName);
+
 public sealed record WeekSet(IReadOnlyList<(DateOnly Date, string AnalystName)> Kept, IReadOnlyList<DateOnly> Corrected);
 
 /// <summary>A run of consecutive business days one analyst presents the brief.</summary>
@@ -153,110 +157,219 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     // --- the roster and the rota (administrators) ----------------------------------------------------------------
 
+    /// <summary>Everyone in the cycle, in its order; with <paramref name="activeOnly"/>, only those in it this week.</summary>
     public async Task<IReadOnlyList<RotationMember>> MembersAsync(bool activeOnly = false, CancellationToken ct = default)
     {
         RequireRead();
         await using var db = await dbs.CreateAsync(ct);
-        return InOrder(await db.RotationMembers.AsNoTracking().Where(m => !activeOnly || m.IsActive).ToListAsync(ct));
+        var thisWeek = WeekStart(clock.Today);
+        return InOrder(await db.RotationMembers.AsNoTracking().ToListAsync(ct)).Where(m => !activeOnly || m.InOn(thisWeek)).ToList();
     }
 
-    public async Task AddMemberAsync(string userId, string displayName, CancellationToken ct = default)
+    /// <summary>
+    /// Adds someone to the cycle, or brings back someone who left: from the week of <paramref name="joinsOn"/> (null, or a
+    /// week already begun: from now), next after <paramref name="after"/> in its order (null: at the end; "" at the start).
+    /// Weeks before they join stay as they are; <see cref="KeepFilledAsync"/> gives them their turn from then.
+    /// </summary>
+    public async Task AddMemberAsync(string userId, string displayName, DateOnly? joinsOn = null, string? after = null, CancellationToken ct = default)
     {
         RequireAdmin();
         if (string.IsNullOrWhiteSpace(userId)) throw new ArgumentException("Choose a person.");
         var id = userId.Trim();
+        await StartCycleAsync(ct);
         await using var db = await dbs.CreateAsync(ct);
-        if (await db.RotationMembers.FirstOrDefaultAsync(m => m.UserId == id, ct) is { } existing)
+        var all = InOrder(await db.RotationMembers.ToListAsync(ct));
+        var member = all.Find(m => m.UserId == id);
+        if (member is null)
         {
-            existing.IsActive = true;
+            member = new RotationMember { UserId = id, DisplayName = ArticleService.Clean(displayName, 256) };
+            db.RotationMembers.Add(member);
         }
-        else
+        else all.Remove(member);
+        member.JoinsOn = Upcoming(joinsOn);
+        member.LeavesOn = null;
+        // After whoever's named: at the end when that's nobody, or someone not in the cycle.
+        var at = after switch
         {
-            var order = await db.RotationMembers.Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1;
-            db.RotationMembers.Add(new RotationMember { UserId = id, DisplayName = ArticleService.Clean(displayName, 256), SortOrder = order + 1 });
-        }
+            null => all.Count,
+            "" => 0,
+            _ => all.FindIndex(m => m.UserId == after) is var i and >= 0 ? i + 1 : all.Count,
+        };
+        all.Insert(at, member);
+        for (var i = 0; i < all.Count; i++) all[i].SortOrder = i;
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Takes someone out of the rotation (their past and assigned weeks stay as they are).</summary>
-    public async Task SetMemberActiveAsync(string userId, bool active, CancellationToken ct = default)
+    /// <summary>Sets the week someone joins the cycle (null, or a week already begun: they're in it now).</summary>
+    public Task SetJoiningAsync(string userId, DateOnly? joinsOn, CancellationToken ct = default) =>
+        ChangeMemberAsync(userId, m =>
+        {
+            m.JoinsOn = Upcoming(joinsOn);
+            if (m.LeavesOn is { } leaves && m.JoinsOn is { } joins && leaves <= joins) throw new ArgumentException("They'd leave before they join: choose an earlier week.");
+        }, ct);
+
+    /// <summary>
+    /// Sets the week someone leaves the cycle, from which their weeks go round to the others (weeks before stay theirs);
+    /// null keeps them. A week already begun takes them out from now.
+    /// </summary>
+    public Task SetLeavingAsync(string userId, DateOnly? leavesOn, CancellationToken ct = default) =>
+        ChangeMemberAsync(userId, m =>
+        {
+            m.LeavesOn = leavesOn is { } d ? Upcoming(d) ?? WeekStart(clock.Today) : null;
+            if (m.LeavesOn is { } leaves && m.JoinsOn is { } joins && leaves <= joins) throw new ArgumentException("They'd leave before they join: choose a later week.");
+        }, ct);
+
+    private async Task ChangeMemberAsync(string userId, Action<RotationMember> change, CancellationToken ct)
     {
         RequireAdmin();
+        await StartCycleAsync(ct);
         await using var db = await dbs.CreateAsync(ct);
         var m = await db.RotationMembers.FirstOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new KeyNotFoundException("They aren't in the rotation.");
-        m.IsActive = active;
+        change(m);
         await db.SaveChangesAsync(ct);
     }
+
+    // A week to come, by its Monday: null for none, or for one already begun (that's now).
+    private DateOnly? Upcoming(DateOnly? day) => day is { } d && WeekStart(d) > WeekStart(clock.Today) ? WeekStart(d) : null;
 
     public async Task MoveMemberAsync(string userId, int by, CancellationToken ct = default)
     {
         RequireAdmin();
+        await StartCycleAsync(ct);
         await using var db = await dbs.CreateAsync(ct);
         var all = InOrder(await db.RotationMembers.ToListAsync(ct));
         AdminLists.Move(all, all.FindIndex(m => m.UserId == userId), by, (m, i) => m.SortOrder = i);
         await db.SaveChangesAsync(ct);
     }
 
+    // ---- the cycle ---------------------------------------------------------------------------------------------------
+
+    /// <summary>How many weeks, from this one, the cycle keeps filled.</summary>
+    public const int CycleWeeks = 16;
+
+    /// <summary>The setting that says when the cycle first filled the rota: before then, weeks set by hand become its
+    /// exceptions rather than being given to someone else.</summary>
+    public const string CycleSinceKey = "Rotation:CycleSince";
+
     /// <summary>
-    /// Fills the next <paramref name="weeks"/> weeks from <paramref name="from"/> that have nobody, in roster order,
-    /// carrying on after whoever had the last assigned week before them. A filled week's days whose meeting was held keep
-    /// whoever presented them, as <see cref="SetWeekAsync"/> keeps them. Returns how many weeks were filled.
+    /// Who the cycle gives each of <paramref name="weeks"/> weeks from <paramref name="from"/>: the next person in
+    /// <paramref name="order"/> after the last, starting after <paramref name="after"/> (at the start when they're not in
+    /// it), passing by whoever isn't in the cycle that week; null for a week nobody is.
     /// </summary>
-    public async Task<int> GenerateAsync(DateOnly from, int weeks, CancellationToken ct = default)
+    public static IReadOnlyList<RotationMember?> Plan(IReadOnlyList<RotationMember> order, string? after, DateOnly from, int weeks)
     {
-        RequireAdmin();
-        if (weeks is < 1 or > 52) throw new ArgumentException("Fill 1 to 52 weeks at a time.");
-        var start = WeekStart(from);
-        await using var db = await dbs.CreateAsync(ct);
-        var all = InOrder(await db.RotationMembers.ToListAsync(ct));
-        var roster = all.Where(m => m.IsActive).ToList();
-        if (roster.Count == 0) throw new InvalidOperationException("Add analysts to the rotation first.");
-        // The first active member after someone's place in the full roster, so a week held by someone since taken out
-        // still hands on to whoever follows them; null when they aren't in the rotation at all.
-        int? After(string analystId)
-        {
-            var i = all.FindIndex(m => m.UserId == analystId);
-            if (i < 0) return null;
-            var after = Enumerable.Range(1, all.Count).Select(k => all[(i + k) % all.Count]).First(m => m.IsActive);
-            return roster.IndexOf(after);
-        }
-        var existing = await db.RotationWeeks.Where(w => w.WeekStart >= start.AddDays(-7 * 52)).ToDictionaryAsync(w => w.WeekStart, ct);
-        var last = existing.Values.Where(w => w.WeekStart < start).OrderByDescending(w => w.WeekStart).FirstOrDefault();
-        var next = last is null ? 0 : After(last.AnalystId) ?? 0;
-        var filled = new Dictionary<DateOnly, string>();
+        var plan = new List<RotationMember?>(weeks);
+        var at = order.Select(m => m.UserId).ToList().IndexOf(after ?? "");
         for (var i = 0; i < weeks; i++)
         {
-            var week = start.AddDays(7 * i);
-            if (existing.TryGetValue(week, out var taken))
-            {
-                next = After(taken.AnalystId) ?? next;
-                continue;
-            }
-            var m = roster[next];
-            db.RotationWeeks.Add(new RotationWeek { WeekStart = week, AnalystId = m.UserId, AnalystName = m.DisplayName, UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = user.UserId });
-            filled[week] = m.UserId;
-            next = (next + 1) % roster.Count;
+            var week = from.AddDays(7 * i);
+            // The next in the order after the last, who's in the cycle that week; at the last again when nobody is.
+            var next = Enumerable.Range(1, order.Count).Select(k => (at + k) % order.Count).Where(j => order[j].InOn(week)).DefaultIfEmpty(-1).First();
+            if (next >= 0) at = next;
+            plan.Add(next >= 0 ? order[next] : null);
         }
-        if (filled.Count > 0)
+        return plan;
+    }
+
+    // The cycle's people for the weeks from this one: carrying on after the last week up to this one that the cycle gave
+    // (an exception doesn't move it), at most a year back. When that's this week, it's theirs: it isn't moved.
+    private static async Task<IReadOnlyList<RotationMember?>> CycleAsync(IAppDbContext db, DateOnly thisWeek, int weeks, CancellationToken ct)
+    {
+        var order = InOrder(await db.RotationMembers.AsNoTracking().ToListAsync(ct));
+        var anchor = await db.RotationWeeks.AsNoTracking()
+            .Where(w => w.WeekStart <= thisWeek && w.WeekStart >= thisWeek.AddDays(-364) && !w.IsException && w.AnalystId != null)
+            .OrderByDescending(w => w.WeekStart).FirstOrDefaultAsync(ct);
+        if (anchor?.WeekStart == thisWeek)
         {
-            // A filled week's days whose meeting was held (a past week can be filled) stay with whoever the brief names,
-            // as SetWeekAsync keeps them: kept for them unless a day already says who has it.
-            var end = start.AddDays(7 * weeks - 1);
-            var briefs = await db.Briefs.AsNoTracking().Where(b => b.BriefDate >= start && b.BriefDate <= end).ToListAsync(ct);
-            briefs = briefs.Where(b => filled.ContainsKey(WeekStart(b.BriefDate)) && clock.Days.IsWorkingDay(b.BriefDate)).ToList();
-            var held = await HeldAsync(db, briefs, ct);
-            var dated = (await db.RotationOverrides.Where(o => o.Date >= start && o.Date <= end).Select(o => o.Date).ToListAsync(ct)).ToHashSet();
-            foreach (var b in briefs.Where(b => held.Contains(b.Id) && !dated.Contains(b.BriefDate)))
-                if (PresentedBy(b) is ({ } id, var name) && id != filled[WeekStart(b.BriefDate)])
-                    db.RotationOverrides.Add(new RotationOverride { Date = b.BriefDate, AnalystId = id, AnalystName = name, ChangeId = null });
-            // The rest of a filled week's days that no day kept or moved pass to its analyst, and so do briefs already
-            // started for them, which name whoever started them since nobody had the week.
-            var names = roster.ToDictionary(r => r.UserId, r => r.DisplayName);
-            await FollowAsync(db, filled.SelectMany(w => BusinessDays(w.Key, w.Key.AddDays(6), clock.Days)
-                .Where(d => !dated.Contains(d)).Select(d => (d, (string?)null, w.Value, names[w.Value]))), ct);
+            var holder = order.Find(m => m.UserId == anchor.AnalystId) ?? new RotationMember { UserId = anchor.AnalystId!, DisplayName = anchor.AnalystName };
+            return [holder, .. Plan(order, anchor.AnalystId, thisWeek.AddDays(7), weeks - 1)];
         }
+        var from = anchor is null ? thisWeek : anchor.WeekStart.AddDays(7);
+        var lead = (thisWeek.DayNumber - from.DayNumber) / 7;
+        return [.. Plan(order, anchor?.AnalystId, from, lead + weeks).Skip(lead)];
+    }
+
+    /// <summary>
+    /// The rota for <paramref name="weeks"/> weeks from <paramref name="from"/>: each week's analyst, whether it's an
+    /// exception, and, from this week on, who the cycle gives it.
+    /// </summary>
+    public async Task<IReadOnlyList<RotaWeek>> RotaAsync(DateOnly from, int weeks, CancellationToken ct = default)
+    {
+        RequireRead();
+        var start = WeekStart(from);
+        var thisWeek = WeekStart(clock.Today);
+        await using var db = await dbs.CreateAsync(ct);
+        var rows = await db.RotationWeeks.AsNoTracking().Where(w => w.WeekStart >= start && w.WeekStart < start.AddDays(7 * weeks)).ToDictionaryAsync(w => w.WeekStart, ct);
+        var ahead = (start.AddDays(7 * weeks).DayNumber - thisWeek.DayNumber) / 7;
+        var cycle = ahead > 0 ? await CycleAsync(db, thisWeek, ahead, ct) : [];
+        return [.. Enumerable.Range(0, weeks).Select(i =>
+        {
+            var week = start.AddDays(7 * i);
+            var row = rows.GetValueOrDefault(week);
+            var n = (week.DayNumber - thisWeek.DayNumber) / 7;
+            var c = n >= 0 && n < cycle.Count ? cycle[n] : null;
+            return new RotaWeek(week, row?.AnalystId, row?.AnalystName, row?.IsException == true, c?.UserId, c?.DisplayName);
+        })];
+    }
+
+    /// <summary>
+    /// Keeps the next <see cref="CycleWeeks"/> weeks as the cycle gives them: a week nobody has, or one the cycle gave
+    /// someone else (the cycle changed: a new order, someone joining or leaving), passes to whoever it gives now, through
+    /// <see cref="SetWeekAsync"/>'s rules (days already presented keep their presenter). An exception stays; this week,
+    /// once someone has it, isn't moved. Daily (the job) and after each change to the cycle. Returns how many weeks it
+    /// set.
+    /// </summary>
+    public async Task<int> KeepFilledAsync(CancellationToken ct = default)
+    {
+        await StartCycleAsync(ct);
+        var thisWeek = WeekStart(clock.Today);
+        var todo = new List<(DateOnly Week, string? Who)>();
+        await using (var db = await dbs.CreateAsync(ct))
+        {
+            if (!await db.RotationMembers.AnyAsync(ct)) return 0;
+            var cycle = await CycleAsync(db, thisWeek, CycleWeeks, ct);
+            var rows = await db.RotationWeeks.AsNoTracking().Where(w => w.WeekStart >= thisWeek && w.WeekStart < thisWeek.AddDays(7 * CycleWeeks)).ToDictionaryAsync(w => w.WeekStart, ct);
+            for (var i = 0; i < CycleWeeks; i++)
+            {
+                var week = thisWeek.AddDays(7 * i);
+                var row = rows.GetValueOrDefault(week);
+                if (row is { IsException: true } || row?.AnalystId == cycle[i]?.UserId || (row is not null && week == thisWeek)) continue;
+                todo.Add((week, cycle[i]?.UserId));
+            }
+        }
+        foreach (var (week, who) in todo) await SetWeekCoreAsync(week, who, false, false, ct);
+        return todo.Count;
+    }
+
+    // The first time there's a cycle (someone in it), the coming weeks already set to someone it wouldn't give become
+    // its exceptions, rather than being given away: an upgrade keeps the rota it had. Before any change to the cycle, so
+    // that's the cycle as it was. Marks when, in the Rotation:CycleSince setting.
+    private async Task StartCycleAsync(CancellationToken ct)
+    {
+        await using var db = await dbs.CreateAsync(ct);
+        if (await db.Settings.AnyAsync(x => x.Key == CycleSinceKey, ct) || !await db.RotationMembers.AnyAsync(ct)) return;
+        var thisWeek = WeekStart(clock.Today);
+        var cycle = await CycleAsync(db, thisWeek, CycleWeeks, ct);
+        foreach (var row in await db.RotationWeeks.Where(w => w.WeekStart >= thisWeek && w.WeekStart < thisWeek.AddDays(7 * CycleWeeks)).ToListAsync(ct))
+            row.IsException |= row.AnalystId != cycle[(row.WeekStart.DayNumber - thisWeek.DayNumber) / 7]?.UserId;
+        db.Settings.Add(new AppSetting { Key = CycleSinceKey, Value = thisWeek.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = user.UserId });
         await db.SaveChangesAsync(ct);
-        return filled.Count;
+    }
+
+    /// <summary>Puts an exception back to the cycle: the week goes to whoever the cycle gives it.</summary>
+    public async Task<WeekSet> ResetWeekAsync(DateOnly weekStart, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        var start = WeekStart(weekStart);
+        var thisWeek = WeekStart(clock.Today);
+        if (start < thisWeek) throw new ArgumentException("A week gone by isn't the cycle's to change.");
+        string? who;
+        await using (var db = await dbs.CreateAsync(ct))
+        {
+            var cycle = await CycleAsync(db, thisWeek, (start.DayNumber - thisWeek.DayNumber) / 7 + 1, ct);
+            who = cycle[^1]?.UserId;
+        }
+        return await SetWeekCoreAsync(start, who, false, false, ct);
     }
 
     /// <summary>
@@ -270,6 +383,19 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     {
         RequireAdmin();
         var start = WeekStart(weekStart);
+        var thisWeek = WeekStart(clock.Today);
+        // Given by hand, a week is an exception unless it's who the cycle gives it (a week gone by always is: the cycle
+        // carries on from the weeks it gave).
+        string? cycled = null;
+        if (start >= thisWeek)
+            await using (var db = await dbs.CreateAsync(ct))
+                cycled = (await CycleAsync(db, thisWeek, (start.DayNumber - thisWeek.DayNumber) / 7 + 1, ct))[^1]?.UserId;
+        var who = string.IsNullOrWhiteSpace(userId) ? null : userId;
+        return await SetWeekCoreAsync(start, who, correctPastDays, start < thisWeek || who != cycled, ct);
+    }
+
+    private async Task<WeekSet> SetWeekCoreAsync(DateOnly start, string? userId, bool correctPastDays, bool isException, CancellationToken ct)
+    {
         var end = start.AddDays(6);
         await using var db = await dbs.CreateAsync(ct);
         var row = await db.RotationWeeks.FirstOrDefaultAsync(w => w.WeekStart == start, ct);
@@ -278,7 +404,16 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         RotationMember? m = null;
         if (!string.IsNullOrWhiteSpace(userId))
             m = await db.RotationMembers.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new ArgumentException("Add them to the rotation first.");
-        if (m?.UserId == was && !correctPastDays) return new WeekSet([], []);
+        if (m?.UserId == was && !correctPastDays)
+        {
+            // The same analyst: only whether it's an exception can change (put back to the cycle, or given by hand).
+            if (row is not null && row.IsException != isException)
+            {
+                row.IsException = isException;
+                await db.SaveChangesAsync(ct);
+            }
+            return new WeekSet([], []);
+        }
 
         var overrides = await db.RotationOverrides.Where(o => o.Date >= start && o.Date <= end).ToListAsync(ct);
         var days = BusinessDays(start, end, clock.Days).ToList();
@@ -324,6 +459,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             if (row is null) db.RotationWeeks.Add(row = new RotationWeek { WeekStart = start });
             row.AnalystId = m.UserId;
             row.AnalystName = m.DisplayName;
+            row.IsException = isException;
             row.UpdatedAtUtc = DateTimeOffset.UtcNow;
             row.UpdatedBy = user.UserId;
             // The week's days that no change moves and that weren't presented pass to the new analyst, and so do their briefs.
@@ -423,7 +559,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         await using var db = await dbs.CreateAsync(ct);
         var members = await db.RotationMembers.AsNoTracking().ToDictionaryAsync(m => m.UserId, ct);
         if (!members.TryGetValue(requesterId, out var requester)) throw new ArgumentException("Only someone in the rotation can give days away.");
-        if (!members.TryGetValue(r.PartnerId, out var partner) || !partner.IsActive) throw new ArgumentException("Choose someone in the rotation to take the days.");
+        if (!members.TryGetValue(r.PartnerId, out var partner) || !partner.InOn(WeekStart(r.GiveFrom))) throw new ArgumentException("Choose someone in the rotation to take the days.");
         await CheckHolds(give, requesterId, requester.DisplayName, ct);
         if (take.Count > 0) await CheckHolds(take, partner.UserId, partner.DisplayName, ct);
         var change = new RotationChange
