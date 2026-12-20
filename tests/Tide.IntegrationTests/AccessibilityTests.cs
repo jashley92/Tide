@@ -71,10 +71,9 @@ public class AccessibilityTests(TideApp app) : IClassFixture<TideApp>
     {
         var client = app.CreateClient();
 
-        // Query languages switch the templates shown in place: tabs, and the panel they switch.
+        // Query languages only choose which templates the list shows: its chips, not tabs.
         var queries = await client.GetStringAsync("/admin/queries");
-        queries.Should().Contain("role=\"tablist\" aria-label=\"Query language\"")
-            .And.Contain("role=\"tabpanel\" id=\"query-panel\" aria-labelledby=\"query-panel-tab-");
+        queries.Should().NotContain("role=\"tablist\"").And.Contain("Which templates");
 
         // The Actions views and Triage's inboxes only choose what the list shows: toggles.
         (await client.GetStringAsync("/actions")).Should().Contain("role=\"group\" aria-label=\"Views\"").And.Contain("aria-pressed=\"true\"");

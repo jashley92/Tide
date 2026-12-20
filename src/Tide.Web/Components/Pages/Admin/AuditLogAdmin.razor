@@ -82,7 +82,7 @@
                 }
                 else
                 {
-                    <ChangeLines Changes="r.Changes" Changed="@(r.Action == AuditAction.Changed)" Deleted="@(r.Action == AuditAction.Deleted)" />
+                    <ChangeLines Changes="r.Changes" Changed="@(r.Action == AuditAction.Changed)" Deleted="@(r.Action == AuditAction.Deleted)" Limit="4" />
                 }
             </td>
         </RowTemplate>

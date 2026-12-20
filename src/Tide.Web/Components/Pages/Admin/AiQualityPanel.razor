@@ -8,7 +8,7 @@
    Beside the acceptance rate, what the checks caught, so an easy acceptance of bland suggestions isn't read alone.
    Administrators only; the address holds the window (?days=). *@
 <section class="tide-card" id="@Id" aria-labelledby="@(Id + "-title")">
-    <h2 id="@(Id + "-title")"><span class="bi bi-stars" aria-hidden="true"></span> AI quality</h2>
+    <h2 id="@(Id + "-title")" class="@(InInspector is null ? null : "visually-hidden")"><span class="bi bi-stars" aria-hidden="true"></span> AI quality</h2>
     <p class="small tide-muted">Whether AI drafting helps: the drafts made, the suggestions analysts accepted and rejected, and what
         the checks caught, for each kind of draft, provider, model and prompt version. Counted from the drafts' records
         alone; no draft's text is read.</p>
@@ -111,6 +111,9 @@
 </section>
 
 @code {
+    // Inside a list's inspector (Diagnostics), whose head names it already: its own heading is for a screen reader only.
+    [CascadingParameter] public ListInspector? InInspector { get; set; }
+
     // Text, parsed here, so a value that isn't one ("?days=thirty") is the default rather than a failed page.
     [SupplyParameterFromQuery(Name = "days")] public string? DaysParam { get; set; }
 

@@ -20,7 +20,7 @@
 <div class="tide-admin-cols">
     <div>
         <section class="tide-card" aria-labelledby="roster-title">
-            <h2 id="roster-title">Roster <span class="tide-count">(@_members.Count(m => m.IsActive))</span></h2>
+            <h2 id="roster-title"><span class="bi bi-people" aria-hidden="true"></span> Roster <span class="tide-count">(@_members.Count(m => m.IsActive))</span></h2>
             <table class="tide-table mb-2">
                 <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
                     @foreach (var (m, i) in _members.Select((m, i) => (m, i)))
@@ -47,7 +47,7 @@
         </section>
 
         <section class="tide-card" aria-labelledby="managers-title">
-            <h2 id="managers-title">Managers to notify</h2>
+            <h2 id="managers-title"><span class="bi bi-envelope" aria-hidden="true"></span> Managers to notify</h2>
             <SettingField Id="rotation-managers" Label="Manager email addresses" Key="@RotationService.ManagerEmailsKey" Draft="_draft" Wide
                           Help="Told of each swap and cover. Separate addresses with commas, semicolons or line breaks.">
                 <textarea id="rotation-managers" class="form-control form-control-sm tide-data tide-autogrow tide-grow-2" maxlength="4000" rows="2"
@@ -58,7 +58,7 @@
 
     <div>
         <section class="tide-card" aria-labelledby="rota-title">
-            <h2 id="rota-title">Weekly rota</h2>
+            <h2 id="rota-title"><span class="bi bi-calendar-week" aria-hidden="true"></span> Weekly rota</h2>
             <div class="d-flex gap-2 align-items-center mb-2">
                 <button class="btn btn-outline-secondary btn-sm" @onclick="() => Shift(-Page)">&larr; Earlier weeks</button>
                 @if (_start != RotationService.WeekStart(Rotation.Today))

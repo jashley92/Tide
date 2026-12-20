@@ -5058,7 +5058,7 @@ const pages = [
   { name: 'admin-system-parts', route: '/admin/system?item=server', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-build'), visible('#diag-db'), visible('#diag-storage')] },
   { name: 'admin-system-jobs', route: '/admin/system?item=jobs', widths: [1440, 1100, 780, 400],
-    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-jobs')] },
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector table')] },
   { name: 'admin-system-connections', route: '/admin/system?item=connections', widths: [1440, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-connections'), visible('#diag-signin')] },
   // Reports' tabs (Monthly report, Team commitments, Brief timeliness) on one row under each page's header (wrapping only
@@ -5188,6 +5188,13 @@ const pages = [
   { name: 'admin-scorecard-last', route: '/admin/scorecard', setup: lastItem, widths: [1440, 780],
     rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
   { name: 'admin-scorecard-linked', route: '/admin/scorecard', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  // Query templates, as the other list pages: how templates work with none chosen, a template's box, and the last one.
+  { name: 'admin-queries-defaults', route: '/admin/queries', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#query-how-title'), visible('.tide-li-chips')] },
+  { name: 'admin-queries-inspector', route: '/admin/queries', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#query-text'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-queries-last', route: '/admin/queries', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
   // Help: each release's highlights for the reader's roles, the full notes folded under them, linked to as "See all
   // changes" (that release's notes open).
   { name: 'help', route: '/help?release=1.13.0', setup: wideFont, widths: [1920, 1440, 780],

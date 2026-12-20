@@ -35,7 +35,7 @@
     <Inspector>
         @if (Part?.Key == AiQualityItem)
         {
-            <ListInspectorHead Title="AI quality" Meta="Whether AI drafting helps: the drafts made, and what analysts and the checks made of them." />
+            <ListInspectorHead Title="AI quality" />
             <AiQualityPanel />
         }
         else if (_report is null && !_busy)
@@ -123,7 +123,7 @@
             case EmailItem:
                 <ListInspectorHead Title="Email delivery" Meta="How TIDE sends its emails, and whether the last send went." />
         <section class="tide-card" aria-labelledby="diag-email">
-            <h3 id="diag-email"><span class="bi bi-envelope" aria-hidden="true"></span> Email delivery</h3>
+            <h3 class="visually-hidden" id="diag-email">Email delivery</h3>
             <table class="tide-kv" aria-labelledby="diag-email">
                 <tbody>
                     <tr><th scope="row">Sending</th><td>@(report.Email.Enabled ? "On" : "Off: nothing is emailed (Email:Enabled)")</td></tr>
@@ -202,17 +202,17 @@
         </section>
                 break;
             case PerformanceItem:
-                <ListInspectorHead Title="Performance" Meta="How fast this process has been since it started." />
+                <ListInspectorHead Title="Performance" />
                 <PerformancePanel />
                 break;
             case DataItem:
-                <ListInspectorHead Title="Data and retention" Meta="How big TIDE is, how fast it grows, and what's pruned." />
+                <ListInspectorHead Title="Data and retention" />
                 <DataRetentionPanel />
                 break;
             case JobsItem:
                 <ListInspectorHead Title="Background jobs" Meta="What runs by itself, when it last ran, and what failed." />
         <section class="tide-card" aria-labelledby="diag-jobs">
-            <h3 id="diag-jobs"><span class="bi bi-clock-history" aria-hidden="true"></span> Background jobs</h3>
+            <h3 class="visually-hidden" id="diag-jobs">Background jobs</h3>
         <p class="small tide-muted">
             @switch (report.Lease.State)
             {

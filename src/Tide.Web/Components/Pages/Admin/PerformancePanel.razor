@@ -6,7 +6,7 @@
 
 @* How fast this process has been: kept in memory since it started (at most a day), so a restart clears it. *@
 <section class="tide-card" aria-labelledby="diag-perf">
-    <h2 id="diag-perf"><span class="bi bi-speedometer2" aria-hidden="true"></span> Performance</h2>
+    <h2 id="diag-perf" class="@(InInspector is null ? null : "visually-hidden")"><span class="bi bi-speedometer2" aria-hidden="true"></span> Performance</h2>
     <p class="small tide-muted">
         Timed in this process since the app started (at most the last day; a restart starts again). The pages open now are
         under Connections. Memory @DiagnosticsAdmin.FormatBytes(Environment.WorkingSet), of which
@@ -90,6 +90,9 @@
 </section>
 
 @code {
+    // Inside a list's inspector (Diagnostics), whose head names it already: its own heading is for a screen reader only.
+    [CascadingParameter] public ListInspector? InInspector { get; set; }
+
     private const int Take = 8;
 
     private static readonly (TimedKind Kind, string Label)[] Kinds =
