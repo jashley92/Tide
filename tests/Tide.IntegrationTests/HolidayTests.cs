@@ -170,4 +170,36 @@ public class HolidayTests : IDisposable
         const string old = """{"format":"tide-config-bundle","version":1,"exportedAtUtc":"2026-10-01T00:00:00Z","exportedBy":"x","appVersion":"0.1.0-alpha.9","settings":[],"roleMappings":[],"sources":[],"scorecard":[],"queryTemplates":[]}""";
         ConfigBundle.Parse(Encoding.UTF8.GetBytes(old)).Holidays.Should().BeEmpty();
     }
+
+    [Fact]
+    public async Task AList_AddsADateAndNameARow_InEitherColumnOrder_AndSaysWhatItSkipped()
+    {
+        var csv = "\uFEFFName,Date\r\n" +
+                  "\"Founders' Day, observed\",2026-10-08\r\n" +
+                  "Harvest,9 Oct 2026\r\n" +
+                  "Remembrance,\"October 12, 2026\"\r\n" +
+                  "Weekend,2026-10-10\r\n" +
+                  "Ambiguous,10/13/2026\r\n" +
+                  ",\r\n";
+
+        var result = await Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes(csv));
+
+        result.Added.Select(h => (h.Date, h.Name)).Should().Equal((Thu, "Founders' Day, observed"), (Fri, "Harvest"), (Mon, "Remembrance"));
+        result.Skipped.Should().Contain(s => s.Contains("a weekend")).And.Contain(s => s.Contains("Row 6") && s.Contains("10/13/2026"));
+        _db.Clock.Days.IsWorkingDay(Mon).Should().BeFalse("in force at once");
+    }
+
+    [Fact]
+    public async Task AListWithNoHeading_IsDateThenName_AndOneWithNoDateAtAllIsRefused()
+    {
+        var result = await Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("2026-10-08,Founders' Day\n2026-10-09\n"));
+        result.Added.Select(h => (h.Date, h.Name)).Should().Equal((Thu, "Founders' Day"), (Fri, "Holiday"));
+
+        await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("Thanksgiving,soon\n")))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("No row has a date TIDE can read*");
+        await FluentActions.Invoking(() => Holidays().ImportCsvAsync([])).Should().ThrowAsync<ArgumentException>().WithMessage("*empty*");
+
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
+        await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("2026-10-12,Mine"))).Should().ThrowAsync<ForbiddenException>();
+    }
 }

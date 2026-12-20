@@ -28,7 +28,7 @@ server, is in [configuration.md](../operations/configuration.md); this page is t
 2. A setting's row: what it is and its help, then its control.
 3. A section of operational settings. Until one is saved here, the server's value is used, and each save is audited.
 
-Further down the page, holidays are added one at a time or imported from an .ics calendar; they count as weekends do.
+Its Holidays section adds them one at a time or imports them from an .ics calendar or a .csv list; they count as weekends do.
 
 One "Administration" entry in the sidebar opens every setting page. The pages share one frame (`AdminLayout`): a rail
 of every page by group, beside the page. Where the two don't fit side by side (a window under 1100px, or 900px with the
@@ -405,6 +405,7 @@ characters).
 | Add | `HolidayService.AddAsync` | a weekend is refused (it's a day off already), as is a date already kept |
 | Remove | `RemoveAsync` | |
 | Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
+| Import a list (.csv) | `ImportCsvAsync` | a date and a name a row, either column first under a heading (Date, Name or Holiday), date first without one; a date is written 2027-01-01, 1 Jan 2027 or January 1, 2027, never 01/02/2027; a row it can't read, already kept or on a weekend is skipped and said so; a row with no name is Holiday; at most 1 MB and 100 days |
 | Copy a year | `CopyYearAsync` | copies that year's holidays to the same dates next year, for the administrator to check (a holiday that moves needs its date changed) |
 
 After every change, and at start-up and after a bundle import, `HolidayService` loads the holidays into the

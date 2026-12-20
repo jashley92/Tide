@@ -89,6 +89,50 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     /// <summary>
+    /// Adds the holidays of a list (.csv): a date and a name a row, as a spreadsheet saves them ("2027-01-01,New Year's
+    /// Day"). A first row naming its columns ("Date,Name", in either order, "Holiday" for the name) is read as their
+    /// heading, else the date is first. A date is written 2027-01-01, 1 Jan 2027 or January 1, 2027, never 01/02/2027,
+    /// which could be either month; a row whose date can't be read is skipped and said so, as one already a holiday
+    /// or on a weekend is. A row with no name is called Holiday.
+    /// </summary>
+    public async Task<HolidayImport> ImportCsvAsync(byte[] file, CancellationToken ct = default)
+    {
+        RequireAdmin();
+        if (file.Length > MaxCalendarBytes) throw new ArgumentException(TooBig);
+        var records = new List<(int Row, List<string> Cells)>();
+        if (Metrics.MetricCsv.Split(Encoding.UTF8.GetString(file).TrimStart('\uFEFF'), records) is { } problem) throw new ArgumentException(problem);
+        records.RemoveAll(r => r.Cells.All(string.IsNullOrWhiteSpace));
+        if (records.Count == 0) throw new ArgumentException("The file is empty.");
+        var (dateAt, nameAt) = (0, 1);
+        var head = records[0].Cells.Select(c => c.Trim().ToLowerInvariant()).ToList();
+        if (ReadDate(records[0].Cells[0]) is null && head.Contains("date"))
+        {
+            dateAt = head.IndexOf("date");
+            nameAt = head.FindIndex(h => h is "name" or "holiday" or "description" or "title");
+            records.RemoveAt(0);
+        }
+        var days = new List<(DateOnly, string)>();
+        var skipped = new List<string>();
+        foreach (var (row, cells) in records)
+        {
+            var written = cells.ElementAtOrDefault(dateAt)?.Trim() ?? "";
+            var name = nameAt >= 0 ? cells.ElementAtOrDefault(nameAt)?.Trim() : null;
+            if (ReadDate(written) is { } date) days.Add((date, string.IsNullOrWhiteSpace(name) ? "Holiday" : name));
+            else skipped.Add($"Row {row}: \"{written}\" isn't a date such as 2027-01-01 or 1 Jan 2027.");
+        }
+        if (days.Count == 0) throw new ArgumentException($"No row has a date TIDE can read. {skipped[0]}");
+        return await AddAllAsync(days, skipped, ct);
+    }
+
+    // The ways a list's dates are written that can't be read two ways: never 01/02/2027.
+    private static readonly string[] DateFormats =
+        ["yyyy-MM-dd", "yyyy-M-d", "yyyy/MM/dd", "d MMM yyyy", "d MMMM yyyy", "MMM d, yyyy", "MMMM d, yyyy", "MMM d yyyy", "MMMM d yyyy", "ddd, d MMM yyyy", "dddd, MMMM d, yyyy"];
+
+    /// <summary>A list's date, or null when it isn't one of <see cref="DateFormats"/>.</summary>
+    internal static DateOnly? ReadDate(string? text) =>
+        DateOnly.TryParseExact((text ?? "").Trim(), DateFormats, CultureInfo.InvariantCulture, DateTimeStyles.AllowWhiteSpaces, out var d) ? d : null;
+
+    /// <summary>
     /// Copies <paramref name="fromYear"/>'s holidays to the same dates of the next year, for an administrator to check:
     /// a holiday that moves (the 4th Thursday of November) needs its date changed.
     /// </summary>

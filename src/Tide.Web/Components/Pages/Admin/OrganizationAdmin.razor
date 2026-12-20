@@ -236,16 +236,17 @@
             </div>
             <div class="d-flex flex-wrap gap-3 align-items-center mt-3">
                 <div>
-                    <label class="tide-field-label" for="holiday-ics">Import a calendar (.ics)</label>
-                    <InputFile id="holiday-ics" OnChange="Import" accept=".ics,text/calendar" disabled="@_busy" class="form-control form-control-sm" />
+                    <label class="tide-field-label" for="holiday-ics">Import a calendar (.ics) or a list (.csv)</label>
+                    <InputFile id="holiday-ics" OnChange="Import" accept=".ics,text/calendar,.csv,text/csv" disabled="@_busy" class="form-control form-control-sm" />
                 </div>
                 @if (_copyFrom is { } year)
                 {
                     <button type="button" class="btn btn-outline-secondary btn-sm align-self-end" disabled="@_busy" @onclick="() => Copy(year)">Copy @year to @(year + 1)</button>
                 }
             </div>
-            <div class="form-text">A calendar file from Outlook or your government's holiday list adds each all-day event. Copying a year keeps each date
-                and name; check the ones that move, such as the 4th Thursday of November.</div>
+            <div class="form-text">A calendar file from Outlook or your government's holiday list adds each all-day event. A list from a spreadsheet adds a
+                date and name a row, such as <span class="tide-data">2027-01-01,New Year's Day</span> (or 1 Jan 2027; never 01/02/2027, which could be
+                either month). Copying a year keeps each date and name; check the ones that move, such as the 4th Thursday of November.</div>
             @if (_skipped.Count > 0)
             {
                 <div class="alert alert-warning small mt-2 mb-0" role="status">
@@ -504,7 +505,8 @@
         await using var stream = e.File.OpenReadStream(maxAllowedSize: HolidayService.MaxCalendarBytes);
         using var copy = new MemoryStream();
         await stream.CopyToAsync(copy);
-        Report(await Holidays.ImportAsync(copy.ToArray()), $"from {e.File.Name}");
+        var csv = e.File.Name.EndsWith(".csv", StringComparison.OrdinalIgnoreCase) || e.File.ContentType == "text/csv";
+        Report(await (csv ? Holidays.ImportCsvAsync(copy.ToArray()) : Holidays.ImportAsync(copy.ToArray())), $"from {e.File.Name}");
     });
 
     private Task Copy(int year) => Change(async () => Report(await Holidays.CopyYearAsync(year), $"from {year}; check the dates that move"));
