@@ -38,6 +38,7 @@
     </Actions>
     <Rows>
         <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every source" Meta="@DefaultsMeta" />
+        <ListInspectorRow Href="@(_chosen.NewHref + "#starter")" Pinned Icon="bi-collection" Title="Starter sources" Meta="@StarterMeta" />
         @foreach (var s in _list.Shown)
         {
             var record = RecordOf(s.Id);
@@ -869,6 +870,16 @@
     // A starter source here already, by name or address, retired too: shown as added, with no Add.
     private bool IsHere(StarterSource s) =>
         _list.All.Any(h => string.Equals(h.Name, s.Name, StringComparison.OrdinalIgnoreCase) || h.Url == s.Url);
+
+    // The starter list's row: how many are left to add, each in a click (the list is in the new source's inspector).
+    private string StarterMeta
+    {
+        get
+        {
+            var left = StarterLeft(true).Count;
+            return left > 0 ? $"{Ui.Plural(left, "recommended source")} to add in a click" : $"The recommended ones are here · {StarterLeft(false).Count} more";
+        }
+    }
 
     /// <summary>The starter sources of a kind not here yet.</summary>
     internal List<string> StarterLeft(bool recommended) =>
