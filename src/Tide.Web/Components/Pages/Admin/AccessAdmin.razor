@@ -91,7 +91,7 @@
 </section>
 
 <section class="tide-card" aria-labelledby="roles-title">
-    <h2 id="roles-title">AD groups and roles</h2>
+    <h2 id="roles-title"><span class="bi bi-people" aria-hidden="true"></span> AD groups and roles</h2>
     @if (!Directory.IsCurrent)
     {
         <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
@@ -103,8 +103,7 @@
             {
                 <tr>
                     <td class="fw-semibold">@RoleDefinitions.Label(role)</td>
-                    <td class="tide-maxw-lg small">@RoleDefinitions.Describe(role)
-                        <div class="tide-muted">@string.Join("; ", RoleDefinitions.SystemRoles[role].Select(Policies.Describe))</div></td>
+                    <td class="tide-maxw-lg small">@RoleDefinitions.Describe(role)</td>
                     <td>
                         @foreach (var m in _rows.Where(r => r.RoleName == role.ToString()))
                         {
@@ -129,42 +128,42 @@
     </div>
     <p class="form-text mb-0">A bare group name matches a group in this server's own domain; name a trusted domain's group as DOMAIN\Group.
         Changes reach open sessions within a couple of minutes.</p>
-</section>
-
-<section class="tide-card" aria-labelledby="role-abilities">
-    <h2 id="role-abilities">What each role can do</h2>
-    <p class="tide-muted small">Read from the permissions each role grants, so it can't drift from what TIDE enforces.</p>
-    <TableScroll LabelledBy="role-abilities">
-        <table class="tide-table tide-role-table" aria-labelledby="role-abilities">
-            <thead>
-                <tr>
-                    <th scope="col">Activity</th>
-                    @foreach (var role in Capabilities.Columns) { <th scope="col">@RoleDefinitions.Label(role)</th> }
-                </tr>
-            </thead>
-            <tbody>
-                @foreach (var group in Capabilities.All.GroupBy(c => c.Group))
-                {
-                    <tr><th scope="rowgroup" colspan="@(Capabilities.Columns.Count + 1)">@group.Key</th></tr>
-                    @foreach (var c in group)
+    @* What each role can do, in full: folded under the roles, where it's read when granting one. *@
+    <details class="mt-3">
+        <summary><span id="role-abilities">What each role can do</span></summary>
+        <p class="tide-muted small">Read from the permissions each role grants, so it can't drift from what TIDE enforces.</p>
+        <TableScroll LabelledBy="role-abilities">
+            <table class="tide-table tide-role-table" aria-labelledby="role-abilities">
+                <thead>
+                    <tr>
+                        <th scope="col">Activity</th>
+                        @foreach (var role in Capabilities.Columns) { <th scope="col">@RoleDefinitions.Label(role)</th> }
+                    </tr>
+                </thead>
+                <tbody>
+                    @foreach (var group in Capabilities.All.GroupBy(c => c.Group))
                     {
-                        <tr>
-                            <th scope="row" class="fw-normal">@c.Activity</th>
-                            @foreach (var role in Capabilities.Columns)
-                            {
-                                var cell = c.For(role);
-                                <td class="small">
-                                    @if (cell is null) { <span class="bi bi-x-lg tide-muted" aria-hidden="true"></span><span class="visually-hidden">No</span> }
-                                    else if (cell.Length == 0) { <span class="bi bi-check-lg" aria-hidden="true"></span><span class="visually-hidden">Yes</span> }
-                                    else { <span>@cell</span> }
-                                </td>
-                            }
-                        </tr>
+                        <tr><th scope="rowgroup" colspan="@(Capabilities.Columns.Count + 1)">@group.Key</th></tr>
+                        @foreach (var c in group)
+                        {
+                            <tr>
+                                <th scope="row" class="fw-normal">@c.Activity</th>
+                                @foreach (var role in Capabilities.Columns)
+                                {
+                                    var cell = c.For(role);
+                                    <td class="small">
+                                        @if (cell is null) { <span class="bi bi-x-lg tide-muted" aria-hidden="true"></span><span class="visually-hidden">No</span> }
+                                        else if (cell.Length == 0) { <span class="bi bi-check-lg" aria-hidden="true"></span><span class="visually-hidden">Yes</span> }
+                                        else { <span>@cell</span> }
+                                    </td>
+                                }
+                            </tr>
+                        }
                     }
-                }
-            </tbody>
-        </table>
-    </TableScroll>
+                </tbody>
+            </table>
+        </TableScroll>
+    </details>
 </section>
 
 <PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
