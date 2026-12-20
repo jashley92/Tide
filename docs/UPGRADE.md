@@ -239,6 +239,39 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.20.0
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds two migrations: `TeamOverrides` (eight columns on
+`Teams`, each empty until a team overrides the default: the SLA days for P1 to P4, the reminder time, the team digest's
+day and time, and whether escalation runs) and `RotationCycle` (`JoinsOn` and `LeavesOn` on `RotationMembers` in place
+of `IsActive`, whose rows taken out of the rotation get a leaving week in the past; `IsException` on `RotationWeeks`).
+None of the earlier ones change. On a DbaApplies install, the DBA applies them first.
+
+**Before upgrading**
+- **No new settings and no new outbound hosts.**
+- **Old Administration addresses still work.** Pages that were merged (Source health, Metric imports, AI quality,
+  Server configuration, Setting sources, Secrets) redirect to where they are now; update bookmarks when convenient.
+
+**After upgrading**
+- **The brief rotation becomes a cycle.** A new background job, *Brief rotation's coming weeks* (`rotation-cycle`,
+  event id 7116, daily from 3 minutes after start-up), keeps the next 16 weeks given out in the roster's order. On its
+  first pass, coming weeks already set to someone the cycle wouldn't give are kept as exceptions, not reassigned. Check
+  Administration › Brief rotation once after the upgrade.
+
+**Changed**
+- **Administration is laid out afresh**: a rail of seven groups, a settings search (in the rail, and in Ctrl+K for
+  administrators), one save bar per page that asks before leaving unsaved changes, and an Overview that shows what
+  needs you, the system's health and recent changes. Lists open beside an inspector (Teams, Sources, Card rules, API
+  access, Detection rules, Opening metrics, Scorecard tags, Query templates, Organization settings, Access &
+  distribution, Server & secrets, Diagnostics).
+- **Per-team overrides** on Teams & SLA: a team can have its own SLA per priority, reminder time, digest and
+  escalation; the rest follows the defaults.
+- **Brief rotation**: the coming weeks as a strip of people by weeks; a week given by hand is an exception that the
+  cycle leaves be until it's put back; someone can join or leave from a week set ahead.
+- **Holidays** import from a CSV list (a date and a name a row) as well as an .ics calendar.
+- **Email templates** insert values where the cursor is, suggest them after `{{`, and check the draft as it's typed.
+- **Starter sources** have their own item at the top of Sources.
+
 ### v1.19.1
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations, no new settings, and no new outbound hosts.
