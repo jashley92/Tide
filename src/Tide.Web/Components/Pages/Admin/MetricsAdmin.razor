@@ -176,11 +176,11 @@
             @foreach (var (m, mi) in metrics.Select((m, i) => (m, i)))
             {
                 <li @key="m.Id">
-                    <div class="tide-metric-what">
+                    <div class="tide-rowlist-what">
                         <div><span class="fw-semibold">@m.Name</span> @if (m.IsRetired) { <Badge>Retired</Badge> }</div>
                         <div class="small tide-muted"><span class="tide-data">@m.Key</span> · @MetricLine(m)</div>
                     </div>
-                    <div class="tide-metric-acts">
+                    <div class="tide-rowlist-acts">
                         @if (inService)
                         {
                             <MoveButtons Name="@m.Name" Index="mi" Count="metrics.Count" Busy="_gate.Busy" OnMove="by => _gate.Run(() => MetricsSvc.MoveMetricAsync(m.Id, by))" />

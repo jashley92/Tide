@@ -5166,6 +5166,15 @@ const pages = [
   { name: 'admin-metrics-last', route: '/admin/metrics', setup: lastItem, widths: [1440, 780],
     rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
   { name: 'admin-metrics-linked', route: '/admin/metrics', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
+  // Scorecard tags, as Opening metrics: the set in use with no category chosen, the first category's form and tags, the
+  // last far down the list, and one opened by its link.
+  { name: 'admin-scorecard-defaults', route: '/admin/scorecard', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#scorecard-set-title'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-scorecard-inspector', route: '/admin/scorecard', setup: firstItem, widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#cat-name'), visible('#category-tags-title'), visible('.tide-li-foot .btn-primary')] },
+  { name: 'admin-scorecard-last', route: '/admin/scorecard', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name')] },
+  { name: 'admin-scorecard-linked', route: '/admin/scorecard', setup: openedByLink, widths: [1440, 780], rules: [arrivedAtTop] },
   // Help: each release's highlights for the reader's roles, the full notes folded under them, linked to as "See all
   // changes" (that release's notes open).
   { name: 'help', route: '/help?release=1.13.0', setup: wideFont, widths: [1920, 1440, 780],

@@ -215,8 +215,10 @@ and the median days to close P1 and P2 actions (`TrendOutcome`).
 | Quarter | `2026-Q3` | 5 (so the same quarter a year back is in it) | 5, 8, 12 |
 
 The default end is the last complete period. A period still under way is marked "to date". The scorecard's
-categories and tags are administered on Scorecard tags (`ScorecardService`): a tag or category in use is retired, never
-deleted, so past articles keep their tags and the history holds.
+categories and tags are administered on Scorecard tags (`ScorecardService`), the categories listed beside an inspector
+as Opening metrics' groups are: with none chosen it shows the set in use, and a category's has its name and description,
+its place and its tags (each edited in a dialog). A tag or category in use is retired, never deleted, so past articles
+keep their tags and the history holds.
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
 view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a
