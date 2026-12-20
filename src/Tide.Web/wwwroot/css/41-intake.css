@@ -421,9 +421,11 @@
 /* An admin page's sections are flat: no box, a rule under each heading, and space between them; so are each column's
    sections, and the cards of a grid or pane marked tide-admin-flat (Diagnostics' facts, an email template's parts, the
    query templates, an inspector's sections). A card inside a section, or one item of a list, keeps its box. A
-   little room either side holds a Bootstrap row's gutters. Nested, so the sections are named once for both rules. */
+   little room either side holds a Bootstrap row's gutters. Nested, so the sections are named once for both rules. With no
+   background of its own, a flat card's table covers its edge shadows in what the card sits on. */
 :is(.tide-admin-pane > .tide-card, .tide-admin-pane > .tide-admin-cols > * > section.tide-card, .tide-admin-pane .tide-admin-flat > .tide-card) {
     background: none; border: 0; border-radius: 0; padding: 0 var(--tide-space-2); margin-bottom: var(--tide-space-8);
+    --tide-dt-cover: inherit;
     & > :is(h2, h3) { font-size: var(--tide-text-md); padding-bottom: var(--tide-space-2); border-bottom: 1px solid var(--tide-border); margin-bottom: var(--tide-space-2); }
 }
 /* SettingField: what a setting is, and its help, on the left; its control on the right; a rule between rows. Where both
