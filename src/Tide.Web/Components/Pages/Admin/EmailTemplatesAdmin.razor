@@ -52,34 +52,61 @@ else
         @if (Selected is { } sel)
         {
             <div class="tide-etpl-main tide-admin-flat">
-                <section class="tide-card" aria-labelledby="etpl-title" data-submit-scope>
+                @* Its boxes take a value as an outreach template's do (js/placeholder-editor.js): a button puts it where the cursor
+                   was, flashing so the eye finds it, and typing {{ lists the names that fit. *@
+                <section class="tide-card" aria-labelledby="etpl-title" data-submit-scope data-oi data-oi-names="@NamesOf(sel.Template)">
                     <h2 id="etpl-title">@sel.Template.Title @if (sel.IsCustomized) { <Badge Tone="BadgeTone.Ok">Customized</Badge> }</h2>
                     <p class="small tide-muted">@sel.Template.Description</p>
 
-                    <label class="tide-field-label" for="etpl-subject">Subject</label>
-                    <input id="etpl-subject" class="form-control form-control-sm" maxlength="@EmailTemplateCatalog.MaxLine"
-                           @bind="_subject" @bind:event="oninput" @bind:after="UpdatePreview" />
+                    <div class="tide-oi-field">
+                        <label class="tide-field-label" for="etpl-subject">Subject</label>
+                        <input id="etpl-subject" class="form-control form-control-sm" maxlength="@EmailTemplateCatalog.MaxLine" data-oi-target
+                               aria-autocomplete="list" aria-controls="etpl-subject-list" aria-describedby="etpl-type-help"
+                               @bind="_subject" @bind:event="oninput" @bind:after="UpdatePreview" />
+                        <PlaceholderList For="etpl-subject" />
+                    </div>
 
-                    <label class="tide-field-label mt-2" for="etpl-heading">Heading</label>
-                    <input id="etpl-heading" class="form-control form-control-sm" maxlength="@EmailTemplateCatalog.MaxLine"
-                           @bind="_heading" @bind:event="oninput" @bind:after="UpdatePreview" aria-describedby="etpl-heading-help" />
-                    <div class="form-text" id="etpl-heading-help">The large line in the email's dark header.</div>
+                    <div class="tide-oi-field">
+                        <label class="tide-field-label mt-2" for="etpl-heading">Heading</label>
+                        <input id="etpl-heading" class="form-control form-control-sm" maxlength="@EmailTemplateCatalog.MaxLine" data-oi-target
+                               aria-autocomplete="list" aria-controls="etpl-heading-list" aria-describedby="etpl-heading-help"
+                               @bind="_heading" @bind:event="oninput" @bind:after="UpdatePreview" />
+                        <PlaceholderList For="etpl-heading" />
+                        <div class="form-text" id="etpl-heading-help">The large line in the email's dark header.</div>
+                    </div>
 
-                    <label class="tide-field-label mt-2" for="etpl-body">Body</label>
-                    <MarkdownToolbar For="etpl-body" Label="Body" />
-                    <textarea id="etpl-body" class="tide-query tide-etpl-body tide-autogrow" spellcheck="true" maxlength="@EmailTemplateCatalog.MaxBody"
-                              @bind="_body" @bind:event="oninput" @bind:after="UpdatePreview" aria-describedby="etpl-body-help"></textarea>
-                    <div class="form-text" id="etpl-body-help">Markdown: <span class="tide-data">**bold**</span>, <span class="tide-data">*italic*</span>,
-                        <span class="tide-data">- a list</span>, a blank line between paragraphs. HTML is shown as typed.</div>
+                    <div class="tide-oi-field">
+                        <label class="tide-field-label mt-2" for="etpl-body">Body</label>
+                        <MarkdownToolbar For="etpl-body" Label="Body" />
+                        <textarea id="etpl-body" class="tide-query tide-etpl-body tide-autogrow" spellcheck="true" maxlength="@EmailTemplateCatalog.MaxBody"
+                                  data-oi-target data-oi-default aria-autocomplete="list" aria-controls="etpl-body-list" aria-describedby="etpl-body-help"
+                                  @bind="_body" @bind:event="oninput" @bind:after="UpdatePreview"></textarea>
+                        <PlaceholderList For="etpl-body" />
+                        <div class="form-text" id="etpl-body-help">Markdown: <span class="tide-data">**bold**</span>, <span class="tide-data">*italic*</span>,
+                            <span class="tide-data">- a list</span>, a blank line between paragraphs. HTML is shown as typed.</div>
+                    </div>
+
+                    @{ var check = Check(sel.Template); }
+                    <div class="d-flex flex-wrap gap-2 align-items-baseline mt-2">
+                        <div id="etpl-check" class="small tide-oi-check @(check.Problem is null ? "is-ok" : "is-problem")" role="status">
+                            @if (check.Problem is { } problem) { <span class="bi bi-exclamation-triangle" aria-hidden="true"></span> @problem }
+                            else { <span class="bi bi-check2" aria-hidden="true"></span> @(check.Fills == 0 ? "No values in it." : $"TIDE can fill this: {Ui.Plural(check.Fills, "value")}.") }
+                        </div>
+                        @if (check.Field is { } field)
+                        {
+                            <button type="button" class="btn btn-link btn-sm p-0 align-baseline" data-oi-select="@field" data-oi-from="@check.Index" data-oi-text="@check.Text">Show where</button>
+                        }
+                    </div>
 
                     <div class="tide-etpl-tokens" role="group" aria-label="Values this email can fill in">
-                        <div class="small tide-muted">Insert a value at the end of the body:</div>
+                        <div class="small tide-muted" id="etpl-type-help">Insert a value where the cursor is, or type {{ in a box to pick one:</div>
                         @foreach (var token in sel.Template.Tokens)
                         {
                             <button type="button" class="btn btn-outline-secondary btn-sm tide-data" title="@token.Description"
-                                    aria-describedby="@($"etpl-tok-{token.Name}")" @onclick="() => AddToken(token.Name)">@($"{{{{{token.Name}}}}}")</button>
+                                    aria-describedby="@($"etpl-tok-{token.Name}")" data-oi-insert="@($"{{{{{token.Name}}}}}")">@($"{{{{{token.Name}}}}}")</button>
                             <span id="@($"etpl-tok-{token.Name}")" class="visually-hidden">@token.Description@(token.Required ? " The body needs it." : "")</span>
                         }
+                        <span class="visually-hidden" role="status" data-oi-status></span>
                     </div>
 
                     @if (_error is not null) { <p class="text-danger small mt-2 mb-0" role="alert">@_error</p> }
@@ -267,11 +294,24 @@ else
         UpdatePreview();
     }
 
-    private void AddToken(string name)
+    // Whether TIDE can fill the draft, as the save checks it (EmailTemplateCatalog.Problem), part by part: the first
+    // trouble, and where it's written when it's a value (for Show where, js/placeholder-editor.js), or how many values
+    // it fills.
+    private (string? Problem, string? Field, int Index, string Text, int Fills) Check(EmailTemplate t)
     {
-        _body = (_body.TrimEnd().Length == 0 ? "" : _body.TrimEnd() + " ") + $"{{{{{name}}}}}";
-        UpdatePreview();
+        var parts = new[] { (EmailPart.Subject, "etpl-subject", _subject), (EmailPart.Heading, "etpl-heading", _heading), (EmailPart.Body, "etpl-body", _body) };
+        foreach (var (part, field, text) in parts)
+        {
+            if (EmailTemplateCatalog.Problem(t, part, text) is not { } problem) continue;
+            var at = EmailTemplateCatalog.TokenRegex().Matches(text ?? "")
+                .FirstOrDefault(m => t.Token(m.Groups[1].Value) is not { } k || (k.Html && part != EmailPart.Body));
+            return (problem, at is null ? null : field, at?.Index ?? 0, at?.Value ?? "", 0);
+        }
+        return (null, null, 0, "", parts.Sum(p => EmailTemplateCatalog.TokenRegex().Count(p.Item3 ?? "")));
     }
+
+    // The template's values, for the {{ list (js/placeholder-editor.js): a name each, with what it becomes.
+    private static string NamesOf(EmailTemplate t) => PlaceholderNames.Json(t.Tokens.Select(k => (k.Name, k.Description, false, false)));
 
     private void UpdatePreview()
     {

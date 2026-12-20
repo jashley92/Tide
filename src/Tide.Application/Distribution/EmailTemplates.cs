@@ -260,8 +260,9 @@ public static partial class EmailTemplateCatalog
 
     public static bool IsKey(string? key) => Parse(key) is not null;
 
+    /// <summary>A value written in a template, <c>{{Name}}</c>: its name is the first group.</summary>
     [GeneratedRegex(@"\{\{\s*([A-Za-z][A-Za-z0-9]*)\s*\}\}", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    internal static partial Regex TokenRegex();
+    public static partial Regex TokenRegex();
 
     /// <summary>A subject or heading as it's stored: one line, trimmed.</summary>
     public static string Normalize(EmailPart part, string? text) =>

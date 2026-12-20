@@ -304,6 +304,10 @@ template: it's written from the brief ([distribution.md](distribution.md)).
 
 **Editing.** Pick a template; the editor shows its subject, heading and Markdown body, the `{{Name}}` values it fills in
 (`EmailTemplateCatalog`), and a live preview with sample values in a sandboxed frame (`EmailTemplateService.Preview`).
+Its boxes take a value as an outreach template's do (`js/placeholder-editor.js`): a value's button puts it where the
+cursor was in the box last used, flashing so the eye finds it, and typing `{{` lists the values that fit. Under them, the
+save's check (`EmailTemplateCatalog.Problem`) runs as it's typed: "TIDE can fill this", or the first trouble, with
+*Show where* selecting it in its box.
 *Send a test* sends the draft with sample values to the administrator's own address only (`SendTestAsync`). Neither
 saves anything.
 
