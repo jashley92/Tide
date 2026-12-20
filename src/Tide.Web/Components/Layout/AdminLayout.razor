@@ -72,7 +72,17 @@
 @code {
     /// <summary>An admin page: its title, icon, address and what it's for (the Overview's index), and what on it the
     /// settings search should find besides its settings (PageFind).</summary>
-    public sealed record AdminPage(string Title, string Icon, string Href, string About, PageFind[]? Finds = null);
+    /// <summary>An admin page; ItemOf, on a page whose settings are under items of its list (Organization settings'
+    /// sections), the item a setting's row is in (null for the one the page opens on).</summary>
+    public sealed record AdminPage(string Title, string Icon, string Href, string About, PageFind[]? Finds = null, Func<string, string?>? ItemOf = null);
+
+    /// <summary>Where a setting changed in the app is changed: its page, the item its row is in, and its row.</summary>
+    public static string SettingHref(Tide.Application.Operations.SettingInfo s)
+    {
+        var page = Groups.SelectMany(g => g.Items).FirstOrDefault(p => p.Href == s.EditedIn);
+        var item = page?.ItemOf?.Invoke(s.Key);
+        return s.EditedIn + (item is null ? "" : $"?{ListSelection.Parameter}={item}") + "#" + SettingField.Anchor(s.Key);
+    }
 
     /// <summary>
     /// Something on an admin page that isn't one setting (holidays, tokens), with words it's found by. A Section is the id
@@ -203,7 +213,9 @@
         new("Organization",
         [
             new("Organization settings", "bi-building", "admin/organization", "The team's name, its time zone, when the brief meets, and its holidays.",
-                [new("Holidays", "days off calendar ics import working days", "holidays-title"), new("Confidence levels", "confidence labels low moderate high icd 203", "conf-title")]),
+                [new("Holidays", "days off calendar ics import working days", "holidays-title", Item: Tide.Web.Components.Pages.Admin.OrganizationAdmin.HolidaysItem),
+                 new("Confidence levels", "confidence labels low moderate high icd 203", "conf-title", Item: Tide.Web.Components.Pages.Admin.OrganizationAdmin.ConfidenceItem)],
+                Tide.Web.Components.Pages.Admin.OrganizationAdmin.ItemOf),
             new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go.",
                 [new("Add a team", "new team create"), new("Team members", "people person add member"), new("External teams", "outside contact outreach"),
                  new("Escalation ladder", "escalate overdue steps manager", "esc-title"), new("Action files", "attachments zip password download", "files-title")]),
@@ -237,7 +249,8 @@
         new("People & distribution",
         [
             new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to.",
-                [new("AD groups and roles", "active directory role mapping analyst reader action owner", "roles-title")]),
+                [new("AD groups and roles", "active directory role mapping analyst reader action owner", "roles-title", Item: Tide.Web.Components.Pages.Admin.AccessAdmin.RolesItem)],
+                Tide.Web.Components.Pages.Admin.AccessAdmin.ItemOf),
             new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send.",
                 [new("Email wording", "reminder digest rotation preview test send")]),
             new("API access", "bi-plug", "admin/api", "Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to.",

@@ -47,7 +47,7 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
     public void TheSearch_FindsEverySettingInTheApp_ByItsLabel_LinkedToItsRow()
     {
         foreach (var s in SettingsCatalog.InApp)
-            AdminSearch.Find(s.Label).Should().Contain(f => f.Href == s.EditedIn + "#" + SettingField.Anchor(s.Key), $"\"{s.Label}\" is found");
+            AdminSearch.Find(s.Label).Should().Contain(f => f.Href == AdminLayout.SettingHref(s), $"\"{s.Label}\" is found");
     }
 
     [Fact]
@@ -87,14 +87,16 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task OrganizationSettings_AreRows_EachWithItsSettingsAnchor()
+    public async Task OrganizationSettings_AreRows_EachWithItsSettingsAnchor_InTheSectionItsLinkNames()
     {
-        await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
-        var html = await r.Html();
-
-        foreach (var s in SettingsCatalog.InApp.Where(s => s.EditedIn == "admin/organization"))
-            html.Should().Contain($"id=\"{SettingField.Anchor(s.Key)}\"", $"\"{s.Label}\" has a row the search can link to");
-        html.Should().Contain("class=\"tide-setrow\"").And.Contain("class=\"tide-savebar\" hidden", "nothing's changed yet");
+        foreach (var section in SettingsCatalog.InApp.Where(s => s.EditedIn == "admin/organization").GroupBy(s => AdminLayout.SettingHref(s).Split('#')[0]))
+        {
+            await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/" + section.Key);
+            var html = await r.Html();
+            foreach (var s in section)
+                html.Should().Contain($"id=\"{SettingField.Anchor(s.Key)}\"", $"\"{s.Label}\" has a row the search can link to, on {section.Key}");
+            html.Should().Contain("class=\"tide-setrow\"").And.Contain("class=\"tide-savebar\" hidden", "nothing's changed yet");
+        }
     }
 
     // Every setting the search finds, on the page it links to: a row with the anchor its link ends in.
@@ -102,7 +104,7 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
     public async Task EverySettingInTheApp_HasARow_WhereTheSearchLinks()
     {
         var client = app.CreateClient();
-        foreach (var page in SettingsCatalog.InApp.GroupBy(s => s.EditedIn!))
+        foreach (var page in SettingsCatalog.InApp.GroupBy(s => AdminLayout.SettingHref(s).Split('#')[0]))
         {
             var html = await client.GetStringAsync("/" + page.Key);
             foreach (var s in page)

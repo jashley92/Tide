@@ -5106,9 +5106,22 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector details summary')] },
   // The sources list at a narrow window: the list and the defaults one under the other, nothing wider than the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
-  { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],
-    rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'), visible('#org-sent-by'), visible('#org-posted-by'),
+  // Organization settings, a section a list item: the meeting's and the review's fields, wider letters too.
+  { name: 'admin-organization', route: '/admin/organization?item=review', setup: wideFont, widths: [1920, 1440, 1100, 780],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#org-stale-open'), visible('#org-stale-blocked'),
       oneRow('.input-group:has(#org-stale-open)'), oneRow('.input-group:has(#org-stale-blocked)')] },
+  { name: 'admin-organization-meeting', route: '/admin/organization?item=meeting', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#org-sent-by'), visible('#org-posted-by')] },
+  { name: 'admin-organization-holidays', route: '/admin/organization?item=holidays', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#holidays-title ~ *')] },
+  // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
+  { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },
+  { name: 'admin-access-roles', route: '/admin/access?item=roles', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#role-abilities')] },
+  // Brief rotation: the roster and its managers beside the weekly rota from a laptop's width.
+  { name: 'admin-rotation', route: '/admin/rotation', widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-card'), visible('#roster-title'), visible('#rota-title')] },
   // Teams & SLA: the list beside the inspector where there's room, one under the other where there isn't; the defaults
   // (every team's settings) shown with no team chosen, and the first team's inspector once it's chosen (alone on a narrow
   // page, with its way back to the list).

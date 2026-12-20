@@ -2152,7 +2152,7 @@ public class BusyGuardChallengeTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task AccessAdmin_AFailedGrant_LeavesTheButtonsEnabled_AndTheNextGrantWorks()
     {
-        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
+        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access?item=roles");
         Set(r.Component, "_group", "");   // an empty group name is refused by the service
         await r.Click(a => a.Add());
         Field<bool>(r.Component, "_busy").Should().BeFalse("the guard lets go after a failure");

@@ -231,7 +231,7 @@ public partial class PresentActionsReviewTests
     {
         try
         {
-            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization", @as: SignIn.Analyst);
+            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=review", @as: SignIn.Analyst);
             (await page.Html()).Should().Contain("Go through the other open actions");
             await page.Click(p =>
             {

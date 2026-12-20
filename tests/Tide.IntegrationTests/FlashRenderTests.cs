@@ -100,7 +100,7 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task TheAccessPage_SetsEachEditionsUrgentList()
     {
-        await using var page = await RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access");
+        await using var page = await RenderAsync<Tide.Web.Components.Pages.Admin.AccessAdmin>(app, "/admin/access?item=flashes");
         (await page.Html()).Should().Contain("Urgent recipients (flashes)").And.Contain("id=\"team-urgent\"").And.Contain("id=\"public-urgent\"");
 
         await page.Click(a =>

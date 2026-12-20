@@ -303,7 +303,7 @@ public class RoleListingTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task TheRoleMappingsPage_ListsAndDescribesBothNewRoles_AndShowsWhatEachRoleCanDo()
     {
-        await using var page = await RenderAsync<AccessAdmin>(app, "/admin/access");
+        await using var page = await RenderAsync<AccessAdmin>(app, "/admin/access?item=roles");
         var html = await page.Html();
         html.Should().Contain(">Viewer<").And.Contain(">Visitor<").And.Contain("What each role can do")
             .And.Contain("A colleague from elsewhere")

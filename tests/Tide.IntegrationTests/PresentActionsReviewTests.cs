@@ -402,7 +402,7 @@ public partial class PresentActionsReviewTests(WeekdayApp app) : IClassFixture<W
     [Fact]
     public async Task ALimitThatIsntAWholeNumber_IsRefused_NotRoundedDown()
     {
-        await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization", @as: SignIn.Analyst);
+        await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=review", @as: SignIn.Analyst);
         await page.Click(p => { p.StaleOpen = "2.5"; p.StaleBlocked = "6"; return p.Save(); });
         Clock.StaleLimits.Should().Be(StaleLimits.Default, "2.5 isn't saved as 2, and nothing else in the save is either");
         OperationalSettings.Problem(OperationalSettings.StaleOpenDays, "2.5").Should().Contain("whole number from 1 to 30");
@@ -445,7 +445,7 @@ public partial class PresentActionsReviewTests(WeekdayApp app) : IClassFixture<W
             async Task<IReadOnlyList<string>> Listed() => [.. (await Review(day)).Rows.Select(o => o.Row.Title)];
             (await Listed()).Should().Equal("Review limits open");
 
-            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization", @as: SignIn.Analyst);
+            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=review", @as: SignIn.Analyst);
             var html = await page.Html();
             html.Should().Contain("id=\"org-stale-open\"").And.Contain("id=\"org-stale-blocked\"").And.Contain("min=\"1\"").And.Contain("max=\"30\"")
                 .And.Contain("Actions that need review");

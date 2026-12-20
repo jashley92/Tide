@@ -436,16 +436,16 @@ All use `AdminLayout` and the `Administer` policy.
 | Route | Component | Purpose |
 |---|---|---|
 | `/admin` | `AdminOverview` | Getting-started checklist from the live configuration, and an index of every setting page. |
-| `/admin/organization` | `OrganizationAdmin` | Team name, time zone, meeting time, holidays. |
+| `/admin/organization` | `OrganizationAdmin` | A section a list item (`?item=meeting`, `review`, `guides`, `confidence`, `holidays`; the team's name and time zone with none), each row saying what's set and any change not saved; one save bar for them all. `ItemOf` names a setting's section for its search link (`AdminLayout.SettingHref`). |
 | `/admin/teams` | `TeamsAdmin` | Teams, members, escalation contacts, SLA targets, reminders, the escalation ladder (`EscalationForm` in `EscalationForm.cs`: switch, scope, steps added, removed and reordered), file zip rule, opt-out counts. |
-| `/admin/rotation` | `RotationAdmin` | Roster, weekly rota, manager addresses. |
+| `/admin/rotation` | `RotationAdmin` | The roster and manager addresses beside the weekly rota. |
 | `/admin/card-rules` | `CardRulesAdmin` | Card colours and labels, and the rules offered as filters: a `ListInspector` (`?item=`). |
 | `/admin/sources` | `SourcesAdmin` | Sources, intake switches, sponsored filter, grouping words, CVE enrichment, and each source's yield with feeds worth pausing (`SourceHealthPanel`, `#source-health`). |
-| `/admin/scorecard` | `ScorecardAdmin` | Scorecard categories and tags. |
+| `/admin/scorecard` | `ScorecardAdmin` | Scorecard categories as a list beside an inspector: a category's name, description and tags; how tags roll up with none chosen. |
 | `/admin/detections` | `DetectionsAdmin` | Detection rules for Coverage, a paged `ListInspector` (`?item=`), its imports under the pinned row. |
-| `/admin/queries` | `QueryTemplatesAdmin` | Hunt query templates per dialect and indicator kind. |
+| `/admin/queries` | `QueryTemplatesAdmin` | Hunt query templates as a list beside an inspector, a chip a query language and a row a kind of indicator (`?item=kql:Ipv4`); how templates work with none chosen. |
 | `/admin/metrics` | `MetricsAdmin` | Metric groups, definitions, thresholds and charts, a `ListInspector` (`?item=`); under its pinned row, the example set and CSV uploads, the drop folder and import history (`MetricImportsPanel`, `#metric-imports`). |
-| `/admin/access` | `AccessAdmin` | AD group-to-role mappings, edition ceilings, recipient lists, review and SharePoint rules. |
+| `/admin/access` | `AccessAdmin` | A section a list item, as Organization settings: edition ceilings, review and SharePoint rules, recipient and flash lists, the organization's domains, and AD group-to-role mappings with what each role can do (`?item=roles`). |
 | `/admin/email-templates` | `EmailTemplatesAdmin` | Notification email wording, preview and test send. |
 | `/admin/api` | `ApiAdmin` | API tokens and webhooks, one `ListInspector` (`?item=`, `new-token`, `new-webhook`). |
 | `/admin/system` | `DiagnosticsAdmin` | Its parts as a list beside an inspector: the health checks first, each part's row saying how it stands, then this server (database, storage), email, connections and sign-in, performance, data and retention, background jobs (`?item=jobs`), and AI quality: the AI drafts summed per kind, provider, model and prompt version, by month, with a CSV (`AiQualityPanel`, `?item=ai-quality#ai-quality`, `&days=`). A list with no `FilterLabel` has no filter or chips. |

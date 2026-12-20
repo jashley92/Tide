@@ -20,156 +20,201 @@
 
 @using Tide.Application.Settings
 
-<section class="tide-card" aria-labelledby="editions-title">
-    <h2 id="editions-title"><span class="bi bi-layers" aria-hidden="true"></span> Edition ceilings</h2>
-    <p class="tide-muted small">Anything marked above an edition's ceiling (article, bullet or screenshot) is left out of it.</p>
-    <SettingField Id="ceiling-public" Label="Company-wide (public) edition" Key="@DistributionSettings.PublicMaxTlpKey" Draft="_draft"
-                  Help="The SharePoint copy, and the company-wide email.">
-        <TlpSelect @bind-Value="_public" Id="ceiling-public" DescribedBy="@CeilingDescribedBy("ceiling-public")" Label="Public edition ceiling" />
-    </SettingField>
-    <SettingField Id="ceiling-team" Label="Team edition" Key="@DistributionSettings.TeamMaxTlpKey" Draft="_draft"
-                  Help="The security teams' copy and the meeting.">
-        <TlpSelect @bind-Value="_team" Id="ceiling-team" DescribedBy="@CeilingDescribedBy("ceiling-team")" Label="Team edition ceiling" />
-        @if (_public > _team)
+<ListInspector Title="Settings" Selection="_chosen" Chosen="@(Part is not null)" List="_list">
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-layers" Current="@(Part is null)" Title="Edition ceilings" Meta="@PartMeta(null)" Status="@PartTone(null)" />
+        @foreach (var p in _list.Shown)
         {
-            <div id="ceiling-error" class="text-danger small mt-2" role="alert">The company-wide edition can't carry more than the team edition.</div>
+            <ListInspectorRow @key="p.Key" Href="@_chosen.Href(p.Key)" Current="@(Part?.Key == p.Key)" Icon="@p.Icon" Title="@p.Title" Meta="@PartMeta(p)" Status="@PartTone(p)" />
         }
-    </SettingField>
-</section>
+    </Rows>
+    <Inspector>
+        @switch (Part?.Key)
+        {
+            case ReviewItem: @ReviewPart break;
+            case RecipientsItem: @RecipientsPart break;
+            case FlashesItem: @FlashesPart break;
+            case DomainsItem: @DomainsPart break;
+            case RolesItem: @RolesPart break;
+            default: @CeilingsPart break;
+        }
+    </Inspector>
+</ListInspector>
 
-<section class="tide-card" aria-labelledby="review-title">
-    <h2 id="review-title"><span class="bi bi-check2-square" aria-hidden="true"></span> Review before send</h2>
-    <SettingField Id="review-rule" Label="When review is required" Key="@Tide.Application.Reviews.ReviewService.RuleKey" Draft="_draft"
-                  Help="The Send dialog lists unreviewed articles. When required, an edition holding one waits until it's approved (again after any edit).">
-        <select id="review-rule" class="form-select form-select-sm" @bind="_reviewRule" aria-describedby="review-rule-help">
-            <option value="@Tide.Application.Reviews.ReviewRule.Off">Optional: never required</option>
-            <option value="@Tide.Application.Reviews.ReviewRule.AmberAndAbove">Required for anything marked AMBER or above</option>
-            <option value="@Tide.Application.Reviews.ReviewRule.Threats">Required for threats</option>
-            <option value="@Tide.Application.Reviews.ReviewRule.AmberOrThreats">Required for threats and anything AMBER or above</option>
-        </select>
-    </SettingField>
-    <SettingField Id="require-sharepoint" Label="Require posting to SharePoint" Key="@OperationalSettings.RequireSharePoint" Draft="_draft"
-                  Help="Required, a brief isn't finished until someone marks its company-wide copy posted to SharePoint. Leave off if your team doesn't post one.">
-        <div class="form-check form-switch">
-            <input class="form-check-input" type="checkbox" role="switch" id="require-sharepoint" @bind="_requireSharePoint" aria-describedby="require-sharepoint-help" />
-        </div>
-    </SettingField>
-</section>
-
-<section class="tide-card" aria-labelledby="recipients-title">
-    <h2 id="recipients-title"><span class="bi bi-envelope" aria-hidden="true"></span> Email recipients</h2>
-    <p class="tide-muted small">Separate addresses with commas, semicolons or line breaks. An empty list means that edition isn't emailed.
-        An address outside @Boundary.Current.Describe is asked about before it's saved: the team edition carries what's marked up to its ceiling.</p>
-    <SettingField Id="team-recipients" Label="Security team edition" Key="@DistributionSettings.TeamRecipientsKey" Draft="_draft">
-        <textarea id="team-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_teamRecipients" placeholder="cti-team@example.org"></textarea>
-    </SettingField>
-    <SettingField Id="public-recipients" Label="Company-wide edition" Key="@DistributionSettings.PublicRecipientsKey" Draft="_draft">
-        <textarea id="public-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_publicRecipients" placeholder="all-staff@example.org"></textarea>
-    </SettingField>
-</section>
-
-@* The urgent lists (ADR 0032): who gets a flash besides the edition's list. A daily brief never goes to them. *@
-<section class="tide-card" aria-labelledby="urgent-title">
-    <h2 id="urgent-title"><span class="bi bi-lightning" aria-hidden="true"></span> Urgent recipients (flashes)</h2>
-    <p class="tide-muted small">A flash, one article sent before the next brief, goes to the edition's list and to these addresses, each
-        address once. The daily brief never goes to them. Leave a list empty and that edition's flashes go to its list alone.</p>
-    <SettingField Id="team-urgent" Label="Security team edition's flashes" Key="@DistributionSettings.TeamUrgentRecipientsKey" Draft="_draft">
-        <textarea id="team-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_teamUrgent" placeholder="soc-oncall@example.org"></textarea>
-    </SettingField>
-    <SettingField Id="public-urgent" Label="Company-wide edition's flashes" Key="@DistributionSettings.PublicUrgentRecipientsKey" Draft="_draft">
-        <textarea id="public-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_publicUrgent" placeholder="it-leads@example.org"></textarea>
-    </SettingField>
-</section>
-
-<section class="tide-card" aria-labelledby="domains-title">
-    <h2 id="domains-title"><span class="bi bi-building" aria-hidden="true"></span> Your organization</h2>
-    <SettingField Id="org-domains" Label="Your organization's email domains" Key="@OperationalSettings.OrganizationDomains" Draft="_draft"
-                  Help="@DomainsHelp">
-        <input id="org-domains" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="example.org; example.net" @bind="_domains" aria-describedby="org-domains-help" />
-        <div class="form-text">Inside now: @Boundary.Current.Describe@(Boundary.Current.FromSender ? " (the sending address's)" : "").</div>
-    </SettingField>
-</section>
-
-<section class="tide-card" aria-labelledby="roles-title">
-    <h2 id="roles-title"><span class="bi bi-people" aria-hidden="true"></span> AD groups and roles</h2>
-    @if (!Directory.IsCurrent)
-    {
-        <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
-    }
-    <table class="tide-table mb-3">
-        <thead><tr><th>Role</th><th>What it allows</th><th>AD groups</th></tr></thead>
-        <tbody>
-            @foreach (var role in Enum.GetValues<AppRole>())
-            {
-                <tr>
-                    <td class="fw-semibold">@RoleDefinitions.Label(role)</td>
-                    <td class="tide-maxw-lg small">@RoleDefinitions.Describe(role)</td>
-                    <td>
-                        @foreach (var m in _rows.Where(r => r.RoleName == role.ToString()))
-                        {
-                            <span class="tide-chip tide-data">@m.AdGroup
-                                <button type="button" aria-label="Remove @m.AdGroup" disabled="@_busy" @onclick="() => Remove(m.Id)"><span class="bi bi-x" aria-hidden="true"></span></button>
-                            </span>
-                        }
-                    </td>
-                </tr>
-            }
-        </tbody>
-    </table>
-    <div class="d-flex gap-2 flex-wrap">
-        <input class="tide-maxw-md form-control form-control-sm" maxlength="256" placeholder="DOMAIN\Group, Group, or a SID" aria-label="AD group" @bind="_group" />
-        <select class="tide-maxw-xs form-select form-select-sm" aria-label="Role" @bind="_role">
-            @foreach (var role in Enum.GetValues<AppRole>())
-            {
-                <option value="@role">@RoleDefinitions.Label(role)</option>
-            }
-        </select>
-        <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Add">Grant</button>
-    </div>
-    <p class="form-text mb-0">A bare group name matches a group in this server's own domain; name a trusted domain's group as DOMAIN\Group.
-        Changes reach open sessions within a couple of minutes.</p>
-    @* What each role can do, in full: folded under the roles, where it's read when granting one. *@
-    <details class="mt-3">
-        <summary><span id="role-abilities">What each role can do</span></summary>
-        <p class="tide-muted small">Read from the permissions each role grants, so it can't drift from what TIDE enforces.</p>
-        <TableScroll LabelledBy="role-abilities">
-            <table class="tide-table tide-role-table" aria-labelledby="role-abilities">
-                <thead>
-                    <tr>
-                        <th scope="col">Activity</th>
-                        @foreach (var role in Capabilities.Columns) { <th scope="col">@RoleDefinitions.Label(role)</th> }
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var group in Capabilities.All.GroupBy(c => c.Group))
-                    {
-                        <tr><th scope="rowgroup" colspan="@(Capabilities.Columns.Count + 1)">@group.Key</th></tr>
-                        @foreach (var c in group)
-                        {
-                            <tr>
-                                <th scope="row" class="fw-normal">@c.Activity</th>
-                                @foreach (var role in Capabilities.Columns)
-                                {
-                                    var cell = c.For(role);
-                                    <td class="small">
-                                        @if (cell is null) { <span class="bi bi-x-lg tide-muted" aria-hidden="true"></span><span class="visually-hidden">No</span> }
-                                        else if (cell.Length == 0) { <span class="bi bi-check-lg" aria-hidden="true"></span><span class="visually-hidden">Yes</span> }
-                                        else { <span>@cell</span> }
-                                    </td>
-                                }
-                            </tr>
-                        }
-                    }
-                </tbody>
-            </table>
-        </TableScroll>
-    </details>
-</section>
 
 <PageSaveBar Draft="_draft" Changed="_draft.Count" Save="SaveAll" Discard="DiscardChanges" Busy="_busy" />
 <ConfirmDialog @ref="_confirm" />
 
 @code {
+    private RenderFragment CeilingsPart => __builder =>
+    {
+        <ListInspectorHead Title="Edition ceilings" Meta="What each edition may carry: anything marked above its ceiling is left out of it." />
+        <section class="tide-card" aria-labelledby="editions-title">
+            <h3 class="visually-hidden" id="editions-title">Edition ceilings</h3>
+            <p class="tide-muted small">Anything marked above an edition's ceiling (article, bullet or screenshot) is left out of it.</p>
+            <SettingField Id="ceiling-public" Label="Company-wide (public) edition" Key="@DistributionSettings.PublicMaxTlpKey" Draft="_draft"
+                          Help="The SharePoint copy, and the company-wide email.">
+                <TlpSelect @bind-Value="_public" Id="ceiling-public" DescribedBy="@CeilingDescribedBy("ceiling-public")" Label="Public edition ceiling" />
+            </SettingField>
+            <SettingField Id="ceiling-team" Label="Team edition" Key="@DistributionSettings.TeamMaxTlpKey" Draft="_draft"
+                          Help="The security teams' copy and the meeting.">
+                <TlpSelect @bind-Value="_team" Id="ceiling-team" DescribedBy="@CeilingDescribedBy("ceiling-team")" Label="Team edition ceiling" />
+                @if (_public > _team)
+                {
+                    <div id="ceiling-error" class="text-danger small mt-2" role="alert">The company-wide edition can't carry more than the team edition.</div>
+                }
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment ReviewPart => __builder =>
+    {
+        <ListInspectorHead Title="Review before send" Meta="Whether an edition waits for its articles' review, and whether the SharePoint copy must be posted." />
+        <section class="tide-card" aria-labelledby="review-title">
+            <h3 class="visually-hidden" id="review-title">Review before send</h3>
+            <SettingField Id="review-rule" Label="When review is required" Key="@Tide.Application.Reviews.ReviewService.RuleKey" Draft="_draft"
+                          Help="The Send dialog lists unreviewed articles. When required, an edition holding one waits until it's approved (again after any edit).">
+                <select id="review-rule" class="form-select form-select-sm" @bind="_reviewRule" aria-describedby="review-rule-help">
+                    <option value="@Tide.Application.Reviews.ReviewRule.Off">Optional: never required</option>
+                    <option value="@Tide.Application.Reviews.ReviewRule.AmberAndAbove">Required for anything marked AMBER or above</option>
+                    <option value="@Tide.Application.Reviews.ReviewRule.Threats">Required for threats</option>
+                    <option value="@Tide.Application.Reviews.ReviewRule.AmberOrThreats">Required for threats and anything AMBER or above</option>
+                </select>
+            </SettingField>
+            <SettingField Id="require-sharepoint" Label="Require posting to SharePoint" Key="@OperationalSettings.RequireSharePoint" Draft="_draft"
+                          Help="Required, a brief isn't finished until someone marks its company-wide copy posted to SharePoint. Leave off if your team doesn't post one.">
+                <div class="form-check form-switch">
+                    <input class="form-check-input" type="checkbox" role="switch" id="require-sharepoint" @bind="_requireSharePoint" aria-describedby="require-sharepoint-help" />
+                </div>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment RecipientsPart => __builder =>
+    {
+        <ListInspectorHead Title="Email recipients" Meta="Who each edition is emailed to." />
+        <section class="tide-card" aria-labelledby="recipients-title">
+            <h3 class="visually-hidden" id="recipients-title">Email recipients</h3>
+            <p class="tide-muted small">Separate addresses with commas, semicolons or line breaks. An empty list means that edition isn't emailed.
+                An address outside @Boundary.Current.Describe is asked about before it's saved: the team edition carries what's marked up to its ceiling.</p>
+            <SettingField Id="team-recipients" Label="Security team edition" Key="@DistributionSettings.TeamRecipientsKey" Draft="_draft">
+                <textarea id="team-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_teamRecipients" placeholder="cti-team@example.org"></textarea>
+            </SettingField>
+            <SettingField Id="public-recipients" Label="Company-wide edition" Key="@DistributionSettings.PublicRecipientsKey" Draft="_draft">
+                <textarea id="public-recipients" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="4" @bind="_publicRecipients" placeholder="all-staff@example.org"></textarea>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment FlashesPart => __builder =>
+    {
+        <ListInspectorHead Title="Urgent recipients (flashes)" Meta="Who an edition's flashes go to, besides its list." />
+        <section class="tide-card" aria-labelledby="urgent-title">
+            <h3 class="visually-hidden" id="urgent-title">Urgent recipients (flashes)</h3>
+            <p class="tide-muted small">A flash, one article sent before the next brief, goes to the edition's list and to these addresses, each
+                address once. The daily brief never goes to them. Leave a list empty and that edition's flashes go to its list alone.</p>
+            <SettingField Id="team-urgent" Label="Security team edition's flashes" Key="@DistributionSettings.TeamUrgentRecipientsKey" Draft="_draft">
+                <textarea id="team-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_teamUrgent" placeholder="soc-oncall@example.org"></textarea>
+            </SettingField>
+            <SettingField Id="public-urgent" Label="Company-wide edition's flashes" Key="@DistributionSettings.PublicUrgentRecipientsKey" Draft="_draft">
+                <textarea id="public-urgent" class="form-control form-control-sm tide-data tide-autogrow tide-grow-3" maxlength="4000" rows="3" @bind="_publicUrgent" placeholder="it-leads@example.org"></textarea>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment DomainsPart => __builder =>
+    {
+        <ListInspectorHead Title="Your organization" Meta="The email domains inside your organization: an address outside them is asked about first." />
+        <section class="tide-card" aria-labelledby="domains-title">
+            <h3 class="visually-hidden" id="domains-title">Your organization</h3>
+            <SettingField Id="org-domains" Label="Your organization's email domains" Key="@OperationalSettings.OrganizationDomains" Draft="_draft"
+                          Help="@DomainsHelp">
+                <input id="org-domains" class="form-control form-control-sm tide-data" maxlength="2000" placeholder="example.org; example.net" @bind="_domains" aria-describedby="org-domains-help" />
+                <div class="form-text">Inside now: @Boundary.Current.Describe@(Boundary.Current.FromSender ? " (the sending address's)" : "").</div>
+            </SettingField>
+        </section>
+    };
+
+    private RenderFragment RolesPart => __builder =>
+    {
+        <ListInspectorHead Title="AD groups and roles" Meta="Which AD groups get which role, and what each role can do." />
+        <section class="tide-card" aria-labelledby="roles-title">
+            <h3 class="visually-hidden" id="roles-title">AD groups and roles</h3>
+            @if (!Directory.IsCurrent)
+            {
+                <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
+            }
+            <table class="tide-table mb-3">
+                <thead><tr><th>Role</th><th>What it allows</th><th>AD groups</th></tr></thead>
+                <tbody>
+                    @foreach (var role in Enum.GetValues<AppRole>())
+                    {
+                        <tr>
+                            <td class="fw-semibold">@RoleDefinitions.Label(role)</td>
+                            <td class="tide-maxw-lg small">@RoleDefinitions.Describe(role)</td>
+                            <td>
+                                @foreach (var m in _rows.Where(r => r.RoleName == role.ToString()))
+                                {
+                                    <span class="tide-chip tide-data">@m.AdGroup
+                                        <button type="button" aria-label="Remove @m.AdGroup" disabled="@_busy" @onclick="() => Remove(m.Id)"><span class="bi bi-x" aria-hidden="true"></span></button>
+                                    </span>
+                                }
+                            </td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+            <div class="d-flex gap-2 flex-wrap">
+                <input class="tide-maxw-md form-control form-control-sm" maxlength="256" placeholder="DOMAIN\Group, Group, or a SID" aria-label="AD group" @bind="_group" />
+                <select class="tide-maxw-xs form-select form-select-sm" aria-label="Role" @bind="_role">
+                    @foreach (var role in Enum.GetValues<AppRole>())
+                    {
+                        <option value="@role">@RoleDefinitions.Label(role)</option>
+                    }
+                </select>
+                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Add">Grant</button>
+            </div>
+            <p class="form-text mb-0">A bare group name matches a group in this server's own domain; name a trusted domain's group as DOMAIN\Group.
+                Changes reach open sessions within a couple of minutes.</p>
+            @* What each role can do, in full: folded under the roles, where it's read when granting one. *@
+            <details class="mt-3">
+                <summary><span id="role-abilities">What each role can do</span></summary>
+                <p class="tide-muted small">Read from the permissions each role grants, so it can't drift from what TIDE enforces.</p>
+                <TableScroll LabelledBy="role-abilities">
+                    <table class="tide-table tide-role-table" aria-labelledby="role-abilities">
+                        <thead>
+                            <tr>
+                                <th scope="col">Activity</th>
+                                @foreach (var role in Capabilities.Columns) { <th scope="col">@RoleDefinitions.Label(role)</th> }
+                            </tr>
+                        </thead>
+                        <tbody>
+                            @foreach (var group in Capabilities.All.GroupBy(c => c.Group))
+                            {
+                                <tr><th scope="rowgroup" colspan="@(Capabilities.Columns.Count + 1)">@group.Key</th></tr>
+                                @foreach (var c in group)
+                                {
+                                    <tr>
+                                        <th scope="row" class="fw-normal">@c.Activity</th>
+                                        @foreach (var role in Capabilities.Columns)
+                                        {
+                                            var cell = c.For(role);
+                                            <td class="small">
+                                                @if (cell is null) { <span class="bi bi-x-lg tide-muted" aria-hidden="true"></span><span class="visually-hidden">No</span> }
+                                                else if (cell.Length == 0) { <span class="bi bi-check-lg" aria-hidden="true"></span><span class="visually-hidden">Yes</span> }
+                                                else { <span>@cell</span> }
+                                            </td>
+                                        }
+                                    </tr>
+                                }
+                            }
+                        </tbody>
+                    </table>
+                </TableScroll>
+            </details>
+        </section>
+    };
+
     private ConfirmDialog _confirm = default!;
     private string? _domains;
 
@@ -212,8 +257,77 @@
         [OperationalSettings.OrganizationDomains] = _domains ?? "",
     };
 
+    /// <summary>A section of the page, as the list shows it: its key in the address (?item=roles), its name and icon.</summary>
+    internal sealed record AccessPart(string Key, string Title, string Icon);
+
+    internal const string ReviewItem = "review", RecipientsItem = "recipients", FlashesItem = "flashes", DomainsItem = "domains", RolesItem = "roles";
+
+    private static readonly AccessPart[] Parts =
+    [
+        new(ReviewItem, "Review before send", "bi-check2-square"),
+        new(RecipientsItem, "Email recipients", "bi-envelope"),
+        new(FlashesItem, "Urgent recipients (flashes)", "bi-lightning"),
+        new(DomainsItem, "Your organization", "bi-building"),
+        new(RolesItem, "AD groups and roles", "bi-people"),
+    ];
+
+    /// <summary>The section a setting's row is in: the settings search goes there (AdminLayout.SettingHref). Null for the
+    /// one the page opens on.</summary>
+    public static string? ItemOf(string key) => Sections.GetValueOrDefault(key);
+
+    private static readonly Dictionary<string, string> Sections = new()
+    {
+        [Tide.Application.Reviews.ReviewService.RuleKey] = ReviewItem,
+        [OperationalSettings.RequireSharePoint] = ReviewItem,
+        [DistributionSettings.TeamRecipientsKey] = RecipientsItem,
+        [DistributionSettings.PublicRecipientsKey] = RecipientsItem,
+        [DistributionSettings.TeamUrgentRecipientsKey] = FlashesItem,
+        [DistributionSettings.PublicUrgentRecipientsKey] = FlashesItem,
+        [OperationalSettings.OrganizationDomains] = DomainsItem,
+    };
+
+    /// <summary>The section chosen, by address (ListSelection): a section's key, none for the edition ceilings.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private readonly ListSelection _chosen = new("admin/access", newKinds: []);
+
+    // The sections, always whole: the list has no filter.
+    private readonly ListView<AccessPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
+
+    /// <summary>The section the inspector shows; null for the edition ceilings.</summary>
+    internal AccessPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
+
+    protected override void OnParametersSet() => _chosen.Read(ItemParam);
+
+    // A section's settings changed and not saved: its row says so, as its fields may be out of sight.
+    private int ChangedIn(string? item) => _draft is null ? 0 : _draft.Now.Keys.Count(k => ItemOf(k) == item && _draft.IsChanged(k));
+
+    // How many addresses a list holds, in words: "none", "1 address".
+    private static string Addresses(string? list) =>
+        (list ?? "").Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length is var n and > 0
+            ? Ui.Plural(n, "address", "addresses") : "none";
+
+    // A section's row: what's set there, and whether something there isn't saved.
+    private string PartMeta(AccessPart? p)
+    {
+        var item = p?.Key;
+        var what = item switch
+        {
+            null => $"Company-wide {Tlp.ShortLabel(_public)} · team {Tlp.ShortLabel(_team)}",
+            ReviewItem => (_reviewRule == Tide.Application.Reviews.ReviewRule.Off ? "Review optional" : "Review required") + (_requireSharePoint ? " · SharePoint posting required" : ""),
+            RecipientsItem => $"Team {Addresses(_teamRecipients)} · company-wide {Addresses(_publicRecipients)}",
+            FlashesItem => $"Team {Addresses(_teamUrgent)} · company-wide {Addresses(_publicUrgent)}",
+            DomainsItem => string.IsNullOrWhiteSpace(_domains) ? "The sending address's domain" : _domains!,
+            _ => $"{Ui.Plural(_rows.Count, "group")} mapped to a role",
+        };
+        return ChangedIn(item) is var n and > 0 ? $"{Ui.Plural(n, "change")} not saved · {what}" : what;
+    }
+
+    private BadgeTone? PartTone(AccessPart? p) => p is null && _public > _team ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
+
     protected override async Task OnInitializedAsync()
     {
+        _list.Load(Parts);
         _draft = new(Values);
         await LoadSettings();
         await Load();

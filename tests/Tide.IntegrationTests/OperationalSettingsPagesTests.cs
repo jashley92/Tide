@@ -36,7 +36,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         }
         try
         {
-            await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization");
+            await using var r = await ComponentHarness.RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=holidays");
             var html = await r.Html();
             html.Should().Contain("id=\"holidays-title\"").And.Contain("Tue Mar 4, 2031").And.Contain("Founders&#x27; Day")
                 .And.Contain("id=\"holiday-date\"").And.Contain("id=\"holiday-ics\"").And.Contain("Add holiday");
@@ -58,7 +58,7 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
         var html = await r.Html();
         html.Should().Contain("<h1 class=\"tide-admin-title\">Organization settings</h1>")
             .And.Contain("id=\"org-zone\"").And.Contain("America/New York (UTC")
-            .And.Contain("id=\"org-meeting\"").And.Contain("value=\"Cyber Threat Intelligence\"");
+            .And.Contain("value=\"Cyber Threat Intelligence\"").And.NotContain("id=\"org-meeting\"", "the meeting is a section of its own");
 
         // The same zone saves without asking; nothing was changed, so nothing is written.
         await r.Click(c => c.Save());

@@ -226,7 +226,7 @@ public class PresentActionBesideTests(TideApp app) : IClassFixture<TideApp>
     {
         try
         {
-            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization", @as: SignIn.Analyst);
+            await using var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=meeting", @as: SignIn.Analyst);
             (await page.Html()).Should().Contain("id=\"org-beside\"").And.Contain("rehears");
             await page.Click(p => { p.ActionBeside = true; return p.Save(); });
             app.Services.GetRequiredService<OrgClock>().ActionBesideSlide.Should().BeTrue("at once, as the org's other settings");

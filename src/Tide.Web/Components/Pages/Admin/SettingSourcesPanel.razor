@@ -51,7 +51,7 @@ else
                     {
                         <li>
                             <div class="tide-rowlist-what">
-                                <a href="@(r.Info.EditedIn + "#" + SettingField.Anchor(r.Info.Key))">@r.Info.Label</a>
+                                <a href="@AdminLayout.SettingHref(r.Info)">@r.Info.Label</a>
                                 <code class="d-block small tide-muted">@r.Info.Key</code>
                             </div>
                             <div class="tide-setting-value">
