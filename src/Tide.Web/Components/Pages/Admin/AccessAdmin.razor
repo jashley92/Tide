@@ -258,11 +258,10 @@
     };
 
     /// <summary>A section of the page, as the list shows it: its key in the address (?item=roles), its name and icon.</summary>
-    internal sealed record AccessPart(string Key, string Title, string Icon);
 
     internal const string ReviewItem = "review", RecipientsItem = "recipients", FlashesItem = "flashes", DomainsItem = "domains", RolesItem = "roles";
 
-    private static readonly AccessPart[] Parts =
+    private static readonly ListPart[] Parts =
     [
         new(ReviewItem, "Review before send", "bi-check2-square"),
         new(RecipientsItem, "Email recipients", "bi-envelope"),
@@ -292,23 +291,23 @@
     private readonly ListSelection _chosen = new("admin/access", newKinds: []);
 
     // The sections, always whole: the list has no filter.
-    private readonly ListView<AccessPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
+    private readonly ListView<ListPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
 
     /// <summary>The section the inspector shows; null for the edition ceilings.</summary>
-    internal AccessPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
+    internal ListPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
 
     protected override void OnParametersSet() => _chosen.Read(ItemParam);
 
     // A section's settings changed and not saved: its row says so, as its fields may be out of sight.
-    private int ChangedIn(string? item) => _draft is null ? 0 : _draft.Now.Keys.Count(k => ItemOf(k) == item && _draft.IsChanged(k));
+    private int ChangedIn(string? item) => _draft?.CountChanged(k => ItemOf(k) == item) ?? 0;
 
     // How many addresses a list holds, in words: "none", "1 address".
     private static string Addresses(string? list) =>
-        (list ?? "").Split([',', ';', '\n', '\r'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).Length is var n and > 0
+        Tide.Application.Settings.OperationalSettings.SplitAddresses(list).Length is var n and > 0
             ? Ui.Plural(n, "address", "addresses") : "none";
 
     // A section's row: what's set there, and whether something there isn't saved.
-    private string PartMeta(AccessPart? p)
+    private string PartMeta(ListPart? p)
     {
         var item = p?.Key;
         var what = item switch
@@ -320,10 +319,10 @@
             DomainsItem => string.IsNullOrWhiteSpace(_domains) ? "The sending address's domain" : _domains!,
             _ => $"{Ui.Plural(_rows.Count, "group")} mapped to a role",
         };
-        return ChangedIn(item) is var n and > 0 ? $"{Ui.Plural(n, "change")} not saved · {what}" : what;
+        return SettingsDraft.WithUnsaved(ChangedIn(item), what);
     }
 
-    private BadgeTone? PartTone(AccessPart? p) => p is null && _public > _team ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
+    private BadgeTone? PartTone(ListPart? p) => p is null && _public > _team ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
 
     protected override async Task OnInitializedAsync()
     {

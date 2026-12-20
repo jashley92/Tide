@@ -202,4 +202,16 @@ public class HolidayTests : IDisposable
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
         await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("2026-10-12,Mine"))).Should().ThrowAsync<ForbiddenException>();
     }
+
+    // A spreadsheet's own CSV export is often Latin-1, not UTF-8: its names keep their accents. A spreadsheet itself
+    // (binary) is refused with what to do.
+    [Fact]
+    public async Task ALatin1List_KeepsItsAccents_AndASpreadsheetIsRefusedAsNotText()
+    {
+        var result = await Holidays().ImportCsvAsync(Encoding.Latin1.GetBytes("2026-10-08,F\u00eate des fondateurs\n"));
+        result.Added.Single().Name.Should().Be("F\u00eate des fondateurs");
+
+        await FluentActions.Invoking(() => Holidays().ImportCsvAsync([0x50, 0x4B, 0x03, 0x04, 0x00, 0x00]))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("*save it as CSV*");
+    }
 }

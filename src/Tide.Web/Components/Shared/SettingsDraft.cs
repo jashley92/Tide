@@ -72,15 +72,19 @@ public sealed class SettingsDraft(Func<IReadOnlyDictionary<string, string?>> val
     }
 
     /// <summary>How many of the values are changed and not saved.</summary>
-    public int Count
+    public int Count => CountChanged(_ => true);
+
+    /// <summary>How many of the values whose keys <paramref name="which"/> picks are changed and not saved: a section's,
+    /// for its row in a list.</summary>
+    public int CountChanged(Func<string, bool> which)
     {
-        get
-        {
-            if (Loaded is not { } loaded) return 0;
-            var boxes = timeBoxes?.Invoke();
-            return Now.Count(kv => Changed(kv.Key, kv.Value, loaded, boxes));
-        }
+        if (Loaded is not { } loaded) return 0;
+        var boxes = timeBoxes?.Invoke();
+        return Now.Count(kv => which(kv.Key) && Changed(kv.Key, kv.Value, loaded, boxes));
     }
+
+    /// <summary>A section's row text with its changes not saved before it, when it has any.</summary>
+    public static string WithUnsaved(int changed, string what) => changed > 0 ? $"{Ui.Plural(changed, "change")} not saved · {what}" : what;
 
     private bool Changed(string key, string? now, IReadOnlyDictionary<string, string?> loaded, IReadOnlyDictionary<string, TimeBox?>? boxes) =>
         now != loaded.GetValueOrDefault(key) || (boxes?.GetValueOrDefault(key) is { Whole: false } box && !_replaced.Contains(box));

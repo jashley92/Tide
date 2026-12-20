@@ -37,5 +37,7 @@
     // Save is the page's own method, so its click is handled as the page's: the page draws itself again once the save is
     // done (its count, its marks, its list), as it would for a button of its own. Handled as this bar's, only the bar
     // would, with the page's count from before the save.
-    private Task SaveClicked() => new EventCallback(Save.Target as IHandleEvent ?? this, (Func<Task>)Save).InvokeAsync();
+    private Task SaveClicked() => new EventCallback(
+        Save.Target as IHandleEvent ?? throw new InvalidOperationException("PageSaveBar's Save must be a method of the page, or a lambda that uses only the page, so the page draws again once it's saved."),
+        (Func<Task>)Save).InvokeAsync();
 }

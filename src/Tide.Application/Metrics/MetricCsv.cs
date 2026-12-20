@@ -29,14 +29,24 @@ public static class MetricCsv
 
     public const string ColumnsHelp = "date, metric_key and value (note is optional)";
 
-    public static MetricCsvFile Read(byte[] bytes)
+    /// <summary>Why a file that isn't text (<see cref="Text"/> returns null) is refused.</summary>
+    public const string NotText = "The file isn't text (it looks like a spreadsheet or other binary file; save it as CSV).";
+
+    /// <summary>A CSV file's text: UTF-8, or Latin-1 when it isn't (a spreadsheet's own export), without a byte-order
+    /// mark; null when it isn't text at all (a NUL byte: a spreadsheet or other binary file).</summary>
+    public static string? Text(byte[] bytes)
     {
-        if (bytes.Length > MaxBytes) return MetricCsvFile.Refused($"The file is larger than {MaxBytes / 1024 / 1024} MB.");
-        if (Array.IndexOf(bytes, (byte)0) >= 0) return MetricCsvFile.Refused("The file isn't text (it looks like a spreadsheet or other binary file; save it as CSV).");
+        if (Array.IndexOf(bytes, (byte)0) >= 0) return null;
         string text;
         try { text = new UTF8Encoding(false, throwOnInvalidBytes: true).GetString(bytes); }
         catch (DecoderFallbackException) { text = Encoding.Latin1.GetString(bytes); }
-        if (text.Length > 0 && text[0] == '﻿') text = text[1..];
+        return text.Length > 0 && text[0] == '\uFEFF' ? text[1..] : text;
+    }
+
+    public static MetricCsvFile Read(byte[] bytes)
+    {
+        if (bytes.Length > MaxBytes) return MetricCsvFile.Refused($"The file is larger than {MaxBytes / 1024 / 1024} MB.");
+        if (Text(bytes) is not { } text) return MetricCsvFile.Refused(NotText);
 
         var records = new List<(int Row, List<string> Cells)>();
         if (Split(text, records) is { } problem) return MetricCsvFile.Refused(problem);

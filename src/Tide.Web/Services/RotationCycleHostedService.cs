@@ -1,3 +1,4 @@
+using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Rotation;
 
@@ -31,6 +32,6 @@ public sealed class RotationCycleHostedService(IServiceScopeFactory scopes, JobM
     {
         await using var scope = scopes.CreateAsyncScope();
         var set = await scope.ServiceProvider.GetRequiredService<RotationService>().KeepFilledAsync(ct);
-        return set == 0 ? null : $"Set {set} coming week{(set == 1 ? "" : "s")} from the cycle.";
+        return set == 0 ? null : $"Set {Words.Plural(set, "coming week")} from the cycle.";
     }
 }

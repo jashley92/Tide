@@ -323,7 +323,6 @@
     };
 
     /// <summary>A part of the page, as the list shows it: its key in the address (?item=jobs), its name and icon.</summary>
-    internal sealed record DiagPart(string Key, string Title, string Icon);
 
     internal const string ServerItem = "server", EmailItem = "email", ConnectionsItem = "connections", PerformanceItem = "performance",
         DataItem = "data", JobsItem = "jobs";
@@ -331,7 +330,7 @@
     /// <summary>AI quality's item, where AI quality's old address goes.</summary>
     public const string AiQualityItem = "ai-quality";
 
-    private static readonly DiagPart[] Parts =
+    private static readonly ListPart[] Parts =
     [
         new(ServerItem, "This server", "bi-cpu"),
         new(EmailItem, "Email delivery", "bi-envelope"),
@@ -351,10 +350,10 @@
     private readonly ListSelection _chosen = new("admin/system", newKinds: []);
 
     // The parts, always whole: the list has no filter.
-    private readonly ListView<DiagPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "part", many: "parts");
+    private readonly ListView<ListPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "part", many: "parts");
 
     /// <summary>The part the inspector shows; null for the health checks.</summary>
-    internal DiagPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
+    internal ListPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
 
     protected override void OnParametersSet() => _chosen.Read(ItemParam);
 
@@ -373,38 +372,30 @@
     private BadgeTone? ChecksTone => _report is { } r && r.Checks.Count > 0 ? ToneOf(r.Checks.Max(c => c.Level)) : null;
 
     // A part's line: how it stands, from the report (nothing until it's read).
-    private string? Meta(DiagPart p)
+    private string? Meta(ListPart p) => (p.Key, _report) switch
     {
-        if (p.Key == AiQualityItem) return "The drafts made, and what was made of them";
-        if (p.Key == PerformanceItem) return "Timed since the app started";
-        if (p.Key == DataItem) return "Size, growth and what's pruned";
-        if (_report is not { } r) return null;
-        return p.Key switch
-        {
-            ServerItem => $"{r.Build.Version} · {r.Database.Provider}{(r.Database.Pending.Count > 0 ? $" · {Ui.Plural(r.Database.Pending.Count, "migration")} to apply" : "")}",
-            EmailItem => !r.Email.Enabled ? "Sending off" : r.Email.Problem is not null ? "Sending on · the last send failed" : "Sending on",
-            ConnectionsItem => $"{r.Connection.CurrentName} · {(r.SignIn.Yours is { } y ? SignInProtocols.Name(y.Protocol) : "sign-in not seen")}",
-            JobsItem => r.Jobs.Count(j => r.JobHealth.For(j.Job) is not null) is var bad and > 0
-                ? $"{Ui.Plural(bad, "job needs", "jobs need")} a look"
-                : $"{r.Jobs.Count(j => j.Enabled)} on, none failing",
-            _ => null,
-        };
-    }
+        (AiQualityItem, _) => "The drafts made, and what was made of them",
+        (PerformanceItem, _) => "Timed since the app started",
+        (DataItem, _) => "Size, growth and what's pruned",
+        (ServerItem, { } r) => $"{r.Build.Version} · {r.Database.Provider}{(r.Database.Pending.Count > 0 ? $" · {Ui.Plural(r.Database.Pending.Count, "migration")} to apply" : "")}",
+        (EmailItem, { } r) => !r.Email.Enabled ? "Sending off" : r.Email.Problem is not null ? "Sending on · the last send failed" : "Sending on",
+        (ConnectionsItem, { } r) => $"{r.Connection.CurrentName} · {(r.SignIn.Yours is { } y ? SignInProtocols.Name(y.Protocol) : "sign-in not seen")}",
+        (JobsItem, { } r) => r.Jobs.Count(j => r.JobHealth.For(j.Job) is not null) is var bad and > 0
+            ? $"{Ui.Plural(bad, "job needs", "jobs need")} a look"
+            : $"{r.Jobs.Count(j => j.Enabled)} on, none failing",
+        _ => null,
+    };
 
     // A part's dot: the worst of its checks, where it has any.
-    private BadgeTone? Tone(DiagPart p)
+    private BadgeTone? Tone(ListPart p) => (p.Key, _report) switch
     {
-        if (_report is not { } r) return null;
-        return p.Key switch
-        {
-            ServerItem => ToneOf(r.Database.Reachable ? (r.Database.Pending.Count > 0 ? CheckLevel.Attention : CheckLevel.Ok) : CheckLevel.Problem),
-            EmailItem => r.Email.Problem is not null ? BadgeTone.Warn : null,
-            ConnectionsItem => ToneOf((CheckLevel)Math.Max((int)r.Connection.Level, (int)r.SignIn.Level)),
-            JobsItem => r.Jobs.Any(j => r.JobHealth.For(j.Job) is { Level: JobHealthLevel.Unhealthy }) ? BadgeTone.Danger
-                : r.Jobs.Any(j => r.JobHealth.For(j.Job) is not null) ? BadgeTone.Warn : null,
-            _ => null,
-        };
-    }
+        (ServerItem, { } r) => ToneOf(r.Database.Reachable ? (r.Database.Pending.Count > 0 ? CheckLevel.Attention : CheckLevel.Ok) : CheckLevel.Problem),
+        (EmailItem, { } r) => r.Email.Problem is not null ? BadgeTone.Warn : null,
+        (ConnectionsItem, { } r) => ToneOf((CheckLevel)Math.Max((int)r.Connection.Level, (int)r.SignIn.Level)),
+        (JobsItem, { } r) => r.Jobs.Any(j => r.JobHealth.For(j.Job) is { Level: JobHealthLevel.Unhealthy }) ? BadgeTone.Danger
+            : r.Jobs.Any(j => r.JobHealth.For(j.Job) is not null) ? BadgeTone.Warn : null,
+        _ => null,
+    };
 
     private DiagnosticsReport? _report;
 

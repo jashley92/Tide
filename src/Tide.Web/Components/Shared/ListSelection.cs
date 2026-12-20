@@ -44,7 +44,10 @@ public sealed class ListSelection(string baseHref, IReadOnlyCollection<string>? 
     public Guid? Id => FilterValues.Id(Key);
 
     /// <summary>The address that chooses <paramref name="item"/>.</summary>
-    public string Href(string item) => $"{baseHref}?{Parameter}={Uri.EscapeDataString(item)}";
+    public string Href(string item) => HrefOf(baseHref, item);
+
+    /// <summary>The address of <paramref name="item"/> on the page at <paramref name="pageHref"/>; the page itself for none.</summary>
+    public static string HrefOf(string pageHref, string? item) => item is null ? pageHref : $"{pageHref}?{Parameter}={Uri.EscapeDataString(item)}";
 
     /// <inheritdoc cref="Href(string)"/>
     public string Href(Guid id) => Href(id.ToString());
@@ -75,3 +78,7 @@ public sealed class ListSelection(string baseHref, IReadOnlyCollection<string>? 
         return true;
     }
 }
+
+/// <summary>One section of a page laid out as a list beside an inspector (Organization settings, Access &amp; distribution,
+/// Diagnostics): its item key, its row's title, and its icon.</summary>
+public sealed record ListPart(string Key, string Title, string Icon);

@@ -268,6 +268,11 @@ public static partial class EmailTemplateCatalog
     public static string Normalize(EmailPart part, string? text) =>
         part == EmailPart.Body ? (text ?? "").Replace("\r\n", "\n").Trim() : SingleLine(text ?? "");
 
+    /// <summary>The first value in <paramref name="text"/> that can't be in this template's part: one it can't fill in,
+    /// or one only the body can take; null when there's none. Where it's written, for a page to show.</summary>
+    public static Match? Misplaced(EmailTemplate t, EmailPart part, string? text) =>
+        TokenRegex().Matches(text ?? "").FirstOrDefault(m => t.Token(m.Groups[1].Value) is not { } k || (k.Html && part != EmailPart.Body));
+
     /// <summary>Why <paramref name="text"/> can't be this template's part, or null when it can.</summary>
     public static string? Problem(EmailTemplate t, EmailPart part, string? text)
     {
@@ -276,11 +281,12 @@ public static partial class EmailTemplateCatalog
         if (value.Length == 0) return $"Enter a {what}.";
         var max = part == EmailPart.Body ? MaxBody : MaxLine;
         if (value.Length > max) return $"The {what} is {value.Length:N0} characters; it can be {max:N0} at most.";
-        foreach (Match m in TokenRegex().Matches(value))
+        if (Misplaced(t, part, value) is { } m)
         {
             var name = m.Groups[1].Value;
-            if (t.Token(name) is not { } token) return $"{{{{{name}}}}} isn't something this email can fill in. It can use {string.Join(", ", t.Tokens.Select(k => $"{{{{{k.Name}}}}}"))}.";
-            if (token.Html && part != EmailPart.Body) return $"{{{{{token.Name}}}}} can only go in the body.";
+            return t.Token(name) is { } token
+                ? $"{{{{{token.Name}}}}} can only go in the body."
+                : $"{{{{{name}}}}} isn't something this email can fill in. It can use {string.Join(", ", t.Tokens.Select(k => $"{{{{{k.Name}}}}}"))}.";
         }
         if (part == EmailPart.Body)
         {

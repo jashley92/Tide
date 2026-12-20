@@ -30,14 +30,16 @@ public class RotationServiceTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    // The roster, Test Analyst, Robin and Sam in that order, put straight in the database: no week is set yet (adding them
+    // on the page would fill the coming weeks).
     private async Task Roster()
     {
-        var r = _db.Rotation();
-        await r.AddMemberAsync(Me, "Test Analyst");
-        await r.AddMemberAsync(Robin, "Robin");
-        await r.AddMemberAsync(Sam, "Sam");
-        await r.SaveManagerEmailsAsync("manager@example.org");
+        await _db.Rotation().SaveManagerEmailsAsync("manager@example.org");
         await using var ctx = _db.Context();
+        ctx.RotationMembers.AddRange(
+            new RotationMember { UserId = Me, DisplayName = "Test Analyst", SortOrder = 0 },
+            new RotationMember { UserId = Robin, DisplayName = "Robin", SortOrder = 1 },
+            new RotationMember { UserId = Sam, DisplayName = "Sam", SortOrder = 2 });
         ctx.Users.AddRange(
             new AppUser { Sid = Me, DisplayName = "Test Analyst", Email = "me@example.org", RolesCsv = "Analyst", LastSeenUtc = DateTimeOffset.UtcNow },
             new AppUser { Sid = Robin, DisplayName = "Robin", Email = "robin@example.org", RolesCsv = "Analyst", LastSeenUtc = DateTimeOffset.UtcNow });
@@ -48,9 +50,9 @@ public class RotationServiceTests : IDisposable
     // already set.
     private async Task Upgraded(params string?[] weeks)
     {
+        await Roster();
         await using var ctx = _db.Context();
         var names = new Dictionary<string, string> { [Me] = "Test Analyst", [Robin] = "Robin", [Sam] = "Sam" };
-        ctx.RotationMembers.AddRange(names.Select((p, i) => new RotationMember { UserId = p.Key, DisplayName = p.Value, SortOrder = i }));
         var thisWeek = RotationService.WeekStart(_db.Clock.Today);
         for (var i = 0; i < weeks.Length; i++)
             if (weeks[i] is { } id) ctx.RotationWeeks.Add(new RotationWeek { WeekStart = thisWeek.AddDays(7 * i), AnalystId = id, AnalystName = names[id], UpdatedBy = "x" });
@@ -95,7 +97,7 @@ public class RotationServiceTests : IDisposable
         await Roster();
         var r = _db.Rotation();
 
-        (await r.KeepFilledAsync()).Should().Be(RotationService.CycleWeeks, "every coming week was empty: adding people to the cycle sets no week");
+        (await r.KeepFilledAsync()).Should().Be(RotationService.CycleWeeks, "every coming week was empty");
 
         (await Weeks(r)).Should().Equal("Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Sam");
         (await r.KeepFilledAsync()).Should().Be(0, "the weeks already follow the cycle");
@@ -131,8 +133,7 @@ public class RotationServiceTests : IDisposable
         await r.KeepFilledAsync();
 
         // Dana joins in three weeks' time, after Robin.
-        await r.AddMemberAsync("dev:dana", "Dana", _week1.AddDays(14), after: Robin);
-        await r.KeepFilledAsync();
+        (await r.AddMemberAsync("dev:dana", "Dana", _week1.AddDays(14), after: Robin)).Should().BePositive("a change to the cycle fills the coming weeks itself");
 
         (await Weeks(r, 7)).Should().Equal("Test Analyst", "Robin", "Sam", "Test Analyst", "Robin", "Dana", "Sam");
         (await r.MembersAsync(activeOnly: true)).Select(m => m.DisplayName).Should().NotContain("Dana", "Dana isn't in the cycle yet");

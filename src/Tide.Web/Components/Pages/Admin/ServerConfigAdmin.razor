@@ -107,7 +107,7 @@
     internal const string InAppItem = "in-app";
 
     /// <summary>The address of a server setting's group: the settings search goes there.</summary>
-    internal static string GroupHref(string group) => $"{AdminLayout.ServerHref}?{ListSelection.Parameter}={Ui.Slug(group)}";
+    internal static string GroupHref(string group) => ListSelection.HrefOf(AdminLayout.ServerHref, Ui.Slug(group));
 
     private bool IsInApp => _chosen.Key == InAppItem;
 

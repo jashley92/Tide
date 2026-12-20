@@ -81,7 +81,7 @@
     {
         var page = Groups.SelectMany(g => g.Items).FirstOrDefault(p => p.Href == s.EditedIn);
         var item = page?.ItemOf?.Invoke(s.Key);
-        return s.EditedIn + (item is null ? "" : $"?{ListSelection.Parameter}={item}") + "#" + SettingField.Anchor(s.Key);
+        return ListSelection.HrefOf(s.EditedIn, item) + "#" + SettingField.Anchor(s.Key);
     }
 
     /// <summary>
@@ -94,7 +94,7 @@
     {
         /// <summary>Where it is on the page at <paramref name="pageHref"/>: the page, its item, and its section.</summary>
         public string HrefOn(string pageHref) =>
-            pageHref + (Item is null ? "" : $"?{ListSelection.Parameter}={Item}") + (Section is null ? "" : "#" + Section);
+            ListSelection.HrefOf(pageHref, Item) + (Section is null ? "" : "#" + Section);
     }
 
     public sealed record AdminGroup(string Label, AdminPage[] Items);

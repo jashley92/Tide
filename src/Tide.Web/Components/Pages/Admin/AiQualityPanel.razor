@@ -8,7 +8,7 @@
    Beside the acceptance rate, what the checks caught, so an easy acceptance of bland suggestions isn't read alone.
    Administrators only; the address holds the window (?days=). *@
 <section class="tide-card" id="@Id" aria-labelledby="@(Id + "-title")">
-    <h2 id="@(Id + "-title")" class="@(InInspector is null ? null : "visually-hidden")"><span class="bi bi-stars" aria-hidden="true"></span> AI quality</h2>
+    <h2 id="@(Id + "-title")" class="visually-hidden"><span class="bi bi-stars" aria-hidden="true"></span> AI quality</h2>
     <p class="small tide-muted">Whether AI drafting helps: the drafts made, the suggestions analysts accepted and rejected, and what
         the checks caught, for each kind of draft, provider, model and prompt version. Counted from the drafts' records
         alone; no draft's text is read.</p>
@@ -81,9 +81,6 @@
 </section>
 
 @code {
-    // Inside a list's inspector (Diagnostics), whose head names it already: its own heading is for a screen reader only.
-    [CascadingParameter] public ListInspector? InInspector { get; set; }
-
     /// <summary>The window, as the address has it (?days=, read by the page): text, parsed here, so a value that isn't one
     /// ("?days=thirty") is the default rather than a failed page. The page reads it, not this panel: a component that reads
     /// the address itself, first drawn as the address changes (choosing AI quality in the list), is added to the readers
@@ -122,7 +119,7 @@
     public const string Id = "ai-quality";
 
     // Another window: Diagnostics with ?days=, back at this section.
-    private void Go(int days) => Nav.NavigateTo($"admin/system?{ListSelection.Parameter}={DiagnosticsAdmin.AiQualityItem}&days={days}#{Id}");
+    private void Go(int days) => Nav.NavigateTo($"{ListSelection.HrefOf("admin/system", DiagnosticsAdmin.AiQualityItem)}&days={days}#{Id}");
 
     private static string Range(AiQualityReport r) => $"{Words.MonthDayYear(r.From)} to {Words.MonthDayYear(r.To)}";
 

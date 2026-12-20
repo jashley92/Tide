@@ -717,7 +717,6 @@ html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
 .tide-w-count { width: 7rem; }
 .tide-page-head-main { flex: 1; min-width: 18.75rem; }
 .tide-inactive { opacity: .55; }
-.tide-query-auto { min-height: 0; }
 .tide-evidence-thumb { max-width: 17.5rem; max-height: 10rem; }
 
 /* How far further out the brackets are as they close in: a length, so the keyframes below can move it. */

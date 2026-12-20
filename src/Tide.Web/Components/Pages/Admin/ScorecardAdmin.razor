@@ -290,7 +290,7 @@
     // description as typed. True if it saved.
     internal async Task<bool> SaveCategory(bool go = false)
     {
-        var (name, description) = (CategoryName, NullIfBlank(CategoryDescription));
+        var (name, description) = (CategoryName, CategoryDescription);
         if (_chosen.IsNew)
         {
             Guid? added = null;
@@ -359,7 +359,7 @@
 
     private Task<bool> SaveTag() => _gate.Run(async () =>
     {
-        await Scorecard.UpdateTagAsync(_tag!.Id, _tagName ?? "", NullIfBlank(_tagDescription));
+        await Scorecard.UpdateTagAsync(_tag!.Id, _tagName ?? "", _tagDescription);   // the service trims, and blank is none
         Toasts.Show($"{(_tagName ?? "").Trim()} saved.");
     });
 
@@ -368,5 +368,4 @@
         if (await Retiring.ConfirmAsync(_confirm, t.Name, t.IsRetired)) await _gate.Run(() => Scorecard.SetTagRetiredAsync(t.Id, !t.IsRetired));
     }
 
-    private static string? NullIfBlank(string? s) => string.IsNullOrWhiteSpace(s) ? null : s.Trim();
 }

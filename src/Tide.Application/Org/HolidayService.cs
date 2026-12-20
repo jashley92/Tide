@@ -100,7 +100,8 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         RequireAdmin();
         if (file.Length > MaxCalendarBytes) throw new ArgumentException(TooBig);
         var records = new List<(int Row, List<string> Cells)>();
-        if (Metrics.MetricCsv.Split(Encoding.UTF8.GetString(file).TrimStart('\uFEFF'), records) is { } problem) throw new ArgumentException(problem);
+        var text = Metrics.MetricCsv.Text(file) ?? throw new ArgumentException(Metrics.MetricCsv.NotText);
+        if (Metrics.MetricCsv.Split(text, records) is { } problem) throw new ArgumentException(problem);
         records.RemoveAll(r => r.Cells.All(string.IsNullOrWhiteSpace));
         if (records.Count == 0) throw new ArgumentException("The file is empty.");
         var (dateAt, nameAt) = (0, 1);

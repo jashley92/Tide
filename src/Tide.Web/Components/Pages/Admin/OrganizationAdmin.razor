@@ -393,11 +393,10 @@
     }
 
     /// <summary>A section of the page, as the list shows it: its key in the address (?item=meeting), its name and icon.</summary>
-    internal sealed record OrgPart(string Key, string Title, string Icon);
 
     internal const string MeetingItem = "meeting", ReviewItem = "review", GuidesItem = "guides", ConfidenceItem = "confidence", HolidaysItem = "holidays";
 
-    private static readonly OrgPart[] Parts =
+    private static readonly ListPart[] Parts =
     [
         new(MeetingItem, "The brief and its meeting", "bi-clock"),
         new(ReviewItem, "Actions the meeting reviews", "bi-hourglass-split"),
@@ -433,21 +432,20 @@
     private readonly ListSelection _chosen = new("admin/organization", newKinds: []);
 
     // The sections, always whole: the list has no filter.
-    private readonly ListView<OrgPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
+    private readonly ListView<ListPart> _list = new([new("all", "All", _ => true)], p => p.Title, one: "section", many: "sections");
 
     /// <summary>The section the inspector shows; null for the team's name and time zone.</summary>
-    internal OrgPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
+    internal ListPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
 
     protected override void OnParametersSet() => _chosen.Read(ItemParam);
 
     // A section's settings changed and not saved, or refused: its row says so, as its fields may be out of sight.
-    private int ChangedIn(string? item) => _draft is null ? 0
-        : _draft.Now.Keys.Count(k => ItemOf(k) == item && _draft.IsChanged(k));
+    private int ChangedIn(string? item) => _draft?.CountChanged(k => ItemOf(k) == item) ?? 0;
 
     private bool RefusedIn(string? item) => item == MeetingItem && (_meetingProblem ?? _sentByProblem ?? _postedByProblem) is not null;
 
     // A section's row: what's set there, and whether something there isn't saved.
-    private string PartMeta(OrgPart? p)
+    private string PartMeta(ListPart? p)
     {
         var item = p?.Key;
         var what = item switch
@@ -459,10 +457,10 @@
             ConfidenceItem => string.Join(" · ", ConfidenceLabel.Values),
             _ => _shown.Count == 0 ? "None from this year on" : $"{Ui.Plural(_shown.Count, "holiday")} from this year on",
         };
-        return ChangedIn(item) is var n and > 0 ? $"{Ui.Plural(n, "change")} not saved · {what}" : what;
+        return SettingsDraft.WithUnsaved(ChangedIn(item), what);
     }
 
-    private BadgeTone? PartTone(OrgPart? p) => RefusedIn(p?.Key) ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
+    private BadgeTone? PartTone(ListPart? p) => RefusedIn(p?.Key) ? BadgeTone.Danger : ChangedIn(p?.Key) > 0 ? BadgeTone.Info : null;
 
     protected override async Task OnInitializedAsync()
     {

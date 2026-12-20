@@ -9,7 +9,7 @@
 
 <PageTitle>Rotation · TIDE</PageTitle>
 
-@* Brief rotation: the cycle sets the weeks (RotationService.KeepFilledAsync keeps the coming ones filled from it), and
+@* Brief rotation: the cycle sets the weeks (each change to it, and a daily job, keep the coming ones filled from it), and
    the week strip shows them, a row a person and a column a week, where a week is given to someone else by hand (an
    exception, put back to the cycle from the same cell or the exceptions' list). Under it, the cycle's order, who joins
    and leaves it and when, the exceptions, and the managers told of each swap and cover. On a narrow screen the strip
@@ -227,8 +227,8 @@
         <span class="tide-rot-who">
             <span class="tide-presence-dot tide-avatar-@Ui.AvatarSwatch(m.UserId)" aria-hidden="true">@MainLayout.Initials(m.DisplayName)</span>
             <span>@m.DisplayName</span>
-            @if (m.JoinsOn is { } joins && joins > ThisWeek) { <Badge Tone="BadgeTone.Ok">@($"Joins {Short(joins)}")</Badge> }
-            @if (m.LeavesOn is { } leaves) { <Badge>@(leaves > ThisWeek ? $"Leaves {Short(leaves)}" : "Left")</Badge> }
+            @if (m.JoinsOn is { } joins && joins > ThisWeek) { <Badge Tone="BadgeTone.Ok">@($"Joins {Words.MonthDay(joins)}")</Badge> }
+            @if (m.LeavesOn is { } leaves) { <Badge>@(leaves > ThisWeek ? $"Leaves {Words.MonthDay(leaves)}" : "Left")</Badge> }
         </span>
     };
 
@@ -264,20 +264,19 @@
     internal bool _busy;
     private ConfirmDialog _confirm = default!;
 
-    private DateOnly ThisWeek => RotationService.WeekStart(Rotation.Today);
+    // This week's Monday, as of the last load.
+    private DateOnly ThisWeek { get; set; }
 
-    private static string Short(DateOnly d) => d.ToString("MMM d", CultureInfo.InvariantCulture);
-
-    // Who the strip has a row for: everyone in the cycle in a week shown, or who has one.
-    private IEnumerable<RotationMember> Shown => _members.Where(m => _rota.Any(w => m.InOn(w.Week) || w.AnalystId == m.UserId));
-
-    // The weeks shown given by hand.
-    private List<RotaWeek> Exceptions => [.. _rota.Where(w => w.IsException)];
+    // Who the strip has a row for (everyone in the cycle in a week shown, or who has one), and the weeks shown given by
+    // hand: worked out at each load.
+    private List<RotationMember> Shown { get; set; } = [];
+    private List<RotaWeek> Exceptions { get; set; } = [];
 
     protected override async Task OnInitializedAsync()
     {
         // Before the first await: the save bar reads the draft at every render, the ones while this reads too.
         _draft = new(() => new Dictionary<string, string?> { [RotationService.ManagerEmailsKey] = _managers ?? "" });
+        ThisWeek = RotationService.WeekStart(Rotation.Today);
         _start = ThisWeek;
         _addFrom = ThisWeek.AddDays(7);
         _people = await Users.ListAsync();
@@ -287,10 +286,14 @@
 
     private async Task Load()
     {
+        ThisWeek = RotationService.WeekStart(Rotation.Today);
         _members = await Rotation.MembersAsync();
         var start = _start;
         var rota = await Rotation.RotaAsync(start, Page);
-        if (start == _start) _rota = rota;   // paged on again meanwhile: the later page's read draws it
+        if (start != _start) return;   // paged on again meanwhile: the later page's read draws it
+        _rota = rota;
+        Shown = [.. _members.Where(m => _rota.Any(w => m.InOn(w.Week) || w.AnalystId == m.UserId))];
+        Exceptions = [.. _rota.Where(w => w.IsException)];
     }
 
     private async Task Shift(int weeks)
@@ -347,14 +350,17 @@
 
     // ---- the cycle ---------------------------------------------------------------------------------------------------
 
-    // A change to the cycle, then the coming weeks kept filled from it, said in a toast.
-    private Task Change(Func<Task> change, string? said) => Run(async () =>
+    // A change to the cycle (which fills the coming weeks from it again), said in a toast with how many weeks moved.
+    private Task Change(Func<Task<int>> change, string? said) => Run(async () =>
     {
-        await change();
-        var moved = await Rotation.KeepFilledAsync();
-        if (said is not null || moved > 0)
-            Toasts.Show($"{said}{(said is null ? "" : " ")}{(moved > 0 ? $"{Ui.Plural(moved, "coming week")} now follow{(moved == 1 ? "s" : "")} the cycle." : "")}".Trim());
+        var moved = await change();
+        var text = string.Join(" ", new[] { said, moved > 0 ? $"{Ui.Plural(moved, "coming week")} moved to the cycle." : null }.OfType<string>());
+        if (text.Length > 0) Toasts.Show(text);
     });
+
+    // When a joining or leaving week takes effect, as the service takes the date chosen.
+    private string When(DateOnly? date) =>
+        RotationService.UpcomingWeek(date, Rotation.Today) is { } w ? $"from the week of {Words.MonthDayYear(w)}" : "from now";
 
     private enum DateKind { Joins, Leaves }
 
@@ -373,12 +379,9 @@
         if (_dating is not { } m) return Task.CompletedTask;
         var (kind, date) = (_datingKind, _date);
         _dating = null;
-        // A week already begun is now, as the service takes it.
-        var week = date is { } d && RotationService.WeekStart(d) > ThisWeek ? RotationService.WeekStart(d) : (DateOnly?)null;
-        var when = week is { } w ? $"from the week of {Words.MonthDayYear(w)}" : "from now";
         return kind == DateKind.Joins
-            ? Change(() => Rotation.SetJoiningAsync(m.UserId, week), $"{m.DisplayName} is in the cycle {when}.")
-            : Change(() => Rotation.SetLeavingAsync(m.UserId, week ?? ThisWeek), $"{m.DisplayName} leaves the cycle {when}.");
+            ? Change(() => Rotation.SetJoiningAsync(m.UserId, date), $"{m.DisplayName} is in the cycle {When(date)}.")
+            : Change(() => Rotation.SetLeavingAsync(m.UserId, date ?? Rotation.Today), $"{m.DisplayName} leaves the cycle {When(date)}.");
     }
 
     private Task KeepThem()
@@ -398,15 +401,21 @@
     private string? _addAfter = AtTheEnd;
 
     // Who can be added: anyone signed in who isn't in the cycle, or who left it.
-    private IEnumerable<AppUser> Addable => _people.Where(p => _members.FirstOrDefault(m => m.UserId == p.Sid) is not { } m || m.LeavesOn is { } l && l <= ThisWeek);
+    private IEnumerable<AppUser> Addable
+    {
+        get
+        {
+            var inCycle = _members.Where(m => m.LeavesOn is not { } l || l > ThisWeek).Select(m => m.UserId).ToHashSet();
+            return _people.Where(p => !inCycle.Contains(p.Sid));
+        }
+    }
 
     private Task Add()
     {
         if (_people.FirstOrDefault(x => x.Sid == _addWho) is not { } p) return Task.CompletedTask;
         var (from, after) = (_addFrom, _addAfter == AtTheEnd ? null : _addAfter);
         _addWho = null;
-        var when = from is { } f && RotationService.WeekStart(f) > ThisWeek ? $"from the week of {Words.MonthDayYear(RotationService.WeekStart(f))}" : "from now";
-        return Change(() => Rotation.AddMemberAsync(p.Sid, p.DisplayName, from, after), $"{p.DisplayName} joins the rotation {when}.");
+        return Change(() => Rotation.AddMemberAsync(p.Sid, p.DisplayName, from, after), $"{p.DisplayName} joins the rotation {When(from)}.");
     }
 
     // ---- the managers ------------------------------------------------------------------------------------------------

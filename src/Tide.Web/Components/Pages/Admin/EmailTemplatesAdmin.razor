@@ -303,8 +303,7 @@ else
         foreach (var (part, field, text) in parts)
         {
             if (EmailTemplateCatalog.Problem(t, part, text) is not { } problem) continue;
-            var at = EmailTemplateCatalog.TokenRegex().Matches(text ?? "")
-                .FirstOrDefault(m => t.Token(m.Groups[1].Value) is not { } k || (k.Html && part != EmailPart.Body));
+            var at = EmailTemplateCatalog.Misplaced(t, part, text);
             return (problem, at is null ? null : field, at?.Index ?? 0, at?.Value ?? "", 0);
         }
         return (null, null, 0, "", parts.Sum(p => EmailTemplateCatalog.TokenRegex().Count(p.Item3 ?? "")));

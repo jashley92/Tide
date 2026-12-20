@@ -139,7 +139,12 @@ public class RotaLockTests : IDisposable
     public async Task AssigningOrFillingAnEmptyWeek_KeepsWhoPresentedItsPresentedDays()
     {
         var r = _db.Rotation();
-        await r.AddMemberAsync(Robin, "Robin");
+        // Straight in the database: adding Robin on the page would give Robin the empty weeks at once.
+        await using (var ctx = _db.Context())
+        {
+            ctx.RotationMembers.Add(new RotationMember { UserId = Robin, DisplayName = "Robin" });
+            await ctx.SaveChangesAsync();
+        }
         var nextWeek = _week.AddDays(7);
         foreach (var d in new[] { _week, nextWeek })
         {
