@@ -36,7 +36,7 @@
         @if (Part?.Key == AiQualityItem)
         {
             <ListInspectorHead Title="AI quality" />
-            <AiQualityPanel />
+            <AiQualityPanel Days="@DaysParam" />
         }
         else if (_report is null && !_busy)
         {
@@ -344,6 +344,9 @@
 
     /// <summary>The part chosen, by address (ListSelection): a part's key, none for the health checks.</summary>
     [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    /// <summary>AI quality's window (?days=), handed to its panel.</summary>
+    [SupplyParameterFromQuery(Name = "days")] public string? DaysParam { get; set; }
 
     private readonly ListSelection _chosen = new("admin/system", newKinds: []);
 

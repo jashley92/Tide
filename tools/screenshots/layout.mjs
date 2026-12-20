@@ -5059,6 +5059,10 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-build'), visible('#diag-db'), visible('#diag-storage')] },
   { name: 'admin-system-jobs', route: '/admin/system?item=jobs', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector table')] },
+  // AI quality, the last part, chosen in the list (a location change: its panel, first drawn then, mustn't read the
+  // address itself, or the circuit fails).
+  { name: 'admin-system-last', route: '/admin/system', setup: lastItem, widths: [1440, 780],
+    rules: [inWindow('.tide-li-inspect-name'), focusOn('.tide-li-inspect-name'), visible('#aq-summary')] },
   { name: 'admin-system-connections', route: '/admin/system?item=connections', widths: [1440, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-connections'), visible('#diag-signin')] },
   // Reports' tabs (Monthly report, Team commitments, Brief timeliness) on one row under each page's header (wrapping only

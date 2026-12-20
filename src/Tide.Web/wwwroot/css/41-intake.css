@@ -371,6 +371,8 @@
 /* ListInspectorForm's footer: "Changes not saved" at the left, Discard and Save at the right. */
 .tide-li-foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--tide-space-2);
     padding-top: var(--tide-space-3); margin-top: var(--tide-space-2); border-top: 1px solid var(--tide-border); }
+/* The form's last row runs into the footer's rule: one line between them, not two. */
+.tide-setrow:has(+ .tide-li-foot) { border-bottom: 0; }
 .tide-li-foot-note { margin-right: auto; font-size: var(--tide-text-sm); color: var(--tide-text-muted); }
 /* Its settings' rows take less room for the label than a page's own, so the control stays beside it in the narrower
    inspector. */
