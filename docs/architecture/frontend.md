@@ -448,7 +448,7 @@ All use `AdminLayout` and the `Administer` policy.
 | `/admin/access` | `AccessAdmin` | AD group-to-role mappings, edition ceilings, recipient lists, review and SharePoint rules. |
 | `/admin/email-templates` | `EmailTemplatesAdmin` | Notification email wording, preview and test send. |
 | `/admin/api` | `ApiAdmin` | API tokens and webhooks, one `ListInspector` (`?item=`, `new-token`, `new-webhook`). |
-| `/admin/system` | `DiagnosticsAdmin` | Health checks and the detail behind them; AI drafts summed per kind, provider, model and prompt version, by month, with a CSV (`AiQualityPanel`, `#ai-quality`, `?days=`). |
+| `/admin/system` | `DiagnosticsAdmin` | Its parts as a list beside an inspector: the health checks first, each part's row saying how it stands, then this server (database, storage), email, connections and sign-in, performance, data and retention, background jobs (`?item=jobs`), and AI quality: the AI drafts summed per kind, provider, model and prompt version, by month, with a CSV (`AiQualityPanel`, `?item=ai-quality#ai-quality`, `&days=`). A list with no `FilterLabel` has no filter or chips. |
 | `/admin/system/server` | `ServerConfigAdmin` | Server & secrets, a list beside an inspector: the pinned Secrets row (`SecretsPanel`, `#secrets`; how a value is chosen, `#setting-sources`; why the server's are set on the host, `#server-configuration`), Changed in the app (`?item=in-app`, `SettingSourcesPanel`), and a row for each group of the server's settings (`?item=email`), each one's value, masked where secret, and where it comes from. |
 | `/admin/system/bundle` | `ConfigBundleAdmin` | The install answers file and the app's configuration bundle. |
 | `/admin/system/audit` | `AuditLogAdmin` | The whole audit log, filtered by the address. |

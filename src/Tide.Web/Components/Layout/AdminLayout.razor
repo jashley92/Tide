@@ -76,10 +76,16 @@
 
     /// <summary>
     /// Something on an admin page that isn't one setting (holidays, tokens), with words it's found by. A Section is the id
-    /// of its section on the page, which the search goes straight to; Was is the address it had as a page of its own,
-    /// which now goes there (AdminRedirects).
+    /// of its section on the page, which the search goes straight to; Item, on a page that lists items beside an
+    /// inspector, the item it's in (?item=), when that isn't the one the page opens on; Was is the address it had as a
+    /// page of its own, which now goes there (AdminRedirects).
     /// </summary>
-    public sealed record PageFind(string Label, string Words, string? Section = null, string? Was = null);
+    public sealed record PageFind(string Label, string Words, string? Section = null, string? Was = null, string? Item = null)
+    {
+        /// <summary>Where it is on the page at <paramref name="pageHref"/>: the page, its item, and its section.</summary>
+        public string HrefOn(string pageHref) =>
+            pageHref + (Item is null ? "" : $"?{ListSelection.Parameter}={Item}") + (Section is null ? "" : "#" + Section);
+    }
 
     public sealed record AdminGroup(string Label, AdminPage[] Items);
 
@@ -91,7 +97,7 @@
     /// Null for any other address.</summary>
     public static string? Moved(string was) =>
         Groups.SelectMany(g => g.Items)
-            .SelectMany(p => (p.Finds ?? []).Where(f => string.Equals(f.Was, was, StringComparison.OrdinalIgnoreCase)).Select(f => p.Href + "#" + f.Section))
+            .SelectMany(p => (p.Finds ?? []).Where(f => string.Equals(f.Was, was, StringComparison.OrdinalIgnoreCase)).Select(f => f.HrefOn(p.Href)))
             .FirstOrDefault();
 
     /// <summary>The page that shows the server's read-only settings, and the secrets saved in the app.</summary>
@@ -240,7 +246,8 @@
         new("System",
         [
             new("Diagnostics", "bi-activity", "admin/system", "Whether TIDE is healthy: the database, background jobs, email and storage, and whether AI drafting helps.",
-                [new("AI quality", "ai drafts suggestions accepted checks provider model prompt", Tide.Web.Components.Pages.Admin.AiQualityPanel.Id, "admin/ai-quality")]),
+                [new("AI quality", "ai drafts suggestions accepted checks provider model prompt", Tide.Web.Components.Pages.Admin.AiQualityPanel.Id, "admin/ai-quality",
+                    Tide.Web.Components.Pages.Admin.DiagnosticsAdmin.AiQualityItem)]),
             new("Server & secrets", "bi-hdd-stack", ServerHref, "What's set on the server (read-only), the relay password and API keys saved encrypted here, and where each setting's value comes from.",
                 [new("Server configuration", "server read-only appsettings host", "server-configuration"),
                  new("Secrets", "password key relay api encrypted", "secrets", "admin/system/secrets"),

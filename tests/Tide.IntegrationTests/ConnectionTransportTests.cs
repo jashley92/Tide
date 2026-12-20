@@ -284,7 +284,7 @@ public class ConnectionTransportAppTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task ThePage_ShowsThisPagesTransport_AndEachTransportsCounts()
     {
-        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await using var page = await ComponentHarness.RenderAsync<DiagnosticsAdmin>(app, "/admin/system?item=connections");
         var html = await page.HtmlOnce("Connections");
         html.Should().Contain("Connections").And.Contain("Server-Sent Events").And.Contain("since the app started");
 
@@ -297,7 +297,9 @@ public class ConnectionTransportAppTests(TideApp app) : IClassFixture<TideApp>
         // As the button's own event would, render again once it's done.
         var render = typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!;
         await page.Renderer.Dispatcher.InvokeAsync(() => render.Invoke(page.Component, null));
-        html = await page.HtmlOnce("Long polling, not WebSockets");
-        html.Should().Contain("Long polling, not WebSockets").And.Contain("Install-WindowsFeature Web-WebSockets");
+        // Connections names it and says the fix; the health checks (the page's first part) say it's not WebSockets.
+        html = await page.HtmlOnce("Install-WindowsFeature Web-WebSockets");
+        html.Should().Contain("Long polling").And.Contain("Install-WindowsFeature Web-WebSockets");
+        page.Component.Report!.Checks.Should().Contain(c => c.Detail.Contains("Long polling, not WebSockets"));
     }
 }

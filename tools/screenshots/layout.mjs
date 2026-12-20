@@ -5053,6 +5053,14 @@ const pages = [
   // every detail stays readable (stacked under its check at a narrow width, not crushed to a few letters a line).
   { name: 'admin-system-long-detail', route: '/admin/system', setup: longCheckDetail, widths: [1440, 1100, 780, [400, 800]],
     rules: [noSidewaysScroll, fits('.tide-card:has(.tide-diag-checks)'), everyAtLeast('.tide-diag-checks td:last-child', 120)] },
+  // Diagnostics' parts, each beside the list: this server (its database and storage), connections and sign-in, and the
+  // background jobs, whose table scrolls within its card.
+  { name: 'admin-system-parts', route: '/admin/system?item=server', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-build'), visible('#diag-db'), visible('#diag-storage')] },
+  { name: 'admin-system-jobs', route: '/admin/system?item=jobs', widths: [1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-jobs')] },
+  { name: 'admin-system-connections', route: '/admin/system?item=connections', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#diag-connections'), visible('#diag-signin')] },
   // Reports' tabs (Monthly report, Team commitments, Brief timeliness) on one row under each page's header (wrapping only
   // where it's narrow), wider letters
   // too; and Brief timeliness for a manager (the team summary, the rate by week, every day with its excuse button) and an
@@ -5071,7 +5079,7 @@ const pages = [
   // the brief's sent-by and posted-by times, with wider letters too.
   // AI quality (Diagnostics' section): the window's choice, the summary and the by-month table, each table scrolling in
   // its card rather than the page, wider letters too.
-  { name: 'admin-ai-quality', route: '/admin/system#ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+  { name: 'admin-ai-quality', route: '/admin/system?item=ai-quality#ai-quality', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#aq-summary'), visible('#aq-months'), visible('.btn-group[aria-label="Window"]')] },
   // Pages that took in another page: Sources with Source health, Opening metrics with Metric imports, and Server &
   // secrets (server configuration, secrets and setting sources). Each section in its card, its tables scrolling there.

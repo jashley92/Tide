@@ -12,13 +12,16 @@
    AdminLayout.Groups. *@
 
 @code {
-    // The query goes before the section: admin/ai-quality?days=30 is admin/system?days=30#ai-quality.
+    // The query goes before the section, after the item's: admin/ai-quality?days=30 is
+    // admin/system?item=ai-quality&days=30#ai-quality.
     protected override void OnInitialized()
     {
         var address = new Uri(Nav.Uri);
         // Routes match whatever the case; an address that somehow isn't a section's goes to the Overview.
         var to = AdminLayout.Moved(Nav.ToBaseRelativePath(address.GetLeftPart(UriPartial.Path)).TrimEnd('/')) ?? "admin#";
         var hash = to.IndexOf('#');
-        Nav.NavigateTo(to[..hash] + address.Query + (hash == to.Length - 1 ? "" : to[hash..]), replace: true);
+        var (path, section) = hash < 0 ? (to, "") : (to[..hash], hash == to.Length - 1 ? "" : to[hash..]);
+        var query = address.Query.Length > 1 ? (path.Contains('?') ? "&" : "?") + address.Query[1..] : "";
+        Nav.NavigateTo(path + query + section, replace: true);
     }
 }

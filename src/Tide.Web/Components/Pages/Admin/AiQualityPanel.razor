@@ -146,7 +146,7 @@
     public const string Id = "ai-quality";
 
     // Another window: Diagnostics with ?days=, back at this section.
-    private void Go(int days) => Nav.NavigateTo($"admin/system?days={days}#{Id}");
+    private void Go(int days) => Nav.NavigateTo($"admin/system?{ListSelection.Parameter}={DiagnosticsAdmin.AiQualityItem}&days={days}#{Id}");
 
     private static string Range(AiQualityReport r) => $"{Words.MonthDayYear(r.From)} to {Words.MonthDayYear(r.To)}";
 

@@ -139,12 +139,12 @@ public class AiQualityPageTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task ThePage_AndItsCsv_OpenForAnAdministrator_AndArePartOfAdministration()
     {
-        var html = await app.CreateClient().GetStringAsync("/admin/system");
+        var html = await app.CreateClient().GetStringAsync("/admin/system?item=ai-quality");
         html.Should().Contain("id=\"ai-quality\"").And.Contain("href=\"admin/ai-quality/export.csv?days=90\"");
         var csv = await app.CreateClient().GetAsync("/admin/ai-quality/export.csv?days=30");
         csv.StatusCode.Should().Be(HttpStatusCode.OK);
         csv.Content.Headers.ContentDisposition!.FileName.Should().StartWith("tide-ai-quality-").And.EndWith("-30d.csv");
-        Tide.Web.Components.Layout.AdminLayout.Moved("admin/ai-quality").Should().Be("admin/system#" + Tide.Web.Components.Pages.Admin.AiQualityPanel.Id);
+        Tide.Web.Components.Layout.AdminLayout.Moved("admin/ai-quality").Should().Be("admin/system?item=ai-quality#" + Tide.Web.Components.Pages.Admin.AiQualityPanel.Id);
     }
 }
 

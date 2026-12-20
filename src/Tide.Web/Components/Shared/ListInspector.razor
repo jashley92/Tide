@@ -25,9 +25,12 @@
                 <h2 class="tide-li-title" id="@_titleId">@Title</h2>
                 @Actions
             </div>
-            <FilterBox Class="tide-li-filter" Label="@FilterLabel" Placeholder="@FilterLabel" Region="@Title" Value="@List.Filter" ValueChanged="v => List.Filter = v" />
-            <TabBar Level="TabLevel.Sub" Label="@($"Which {Title.ToLowerInvariant()}")" Class="tide-li-chips" HideEmpty Items="List.Chips" Active="@List.View"
-                    OnSelect="v => List.View = v ?? List.Chips[0].Key!" />
+            @if (FilterLabel is not null)
+            {
+                <FilterBox Class="tide-li-filter" Label="@FilterLabel" Placeholder="@FilterLabel" Region="@Title" Value="@List.Filter" ValueChanged="v => List.Filter = v" />
+                <TabBar Level="TabLevel.Sub" Label="@($"Which {Title.ToLowerInvariant()}")" Class="tide-li-chips" HideEmpty Items="List.Chips" Active="@List.View"
+                        OnSelect="v => List.View = v ?? List.Chips[0].Key!" />
+            }
         </div>
         @* Keyed by the page of rows, so a new page is a new list, scrolled to its top. *@
         <ul class="tide-li-rows" aria-labelledby="@_titleId" @key="List.Page">
@@ -62,8 +65,9 @@
 
     private bool IsChosen => Chosen || Selection.IsNew;
 
-    /// <summary>The filter box's placeholder and name.</summary>
-    [Parameter, EditorRequired] public string FilterLabel { get; set; } = "";
+    /// <summary>The filter box's placeholder and name; none for a short list that's always whole (Diagnostics' parts), which
+    /// then has no filter and no chips.</summary>
+    [Parameter] public string? FilterLabel { get; set; }
 
     /// <summary>The page's list: its filter, chips, counts, empty line and pages.</summary>
     [Parameter, EditorRequired] public IListView List { get; set; } = default!;

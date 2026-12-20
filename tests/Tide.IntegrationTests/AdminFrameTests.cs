@@ -250,8 +250,8 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
     [Theory]
     [InlineData("/admin/source-health", "/admin/sources#source-health")]
     [InlineData("/admin/metric-imports", "/admin/metrics#metric-imports")]
-    [InlineData("/admin/ai-quality", "/admin/system#ai-quality")]
-    [InlineData("/admin/ai-quality?days=30", "/admin/system?days=30#ai-quality")]
+    [InlineData("/admin/ai-quality", "/admin/system?item=ai-quality#ai-quality")]
+    [InlineData("/admin/ai-quality?days=30", "/admin/system?item=ai-quality&days=30#ai-quality")]
     [InlineData("/admin/system/sources", "/admin/system/server#setting-sources")]
     [InlineData("/admin/system/secrets", "/admin/system/server#secrets")]
     [InlineData("/Admin/Source-Health", "/admin/sources#source-health")]
@@ -272,16 +272,16 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
             .Cast<Microsoft.AspNetCore.Components.RouteAttribute>().Select(r => r.Template.TrimStart('/')).ToList();
         foreach (var page in pages.Where(p => p.Finds?.Any(f => f.Section is not null) == true))
         {
-            var html = await client.GetStringAsync("/" + page.Href);
             foreach (var find in page.Finds!.Where(f => f.Section is not null))
             {
+                var html = await client.GetStringAsync("/" + find.HrefOn(page.Href).Split('#')[0]);
                 html.Should().Contain($"id=\"{find.Section}\"", $"{find.Label} is a section of {page.Title}");
-                AdminSearch.Find(find.Label).Should().Contain(f => f.Href == page.Href + "#" + find.Section, $"the search goes to {find.Label}");
+                AdminSearch.Find(find.Label).Should().Contain(f => f.Href == find.HrefOn(page.Href), $"the search goes to {find.Label}");
                 if (find.Was is { } was)
                 {
                     pages.Should().NotContain(p => p.Href == was, $"{was} is a section of {page.Title} now");
                     routes.Should().Contain(was, $"{was} still answers, to send it to its section");
-                    AdminLayout.Moved(was).Should().Be(page.Href + "#" + find.Section);
+                    AdminLayout.Moved(was).Should().Be(find.HrefOn(page.Href));
                 }
             }
         }

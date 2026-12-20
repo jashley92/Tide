@@ -34,7 +34,7 @@ public static class AdminSearch
         [
             .. pages.Select(x => new AdminFind(x.Page.Title, x.Group, x.Page.Href, x.Page.Icon, x.Page.About, IsPage: true)),
             .. SettingsCatalog.InApp.Select(s => On(s.Label, s.EditedIn!, s.Group + " " + s.Key, SettingField.Anchor(s.Key))),
-            .. pages.SelectMany(x => (x.Page.Finds ?? []).Select(f => On(f.Label, x.Page.Href, f.Words, f.Section))),
+            .. pages.SelectMany(x => (x.Page.Finds ?? []).Select(f => On(f.Label, x.Page.Href, f.Words) with { Href = f.HrefOn(x.Page.Href) })),
             .. SettingsCatalog.Server.Select(s => On(s.Label, AdminLayout.ServerHref, s.Group + " " + s.Key + " server read-only") with { Href = Pages.Admin.ServerConfigAdmin.GroupHref(s.Group) }),
         ];
     }
