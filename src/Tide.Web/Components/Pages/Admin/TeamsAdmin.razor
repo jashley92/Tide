@@ -235,13 +235,13 @@
                             var n = i + 1;
                             <tr @key="s">
                                 <td>
-                                    <div class="d-flex gap-1 align-items-center">
+                                    <div class="d-flex flex-wrap gap-1 align-items-center">
                                         @if (s.When != StepWhen.Due)
                                         {
                                             <input id="@($"esc-days-{n}")" type="number" min="0" max="@EscalationLadder.MaxDays" class="form-control form-control-sm tide-w-count"
                                                    aria-label="@($"Step {n}: business days")" @bind="s.Days" />
                                         }
-                                        <select id="@($"esc-when-{n}")" class="form-select form-select-sm" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
+                                        <select id="@($"esc-when-{n}")" class="form-select form-select-sm w-auto mw-100" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
                                             <option value="@StepWhen.Before">business days before</option>
                                             <option value="@StepWhen.Due">on the due day</option>
                                             <option value="@StepWhen.After">business days after</option>

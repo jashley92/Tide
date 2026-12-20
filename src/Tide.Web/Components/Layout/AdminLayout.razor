@@ -197,12 +197,12 @@
         new("Organization",
         [
             new("Organization settings", "bi-building", "admin/organization", "The team's name, its time zone, when the brief meets, and its holidays.",
-                [new("Holidays", "days off calendar ics import working days"), new("Confidence levels", "confidence labels low moderate high icd 203")]),
+                [new("Holidays", "days off calendar ics import working days", "holidays-title"), new("Confidence levels", "confidence labels low moderate high icd 203", "conf-title")]),
             new("Teams & SLA", "bi-diagram-3", "admin/teams", "The teams that own actions, their members, SLA targets, and when reminder emails go.",
                 [new("Add a team", "new team create"), new("Team members", "people person add member"), new("External teams", "outside contact outreach"),
-                 new("Escalation ladder", "escalate overdue steps manager"), new("Action files", "attachments zip password download")]),
+                 new("Escalation ladder", "escalate overdue steps manager", "esc-title"), new("Action files", "attachments zip password download", "files-title")]),
             new("Brief rotation", "bi-arrow-repeat", "admin/rotation", "Who presents the brief, the weekly rota, and who's told about swaps and cover.",
-                [new("Rota and presenters", "rotation roster weekly who presents swap cover")]),
+                [new("Rota and presenters", "rotation roster weekly who presents swap cover", "rota-title")]),
         ]),
         new("Actions",
         [
@@ -218,7 +218,7 @@
             new("Scorecard tags", "bi-tags", "admin/scorecard", "The categories and tags articles are counted by on the board scorecard.",
                 [new("Scorecard categories and tags", "category tag")]),
             new("Detection rules", "bi-shield-check", "admin/detections", "The SOC's rules, from Sentinel, Sigma, a CSV or the API, for Coverage.",
-                [new("Import detection rules", "sentinel sigma csv rules coverage")]),
+                [new("Import detection rules", "sentinel sigma csv rules coverage", "import-h")]),
             new("Query templates", "bi-terminal", "admin/queries", "How hunt queries are written for each SIEM and kind of indicator.",
                 [new("Hunt query templates", "kql spl siem query")]),
         ]),
@@ -231,11 +231,11 @@
         new("People & distribution",
         [
             new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to.",
-                [new("AD groups and roles", "active directory role mapping analyst reader action owner")]),
+                [new("AD groups and roles", "active directory role mapping analyst reader action owner", "roles-title")]),
             new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send.",
                 [new("Email wording", "reminder digest rotation preview test send")]),
             new("API access", "bi-plug", "admin/api", "Tokens for the SOC's other tools to call TIDE's API, and webhooks TIDE posts to.",
-                [new("API tokens", "token key scope integration"), new("Webhooks", "webhook post events integration")]),
+                [new("API tokens", "token key scope integration", "api-callers"), new("Webhooks", "webhook post events integration", "api-hooks")]),
         ]),
         new("System",
         [

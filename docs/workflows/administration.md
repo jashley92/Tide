@@ -38,9 +38,10 @@ and an index of every page with a line on what it's for (see [The Overview](#the
 both read `AdminLayout.Groups`, so a new page is added in one place.
 
 The search at the top of the rail, and Ctrl+K for an administrator, finds any admin page, any setting changed in the
-app (going to its row on its page), any server setting, and the lists and sections a page holds (`AdminSearch`). A
-settings page shows each setting as a `SettingField` row, marked while it's changed and not saved, and saves them all
-at once from the bar at the bottom of the window (`PageSaveBar`, which asks before leaving with changes unsaved). No
+app (going to its row on its page, marked and with its box focused, `hash.js`), any server setting, and the lists and
+sections a page holds (`AdminSearch`). A settings page shows each setting as a `SettingField` row, marked while it's
+changed and not saved, and saves them all at once from the bar at the bottom of the window (`PageSaveBar`, which asks
+before leaving with changes unsaved). No
 section has a Save of its own: Organization settings, Teams & SLA (the SLA targets, reminders, escalation and action
 files), Brief rotation's managers, Sources (polling to CVE enrichment), Opening metrics' drop folder, Access &
 distribution and Updates each have the one bar. The sections saved as operational settings are saved together, all or

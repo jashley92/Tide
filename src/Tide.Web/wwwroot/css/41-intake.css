@@ -432,6 +432,8 @@
 .tide-setrow .tide-field-label { display: inline; margin: 0; font-weight: var(--tide-weight-semibold); }
 .tide-setrow .form-text { margin-top: var(--tide-space-1); }
 .tide-setrow-changed { box-shadow: inset 3px 0 0 var(--tide-accent); padding-left: var(--tide-space-3); }
+/* The setting a search or a link went to (hash.js), so it stands out among rows that look alike. */
+.tide-setrow.tide-found { background: var(--tide-accent-soft); }
 .tide-setrow-text .tide-tabbar-new { margin-left: var(--tide-space-2); }
 .tide-setrow-wide .tide-setrow-text, .tide-setrow-wide .tide-setrow-control { flex-basis: 100%; }
 /* Organization settings: the confidence levels' three labels, side by side in one row. */

@@ -12,7 +12,7 @@
     <span class="bi bi-pencil-square" aria-hidden="true"></span>
     <span role="status">@(Changed > 0 ? Ui.Plural(Changed, "change") + " not saved" : "")</span>
     <button type="button" class="btn btn-outline-light btn-sm ms-auto" disabled="@(Busy || Changed == 0)" @onclick="Discard">Discard</button>
-    <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || Changed == 0)" data-submit @onclick="() => Save()">Save changes</button>
+    <button type="button" class="btn btn-primary btn-sm" disabled="@(Busy || Changed == 0)" data-submit @onclick="SaveClicked">Save changes</button>
 </div>
 <UnsavedGuard Dirty="Changed > 0" Message="You've changed settings on this page and not saved them." Save="Save" Discard="Discard" />
 
@@ -33,4 +33,9 @@
     [Parameter] public SettingsDraft? Draft { get; set; }
 
     protected override void OnParametersSet() => Draft?.NewRender();
+
+    // Save is the page's own method, so its click is handled as the page's: the page draws itself again once the save is
+    // done (its count, its marks, its list), as it would for a button of its own. Handled as this bar's, only the bar
+    // would, with the page's count from before the save.
+    private Task SaveClicked() => new EventCallback(Save.Target as IHandleEvent ?? this, (Func<Task>)Save).InvokeAsync();
 }
