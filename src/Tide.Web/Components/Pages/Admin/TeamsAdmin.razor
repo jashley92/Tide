@@ -228,7 +228,7 @@
                     </div>
                 }
                 <table class="tide-table mb-2" aria-labelledby="esc-steps-label" aria-describedby="esc-help">
-                    <thead><tr><th scope="col">When</th><th scope="col">What it does</th><th scope="col"><span class="visually-hidden">Order</span></th></tr></thead>
+                    <thead><tr><th scope="col" class="text-wrap">When (business days)</th><th scope="col">What it does</th><th scope="col"><span class="visually-hidden">Order</span></th></tr></thead>
                     <tbody data-tide-flip=":scope > tr" data-tide-flip-carry>
                         @foreach (var (s, i) in _esc.Steps.Select((s, i) => (s, i)))
                         {
@@ -241,10 +241,10 @@
                                             <input id="@($"esc-days-{n}")" type="number" min="0" max="@EscalationLadder.MaxDays" class="form-control form-control-sm tide-w-count"
                                                    aria-label="@($"Step {n}: business days")" @bind="s.Days" />
                                         }
-                                        <select id="@($"esc-when-{n}")" class="form-select form-select-sm w-auto mw-100" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
-                                            <option value="@StepWhen.Before">business days before</option>
-                                            <option value="@StepWhen.Due">on the due day</option>
-                                            <option value="@StepWhen.After">business days after</option>
+                                        <select id="@($"esc-when-{n}")" class="form-select form-select-sm" aria-label="@($"Step {n}: before, on or after the due date")" @bind="s.When">
+                                            <option value="@StepWhen.Before">before</option>
+                                            <option value="@StepWhen.Due">due day</option>
+                                            <option value="@StepWhen.After">after</option>
                                         </select>
                                     </div>
                                 </td>
