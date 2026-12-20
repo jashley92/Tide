@@ -54,12 +54,8 @@
             @foreach (var (month, i) in report.Months.Select((m, i) => (m, i)))
             {
                 var made = report.Rows.Where(r => r.ByMonth[i].Figures.Drafts > 0).ToList();
-                <h4 class="h6 mt-3 mb-1" id="@($"aq-month-{i}")">@month.Label</h4>
-                @if (made.Count == 0)
-                {
-                    <p class="small tide-muted mb-0">No drafts</p>
-                }
-                else
+                <h4 class="h6 mt-3 mb-1" id="@($"aq-month-{i}")">@month.Label@if (made.Count == 0) { <span class="tide-muted fw-normal"> · no drafts</span> }</h4>
+                @if (made.Count > 0)
                 {
                     <ul class="tide-rowlist" aria-labelledby="@($"aq-month-{i}")">
                         @foreach (var r in made)
