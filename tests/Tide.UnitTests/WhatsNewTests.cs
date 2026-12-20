@@ -271,6 +271,17 @@ public class WhatsNewTests
     }
 
     [Fact]
+    public void TheBuiltInCatalog_HasV120sHighlights_AndItsFullNotes()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        var v = c.Releases.Single(r => r.Version == V("1.20.0"));
+        v.Notes.Should().Contain("TeamOverrides").And.Contain("RotationCycle").And.Contain("7116");
+        v.Highlights!.Sections.Keys.Should().BeEquivalentTo([RoleGroup.Analysts, RoleGroup.Presenters, RoleGroup.Administrators], "nothing changed for viewers and action owners");
+        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("two migrations").And.Contain("Teams & SLA").And.Contain("Ctrl+K");
+        c.Due(V("1.20.0"), V("1.19.1"), [.. RoleGroups.Headings.Select(h => h.Group)]).Single().Version.Should().Be(V("1.20.0"), "someone who saw 1.19's sees 1.20.0's");
+    }
+
+    [Fact]
     public void TheBuiltInCatalog_HasV119sHighlights_ForEveryGroup_AndItsFullNotes()
     {
         var c = ReleaseNotesCatalog.Embedded;
