@@ -224,10 +224,13 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     public async Task Sources_TheStarterList_AddsOneInAClick_OrEveryRecommendedOne_Paused()
     {
         await using (var defaults = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources"))
-            (await defaults.Html()).Should().NotContain("id=\"starter-title\"", "it's under Add source");
-        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
+            (await defaults.Html()).Should().NotContain("id=\"starter\"", "it's its own item")
+                .And.Contain("href=\"admin/sources?item=starter\"", "the list's row goes to it");
+        await using (var added = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new"))
+            (await added.Html()).Should().NotContain("id=\"starter\"").And.Contain("href=\"admin/sources?item=starter\"", "Add source points to it");
+        await using var r = await ComponentHarness.RenderAsync<SourcesAdmin>(app, "/admin/sources?item=starter");
         var html = await r.Html();
-        html.Should().Contain("id=\"starter-title\"").And.Contain("<details").And.Contain("More sources (")
+        html.Should().Contain("id=\"starter\"").And.Contain("<details").And.Contain("More sources (")
             .And.Contain("id=\"starter-TheRecord\"").And.Contain("id=\"starter-TheHackerNews\"");
         var recommended = StarterSources.All.Where(s => s.Recommended).Select(s => s.Name).ToList();
         r.Component.StarterLeft(true).Should().BeEquivalentTo(recommended);

@@ -218,14 +218,14 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
-    public async Task AddSource_TakesAStarterSourceInOneClick_Paused()
+    public async Task TheStarterSources_TakeOneInOneClick_Paused()
     {
         var starter = StarterSources.All.First(s => !s.Recommended);
         try
         {
-            await using var page = await RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
+            await using var page = await RenderAsync<SourcesAdmin>(app, "/admin/sources?item=starter");
             var html = await page.Html();
-            html.Should().Contain("<h2 class=\"tide-li-inspect-name\" tabindex=\"-1\">New source").And.Contain("Add source</button>")
+            html.Should().Contain("<h2 class=\"tide-li-inspect-name\" tabindex=\"-1\">Starter sources")
                 .And.Contain($"id=\"{SourcesAdmin.StarterId(starter)}\"");
 
             await page.Click(p => p.AddStarter(starter.Name));

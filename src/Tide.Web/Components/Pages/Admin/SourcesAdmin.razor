@@ -21,7 +21,7 @@
    source", holds what applies to them all (polling, the user agent, sponsored items, adverts, ageing, grouping, the
    suggested confidence, CVE enrichment) saved from the page's save bar, and Source health's table. A source's own
    fields are in its inspector, saved from the inspector's Save, with its last poll and its volume and use; a new one is
-   added from the new-source inspector, typed in or taken from the starter list. *@
+   typed into the new-source inspector, or taken in a click from the starter list, the second pinned row (?item=starter). *@
 <PageTitle>Sources · TIDE</PageTitle>
 <BusyStatus Text="@_gate.Text" />
 
@@ -32,13 +32,13 @@
     </div>
 </div>
 
-<ListInspector Title="Sources" Selection="_chosen" Chosen="@(Chosen is not null)" FilterLabel="Filter sources" List="_list">
+<ListInspector Title="Sources" Selection="_chosen" Chosen="@(Chosen is not null || IsStarter)" FilterLabel="Filter sources" List="_list">
     <Actions>
         <a class="btn btn-primary btn-sm" href="@_chosen.NewHref" aria-current="@(_chosen.IsNew ? "true" : null)"><span class="bi bi-plus-lg" aria-hidden="true"></span> Add source</a>
     </Actions>
     <Rows>
-        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew)" Title="Defaults for every source" Meta="@DefaultsMeta" />
-        <ListInspectorRow Href="@(_chosen.NewHref + "#starter")" Pinned Icon="bi-collection" Title="Starter sources" Meta="@StarterMeta" />
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-sliders" Current="@(Chosen is null && !_chosen.IsNew && !IsStarter)" Title="Defaults for every source" Meta="@DefaultsMeta" />
+        <ListInspectorRow Href="@_chosen.Href(StarterItem)" Pinned Icon="bi-collection" Current="IsStarter" Title="Starter sources" Meta="@StarterMeta" />
         @foreach (var s in _list.Shown)
         {
             var record = RecordOf(s.Id);
@@ -55,6 +55,7 @@
     </Rows>
     <Inspector>
         @if (_chosen.IsNew) { @NewSourceInspector }
+        else if (IsStarter) { @StarterInspector }
         else if (Chosen is { } source) { @SourceInspector(source) }
         else { @DefaultsInspector }
     </Inspector>
@@ -394,7 +395,7 @@
     // A new source: its fields, typed in, or one or more of the starter sources taken in one click each.
     private RenderFragment NewSourceInspector => __builder =>
     {
-        <ListInspectorHead Title="New source" Meta="A feed or catalog of your own, or one from the starter list below." />
+        <ListInspectorHead Title="New source" Meta="A feed or catalog of your own, typed in." />
         @if (_form is not null)
         {
             <ListInspectorForm @ref="_sourceForm" Title="Feed" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="Add source" Save="async a => a.Saved = await Save(go: !a.Leaving)"
@@ -402,8 +403,14 @@
                 @SourceFields(_form, null)
             </ListInspectorForm>
         }
-        <section class="tide-card" id="starter" aria-labelledby="starter-title">
-            <h3 id="starter-title">Starter sources</h3>
+        <p class="small tide-muted mt-3 mb-0">Or take one ready-made, in a click: <a href="@_chosen.Href(StarterItem)">the starter sources</a>.</p>
+    };
+
+    // The starter sources: feeds and catalogs ready to add, each in a click, or all the recommended ones at once.
+    private RenderFragment StarterInspector => __builder =>
+    {
+        <ListInspectorHead Title="Starter sources" Meta="Feeds and catalogs ready to add, each in a click." />
+        <section id="starter">
             <p class="small tide-muted">Added paused at TLP:CLEAR, with their usual reliability. To start polling one, choose it and turn on "Poll it".</p>
             @StarterList(true)
             @if (StarterLeft(true) is { Count: > 1 } left)
@@ -871,7 +878,11 @@
     private bool IsHere(StarterSource s) =>
         _list.All.Any(h => string.Equals(h.Name, s.Name, StringComparison.OrdinalIgnoreCase) || h.Url == s.Url);
 
-    // The starter list's row: how many are left to add, each in a click (the list is in the new source's inspector).
+    // The starter list's own item (?item=starter) and its row: how many are left to add, each in a click.
+    private const string StarterItem = "starter";
+
+    private bool IsStarter => _chosen.Key == StarterItem;
+
     private string StarterMeta
     {
         get

@@ -5121,8 +5121,11 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-card:has(#agent-choice)'), visible('#agent-choice'), visible('#agent-custom'),
       visible('#agent-sent'), selectShowsOptions('#agent-choice')] },
   { name: 'admin-sources-new-agent', route: '/admin/sources?item=new', setup: sourceAgentCustom, widths: [1920, 1440, 1100, 780, 400],
-    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'), visible('#starter-title'),
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#s-ua'), visible('#s-ua-custom'), visible('#s-ua-help'),
       selectShowsOptions('#s-ua')] },
+  // The starter sources, their own item: the groups side by side, each one's Add beside it, and the More sources.
+  { name: 'admin-sources-starter', route: '/admin/sources?item=starter', widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#starter'), visible('#starter details summary')] },
   // Card rules, likewise, with no pinned row: how the rules work (their labels in order) with no rule chosen, and the
   // first rule's form once it's chosen; the last rule far down the list; and a rule opened by its link.
   { name: 'admin-card-rules-defaults', route: '/admin/card-rules', setup: withCardRules(), widths: [1440, 1100, 780, 400],
