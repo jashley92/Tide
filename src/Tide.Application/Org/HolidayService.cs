@@ -111,6 +111,7 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
             dateAt = head.IndexOf("date");
             nameAt = head.FindIndex(h => h is "name" or "holiday" or "description" or "title");
             records.RemoveAt(0);
+            if (records.Count == 0) throw new ArgumentException("The file has a heading but no holidays under it.");
         }
         var days = new List<(DateOnly, string)>();
         var skipped = new List<string>();

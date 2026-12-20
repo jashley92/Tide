@@ -437,7 +437,12 @@
     /// <summary>The section the inspector shows; null for the team's name and time zone.</summary>
     internal ListPart? Part => _chosen.Key is { } key ? Parts.FirstOrDefault(p => p.Key == key) : null;
 
-    protected override void OnParametersSet() => _chosen.Read(ItemParam);
+    protected override void OnParametersSet()
+    {
+        // A section left takes its time boxes with it: what was half typed in one is gone, not a change to save or to
+        // refuse a save for. A section shown draws its boxes afresh, and @ref gives them back.
+        if (_chosen.Read(ItemParam)) MeetingBox = SentByBox = PostedByBox = null;
+    }
 
     // A section's settings changed and not saved, or refused: its row says so, as its fields may be out of sight.
     private int ChangedIn(string? item) => _draft?.CountChanged(k => ItemOf(k) == item) ?? 0;

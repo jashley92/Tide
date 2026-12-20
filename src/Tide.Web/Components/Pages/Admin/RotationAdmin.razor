@@ -190,7 +190,7 @@
                         <li @key="w.Week">
                             <div class="tide-rowlist-what">
                                 <span class="fw-semibold">@Words.MonthDayYear(w.Week)</span>
-                                <div class="small">@(w.AnalystName ?? "Nobody")<span class="tide-muted"> instead of @(w.CycleName ?? "nobody")</span></div>
+                                <div class="small">@(w.AnalystName ?? "Nobody")@if (w.Week >= ThisWeek) { <span class="tide-muted"> instead of @(w.CycleName ?? "nobody")</span> } else { <span class="tide-muted"> · set by hand</span> }</div>
                             </div>
                             <div class="tide-rowlist-acts">
                                 @if (w.Week >= ThisWeek)
@@ -238,7 +238,7 @@
         var theirs = w.AnalystId == m.UserId;
         var label = CellLabel(m, w);
         var css = string.Join(' ', new[] { "tide-rot-cell", theirs ? "is-theirs tide-avatar-" + Ui.AvatarSwatch(m.UserId) : null, theirs && w.IsException ? "tide-rot-exc" : null, m.InOn(w.Week) ? null : "tide-rot-off" }.OfType<string>());
-        <button type="button" class="@css" aria-label="@label" title="@label" aria-pressed="@(theirs ? "true" : "false")" disabled="@(_busy || (theirs && !w.IsException))" @onclick="() => Choose(m, w)"></button>
+        <button type="button" class="@css" aria-label="@label" title="@label" aria-pressed="@(theirs ? "true" : "false")" disabled="@(_busy || (theirs && !(w.IsException && w.Week >= ThisWeek)))" @onclick="() => Choose(m, w)"></button>
     };
 
     // What a cell says to a screen reader and on hover.
@@ -247,7 +247,7 @@
         var when = Words.MonthDayYear(w.Week);
         if (w.AnalystId != m.UserId) return $"Give the week of {when} to {m.DisplayName}";
         var cycle = w.CycleName ?? "nobody";
-        return w.IsException
+        return w.IsException && w.CycleName is not null
             ? $"{m.DisplayName} presents the week of {when}, an exception (the cycle gives {cycle}): choose to put it back"
             : $"{m.DisplayName} presents the week of {when}";
     }

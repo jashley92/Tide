@@ -78,8 +78,12 @@ public class RotaLockTests : IDisposable
     public async Task ClearingTheWeek_StillKeepsWhoPresentedItsPresentedDays()
     {
         var days = await SamsWeekPartlyPresented();
+        // Once the week's gone by: a coming one can't be left empty, as the cycle fills it.
+        var local = _week.AddDays(9).ToDateTime(new TimeOnly(15, 0));
+        var later = new Tide.Application.Org.OrgClock(Microsoft.Extensions.Options.Options.Create(new Tide.Application.Org.OrgOptions()),
+            new TestClock(new DateTimeOffset(local, _db.Clock.Zone.GetUtcOffset(local))));
 
-        (await _db.Rotation().SetWeekAsync(_week, null)).Kept.Should().HaveCount(3);
+        (await _db.Rotation(later).SetWeekAsync(_week, null)).Kept.Should().HaveCount(3);
 
         (await _db.Rotation().CalendarAsync(days[0], days[4])).Select(d => d.AnalystName).Should().Equal("Sam", "Sam", "Sam", null, null);
     }
@@ -229,8 +233,10 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
         await using var admin = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
         var rotation = admin.ServiceProvider.GetRequiredService<RotationService>();
         await rotation.AddMemberAsync("dev:back-robin", "Robin Back");
+        await rotation.AddMemberAsync("dev:back-sam", "Sam Back");
         var week = RotationService.WeekStart(rotation.Today).AddDays(7 * 14);
-        await rotation.SetWeekAsync(week, null);
+        var holder = (await rotation.CalendarAsync(week, week))[0].RegularId;
+        var other = holder == "dev:back-robin" ? "dev:back-sam" : "dev:back-robin";
         // The page's save bar guards leaving it, which needs the address it's at.
         if (admin.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>() is Microsoft.AspNetCore.Components.Routing.IHostEnvironmentNavigationManager nav)
             nav.Initialize("http://localhost/", "http://localhost/admin/rotation");
@@ -243,8 +249,8 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
 
         // Chosen while another change is still saving (SQLite answers at once, so the page is held as saving).
         await page.Do(() => component._busy = true);
-        await page.Dispatcher.InvokeAsync(() => component.SetWeek(week, "dev:back-robin"));
+        await page.Dispatcher.InvokeAsync(() => component.SetWeek(week, other));
         toasts.Toasts.Should().Contain(t => t.IsError && t.Message == "The last change is still saving. Choose again once it's saved.");
-        (await rotation.CalendarAsync(week, week))[0].RegularId.Should().BeNull("neither change was saved");
+        (await rotation.CalendarAsync(week, week))[0].RegularId.Should().Be(holder, "neither change was saved");
     }
 }

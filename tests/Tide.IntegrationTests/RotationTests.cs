@@ -210,6 +210,37 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SomeoneLeavingBeforeTheyJoin_DoesntJoin_AndAComingWeekCantBeLeftEmpty()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        await r.AddMemberAsync("dev:dana", "Dana", _week1.AddDays(28));
+
+        await r.SetLeavingAsync("dev:dana", _week1);
+
+        var dana = (await r.MembersAsync()).Single(m => m.UserId == "dev:dana");
+        Enumerable.Range(0, RotationService.CycleWeeks).Should().NotContain(i => dana.InOn(_week1.AddDays(7 * i)), "Dana never joins");
+        (await Weeks(r, RotationService.CycleWeeks)).Should().NotContain("Dana");
+
+        var clear = () => r.SetWeekAsync(_week2, null);
+        await clear.Should().ThrowAsync<ArgumentException>().WithMessage("The cycle fills every coming week*");
+    }
+
+    [Fact]
+    public async Task ACoverPartner_MustBeInTheCycleForEveryWeekOfTheDays()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.SetLeavingAsync(Robin, _week2);
+        As(Me);
+
+        // Robin is in the cycle next week but not the week after: covering both weeks is refused, next week alone isn't.
+        var both = () => r.RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1, GiveTo = _week2.AddDays(4) });
+        await both.Should().ThrowAsync<ArgumentException>().WithMessage("Robin isn't in the rotation for all of those days*");
+    }
+
+    [Fact]
     public void Plan_PassesByWhoeverIsntInTheCycleThatWeek_AndGivesNobodyWhenNoOneIs()
     {
         var monday = new DateOnly(2027, 1, 4);

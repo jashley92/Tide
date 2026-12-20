@@ -198,6 +198,8 @@ public class HolidayTests : IDisposable
         await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("Thanksgiving,soon\n")))
             .Should().ThrowAsync<ArgumentException>().WithMessage("No row has a date TIDE can read*");
         await FluentActions.Invoking(() => Holidays().ImportCsvAsync([])).Should().ThrowAsync<ArgumentException>().WithMessage("*empty*");
+        await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("Date,Name\n")))
+            .Should().ThrowAsync<ArgumentException>().WithMessage("The file has a heading but no holidays under it.");
 
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
         await FluentActions.Invoking(() => Holidays().ImportCsvAsync(Encoding.UTF8.GetBytes("2026-10-12,Mine"))).Should().ThrowAsync<ForbiddenException>();

@@ -209,7 +209,12 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     /// null keeps them. A week already begun takes them out from now. Returns how many coming weeks moved.
     /// </summary>
     public Task<int> SetLeavingAsync(string userId, DateOnly? leavesOn, CancellationToken ct = default) =>
-        ChangeMemberAsync(userId, m => m.LeavesOn = leavesOn is { } d ? UpcomingWeek(d, clock.Today) ?? WeekStart(clock.Today) : null, ct);
+        ChangeMemberAsync(userId, m =>
+        {
+            m.LeavesOn = leavesOn is { } d ? UpcomingWeek(d, clock.Today) ?? WeekStart(clock.Today) : null;
+            // Leaving on or before the week they'd join: they don't join, and are out from now.
+            if (m is { JoinsOn: { } joins, LeavesOn: { } leaves } && leaves <= joins) (m.JoinsOn, m.LeavesOn) = (null, WeekStart(clock.Today));
+        }, ct);
 
     public Task<int> MoveMemberAsync(string userId, int by, CancellationToken ct = default) =>
         ChangeCycleAsync((_, all) => AdminLists.Move(all, all.FindIndex(m => m.UserId == userId), by, (m, i) => m.SortOrder = i), ct);
@@ -219,7 +224,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         {
             var m = all.Find(x => x.UserId == userId) ?? throw new KeyNotFoundException("They aren't in the rotation.");
             change(m);
-            if (m is { JoinsOn: { } joins, LeavesOn: { } leaves } && leaves <= joins) throw new ArgumentException("They'd leave before they join: choose the weeks the other way round.");
+            if (m is { JoinsOn: { } joins, LeavesOn: { } leaves } && leaves <= joins) throw new ArgumentException("They'd leave before they join: choose an earlier week.");
         }, ct);
 
     // Every change to the cycle, in one go: the cycle started first if it hasn't, from the order as it was; the change, to
@@ -407,7 +412,10 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         var start = WeekStart(weekStart);
         var who = string.IsNullOrWhiteSpace(userId) ? null : userId;
         await using var db = await dbs.CreateAsync(ct);
-        var byHand = start < WeekStart(clock.Today) || who != await CycleGivesAsync(db, start, ct);
+        var cycled = start < WeekStart(clock.Today) ? null : await CycleGivesAsync(db, start, ct);
+        // A coming week left empty by hand would only be filled again: the cycle keeps them all.
+        if (who is null && cycled is not null) throw new ArgumentException("The cycle fills every coming week: give this one to someone instead.");
+        var byHand = start < WeekStart(clock.Today) || who != cycled;
         var set = await SetWeekInAsync(db, start, who, correctPastDays, byHand, ct);
         await db.SaveChangesAsync(ct);
         return set;
@@ -573,7 +581,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         await using var db = await dbs.CreateAsync(ct);
         var members = await db.RotationMembers.AsNoTracking().ToDictionaryAsync(m => m.UserId, ct);
         if (!members.TryGetValue(requesterId, out var requester)) throw new ArgumentException("Only someone in the rotation can give days away.");
-        if (!members.TryGetValue(r.PartnerId, out var partner) || !partner.InOn(WeekStart(r.GiveFrom))) throw new ArgumentException("Choose someone in the rotation to take the days.");
+        if (!members.TryGetValue(r.PartnerId, out var partner)) throw new ArgumentException("Choose someone in the rotation to take the days.");
+        // In the cycle every week of the days they'd take: not someone who joins after, or leaves before, some of them.
+        if (!give.All(d => partner.InOn(WeekStart(d)))) throw new ArgumentException($"{partner.DisplayName} isn't in the rotation for all of those days: choose someone who is.");
         await CheckHolds(give, requesterId, requester.DisplayName, ct);
         if (take.Count > 0) await CheckHolds(take, partner.UserId, partner.DisplayName, ct);
         var change = new RotationChange
