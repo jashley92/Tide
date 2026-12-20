@@ -3,68 +3,70 @@
 @inject OrgClock Clock
 @inject ToastService Toasts
 
-@* Setting sources, on the Server & secrets page: each setting's effective value and the provider it resolves from right
-   now, those changed in the app first, each with a link to where it's changed. *@
-<section class="tide-card" id="setting-sources" aria-labelledby="setting-sources-title">
-    <h2 id="setting-sources-title"><span class="bi bi-diagram-3" aria-hidden="true"></span> Setting sources</h2>
-    <p class="small tide-muted">Where each setting's value comes from right now. A value saved in Administration wins over the server's;
-        on the server, an environment variable wins over <code>appsettings.Production.json</code> (written by the installer from its
-        answers file), which wins over <code>appsettings.json</code>. Secrets show only whether they're set.</p>
-
-    <h3 class="h6" id="src-app"><span class="bi bi-sliders" aria-hidden="true"></span> Changed in the app</h3>
-    @if (_inApp is null)
+@* Changed in the app, on the Server & secrets page: the settings saved in Administration, under the page each is changed
+   on, each with its value in force (who saved it, and when) and a link to its row there; then, folded, the ones that still
+   follow the server or their default. *@
+@if (_inApp is null)
+{
+    <LoadingBlock />
+}
+else
+{
+    var saved = _inApp.Where(r => r.FromDatabase).ToList();
+    var rest = _inApp.Where(r => !r.FromDatabase).ToList();
+    @if (saved.Count == 0)
     {
-        <LoadingBlock />
+        <SectionEmpty Icon="bi-sliders" Class="mb-3">Nothing's been changed in the app yet: every setting follows the server or its default.</SectionEmpty>
     }
-    else
+    else { @ByPage(saved, "saved") }
+    @if (rest.Count > 0)
     {
-        <TableScroll LabelledBy="src-app">
-            <table class="tide-table">
-                <thead><tr><th>Setting</th><th>Effective value</th><th>Source</th></tr></thead>
-                <tbody>
-                    @foreach (var r in _inApp)
-                    {
-                        <tr>
-                            <td>@r.Info.Label <code class="d-block small tide-muted">@r.Info.Key</code></td>
-                            <td><span class="tide-data small">@(r.Shown ?? "—")</span></td>
-                            <td>
-                                <SettingSourceBadge Source="@r.Source" />
-                                @if (r.FromDatabase) { <div class="small tide-muted">@r.SavedBy, @Ui.When(Clock, r.SavedAtUtc!.Value)</div> }
-                                <a class="small d-block" href="@(r.Info.EditedIn + "#" + SettingField.Anchor(r.Info.Key))">Change it</a>
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </table>
-        </TableScroll>
+        <details class="mt-3">
+            <summary>Following the server or the default (@rest.Count)</summary>
+            @ByPage(rest, "rest")
+        </details>
     }
-
-    <h3 class="h6 mt-3" id="src-server"><span class="bi bi-hdd-stack" aria-hidden="true"></span> Set on the server</h3>
-    <TableScroll LabelledBy="src-server">
-        <table class="tide-table">
-            <thead><tr><th>Setting</th><th>Effective value</th><th>Source</th></tr></thead>
-            <tbody>
-                @foreach (var r in _server)
-                {
-                    <tr>
-                        <td>@r.Info.Label <code class="d-block small tide-muted">@r.Info.Key</code></td>
-                        <td><span class="tide-data small">@(r.Shown ?? "—")</span></td>
-                        <td><SettingSourceBadge Source="@r.Source" /></td>
-                    </tr>
-                }
-            </tbody>
-        </table>
-    </TableScroll>
-</section>
+}
 
 @code {
     private IReadOnlyList<SettingRow>? _inApp;
-    private IReadOnlyList<SettingRow> _server = [];
 
     protected override async Task OnInitializedAsync()
     {
-        _server = Settings.Server();
         try { _inApp = await Settings.InAppAsync(); }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); _inApp = []; }
     }
+
+    // The settings under the page each is changed on: its name (to its row there) and key, its value in force and where
+    // it comes from.
+    private RenderFragment ByPage(IEnumerable<SettingRow> rows, string part) => __builder =>
+    {
+        @foreach (var page in rows.GroupBy(r => r.Info.EditedIn ?? ""))
+        {
+            var id = $"src-{part}-{Ui.Slug(page.Key)}";
+            <section class="tide-card" aria-labelledby="@id">
+                <h3 id="@id">@PageTitle(page.Key)</h3>
+                <ul class="tide-rowlist">
+                    @foreach (var r in page)
+                    {
+                        <li>
+                            <div class="tide-rowlist-what">
+                                <a href="@(r.Info.EditedIn + "#" + SettingField.Anchor(r.Info.Key))">@r.Info.Label</a>
+                                <code class="d-block small tide-muted">@r.Info.Key</code>
+                            </div>
+                            <div class="tide-setting-value">
+                                <span class="tide-data small">@(r.Shown ?? "—")</span>
+                                <div><SettingSourceBadge Source="@r.Source" /></div>
+                                @if (r.FromDatabase) { <div class="small tide-muted">@r.SavedBy, @Ui.When(Clock, r.SavedAtUtc!.Value)</div> }
+                            </div>
+                        </li>
+                    }
+                </ul>
+            </section>
+        }
+    };
+
+    // The administration page a setting is changed on, by its title.
+    private static string PageTitle(string href) =>
+        AdminLayout.Groups.SelectMany(g => g.Items).FirstOrDefault(p => p.Href == href)?.Title ?? href;
 }

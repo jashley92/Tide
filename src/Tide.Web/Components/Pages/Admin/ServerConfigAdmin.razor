@@ -6,61 +6,135 @@
 
 <PageTitle>Server &amp; secrets · TIDE</PageTitle>
 
-@* Server & secrets: what's set on the host, read-only (a secret shows only whether it's set, a connection string its
-   server and database, an address without any credential in it), then the secrets saved here, then where each
-   setting's value comes from. *@
+@* Server & secrets: the settings as a list beside an inspector (ListInspector). Its first row, "Secrets", holds the
+   passwords and keys saved here (#secrets), how a setting's value is chosen (#setting-sources) and why the server's are
+   set on the host (#server-configuration), where Secrets' and Setting sources' old addresses go. "Changed in the app"
+   lists the settings Administration changes, each with where. Then a row for each group of the server's settings, read
+   only: each one's value (a secret only whether it's set, a connection string its server and database, an address
+   without any credential in it) and where it comes from. The filter finds a group by a setting's name or key. *@
 <div class="tide-page-head">
     <div>
         <h1 class="tide-admin-title">Server &amp; secrets</h1>
-        <div class="tide-sub">What the server is set to, the passwords and keys saved here, and where each setting's value comes from.</div>
+        <div class="tide-sub">The passwords and keys saved here, what the server is set to, and where each setting's value comes from.</div>
     </div>
 </div>
 
-<section class="tide-card" id="server-configuration" aria-labelledby="server-configuration-title">
-    <h2 id="server-configuration-title"><span class="bi bi-hdd-stack" aria-hidden="true"></span> Server configuration</h2>
-    <p class="small tide-muted">Set on the server in <code>appsettings.Production.json</code> (the installer writes it) or environment variables,
-        and shown here read-only. Change these on the host and restart the app pool. Secrets show only whether they're set.</p>
-    <p class="small tide-muted">These control sign-in, data storage, network access and mail, so a mistake could lock everyone out or expose the server. They're changed on the host only. Operational settings (time zone, reminders, polling, imports) are changed in the app.</p>
-    <div class="tide-admin-index">
-        @foreach (var group in _rows.GroupBy(r => r.Info.Group))
+<ListInspector Title="Settings" Selection="_chosen" Chosen="@(Group is not null || IsInApp)" FilterLabel="Filter settings" List="_list">
+    <Rows>
+        <ListInspectorRow Href="@_chosen.BaseHref" Pinned Icon="bi-key" Current="@(Group is null && !IsInApp)" Title="Secrets"
+                          Meta="Passwords and keys saved here, encrypted" />
+        <ListInspectorRow Href="@_chosen.Href(InAppItem)" Pinned Icon="bi-sliders" Current="IsInApp" Title="Changed in the app"
+                          Meta="Operational settings, each changed on its page" />
+        @foreach (var g in _list.Shown)
         {
-            var id = "server-" + Ui.Slug(group.Key);
-            <div>
-                <h3 class="h6" id="@id">@group.Key</h3>
-                <table class="tide-kv" aria-labelledby="@id">
-                    <tbody>
-                        @foreach (var r in group)
-                        {
-                            <tr>
-                                <th scope="row">@r.Info.Label <code class="d-block small tide-muted">@r.Info.Key</code></th>
-                                <td>
-                                    @if (r.Shown is null) { <span class="tide-muted">Not set</span> }
-                                    else if (r.Shown == SecretMask.SetSecret) { <Badge Tone="BadgeTone.Ok" Icon="bi-lock-fill">Set</Badge> }
-                                    else { <span class="tide-data small">@r.Shown</span> }
-                                </td>
-                            </tr>
-                        }
-                    </tbody>
-                </table>
-            </div>
+            <ListInspectorRow @key="g.Key" Href="@_chosen.Href(g.Key)" Current="@(Group?.Key == g.Key)" Title="@g.Name" Meta="@GroupMeta(g)" />
         }
-    </div>
-</section>
-
-<SecretsPanel Changed="Reread" />
-<SettingSourcesPanel @key="_reads" />
+    </Rows>
+    <Inspector>
+        @if (IsInApp) { @InAppInspector }
+        else if (Group is { } group) { @GroupInspector(group) }
+        else { @SecretsInspector }
+    </Inspector>
+</ListInspector>
 
 @code {
-    private IReadOnlyList<SettingRow> _rows = [];
+    // The secrets, and how the settings are read: what's in force when the server and the app both set one.
+    private RenderFragment SecretsInspector => __builder =>
+    {
+        <ListInspectorHead Title="Secrets" Meta="The passwords and keys TIDE uses to reach other services, and how a setting's value is chosen." />
+        <SecretsPanel Changed="Reread" />
+        <section class="tide-card" id="setting-sources" aria-labelledby="setting-sources-title">
+            <h3 id="setting-sources-title">Where a value comes from</h3>
+            <p class="small tide-muted mb-0">A value saved in Administration wins over the server's; on the server, an environment variable wins over
+                <code>appsettings.Production.json</code> (written by the installer from its answers file), which wins over <code>appsettings.json</code>.
+                Each group of the server's settings, in the list, shows where each one's value comes from right now.</p>
+        </section>
+        <section class="tide-card" id="server-configuration" aria-labelledby="server-configuration-title">
+            <h3 id="server-configuration-title">Set on the server</h3>
+            <p class="small tide-muted">The server's settings control sign-in, data storage, network access and mail, so a mistake could lock everyone out
+                or expose the server. They're set in <code>appsettings.Production.json</code> or environment variables on the host, shown here
+                read-only: change one there and restart the app pool. Operational settings (time zone, reminders, polling, imports) are changed in
+                the app.</p>
+            <nav class="tide-li-jump mb-0" aria-label="The server's settings">
+                @foreach (var g in _list.All)
+                {
+                    <a href="@_chosen.Href(g.Key)">@g.Name</a>
+                }
+            </nav>
+        </section>
+    };
 
-    protected override void OnInitialized() => _rows = Settings.Server();
+    // The settings Administration changes: each one's value in force, where it comes from, who saved it and where.
+    private RenderFragment InAppInspector => __builder =>
+    {
+        <ListInspectorHead Title="Changed in the app" Meta="Operational settings, each changed on its page. A value saved here wins over the server's." />
+        <SettingSourcesPanel @key="_reads" />
+    };
 
-    // A secret saved or removed: this page's rows and Setting sources (drawn again, by its key) show it.
+    // A group of the server's settings, read-only: each one's value and where it comes from.
+    private RenderFragment GroupInspector(ServerGroup g) => __builder =>
+    {
+        var titleId = "server-" + g.Key;
+        <ListInspectorHead Title="@g.Name" Meta="Set on the server and shown read-only: change one on the host and restart the app pool." />
+        <h3 class="visually-hidden" id="@titleId">@g.Name settings</h3>
+        <ul class="tide-rowlist" aria-labelledby="@titleId">
+            @foreach (var r in g.Rows)
+            {
+                <li>
+                    <div class="tide-rowlist-what">@r.Info.Label <code class="d-block small tide-muted">@r.Info.Key</code></div>
+                    <div class="tide-setting-value">
+                        @if (r.Shown is null) { <span class="tide-muted">Not set</span> }
+                        else if (r.Shown == SecretMask.SetSecret) { <Badge Tone="BadgeTone.Ok" Icon="bi-lock-fill">Set</Badge> }
+                        else { <span class="tide-data small">@r.Shown</span> }
+                        <div><SettingSourceBadge Source="@r.Source" /></div>
+                    </div>
+                </li>
+            }
+        </ul>
+    };
+
+    /// <summary>A group of the server's settings, as the list shows it: its key in the address (?item=hosting), its name
+    /// and its settings, each resolved.</summary>
+    internal sealed record ServerGroup(string Key, string Name, IReadOnlyList<SettingRow> Rows);
+
+    /// <summary>The item chosen, by address (ListSelection): a group's key, "in-app" for the settings changed in the app,
+    /// none for the secrets. A key that names no group shows the secrets.</summary>
+    [SupplyParameterFromQuery(Name = ListSelection.Parameter)] public string? ItemParam { get; set; }
+
+    private readonly ListSelection _chosen = new(AdminLayout.ServerHref, newKinds: []);
+
+    /// <summary>The item of the settings changed in the app.</summary>
+    internal const string InAppItem = "in-app";
+
+    /// <summary>The address of a server setting's group: the settings search goes there.</summary>
+    internal static string GroupHref(string group) => $"{AdminLayout.ServerHref}?{ListSelection.Parameter}={Ui.Slug(group)}";
+
+    private bool IsInApp => _chosen.Key == InAppItem;
+
+    /// <summary>The group the inspector shows; null for the secrets or the settings changed in the app.</summary>
+    internal ServerGroup? Group => _chosen.Key is { } key ? _list.All.FirstOrDefault(g => g.Key == key) : null;
+
+    /// <summary>The groups, in the catalog's order; the filter matches every word in their name or a setting's name or key.</summary>
+    internal ListView<ServerGroup> List => _list;
+    private readonly ListView<ServerGroup> _list = new([new("all", "All", _ => true, "No settings match.")],
+        g => string.Join('\n', g.Rows.SelectMany(r => new[] { r.Info.Label, r.Info.Key }).Prepend(g.Name)), one: "group", many: "groups");
+
+    // A row's line: how many settings it holds, and how many are set.
+    private static string GroupMeta(ServerGroup g) =>
+        $"{Ui.Plural(g.Rows.Count, "setting")} · {g.Rows.Count(r => r.Shown is not null)} set";
+
+    protected override void OnInitialized() => Read();
+
+    protected override void OnParametersSet() => _chosen.Read(ItemParam);
+
+    private void Read() => _list.Load([.. Settings.Server().GroupBy(r => r.Info.Group).Select(g => new ServerGroup(Ui.Slug(g.Key), g.Key, [.. g]))]);
+
+    // A secret saved or removed: the groups and the settings changed in the app (drawn again, by its key) show it.
     private int _reads;
 
     private void Reread()
     {
-        _rows = Settings.Server();
+        Read();
         _reads++;
     }
 }

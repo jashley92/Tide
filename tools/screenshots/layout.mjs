@@ -5087,6 +5087,11 @@ const pages = [
       fits('.tide-ov-pages'), visible('#ov-needs'), visible('#ov-recent'), visible('#ov-pages'), visible('.tide-ov-group .tide-admin-link')] },
   { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
+  // A group of the server's settings, and the settings changed in the app: each one's value and where it comes from.
+  { name: 'admin-server-group', route: '/admin/system/server?item=email', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector .tide-setting-value')] },
+  { name: 'admin-server-in-app', route: '/admin/system/server?item=in-app', widths: [1440, 780, 400],
+    rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('.tide-li-inspector details summary')] },
   // The sources list at a narrow window: the list and the defaults one under the other, nothing wider than the page.
   { name: 'admin-sources-narrow', route: '/admin/sources', widths: [780, [400, 800]], rules: [noSidewaysScroll] },
   { name: 'admin-organization', route: '/admin/organization', setup: wideFont, widths: [1920, 1440, 1100, 780],

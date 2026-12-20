@@ -399,14 +399,18 @@ public class OperationalSettingsPagesTests(TideApp app) : IClassFixture<TideApp>
     public async Task ServerConfiguration_NoLongerListsTheMovedSettings_AndSaysWhyTheRestStay()
     {
         await using var r = await ComponentHarness.RenderAsync<ServerConfigAdmin>(app, "/admin/system/server");
-        // The page's Server configuration section: its Setting sources, further down, lists the moved settings too.
-        var page = await r.Html();
-        var start = page.IndexOf("id=\"server-configuration\"", StringComparison.Ordinal);
-        start.Should().BePositive();
-        var html = page[start..page.IndexOf("</section>", start, StringComparison.Ordinal)];
-        foreach (var key in OperationalSettings.Keys) html.Should().NotContain($">{key}<", key);
-        html.Should().Contain(">Intake:Proxy<").And.Contain(">Email:SmtpHost<").And.Contain(">Updates:Repository<")
-            .And.Contain("These control sign-in");
+        // The server's settings, a group a row: the settings moved into the app are under "Changed in the app" instead.
+        var keys = r.Component.List.All.SelectMany(g => g.Rows).Select(row => row.Info.Key).ToList();
+        foreach (var key in OperationalSettings.Keys) keys.Should().NotContain(key);
+        keys.Should().Contain("Intake:Proxy").And.Contain("Email:SmtpHost").And.Contain("Updates:Repository");
+        var html = System.Net.WebUtility.HtmlDecode(await r.Html());
+        html.Should().Contain("The server's settings control sign-in").And.Contain("id=\"server-configuration\"")
+            .And.Contain("id=\"setting-sources\"").And.Contain("id=\"secrets\"");
+
+        var email = SettingsCatalog.Server.Single(s => s.Key == "Email:SmtpHost").Group;
+        await using var group = await ComponentHarness.RenderAsync<ServerConfigAdmin>(app, "/" + ServerConfigAdmin.GroupHref(email));
+        group.Component.Group!.Name.Should().Be(email);
+        (await group.Html()).Should().Contain(">Email:SmtpHost<").And.NotContain("id=\"secrets\"", "a group shows its settings alone");
     }
 
     [Fact]

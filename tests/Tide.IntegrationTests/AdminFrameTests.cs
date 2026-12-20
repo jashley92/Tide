@@ -64,7 +64,7 @@ public class AdminFrameTests(TideApp app) : IClassFixture<TideApp>
 
         AdminSearch.Find("audit log").Should().Contain(f => f.IsPage && f.Href == AdminLayout.AuditHref);
         var server = SettingsCatalog.Server[0];
-        AdminSearch.Find(server.Label).Should().Contain(f => f.Href == AdminLayout.ServerHref, "a server setting goes to the page that shows it");
+        AdminSearch.Find(server.Label).Should().Contain(f => f.Href == ServerConfigAdmin.GroupHref(server.Group), "a server setting goes to its group, which shows it");
         AdminSearch.Find("holidays ics").Should().ContainSingle(f => f.Label == "Holidays");
     }
 

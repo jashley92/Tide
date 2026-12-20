@@ -225,7 +225,7 @@ stay on the server ([operations/configuration.md](../operations/configuration.md
    An options class not yet overlaid needs `Overlay<T>(services, OperationalSettings.Apply)` in
    `src/Tide.Application/DependencyInjection.cs` and an `Apply` overload.
 4. **`SettingsCatalog.InApp`** (`src/Tide.Application/Operations/SettingsCatalog.cs`): a `SettingInfo` with its group,
-   label, key and `EditedIn` page. Server & secrets (its Setting sources and Server configuration) and the configuration bundle read this list,
+   label, key and `EditedIn` page. Server & secrets (its groups and Changed in the app) and the configuration bundle read this list,
    so the bundle carries the setting with no further change.
 5. **The page.** Show and edit it on the administration page `EditedIn` names, saving through
    `OperationalSettingsService.SaveAsync` (administrators only, all values or none, then `SavedSettings` refreshes and

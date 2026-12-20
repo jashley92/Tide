@@ -449,7 +449,7 @@ All use `AdminLayout` and the `Administer` policy.
 | `/admin/email-templates` | `EmailTemplatesAdmin` | Notification email wording, preview and test send. |
 | `/admin/api` | `ApiAdmin` | API tokens and webhooks, one `ListInspector` (`?item=`, `new-token`, `new-webhook`). |
 | `/admin/system` | `DiagnosticsAdmin` | Health checks and the detail behind them; AI drafts summed per kind, provider, model and prompt version, by month, with a CSV (`AiQualityPanel`, `#ai-quality`, `?days=`). |
-| `/admin/system/server` | `ServerConfigAdmin` | Server & secrets: server configuration, read-only, secrets masked (`#server-configuration`); secrets saved encrypted (`SecretsPanel`, `#secrets`); where each setting's value comes from (`SettingSourcesPanel`, `#setting-sources`). |
+| `/admin/system/server` | `ServerConfigAdmin` | Server & secrets, a list beside an inspector: the pinned Secrets row (`SecretsPanel`, `#secrets`; how a value is chosen, `#setting-sources`; why the server's are set on the host, `#server-configuration`), Changed in the app (`?item=in-app`, `SettingSourcesPanel`), and a row for each group of the server's settings (`?item=email`), each one's value, masked where secret, and where it comes from. |
 | `/admin/system/bundle` | `ConfigBundleAdmin` | The install answers file and the app's configuration bundle. |
 | `/admin/system/audit` | `AuditLogAdmin` | The whole audit log, filtered by the address. |
 | `/admin/system/updates` | `UpdatesAdmin` | Newer releases and how to upgrade. |

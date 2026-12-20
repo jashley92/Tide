@@ -403,6 +403,8 @@
 .tide-rowlist-tight > li { flex-wrap: nowrap; padding: var(--tide-space-1) 0; font-size: var(--tide-text-sm); }
 .tide-rowlist-what { flex: 1 1 14rem; min-width: 0; overflow-wrap: anywhere; }
 .tide-rowlist-acts { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1); }
+/* A setting's value and where it comes from (Server & secrets): beside its name, wrapping a long path within it. */
+.tide-setting-value { flex: 1 1 15rem; min-width: 0; overflow-wrap: anywhere; }
 /* Card rules' labels in the order they're tried, as the board shows them. */
 .tide-cr-order { display: flex; flex-direction: column; gap: var(--tide-space-2); margin: 0; padding-left: 1.4rem; font-size: var(--tide-text-sm); }
 .tide-cr-order a { text-decoration: none; }

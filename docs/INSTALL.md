@@ -170,7 +170,7 @@ The file is git-ignored, since it names your groups, hosts and accounts. Both in
 passed on the command line wins over it. A password never goes in it. Once TIDE is running, **Administration ›
 System › Configuration bundle** downloads one filled in from the server, for repairs, upgrades or a second server; it
 also exports the setup made in the app (sources, AD group mappings, scorecard tags, query templates, and the settings
-changed in the app) to import into another TIDE. **Diagnostics** and **Server & secrets** (its Server configuration and Setting sources) beside it show whether
+changed in the app) to import into another TIDE. **Diagnostics** and **Server & secrets** (each group of the server's settings, and what's changed in the app) beside it show whether
 the install is healthy and where each setting comes from, secrets shown only as set or not.
 
 ## 3. The database

@@ -99,11 +99,12 @@ update check's on/off (`UpdateSettings`) and the rotation's manager emails (`Rot
 
 ### Seeing where a value comes from
 
-- **Administration › System › Server & secrets**, in its Server configuration section, lists every server setting in `SettingsCatalog.Server`, read-only.
-  Secrets show only whether they're set.
-- **Administration › System › Server & secrets**, in its Setting sources section, shows each setting's effective value and its source: "Saved in
-  Administration", `appsettings.Production.json (installer)`, an environment variable, `appsettings.json`, or
-  "Default (unset)". `ConfigSource.Resolve` walks the live provider chain, so the answer is the real precedence.
+- **Administration › System › Server & secrets** lists every server setting in `SettingsCatalog.Server`, read-only, a group
+  a row (Hosting, Database, Email and the rest; the settings search goes to a setting's group). Each shows its effective
+  value and its source: `appsettings.Production.json (installer)`, an environment variable, `appsettings.json`, "Default
+  (unset)", or, for a secret the server leaves blank, the one saved there. Secrets show only whether they're set.
+- Its **Changed in the app** row shows the settings saved in Administration, under the page each is changed on, with
+  who saved each and when, and, folded under them, the ones still following the server or their default. `ConfigSource.Resolve` walks the live provider chain, so the answer is the real precedence.
 
 `SettingsCatalog` doesn't list a few keys that are read: `Auth:AllowDevSignInOutsideDevelopment`, `DevAuth:*`,
 `Intake:ReadingDays`, `Cve:MaxNvdPerRun`, `Cve:NvdDelayMs` and `Logging:*`. They work as described below but don't
