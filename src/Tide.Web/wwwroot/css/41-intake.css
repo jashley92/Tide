@@ -478,6 +478,11 @@ html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
 }
 .tide-admin-cols.tide-ov-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr)); }
 /* Brief rotation: the roster and its managers beside the weekly rota from a laptop's width, each narrow enough to. */
+/* The rota's row for this week. */
+.tide-rot-now > td { background: var(--tide-accent-soft); }
+/* Who presents a week: their own colour's initials and name, and Change at the end. */
+.tide-rot-who { display: flex; flex-wrap: wrap; align-items: center; gap: var(--tide-space-1) var(--tide-space-2); min-height: 2rem; }
+.tide-rot-who .tide-presence-dot { margin-left: 0; animation: none; border-color: transparent; box-shadow: none; }
 .tide-admin-cols.tide-rot-cols { grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr)); }
 :is(.tide-ov-needs, .tide-ov-recent) li > div { min-width: 0; overflow-wrap: anywhere; }
 .tide-ov-needs li > .bi { color: var(--tide-badge-fg); }

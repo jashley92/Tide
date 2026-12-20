@@ -28,9 +28,9 @@
                         <tr @key="m.UserId" class="@(m.IsActive ? null : "tide-inactive")">
                             <td><span class="tide-muted me-1">@(i + 1).</span>@m.DisplayName @if (!m.IsActive) { <Badge>Out</Badge> }</td>
                             <td class="text-end text-nowrap">
-                                <button class="tide-icon-btn" title="Earlier" aria-label="Earlier" disabled="@(i == 0)" @onclick="() => Run(() => Rotation.MoveMemberAsync(m.UserId, -1))"><span class="bi bi-arrow-up" aria-hidden="true"></span></button>
-                                <button class="tide-icon-btn" title="Later" aria-label="Later" disabled="@(i == _members.Count - 1)" @onclick="() => Run(() => Rotation.MoveMemberAsync(m.UserId, 1))"><span class="bi bi-arrow-down" aria-hidden="true"></span></button>
-                                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Run(() => Rotation.SetMemberActiveAsync(m.UserId, !m.IsActive))">@(m.IsActive ? "Take out" : "Put back")</button>
+                                <MoveButtons Name="@m.DisplayName" Index="i" Count="_members.Count" Busy="_busy" OnMove="by => Run(() => Rotation.MoveMemberAsync(m.UserId, by))" />
+                                <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" aria-label="@($"{(m.IsActive ? "Take out" : "Put back")} {m.DisplayName}")"
+                                        @onclick="() => SetActive(m, !m.IsActive)">@(m.IsActive ? "Take out" : "Put back")</button>
                             </td>
                         </tr>
                     }
@@ -59,46 +59,75 @@
     <div>
         <section class="tide-card" aria-labelledby="rota-title">
             <h2 id="rota-title"><span class="bi bi-calendar-week" aria-hidden="true"></span> Weekly rota</h2>
-            <div class="d-flex gap-2 align-items-center mb-2">
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Shift(-Page)">&larr; Earlier weeks</button>
-                @if (_start != RotationService.WeekStart(Rotation.Today))
-                {
-                    <button class="btn btn-outline-secondary btn-sm" @onclick="() => Shift(0)">This week</button>
-                }
-                <button class="btn btn-outline-secondary btn-sm" @onclick="() => Shift(Page)">Later weeks &rarr;</button>
-                <span class="small tide-muted">From the week of @Words.MonthDayYear(_start)</span>
-            </div>
-            <div class="d-flex gap-2 align-items-end mb-3 flex-wrap">
-                <div><label class="tide-field-label" for="g-from">Fill from the week of</label><input id="g-from" type="date" class="form-control form-control-sm" @bind="_from" /></div>
-                <div><label class="tide-field-label" for="g-n">Weeks</label><input id="g-n" type="number" min="1" max="52" class="tide-w-count form-control form-control-sm" @bind="_weeks" /></div>
-                <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="Generate">Fill empty weeks in roster order</button>
+            @* The weeks shown, paged a screen at a time; this week's row is marked. *@
+            <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+                <div class="btn-group btn-group-sm" role="group" aria-label="Weeks shown">
+                    <button type="button" class="btn btn-outline-secondary" title="Earlier weeks" aria-label="Earlier weeks" @onclick="() => Shift(-Page)"><span class="bi bi-chevron-left" aria-hidden="true"></span></button>
+                    <button type="button" class="btn btn-outline-secondary" disabled="@(_start == ThisWeek)" @onclick="() => Shift(0)">This week</button>
+                    <button type="button" class="btn btn-outline-secondary" title="Later weeks" aria-label="Later weeks" @onclick="() => Shift(Page)"><span class="bi bi-chevron-right" aria-hidden="true"></span></button>
+                </div>
+                <span class="small tide-muted" role="status">@Words.MonthDayYear(_start) to @Words.MonthDayYear(_start.AddDays(7 * (Page - 1)))</span>
             </div>
             <div class="form-check mb-2">
-                <input class="form-check-input" type="checkbox" id="correct-past" @bind="_correctPast" />
+                <input class="form-check-input" type="checkbox" id="correct-past" @bind="_correctPast" aria-describedby="correct-past-help" />
                 <label class="form-check-label" for="correct-past">Correct past days</label>
-                <div class="form-text">Changing a week keeps the presenter of its days already presented or sent. Tick this to change those days too; the audit log records it as a correction.</div>
+                <div class="form-text" id="correct-past-help">Changing a week keeps the presenter of its days already presented or sent. Tick this to change those days too; the audit log records it as a correction.</div>
             </div>
             @if (_weekNote is not null)
             {
                 <div class="alert alert-info py-2 small" role="status" data-week-note>@_weekNote</div>
             }
             <table class="tide-table">
-                <thead><tr><th>Week of</th><th>Presenting</th></tr></thead>
+                <thead><tr><th scope="col">Week of</th><th scope="col">Presenting</th></tr></thead>
                 <tbody>
                     @foreach (var week in _rota)
                     {
-                        <tr @key="week.Key">
-                            <td class="text-nowrap">@week.Key.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture)</td>
+                        var holder = _members.FirstOrDefault(m => m.UserId == week.Value);
+                        <tr @key="week.Key" class="@(week.Key == ThisWeek ? "tide-rot-now" : null)">
+                            <td class="text-nowrap">
+                                @week.Key.ToString("ddd MMM d, yyyy", CultureInfo.InvariantCulture)
+                                @if (week.Key == ThisWeek) { <Badge Tone="BadgeTone.Info">This week</Badge> }
+                            </td>
                             <td>
-                                <select class="tide-maxw-md form-select form-select-sm" aria-label="Presenting the week of @week.Key" @bind:get="@(week.Value ?? "")" @bind:set="v => SetWeek(week.Key, v)">
-                                    <option value="">Nobody</option>
-                                    @foreach (var m in _members) { <option value="@m.UserId">@m.DisplayName</option> }
-                                </select>
+                                @if (_editing == week.Key)
+                                {
+                                    @* Keyed, so a roster reordered moves each person's option rather than relabelling it.
+                                       Someone out of the roster is offered only on a week they still have, marked. *@
+                                    <div class="d-flex gap-2 align-items-center">
+                                        <select @ref="_editor" class="tide-maxw-md form-select form-select-sm" aria-label="Presenting the week of @week.Key"
+                                                @bind:get="@(week.Value ?? "")" @bind:set="v => SetWeek(week.Key, v)" @onkeydown="EditorKeys">
+                                            <option value="">Nobody</option>
+                                            @foreach (var m in _members.Where(m => m.IsActive || m.UserId == week.Value))
+                                            {
+                                                <option @key="m.UserId" value="@m.UserId">@m.DisplayName@(m.IsActive ? "" : " (out)")</option>
+                                            }
+                                        </select>
+                                        <button type="button" class="btn btn-link btn-sm" @onclick="() => _editing = null">Cancel</button>
+                                    </div>
+                                }
+                                else
+                                {
+                                    <div class="tide-rot-who">
+                                        @if (holder is { } h)
+                                        {
+                                            <span class="tide-presence-dot tide-avatar-@Ui.AvatarSwatch(h.UserId)" aria-hidden="true">@MainLayout.Initials(h.DisplayName)</span>
+                                            <span>@h.DisplayName</span>
+                                            @if (!h.IsActive) { <Badge Tone="BadgeTone.Warn" Title="Out of the roster: choose who presents instead">Out</Badge> }
+                                        }
+                                        else if (week.Value is not null) { <span>Someone no longer in the roster</span> }
+                                        else { <span class="tide-muted">Nobody</span> }
+                                        <button type="button" class="btn btn-link btn-sm ms-auto" disabled="@_busy" aria-label="@($"Change who presents the week of {Words.MonthDayYear(week.Key)}")"
+                                                @onclick="() => { Edit(week.Key); _focusEditor = true; }">Change</button>
+                                    </div>
+                                }
                             </td>
                         </tr>
                     }
                 </tbody>
             </table>
+            <div class="d-flex flex-wrap gap-2 align-items-center mt-3">
+                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="Generate">Fill the empty weeks shown, in roster order</button>
+            </div>
         </section>
     </div>
 </div>
@@ -115,12 +144,9 @@
     internal string? _weekNote;
     internal bool _correctPast;
     internal bool _busy;
-    private DateOnly _from;
-    private int _weeks = 12;
 
     protected override async Task OnInitializedAsync()
     {
-        _from = RotationService.WeekStart(Rotation.Today);
         // Before the first await: the save bar reads the draft at every render, the ones while this reads too.
         _draft = new(() => new Dictionary<string, string?> { [RotationService.ManagerEmailsKey] = _managers ?? "" });
         _people = await Users.ListAsync();
@@ -168,10 +194,49 @@
         _add = null;
     });
 
+    // The week whose presenter is being chosen: its select shows, focused, in place of who has it; null for none.
+    internal DateOnly? _editing;
+    private ElementReference _editor;
+    private bool _focusEditor;
+
+    /// <summary>Opens a week's select (a test opens one so); its Change button focuses it too.</summary>
+    internal void Edit(DateOnly week)
+    {
+        _editing = week;
+        StateHasChanged();
+    }
+
+    private void EditorKeys(KeyboardEventArgs e)
+    {
+        if (e.Key == "Escape") _editing = null;
+    }
+
+    protected override async Task OnAfterRenderAsync(bool firstRender)
+    {
+        if (!_focusEditor || _editing is null) return;
+        _focusEditor = false;
+        try { await _editor.FocusAsync(); }
+        catch (JSDisconnectedException) { /* the page has gone */ }
+    }
+
+    // This week's Monday: its row is marked, and This week is off while it's the first shown.
+    private DateOnly ThisWeek => RotationService.WeekStart(Rotation.Today);
+
+    // Fills the weeks shown that have nobody, in roster order.
     private Task Generate() => Run(async () =>
     {
-        var n = await Rotation.GenerateAsync(_from, _weeks);
-        Toasts.Show($"Filled {Ui.Plural(n, "week")}.");
+        var n = await Rotation.GenerateAsync(_start, Page);
+        Toasts.Show(n == 0 ? "No week shown is empty." : $"Filled {Ui.Plural(n, "empty week")}.");
+    });
+
+    // Taking someone out (or putting them back) says what it means for the weeks they have.
+    private Task SetActive(RotationMember m, bool active) => Run(async () =>
+    {
+        await Rotation.SetMemberActiveAsync(m.UserId, active);
+        var weeks = _rota.Count(w => w.Value == m.UserId);
+        Toasts.Show(active ? $"{m.DisplayName} is back in the roster." : weeks == 0
+            ? $"{m.DisplayName} is out of the roster: the next fill passes them by."
+            : $"{m.DisplayName} is out of the roster, and still has {Ui.Plural(weeks, "week")} shown: choose who presents those.");
     });
 
     // Says which presented days the change kept, and why, or which it corrected. A correction is one deliberate step:
@@ -184,6 +249,9 @@
             {
                 _weekNote = WeekNote(await Rotation.SetWeekAsync(week, userId, _correctPast));
                 _correctPast = false;
+                _editing = null;
+                var who = _members.FirstOrDefault(m => m.UserId == userId)?.DisplayName;
+                Toasts.Show(who is null ? $"Nobody presents the week of {Words.MonthDayYear(week)}." : $"{who} presents the week of {Words.MonthDayYear(week)}.");
             });
         Toasts.Error("The last change is still saving. Choose again once it's saved.");
         return Task.CompletedTask;

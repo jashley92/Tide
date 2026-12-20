@@ -232,6 +232,8 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
             nav.Initialize("http://localhost/", "http://localhost/admin/rotation");
         using var page = new RecordingRenderer(admin.ServiceProvider);
         var component = await page.Mount<RotationAdmin>();
+        // A week's select shows once its Change is pressed.
+        await page.Do(() => component.Edit(week));
         page.ValuesSent.Clear();
 
         await await page.Choose($"Presenting the week of {week}", "dev:not-in-the-rotation");
@@ -240,6 +242,8 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
 
         // A week picked while another change is still saving (SQLite answers at once, so the page is held as saving): not
         // saved, said so, and put back.
+        page.ValuesSent.Clear();
+        await page.Do(() => component.Edit(week.AddDays(7)));
         page.ValuesSent.Clear();
         await page.Do(() => component._busy = true);
         await await page.Choose($"Presenting the week of {week.AddDays(7)}", "dev:back-robin");
