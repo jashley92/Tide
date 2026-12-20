@@ -52,6 +52,22 @@ const fits = selector => ({
   }, selector),
 });
 
+/** A scrolling table's edge shadows hide under covers painted in what the table sits on: in any other colour they'd show
+ *  as bands down its edges with nothing to scroll. */
+const edgeCovers = {
+  name: 'edge covers: .tide-dt-scroll',
+  check: page => page.$$eval('.tide-dt-scroll', els => els.filter(e => e.getBoundingClientRect().height > 0).flatMap((el, i) => {
+    const probe = document.createElement('div');
+    probe.style.color = getComputedStyle(el).getPropertyValue('--tide-dt-cover').trim() || 'var(--tide-bg)';
+    el.append(probe);
+    const cover = getComputedStyle(probe).color;
+    probe.remove();
+    let behind = 'rgba(0, 0, 0, 0)';
+    for (let n = el.parentElement; n && behind === 'rgba(0, 0, 0, 0)'; n = n.parentElement) behind = getComputedStyle(n).backgroundColor;
+    return cover === behind ? [] : [`.tide-dt-scroll #${i + 1}: its edge covers are ${cover}, on ${behind}`];
+  })),
+};
+
 /** The page doesn't scroll sideways. */
 const noSidewaysScroll = {
   name: 'no sideways scroll',
@@ -4521,7 +4537,7 @@ const pages = [
   { name: 'actions-list', route: '/actions?view=open&layout=list', widths: [1920, 1440, 1000, 780],
     rules: [noSidewaysScroll, visible('.tide-action-ref'), visible('.tide-tabbar-count'), oneRow('[role=group][aria-label="Views"]'),
       visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'),
-      notClippedBelow('[role=group][aria-label="Views"]'), visible('.tide-chip-count'), fits('.tide-dt-scroll'), kevPill('.tide-action-row .tide-kev')] },
+      notClippedBelow('[role=group][aria-label="Views"]'), visible('.tide-chip-count'), fits('.tide-dt-scroll'), edgeCovers, kevPill('.tide-action-row .tide-kev')] },
   // "Open here by default" (or "Opens here") and Save view sit on the view tabs' line, inside their row, as the design
   // has them: on the list and the board, at each width, and with wider letters.
   ...['list', 'board'].flatMap(layout => [false, true].map(wide => ({
@@ -4531,7 +4547,7 @@ const pages = [
   }))),
   // With wider letters (CI's fonts), the Progress column still leaves the title its line: the Escalated badge stays on it.
   { name: 'actions-list-wide-letters', route: '/actions?view=open&layout=list', setup: wider, widths: [[1920, 1080], [1440, 900]],
-    rules: [noSidewaysScroll, visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'), fits('.tide-dt-scroll')] },
+    rules: [noSidewaysScroll, visible('.tide-col-progress'), onTitleLine('.tide-table td:first-child', '.tide-action-num', '[title^="Escalated"]'), fits('.tide-dt-scroll'), edgeCovers] },
   // The view tabs scroll sideways inside their row when they don't fit (a phone, wider fonts): a tab taking focus comes
   // wholly into view, and the current one is in view when the page opens on it.
   { name: 'actions-tabs-focus', route: '/actions?view=open&layout=list', widths: [375, 780],
@@ -4559,7 +4575,7 @@ const pages = [
   { name: 'actions-board-long-ticket', route: '/actions?view=open&layout=board', setup: longTicket, widths: [[1440, 900], [780, 900]],
     rules: [noSidewaysScroll, visible('.tide-kcard .tide-holder'), fits('.tide-kcard'), fits('.tide-kanban')] },
   { name: 'actions-list-long-ticket', route: '/actions?view=open&layout=list', setup: longTicket, widths: [1440, 780],
-    rules: [noSidewaysScroll, visible('.tide-action-row .tide-holder'), fits('.tide-dt-scroll')] },
+    rules: [noSidewaysScroll, visible('.tide-action-row .tide-holder'), fits('.tide-dt-scroll'), edgeCovers] },
   { name: 'today-long-ticket', route: '/', setup: longQueueTicket, widths: [1920, 1440, 780],
     rules: [noSidewaysScroll, visible('.tide-queue-meta'), fits('.tide-queue-meta'), fits('.tide-queue-row')] },
   // With the rail closed (]), the board takes the whole window again.
@@ -4569,7 +4585,7 @@ const pages = [
   // has about 873px at 1500: the list's table and the board's four lanes and closed strip still fit, nothing scrolls
   // sideways, and the strip is on the first screen. Below 1500px it's closed until ] opens it over the page. Wider letters.
   { name: 'actions-rail-list', route: '/actions?view=open&layout=list', setup: wideFont, widths: [[1920, 1000], [1680, 1000], [1600, 1000], [1500, 1000]],
-    rules: [noSidewaysScroll, visible('#tide-rail'), besides('#main-content', '#tide-rail'), visible('.tide-action-row.selected'), fits('.tide-dt-scroll'),
+    rules: [noSidewaysScroll, visible('#tide-rail'), besides('#main-content', '#tide-rail'), visible('.tide-action-row.selected'), fits('.tide-dt-scroll'), edgeCovers,
       everyTabShown('[role=group][aria-label="Views"]'), headingsOverColumns, columnFactWording,
       besideTheTabs('[role=group][aria-label="Views"]', '#view-default', '#save-view'),
       visible('#tide-rail #rail-about-h'), ...actionsRailHolds] },
@@ -4892,11 +4908,11 @@ const pages = [
   // Retire), the articles to link, We run and Hunting, the page keeping the story. Docked from 1500px, beside the page
   // with no sideways scroll; below, closed until `]` opens it over the page as a modal dialog. Never the notes.
   { name: 'adversaries-rail', route: '/adversaries', setup: wideFont, widths: [1920, 1600, 1500],
-    rules: [...adversaryRailHolds, fits('.tide-dt-scroll'), visible('.tide-adv-item.selected'), attr('.tide-adv-item.selected', 'aria-current', 'true'),
+    rules: [...adversaryRailHolds, fits('.tide-dt-scroll'), edgeCovers, visible('.tide-adv-item.selected'), attr('.tide-adv-item.selected', 'aria-current', 'true'),
       visible('#tide-rail section[aria-labelledby="rail-lately-h"]'), visible('#tide-rail section[aria-labelledby="rail-open-actions-h"]'),
       visible('#tide-rail section[aria-labelledby="rail-techniques-h"]'), fits('#tide-rail .tide-adv-rail-techniques'), linksAlike('#tide-rail .tide-rail-list a')] },
   { name: 'adversaries-rail-over', route: '/adversaries', setup: toggleRail, widths: [1440],
-    rules: [...adversaryRailOverHolds, fits('.tide-dt-scroll')] },
+    rules: [...adversaryRailOverHolds, fits('.tide-dt-scroll'), edgeCovers] },
   { name: 'adversaries-keys', route: '/adversaries', widths: [1920, 1440], rules: [adversaryKeys] },
   { name: 'adversary-rail', route: '/adversaries/{adversary}', setup: wideFont, widths: [1920, 1600, 1500],
     rules: [...adversaryRailHolds, hidden('.content .tide-facts'), visible('#tide-rail section[aria-labelledby="rail-do-h"]'),
@@ -5097,6 +5113,9 @@ const pages = [
     widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-ov-cell'), noOverlap('.tide-ov-cell'), fits('.tide-ov-cols > .tide-card'), noOverlap('.tide-ov-cols > .tide-card'),
       fits('.tide-ov-pages'), visible('#ov-needs'), visible('#ov-recent'), visible('#ov-pages'), visible('.tide-ov-group .tide-admin-link')] },
+  // The audit log's table, on a flat section: its edge covers in the page's colour, in both themes.
+  { name: 'admin-audit-log', route: '/admin/system/audit', widths: [1440, 400], rules: [noSidewaysScroll, fits('.tide-dt-scroll'), edgeCovers] },
+  { name: 'admin-audit-log-dark', route: '/admin/system/audit', context: { theme: 'dark' }, widths: [1440], rules: [edgeCovers] },
   { name: 'admin-server-secrets', route: '/admin/system/server', setup: wideFont, widths: [1920, 1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-card'), visible('#server-configuration'), visible('#secrets'), visible('#setting-sources')] },
   // A group of the server's settings, and the settings changed in the app: each one's value and where it comes from.
