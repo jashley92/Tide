@@ -93,6 +93,81 @@ public class ScorecardInspectorTests(TideApp app) : IClassFixture<TideApp>
         page.Component.CategoryDirty.Should().BeFalse("the form is the category as saved");
     }
 
+    // Admin B, in a request of their own.
+    private async Task AsColleague(Func<ScorecardService, Task> change)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        await change(scope.ServiceProvider.GetRequiredService<ScorecardService>());
+    }
+
+    [Fact]
+    public async Task SavingACategorysDescription_OnAPageOpenedBefore_KeepsAColleaguesRename()
+    {
+        var name = Named("Inspector Stale rename");
+        var id = await NewCategory(name);
+        await using var page = await RenderAsync<ScorecardAdmin>(app, $"/admin/scorecard?item={id}");
+
+        await AsColleague(s => s.UpdateCategoryAsync(id, name + " by B", null));
+        // A's list is read again by a change of their own; the form still shows the category as it opened.
+        await page.Set(p => { p.NewTag = "Any tag"; });
+        await page.Click(p => p.AddTag(id));
+        page.Component.CategoryDirty.Should().BeFalse("A has typed nothing");
+        await page.Set(p => { p.CategoryDescription = "Corrected by A."; });
+        var saved = false;
+        await page.Click(async p => saved = await p.SaveCategory());
+
+        saved.Should().BeTrue();
+        page.Component.Chosen!.Name.Should().Be(name + " by B", "A left the name alone, so the colleague's stands");
+        page.Component.Chosen.Description.Should().Be("Corrected by A.");
+        page.Component.CategoryName.Should().Be(name + " by B", "the form shows the category as saved");
+    }
+
+    [Fact]
+    public async Task RenamingACategoryAColleagueRenamedSince_IsRefused_AndDiscardShowsTheirs()
+    {
+        var name = Named("Inspector Stale clash");
+        var id = await NewCategory(name);
+        await using var page = await RenderAsync<ScorecardAdmin>(app, $"/admin/scorecard?item={id}");
+
+        await AsColleague(s => s.UpdateCategoryAsync(id, name + " by B", null));
+        await page.Set(p => { p.CategoryName = name + " by A"; });
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var saved = true;
+            await page.Click(async p => saved = await p.SaveCategory());
+            saved.Should().BeFalse($"attempt {attempt} would undo the colleague's rename");
+        }
+
+        page.Component.Chosen!.Name.Should().Be(name + " by B");
+        page.Component.CategoryName.Should().Be(name + " by A", "what's typed stays");
+        (await page.AskedAndDiscarded(p => p.CategoryGuard!)).Should().BeTrue();
+        page.Component.CategoryName.Should().Be(name + " by B", "Discard starts from theirs");
+    }
+
+    [Fact]
+    public async Task SavingATagsDescription_InADialogOpenedBefore_KeepsAColleaguesRename_AndAClashIsRefused()
+    {
+        var name = Named("Inspector Stale tag");
+        var id = await NewCategory(name, "Vishing");
+        await using var page = await RenderAsync<ScorecardAdmin>(app, $"/admin/scorecard?item={id}");
+        var tag = page.Component.Chosen!.Tags.Single();
+        await page.Press(p => p.EditTag(tag));
+
+        await AsColleague(s => s.UpdateTagAsync(tag.Id, "Voice phishing", null));
+        var saved = false;
+        await page.Click(async p => { p.TagDescription = "By phone."; saved = await p.SaveTag(); });
+
+        saved.Should().BeTrue();
+        var now = page.Component.Chosen!.Tags.Single();
+        now.Name.Should().Be("Voice phishing", "A left the name alone, so the colleague's stands");
+        now.Description.Should().Be("By phone.");
+
+        // The dialog still holds the tag as it opened: a rename of A's own would undo the colleague's.
+        await page.Click(async p => { p.TagName = "Phone fraud"; saved = await p.SaveTag(); });
+        saved.Should().BeFalse();
+        page.Component.Chosen!.Tags.Single().Name.Should().Be("Voice phishing");
+    }
+
     [Fact]
     public async Task AddTag_AddsItToTheCategoryChosen_AndEmptiesTheBox()
     {
