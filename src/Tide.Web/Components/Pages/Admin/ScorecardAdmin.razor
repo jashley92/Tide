@@ -44,10 +44,10 @@
 <ConfirmDialog @ref="_tagDialog" Form="true" Confirming="SaveTag">
     <div class="mb-2">
         <label class="tide-field-label" for="tag-name">Name</label>
-        <input id="tag-name" class="form-control form-control-sm" maxlength="100" @bind="_tagName" />
+        <input id="tag-name" class="form-control form-control-sm" maxlength="100" @bind="TagName" />
     </div>
     <label class="tide-field-label" for="tag-description">Description <span class="tide-muted">(optional)</span></label>
-    <input id="tag-description" class="form-control form-control-sm" maxlength="500" @bind="_tagDescription" />
+    <input id="tag-description" class="form-control form-control-sm" maxlength="500" @bind="TagDescription" />
 </ConfirmDialog>
 
 @code {
@@ -269,13 +269,21 @@
     internal string CategoryName { get; set; } = "";
     internal string CategoryDescription { get; set; } = "";
 
-    private void EditCategory(ScorecardCategory c) => (_editing, CategoryName, CategoryDescription) = (c.Id, c.Name, c.Description ?? "");
+    // The category's name and description as the form opened with them: the list is read again under it, and a save must
+    // tell what was changed here from what a colleague changed since.
+    private (string Name, string? Description) _loaded;
+
+    private void EditCategory(ScorecardCategory c)
+    {
+        (_editing, _loaded) = (c.Id, (c.Name, c.Description));
+        (CategoryName, CategoryDescription) = (c.Name, c.Description ?? "");
+    }
 
     /// <summary>The inspector holds edits not saved: the category's name or description changed, or a new category's
     /// name typed.</summary>
     internal bool CategoryDirty => _chosen.IsNew
         ? !string.IsNullOrWhiteSpace(CategoryName) || !string.IsNullOrWhiteSpace(CategoryDescription)
-        : Chosen is { } c && (CategoryName.Trim() != c.Name || CategoryDescription.Trim() != (c.Description ?? "").Trim());
+        : Chosen is not null && (CategoryName.Trim() != _loaded.Name || CategoryDescription.Trim() != (_loaded.Description ?? "").Trim());
 
     /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
     internal UnsavedGuard? CategoryGuard => _categoryForm?.Guard;
@@ -287,7 +295,7 @@
     }
 
     // The inspector's Save: a new category added (its inspector opening, from its own Save), or the category's name and
-    // description as typed. True if it saved.
+    // description where they were changed. True if it saved.
     internal async Task<bool> SaveCategory(bool go = false)
     {
         var (name, description) = (CategoryName, CategoryDescription);
@@ -305,10 +313,20 @@
             return true;
         }
         if (Chosen is not { } c) return false;
-        if (!await _gate.Run(() => Scorecard.UpdateCategoryAsync(c.Id, name, description))) return false;
-        Toasts.Show($"{name.Trim()} saved.");
+        if (!await SaveEdit(() => Scorecard.UpdateCategoryAsync(c.Id, name, description, _loaded))) return false;
         if (CategoryOf(c.Id) is { } now) EditCategory(now);
         return true;
+    }
+
+    // Saves a category's or tag's name and description, saying the name it's saved under. Refused because a colleague
+    // changed it since, the list is read again, so Discard or opening it again starts from theirs.
+    private async Task<bool> SaveEdit(Func<Task<string>> save)
+    {
+        var stale = false;
+        if (await _gate.Run(async () => Toasts.Show($"{await save()} saved."),
+                handled: ex => { stale = ex is Tide.Application.Articles.StaleEditException; return false; })) return true;
+        if (stale) await _gate.ReadAgain();
+        return false;
     }
 
     // Retiring (or bringing back) asks about the name or description changed and not saved first; a category nothing has
@@ -348,20 +366,20 @@
         e.Key == "Enter" && !string.IsNullOrWhiteSpace(NewTag) ? AddTag(categoryId) : Task.CompletedTask;
 
     private ScorecardTag? _tag;
-    private string? _tagName, _tagDescription;
 
-    private async Task EditTag(ScorecardTag t)
+    /// <summary>The tag dialog's name and description as typed (a test types them too).</summary>
+    internal string? TagName { get; set; }
+    internal string? TagDescription { get; set; }
+
+    internal async Task EditTag(ScorecardTag t)
     {
-        (_tag, _tagName, _tagDescription) = (t, t.Name, t.Description);
+        (_tag, TagName, TagDescription) = (t, t.Name, t.Description);
         await _tagDialog.Ask($"Edit {t.Name}", null, "Save", danger: false);
         _tag = null;
     }
 
-    private Task<bool> SaveTag() => _gate.Run(async () =>
-    {
-        await Scorecard.UpdateTagAsync(_tag!.Id, _tagName ?? "", _tagDescription);   // the service trims, and blank is none
-        Toasts.Show($"{(_tagName ?? "").Trim()} saved.");
-    });
+    // The service trims, and blank is none.
+    internal Task<bool> SaveTag() => SaveEdit(() => Scorecard.UpdateTagAsync(_tag!.Id, TagName ?? "", TagDescription, (_tag.Name, _tag.Description)));
 
     private async Task RetireTag(ScorecardTag t)
     {
