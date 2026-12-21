@@ -130,7 +130,8 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     // The check and the save it guards in one serializable transaction, as the other settings on the Access page are saved.
     private Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct) => StaleSave.SerializedAsync(dbs, Stale(), change, ct);
 
-    private static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
+    // The review rule's save, on the same page, refuses in the same words.
+    internal static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
         "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     /// <summary>The addresses an edition is emailed to: read by whoever may send it (the plan, the send, the send dialog)

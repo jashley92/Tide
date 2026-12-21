@@ -6,6 +6,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Org;
 using Tide.Application.Rotation;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -90,17 +91,23 @@ public sealed class ReviewService(IAppDbContextFactory dbs, ICurrentUser user, R
         Enum.TryParse<ReviewRule>(await db.Settings.AsNoTracking().Where(s => s.Key == RuleKey).Select(s => s.Value).FirstOrDefaultAsync(ct), out var r)
         && Enum.IsDefined(r) ? r : ReviewRule.Off;
 
-    public async Task SaveRuleAsync(ReviewRule rule, CancellationToken ct = default)
+    /// <summary>Saves the review rule. A page passes the rule it showed when it loaded as <paramref name="loaded"/>: then one
+    /// left as it was isn't saved, and one someone else has changed since is refused
+    /// (<see cref="Articles.StaleEditException"/>) rather than put back.</summary>
+    public async Task SaveRuleAsync(ReviewRule rule, ReviewRule? loaded = null, CancellationToken ct = default)
     {
         if (!user.Has(Permission.Administer)) throw new ForbiddenException("Only an administrator can change when review is required.");
         if (!Enum.IsDefined(rule)) throw new ArgumentException("That isn't a review rule.");
-        await using var db = await dbs.CreateAsync(ct);
-        var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == RuleKey, ct);
-        if (row is null) db.Settings.Add(row = new AppSetting { Key = RuleKey });
-        row.Value = rule.ToString();
-        row.UpdatedAtUtc = time.GetUtcNow();
-        row.UpdatedBy = user.UserId;
-        await db.SaveChangesAsync(ct);
+        if (rule == loaded) return;
+        await StaleSave.SerializedAsync(dbs, DistributionSettings.Stale(), async db =>
+        {
+            if (loaded is { } was && StaleMerge.Conflicts(was, rule, await RuleAsync(db, ct))) throw DistributionSettings.Stale();
+            var row = await db.Settings.FirstOrDefaultAsync(s => s.Key == RuleKey, ct);
+            if (row is null) db.Settings.Add(row = new AppSetting { Key = RuleKey });
+            row.Value = rule.ToString();
+            row.UpdatedAtUtc = time.GetUtcNow();
+            row.UpdatedBy = user.UserId;
+        }, ct);
     }
 
     /// <summary>Whether <paramref name="rule"/> requires review for an article marked <paramref name="marking"/> of <paramref name="classification"/>.</summary>

@@ -343,13 +343,15 @@
         _draft.Load();
     }
 
-    // The ceilings and recipient lists as the page showed them when it loaded (or last saved them): as with the draft,
-    // only what was changed here is saved, and one someone else has changed since is refused rather than put back.
+    // The ceilings, recipient lists and review rule as the page showed them when it loaded (or last saved them): as with
+    // the draft, only what was changed here is saved, and one someone else has changed since is refused rather than put back.
     private string? Loaded(string key) => _draft.Loaded?.GetValueOrDefault(key);
     private (TlpLevel Public, TlpLevel Team) LoadedCeilings =>
         (Enum.Parse<TlpLevel>(Loaded(DistributionSettings.PublicMaxTlpKey)!), Enum.Parse<TlpLevel>(Loaded(DistributionSettings.TeamMaxTlpKey)!));
     private (string? Team, string? Public) LoadedRecipients => (Loaded(DistributionSettings.TeamRecipientsKey), Loaded(DistributionSettings.PublicRecipientsKey));
     private (string? Team, string? Public) LoadedUrgent => (Loaded(DistributionSettings.TeamUrgentRecipientsKey), Loaded(DistributionSettings.PublicUrgentRecipientsKey));
+    private Tide.Application.Reviews.ReviewRule LoadedReviewRule =>
+        Enum.Parse<Tide.Application.Reviews.ReviewRule>(Loaded(Tide.Application.Reviews.ReviewService.RuleKey)!);
 
     // The save bar's Save: each part of the page changed, in turn; true if all of it saved. The domains first: a ceiling
     // raised and the lists are then judged against the domains saved with them, so an address they now take in isn't
@@ -384,7 +386,7 @@
 
     private Task<bool> SaveReviewRule() => Run(async () =>
     {
-        await Reviews.SaveRuleAsync(_reviewRule);
+        await Reviews.SaveRuleAsync(_reviewRule, loaded: LoadedReviewRule);
         _draft.Load([Tide.Application.Reviews.ReviewService.RuleKey]);
         Toasts.Show("Saved.");
     });
