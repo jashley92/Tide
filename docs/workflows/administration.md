@@ -404,7 +404,7 @@ characters).
 |---|---|---|
 | Add | `HolidayService.AddAsync` | a weekend is refused (it's a day off already), as is a date already kept |
 | Remove | `RemoveAsync` | |
-| Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
+| Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one with a time of day (a meeting), cancelled, already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
 | Import a list (.csv) | `ImportCsvAsync` | a date and a name a row, either column first under a heading (Date, Name or Holiday), date first without one; a date is written 2027-01-01, 1 Jan 2027 or January 1, 2027, never 01/02/2027; a row it can't read, already kept or on a weekend is skipped and said so; a row with no name is Holiday; at most 1 MB and 100 days |
 | Copy a year | `CopyYearAsync` | copies that year's holidays to the same dates next year, for the administrator to check (a holiday that moves needs its date changed) |
 
