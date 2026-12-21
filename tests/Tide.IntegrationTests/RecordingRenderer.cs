@@ -141,7 +141,8 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
         await handled;
     }
 
-    /// <summary>Clicks the button that reads <paramref name="label"/>.</summary>
+    /// <summary>Clicks the button that reads <paramref name="label"/>, or is named it (its aria-label). A disabled one is
+    /// refused, as a browser wouldn't send its click.</summary>
     public async Task Click(string label)
     {
         Task handled = Task.CompletedTask;
@@ -153,9 +154,12 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
                 var frame = frames[i].Frame;
                 if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "button") continue;
                 var end = i + frame.ElementSubtreeLength;
-                if (!frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)) continue;
-                var click = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute).First(f => f.Frame.AttributeName == "onclick");
-                handled = DispatchEventAsync(click.Frame.AttributeEventHandlerId, null, new MouseEventArgs());
+                var attributes = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute)
+                    .ToDictionary(f => f.Frame.AttributeName, f => f.Frame);
+                if ((!attributes.TryGetValue("aria-label", out var named) || named.AttributeValue as string != label)
+                    && !frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)) continue;
+                if (attributes.TryGetValue("disabled", out var disabled) && disabled.AttributeValue is true) throw new InvalidOperationException($"The {label} button is disabled.");
+                handled = DispatchEventAsync(attributes["onclick"].AttributeEventHandlerId, null, new MouseEventArgs());
                 return;
             }
             throw new InvalidOperationException($"No {label} button.");

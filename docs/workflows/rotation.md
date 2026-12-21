@@ -173,7 +173,7 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 
 | Section | What it does | Service |
 |---|---|---|
-| Coming weeks | Sixteen weeks at a time (this week marked), a row a person and a column a week (on a phone, a row a week and a column a person). A week's cell is filled in its presenter's colour, ringed amber when it's an exception, and hatched for a week the person isn't in the cycle. Choosing someone else's cell gives them that week; choosing an exception puts it back to the cycle. *Correct past days* changes days already presented too. A cell chosen while another change is still saving isn't saved and says so ("The last change is still saving…") | `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync` |
+| Coming weeks | Sixteen weeks at a time (this week marked), a row a person and a column a week (on a phone, a row a week and a column a person). A week's cell is filled in its presenter's colour, ringed amber when it's an exception, and hatched for a week the person isn't in the cycle. Choosing someone else's cell gives them that week; choosing an exception puts it back to the cycle. With *Correct past days* ticked, choosing a cell changes days already presented too, and the cell of whoever has the week can be chosen to correct it (an exception isn't put back). A cell chosen while another change is still saving isn't saved and says so ("The last change is still saving…") | `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync` |
 | The cycle | The order weeks go round in, moved up or down; each person's joining week (*Change start*, while it's ahead) and leaving week (*Leave…*, then *Change* or *Keep them*). *Add someone to the rotation*: who (from the user directory), from the week of, and who they go after. Someone who left is added back the same way. Leaving on or before the week someone would join means they don't join | `AddMemberAsync`, `SetJoiningAsync`, `SetLeavingAsync`, `MoveMemberAsync` |
 | Exceptions | The weeks shown given by hand, each with who the cycle would give it and *Back to the cycle* | `ResetWeekAsync` |
 | Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
@@ -201,8 +201,9 @@ then says which days were kept, for whom and why ("Kept Sam on Mon Nov 2, Tue No
 presented"). Giving the week back to that analyst drops the kept days, since the week says so again. A day an approved
 change moved stays with the change either way.
 
-To change a presented day as well, an administrator ticks **Correct past days** and sets the week again. That's one
-deliberate step: the box clears after the change. The kept days follow the week, the page names the days corrected,
+To change a presented day as well, an administrator ticks **Correct past days** and sets the week again, choosing
+the same person's cell when the week is already theirs. That's one deliberate step: the box
+clears after the change. The kept days follow the week, the page names the days corrected,
 and besides the week's own audit row an entry on `RotationWeek` records "Presented days corrected: …" with the old and
 new analyst. Only the rota changes; each brief still names who presented it.
 

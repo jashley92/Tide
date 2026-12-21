@@ -225,6 +225,48 @@ public class RotaLockPageTests(TideApp app) : IClassFixture<TideApp>
         page.Component._correctPast.Should().BeFalse("a correction is one deliberate step, not a mode left on");
     }
 
+    // As the note says: after a change kept a presented day, tick the box and choose the same person's cell again. This
+    // week's is an exception, whose cell otherwise puts it back to the cycle; a past week's otherwise can't be chosen.
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2)]
+    public async Task ChoosingTheSamePersonsCell_WithCorrectPastDaysTicked_CorrectsThePresentedDays(int weeksAgo)
+    {
+        await using var admin = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        var rotation = admin.ServiceProvider.GetRequiredService<RotationService>();
+        await rotation.AddMemberAsync("dev:again-robin", "Robin Again");
+        await rotation.AddMemberAsync("dev:again-sam", "Sam Again");
+        var week = RotationService.WeekStart(rotation.Today).AddDays(-7 * weeksAgo);
+        // Given to whoever the cycle doesn't give it, so this week's is an exception.
+        var cycle = (await rotation.RotaAsync(week, 1))[0].CycleId;
+        var (from, to, name) = cycle == "dev:again-robin" ? ("dev:again-robin", "dev:again-sam", "Sam Again") : ("dev:again-sam", "dev:again-robin", "Robin Again");
+        await rotation.SetWeekAsync(week, from);
+        var brief = await admin.ServiceProvider.GetRequiredService<Tide.Application.Briefs.BriefService>().GetOrStartAsync(week);
+        await using (var ctx = await admin.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync())
+        {
+            (await ctx.Briefs.SingleAsync(b => b.Id == brief.Id)).Status = BriefStatus.Presented;
+            await ctx.SaveChangesAsync();
+        }
+        if (admin.ServiceProvider.GetRequiredService<Microsoft.AspNetCore.Components.NavigationManager>() is Microsoft.AspNetCore.Components.Routing.IHostEnvironmentNavigationManager nav)
+            nav.Initialize("http://localhost/", "http://localhost/admin/rotation");
+        using var page = new RecordingRenderer(admin.ServiceProvider);
+        var component = await page.Mount<RotationAdmin>();
+        if (weeksAgo > 0) await page.Click("Earlier weeks");
+        var when = Tide.Application.Content.Words.MonthDayYear(week);
+
+        await page.Click($"Give the week of {when} to {name}");
+        component._weekNote.Should().StartWith("Kept ").And.Contain("Tick Correct past days");
+
+        await page.Do(() => component._correctPast = true);
+        await page.SetParameters([]);
+        await page.Click($"{name} presents the week of {when}: choose to correct its past days");
+
+        component._weekNote.Should().StartWith("Corrected ");
+        component._correctPast.Should().BeFalse("the box clears after the change");
+        (await rotation.RotaAsync(week, 1))[0].AnalystId.Should().Be(to);
+        (await rotation.CalendarAsync(week, week))[0].AnalystName.Should().Be(name);
+    }
+
     // A week's cell that's chosen but not saved (refused, or chosen while another change is still saving) leaves the week
     // as it was, and says why.
     [Fact]
