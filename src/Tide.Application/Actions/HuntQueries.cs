@@ -3,7 +3,9 @@ using System.Net.Sockets;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
+using Tide.Application.Articles;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -477,22 +479,28 @@ public sealed partial class HuntQueryBuilder(IAppDbContextFactory dbs, ICurrentU
 
     /// <summary>
     /// Saves an administrator's template. It must say where the values go; an empty one turns the kind off (its values
-    /// are named in a comment and left out).
+    /// are named in a comment and left out). <paramref name="opened"/> is the saved template the page showed
+    /// (<see cref="QueryTemplateRow.Saved"/>; null for none): if someone has saved another, turned the kind off or gone
+    /// back to the built-in one since, the save is refused as stale rather than writing over theirs.
     /// </summary>
-    public async Task SaveTemplateAsync(string dialect, HuntValueKind kind, string? template, CancellationToken ct = default)
+    public async Task SaveTemplateAsync(string dialect, HuntValueKind kind, string? template, string? opened, CancellationToken ct = default)
     {
         RequireAdmin();
         var d = QueryDialects.Find(dialect) ?? throw new ArgumentException("That isn't a query language TIDE knows.");
         if (!Enum.IsDefined(kind)) throw new ArgumentException("That isn't a kind of indicator TIDE knows.");
         var text = QueryDialects.NormalizeTemplate(template);
         if (QueryDialects.TemplateProblem(text) is { } problem) throw new ArgumentException(problem);
-        await using var db = await dbs.CreateAsync(ct);
-        var row = await db.QueryTemplates.FirstOrDefaultAsync(t => t.Dialect == d.Key && t.Kind == kind, ct);
-        if (row is null) db.QueryTemplates.Add(row = new QueryTemplate { Dialect = d.Key, Kind = kind });
-        row.Template = text;
-        row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        row.UpdatedBy = user.UserId;
-        await db.SaveChangesAsync(ct);
+        // The check and the save are one serializable transaction, so of two saves at once the second sees the first.
+        await dbs.SerializedAsync(async db =>
+        {
+            var row = await db.QueryTemplates.FirstOrDefaultAsync(t => t.Dialect == d.Key && t.Kind == kind, ct);
+            if (StaleMerge.Conflicts(opened, text, row?.Template))
+                throw new StaleEditException("Someone else changed this template since you opened it, so nothing was saved. Copy your change, then reload the page and make it on theirs.");
+            if (row is null) db.QueryTemplates.Add(row = new QueryTemplate { Dialect = d.Key, Kind = kind });
+            row.Template = text;
+            row.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            row.UpdatedBy = user.UserId;
+        }, ct);
     }
 
     /// <summary>Goes back to the built-in template (or, for a kind with none, to leaving it out).</summary>

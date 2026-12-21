@@ -32,7 +32,7 @@ public class BundleQueryTemplateOffTests : IDisposable
     [Fact]
     public async Task ATurnedOffQueryTemplate_ImportsAsTurnedOff()
     {
-        await _source.Queries().SaveTemplateAsync("kql", HuntValueKind.Url, "");
+        await _source.Queries().SaveTemplateAsync("kql", HuntValueKind.Url, "", opened: null);
         var bundle = await Bundles(_source).ExportAsync();
         bundle.QueryTemplates.Should().Contain(q => q.Dialect == "kql" && q.Kind == nameof(HuntValueKind.Url) && q.Template == "");
 

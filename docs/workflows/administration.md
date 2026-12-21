@@ -549,6 +549,7 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 |---|---|
 | Removing the only Admin mapping | Refused: add another first. |
 | Two administrators edit one email template | The second save is refused (stale stamp). |
+| Two administrators edit one query template, or one turns its kind off while the other edits it | The second save is refused, and what was typed stays to copy from. |
 | A template body without `{{ActionList}}` for a reminder | Refused on save and skipped on import. |
 | A holiday on a Saturday | Refused. |
 | A bundle from a newer TIDE with an unknown setting | That item is skipped with the reason; the rest import. |

@@ -69,4 +69,35 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
             await scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>().ResetTemplateAsync(row.Dialect.Key, row.Kind);
         }
     }
+
+    [Fact]
+    public async Task ATemplateAColleagueTurnedOffSinceThePageOpened_IsntTurnedBackOnByItsSave()
+    {
+        var row = await BuiltIn(skipLanguages: 2);
+        await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+        try
+        {
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, "", row.Saved));
+
+            var mine = row.Default + "\n" + row.Dialect.Comment("mine");
+            await page.Set(p => { p.Text = mine; });
+            var saved = true;
+            await page.Click(async p => saved = await p.Save());
+
+            saved.Should().BeFalse("the template changed since the page opened");
+            page.Component.Text.Should().Be(mine, "what's typed stays, to copy from");
+
+            await page.Click(async p => saved = await p.Save());
+            saved.Should().BeFalse("saving again from the same page is still refused");
+            await AsAColleague(async q => (await q.TemplatesAsync())
+                .Single(r => r.Dialect.Key == row.Dialect.Key && r.Kind == row.Kind).IsOff.Should().BeTrue("their change stands"));
+        }
+        finally { await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind)); }
+    }
+
+    private async Task AsAColleague(Func<HuntQueryBuilder, Task> change)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        await change(scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>());
+    }
 }
