@@ -69,8 +69,7 @@ public class ApiInspectorTests(TideApp app) : IClassFixture<TideApp>
         page.Component.HookDirty.Should().BeFalse("the form is the webhook as saved");
         (await page.Html()).Should().Contain("Save the webhook</button>").And.Contain("id=\"hook-tlp\"").And.NotContain("id=\"hook-url\"", "its address is as it was added");
 
-        var row = page.Component.Chosen.Hook;
-        await page.Set(p => { p.Change(row with { Format = WebhookFormat.Slack }); });
+        await page.Set(p => { p._hookFormat = WebhookFormat.Slack; });
         page.Component.HookDirty.Should().BeTrue();
 
         (await page.AskedAndStayed(p => p.HookGuard!)).Should().Contain("You've changed the webhook for").And.Contain(">Save and leave</button>");
@@ -86,13 +85,56 @@ public class ApiInspectorTests(TideApp app) : IClassFixture<TideApp>
         var id = await NewHook($"https://{Guid.NewGuid():N}.example.org/hook");
         await using var page = await RenderAsync<ApiAdmin>(app, $"/admin/api?item={id}");
         var row = page.Component.Chosen!.Hook!;
-        await page.Set(p => { p.Change(row with { Format = WebhookFormat.Teams }); });
+        await page.Set(p => { p._hookFormat = WebhookFormat.Teams; });
 
         var saved = false;
         await page.Click(async p => saved = await p.SaveHook(row));
         saved.Should().BeTrue();
         page.Component.Chosen!.Hook!.Format.Should().Be(WebhookFormat.Teams);
         page.Component.HookDirty.Should().BeFalse();
+    }
+
+    private async Task Lower(Guid id, TlpLevel ceiling)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        await scope.ServiceProvider.GetRequiredService<WebhookService>().UpdateAsync(id, new WebhookSetup(ceiling));
+    }
+
+    [Fact]
+    public async Task TurningAWebhookOff_BeforeSavingItsForm_StillKeepsAColleaguesLoweredCeiling()
+    {
+        var id = await NewHook($"https://{Guid.NewGuid():N}.example.org/hook");
+        await Lower(id, TlpLevel.Amber);
+        await using var page = await RenderAsync<ApiAdmin>(app, $"/admin/api?item={id}");
+        await page.Set(p => { p._hookFormat = WebhookFormat.Teams; });
+
+        // A colleague lowers it, then turning it off here reads the list again.
+        await Lower(id, TlpLevel.Green);
+        await page.Click(p => p.Enable(p.Chosen!.Hook!, false));
+        page.Component.Chosen!.Hook!.Ceiling.Should().Be(TlpLevel.Green, "the list was read again");
+        page.Component._hookFormat.Should().Be(WebhookFormat.Teams, "what's chosen and not saved is kept");
+
+        await page.Click(p => p.SaveHook(p.Chosen!.Hook!));
+        var saved = page.Component.Chosen!.Hook!;
+        (saved.Ceiling, saved.Format).Should().Be((TlpLevel.Green, WebhookFormat.Teams), "only the format was changed here");
+    }
+
+    [Fact]
+    public async Task TurningAWebhookOff_WithNothingChangedInItsForm_ShowsAColleaguesCeilingInIt()
+    {
+        var id = await NewHook($"https://{Guid.NewGuid():N}.example.org/hook");
+        await Lower(id, TlpLevel.Amber);
+        await using var page = await RenderAsync<ApiAdmin>(app, $"/admin/api?item={id}");
+
+        await Lower(id, TlpLevel.Green);
+        await page.Click(p => p.Enable(p.Chosen!.Hook!, false));
+        page.Component.HookDirty.Should().BeFalse("nothing was changed here");
+
+        // A ceiling chosen now is a change to theirs, seen in the form, so it's saved.
+        await page.Set(p => { p._hookFormat = WebhookFormat.Slack; });
+        await page.Click(p => p.SaveHook(p.Chosen!.Hook!));
+        var saved = page.Component.Chosen!.Hook!;
+        (saved.Ceiling, saved.Format).Should().Be((TlpLevel.Green, WebhookFormat.Slack));
     }
 
     [Fact]

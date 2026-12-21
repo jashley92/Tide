@@ -461,6 +461,8 @@
         // A change can take the item shown out of the chip's list (a token revoked under Tokens): the list shows the chip
         // it's under then, so its row is still there to see.
         if (Chosen is { } item) _list.Reveal(item);
+        // A webhook's form with nothing changed in it shows the webhook as read now; one with changes keeps them.
+        if (Chosen?.Hook is { } hook && !HookDirty) Change(hook);
     }
 
     private static void Toggle<T>(HashSet<T> set, T value, ChangeEventArgs e)
@@ -570,8 +572,12 @@
     private TlpLevel _hookTlp, _hookTlpMax = TlpLevel.AmberStrict;
     private bool _hookSkip;
     private const string SkipUntitled = "untitled", SkipNothing = "nothing";
-    private WebhookFormat _hookFormat;
+    /// <summary>The format chosen in the form (a test chooses it too).</summary>
+    internal WebhookFormat _hookFormat;
     private readonly HashSet<Guid> _hookTeams = [];
+    // What the form was last filled with: what's changed in it, and what a save is compared with. Not the list's row,
+    // which a test or turning it off reads again, a colleague's change with it, while the form keeps what's in it.
+    private WebhookSetup _hookWas = new();
 
     // What a new webhook starts as: GREEN (or the team edition's ceiling, if that's lower), posted without its content
     // above that, TIDE's JSON, every team, sent when an action is raised.
@@ -582,7 +588,7 @@
     /// typed or its events or settings chosen.</summary>
     internal bool HookDirty => _chosen.NewKind == NewWebhook
         ? !string.IsNullOrWhiteSpace(HookUrl) || !_events.SetEquals(NewHookEvents) || Key(FormSetup()) != Key(NewHook)
-        : Chosen is { Hook: { } h } && Key(FormSetup()) != Key(SetupOf(h));
+        : Chosen is { Hook: not null } && Key(FormSetup()) != Key(_hookWas);
 
     /// <summary>The webhook's leave question, for a test to ask as a navigation would.</summary>
     internal UnsavedGuard? HookGuard => _hookForm?.Guard;
@@ -596,6 +602,7 @@
 
     private void Fill(WebhookSetup s)
     {
+        _hookWas = s;
         (_hookTlp, _hookSkip, _hookFormat) = (s.Ceiling, s.SkipAboveCeiling, s.Format);
         _hookTeams.Clear();
         _hookTeams.UnionWith(s.Teams ?? []);
@@ -621,11 +628,11 @@
         Fill(NewHook);
     }
 
-    // Saved against the row the form opened on: a colleague's change since to what's left alone here stands, and one to
+    // Saved against what the form was filled with: a colleague's change since to what's left alone here stands, and one to
     // what's changed here too is refused, said, and the form shows theirs.
     internal async Task<bool> SaveHook(WebhookRow h)
     {
-        var saved = await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup(), SetupOf(h)), ex =>
+        var saved = await OnHook(h, () => Webhooks.UpdateAsync(h.Id, FormSetup(), _hookWas), ex =>
         {
             if (ex is not Tide.Application.Articles.StaleEditException) return false;
             Toasts.Error(ex.Message);
