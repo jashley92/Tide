@@ -88,11 +88,11 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
     // Needs you alone: Recently changed names the sources a test adds too.
     private static string Needs(string html) => Section(html, "ov-needs");
 
-    // The cell of the health strip that links to this section of Diagnostics.
-    private static string Cell(string html, string section)
+    // The cell of the health strip that links to this section of Diagnostics, in the part (?item=) that has it.
+    private static string Cell(string html, string item, string section)
     {
-        var at = html.IndexOf($"href=\"admin/system#{section}\"", StringComparison.Ordinal);
-        at.Should().BeGreaterThan(-1, $"the strip links to #{section}");
+        var at = html.IndexOf($"href=\"admin/system?item={item}#{section}\"", StringComparison.Ordinal);
+        at.Should().BeGreaterThan(-1, $"the strip links to #{section} in {item}");
         return html[at..html.IndexOf("</a>", at, StringComparison.Ordinal)];
     }
 
@@ -173,7 +173,7 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
         (await OverviewAsync()).Should().NotContain("has no holidays yet", "none are kept, so none are missed");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2026, 12, 25), "Christmas Day"));
-        (await OverviewAsync()).Should().Contain("2027 has no holidays yet").And.Contain("href=\"admin/organization#holidays-title\"");
+        (await OverviewAsync()).Should().Contain("2027 has no holidays yet").And.Contain("href=\"admin/organization?item=holidays#holidays-title\"");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 1, 1), "New Year's Day"));
         (await OverviewAsync()).Should().NotContain("has no holidays yet");
@@ -217,16 +217,31 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
         var html = await OverviewAsync(deferred: true);
         foreach (var label in new[] { "Database", "Background jobs", "Email", "Storage", "Backups" })
             html.Should().Contain($"<span class=\"tide-ov-cell-label\">{label}</span>");
-        Cell(html, "diag-db").Should().Contain("OK").And.Contain("Sqlite answers");
-        Cell(html, "diag-email").Should().Contain("To a pickup folder");
-        Cell(html, "diag-data-backup").Should().Contain("See to it", "Backup:StaleAfterHours is set and no backup is recorded").And.Contain("None recorded");
+        Cell(html, "server", "diag-db").Should().Contain("OK").And.Contain("Sqlite answers");
+        Cell(html, "email", "diag-email").Should().Contain("To a pickup folder");
+        Cell(html, "data", "diag-data-backup").Should().Contain("See to it", "Backup:StaleAfterHours is set and no backup is recorded").And.Contain("None recorded");
 
         await Db(db =>
         {
             db.BackupRuns.Add(new BackupRun { Kind = "full", Succeeded = true, FinishedAtUtc = AdminOverviewApp.Now.AddHours(-3), Machine = "SQL01" });
             return Task.CompletedTask;
         });
-        Cell(await OverviewAsync(deferred: true), "diag-data-backup").Should().Contain("OK").And.Contain("Last full Dec 10");
+        Cell(await OverviewAsync(deferred: true), "data", "diag-data-backup").Should().Contain("OK").And.Contain("Last full Dec 10");
+    }
+
+    [Fact]
+    public async Task EachCellOfTheHealthStrip_OpensThePartOfDiagnosticsWithItsSection()
+    {
+        await As<SystemStats, bool>(s => s.TakeAsync());   // the backups are said once a snapshot is taken
+        await using var overview = await RenderAsync<AdminOverview>(app, "/admin");
+        await overview.Click(c => c.LoadDeferredAsync());
+        var html = await overview.Html();
+        foreach (var (item, section) in new[] { ("server", "diag-db"), ("jobs", "diag-jobs"), ("email", "diag-email"), ("data", "diag-data-backup") })
+        {
+            Cell(html, item, section);
+            await using var page = await RenderAsync<DiagnosticsAdmin>(app, $"/admin/system?item={item}");
+            (await page.HtmlOnce($"id=\"{section}\"")).Should().Contain($"id=\"{section}\"", $"{item} is the part with #{section}");
+        }
     }
 
     [Fact]

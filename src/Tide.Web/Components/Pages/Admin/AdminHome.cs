@@ -48,25 +48,28 @@ internal static class AdminHome
         [
             new("Database", Worst(r.Checks, HealthPart.Database),
                 !db.Reachable ? "Not answering" : db.Pending.Count > 0 ? $"{Ui.Plural(db.Pending.Count, "migration")} to apply" : $"{db.Provider} answers",
-                Diagnostics + "#diag-db"),
+                DiagnosticsPart(DiagnosticsAdmin.ServerItem, "diag-db")),
             new("Background jobs", Worst(r.Checks, HealthPart.Jobs),
                 r.JobHealth.StandingBy ? $"Run by {r.Lease.HolderName ?? "another process"}"
                 : troubled > 0 ? $"{Ui.Plural(troubled, "job")} to look at"
                 : $"{r.Jobs.Count(j => j.Enabled)} on, none failing",
-                Diagnostics + "#diag-jobs"),
+                DiagnosticsPart(DiagnosticsAdmin.JobsItem, "diag-jobs")),
             new("Email", Worst(r.Checks, HealthPart.Email),
                 !r.Email.Enabled ? "Off" : r.Email.Problem is not null ? "Not set up" : r.Email.BackedOffFor > TimeSpan.Zero ? "Relay backed off"
                 : !string.IsNullOrWhiteSpace(email.PickupDirectory) ? "To a pickup folder" : $"Via {email.SmtpHost}",
-                Diagnostics + "#diag-email"),
+                DiagnosticsPart(DiagnosticsAdmin.EmailItem, "diag-email")),
             new("Storage", Worst(r.Checks, HealthPart.Storage, SystemStats.DiskProblem(facts.DiskFreeShare) is null ? CheckLevel.Ok : CheckLevel.Attention),
                 storageIssue is not null ? Ui.Clip($"{storageIssue.Label}: {storageIssue.Detail}", 60)
                 : facts.DiskFreeShare is { } free ? $"{free:P0} free" : r.Storage[0].Writable == true ? "Writable" : "Not writable",
-                storageIssue?.FixHref ?? Diagnostics + "#diag-storage"),
+                storageIssue?.FixHref ?? DiagnosticsPart(DiagnosticsAdmin.ServerItem, "diag-storage")),
             new("Backups", !facts.BackupsRead || facts.BackupProblem is not null ? CheckLevel.Attention : facts.LastFullBackup is null ? CheckLevel.Info : CheckLevel.Ok,
                 !facts.BackupsRead ? "Couldn't be read" : facts.LastFullBackup is { } at ? "Last full " + Ui.When(clock, at) : "None recorded",
-                Diagnostics + "#diag-data-backup"),
+                DiagnosticsPart(DiagnosticsAdmin.DataItem, "diag-data-backup")),
         ];
     }
+
+    // A section of Diagnostics, in the part that has it: without the part, the page opens on its health checks.
+    private static string DiagnosticsPart(string item, string section) => ListSelection.HrefOf(Diagnostics, item) + "#" + section;
 
     /// <summary>The worst of the checks on <paramref name="part"/>, and <paramref name="atLeast"/>.</summary>
     internal static CheckLevel Worst(IEnumerable<HealthItem> checks, HealthPart part, CheckLevel atLeast = CheckLevel.Ok) =>
@@ -112,7 +115,7 @@ internal static class AdminHome
     public static Need? Holidays(bool nextYearMissing, int nextYear) =>
         nextYearMissing
             ? new("bi-calendar-x", CheckLevel.Attention, $"{nextYear} has no holidays yet", "Its holidays would count as working days.",
-                "admin/organization#holidays-title", "Add")
+                ListSelection.HrefOf("admin/organization", OrganizationAdmin.HolidaysItem) + "#holidays-title", "Add")
             : null;
 
     /// <summary>Diagnostics' other warnings and problems, with where each is fixed (else its checks).</summary>

@@ -188,7 +188,7 @@ The Overview reads; it changes nothing. Each part links to the page, and where i
 
 - **Health**: the database, background jobs, email, storage and backups, each with its state (OK, Note, See to it or
   Problem, as Diagnostics' checks badge them) and a short figure, each linking to its section on Diagnostics
-  (`admin/system#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
+  (`admin/system?item=server#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
   each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree; storage adds the data root's disk below its floor
   (`SystemStats.DiskProblem`), and backups say *See to it* when `Backup:StaleAfterHours` is set and the newest full
   backup is older or missing (`SystemStats.BackupProblem`), else a note when none is recorded. A storage check that
