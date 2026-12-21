@@ -103,8 +103,10 @@ Card rules, API access, Detection rules and Opening metrics are laid out the sam
   chosen the inspector says how callers sign in and how TIDE signs and retries its posts. A token's inspector shows its
   scopes, ceiling, addresses, teams, expiry and use, with Renew and Revoke (a token can't be changed once issued); a
   webhook's shows its last post with Send a test, Turn off and Remove, and its ceiling, what's posted above it, format
-  and teams, saved by its own Save. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`) open a new
-  one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
+  and teams, saved by its own Save. A save changes only what was changed in the form since it was filled, so another
+  administrator's change to the rest stands (one to the same setting is refused), also after a test or turning the
+  webhook off or on with the form not saved. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`)
+  open a new one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
 - **Detection rules** lists the rules a page of 100 at a time (All, Enabled, Disabled, No longer counted; the filter
   matches a rule's name, techniques, platform and source). Its pinned row, **Imports**, holds the import (Sentinel,
   Sigma or CSV, with the sample CSV), each source's latest import and the API callers' pushed sets with Remove. A
