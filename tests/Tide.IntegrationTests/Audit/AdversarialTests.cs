@@ -897,7 +897,7 @@ public sealed class ServiceWorld : IDisposable
             ("Teams.AddMember", () => db.Teams().AddMemberAsync(TeamA, "eve", "Eve")),
             ("Teams.RemoveMember", () => db.Teams().RemoveMemberAsync(TeamA, Owner)),
             ("Sla.Save", () => db.Sla().SaveAsync(new Dictionary<Priority, int?>(), new Dictionary<ActionKind, int?>())),
-            ("Queries.SaveTemplate", () => db.Queries().SaveTemplateAsync("kql", HuntValueKind.Domain, "x")),
+            ("Queries.SaveTemplate", () => db.Queries().SaveTemplateAsync("kql", HuntValueKind.Domain, "x", null)),
             ("Queries.ResetTemplate", () => db.Queries().ResetTemplateAsync("kql", HuntValueKind.Domain)),
             // Playbooks are the team's library (EP-89): an action owner keeps them, as the saved queries.
             ("CardRules.Save", () => db.CardRules().SaveAsync(new ActionCardRule { Name = "x" })),
@@ -1164,7 +1164,7 @@ public class AnalystAgainstTheServicesTests : IAsyncLifetime
             ("Teams.Add", () => db.Teams().AddAsync("x", null, null)),
             ("Teams.AddMember", () => db.Teams().AddMemberAsync(_w.TeamA, "eve", "Eve")),
             ("Sla.Save", () => db.Sla().SaveAsync(new Dictionary<Priority, int?>(), new Dictionary<ActionKind, int?>())),
-            ("Queries.SaveTemplate", () => db.Queries().SaveTemplateAsync("kql", HuntValueKind.Domain, "x")),
+            ("Queries.SaveTemplate", () => db.Queries().SaveTemplateAsync("kql", HuntValueKind.Domain, "x", null)),
             ("CardRules.Save", () => db.CardRules().SaveAsync(new ActionCardRule { Name = "x" })),
             ("RoleMappings.Add", () => _w.RoleMappings().AddAsync("CORP\\Everyone", AppRole.Admin)),
             ("RoleMappings.List", () => _w.RoleMappings().ListAsync()),

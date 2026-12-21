@@ -795,10 +795,10 @@ public class ActionServiceTests : IDisposable
     public async Task QueryTemplates_AreAdministered_AndMustSayWhereTheValuesGo()
     {
         var q = _db.Queries();
-        var bad = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name == 'x'");
+        var bad = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name == 'x'", opened: null);
         await bad.Should().ThrowAsync<ArgumentException>().WithMessage("*{{values}}*");
 
-        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name in~ ({{values}})");
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name in~ ({{values}})", opened: null);
         var text = await q.BuildAsync("kql", [new ArticleIndicator { Type = IndicatorType.Domain, Value = "bad.example.net" }]);
         text.Should().Contain("DnsEvents | where Name in~ (\"bad.example.net\")");
 
@@ -808,14 +808,38 @@ public class ActionServiceTests : IDisposable
         // A kind with no built-in template can be given one, and any kind can be turned off.
         var rows = await q.TemplatesAsync();
         rows.Should().HaveCount(QueryDialects.All.Count * Enum.GetValues<HuntValueKind>().Length, "every kind is listed for every language");
-        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "#event_simpleName=DnsRequest | in(field=DomainName, values=[{{values}}])");
+        const string Custom = "#event_simpleName=DnsRequest | in(field=DomainName, values=[{{values}}])";
+        await q.SaveTemplateAsync("fql", HuntValueKind.Url, Custom, opened: null);
         (await q.BuildAsync("fql", [new ArticleIndicator { Type = IndicatorType.Url, Value = "https://x.example" }])).Should().Contain("values=[\"https://x.example\"]");
-        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "");
+        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "", opened: Custom);
         (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "fql" && r.Kind == HuntValueKind.Url).IsOff.Should().BeTrue();
 
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
-        var analyst = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "{{values}}");
+        var analyst = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "{{values}}", opened: null);
         await analyst.Should().ThrowAsync<ForbiddenException>();
+    }
+
+    [Fact]
+    public async Task AQueryTemplate_SavedFromAnOlderCopy_IsRefused_AndTheColleaguesKept()
+    {
+        const string Theirs = "OurDns | where Name in~ ({{values}})", Mine = "DnsEvents | where Name in~ ({{values}}) | take 10";
+        var q = _db.Queries();
+        async Task<string?> Saved() => (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved;
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, Theirs, opened: null);
+
+        var overNew = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: null);
+        await overNew.Should().ThrowAsync<StaleEditException>("it was the built-in one when the page opened");
+        (await Saved()).Should().Be(Theirs);
+
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "", opened: Theirs);
+        var overOff = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: Theirs);
+        await overOff.Should().ThrowAsync<StaleEditException>("a colleague turned the kind off");
+        (await Saved()).Should().BeEmpty();
+
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain);
+        var overReset = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: "");
+        await overReset.Should().ThrowAsync<StaleEditException>("a colleague went back to the built-in one");
+        (await Saved()).Should().BeNull();
     }
 
     // An article at a priority: a threat at P1, say, or an informational one (no priority).

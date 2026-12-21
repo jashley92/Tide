@@ -162,13 +162,14 @@
         if (Chosen is { } r) Text = TextOf(r);
     }
 
-    /// <summary>The inspector's Save: the template as typed, empty turning the kind off. True if it saved.</summary>
+    /// <summary>The inspector's Save: the template as typed, empty turning the kind off; refused, keeping what's typed, if
+    /// someone else has changed the template since the page read it. True if it saved.</summary>
     internal async Task<bool> Save()
     {
         if (Chosen is not { } r) return false;
         var text = Text;
         var label = HuntValues.Label(r.Kind);
-        if (!await _gate.Run(() => Queries.SaveTemplateAsync(r.Dialect.Key, r.Kind, text))) return false;
+        if (!await _gate.Run(() => Queries.SaveTemplateAsync(r.Dialect.Key, r.Kind, text, r.Saved))) return false;
         Toasts.Show(string.IsNullOrWhiteSpace(text) ? $"{label} turned off." : $"{label} template saved.");
         if (Chosen is { } now) Text = TextOf(now);
         return true;
