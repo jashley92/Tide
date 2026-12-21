@@ -117,9 +117,11 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
     /// <summary>
     /// Saves the archive copy: one address blind-copied on every email TIDE sends, a brief's editions included, so it
     /// must be inside the organization's boundary (and there must be one: <c>Email:OrganizationDomains</c>, or the domain of
-    /// <c>Email:From</c>). Blank for none.
+    /// <c>Email:From</c>). Blank for none. <paramref name="loaded"/> is the address the page showed when it loaded (null for
+    /// none): one left as it was saves nothing, so another administrator's change stands, and one changed here that someone
+    /// else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than written over theirs.
     /// </summary>
-    public async Task SaveArchiveAsync(string? address, CancellationToken ct = default)
+    public async Task SaveArchiveAsync(string? address, string? loaded, CancellationToken ct = default)
     {
         RequireAdmin();
         var list = EmailCopyRules.Parse(address, "Archive copy", max: 1);
@@ -128,22 +130,20 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
             throw new ArgumentException(!inside.Known
                 ? "The archive copy gets every email TIDE sends, so it must be inside your organization's domain, and none is known: set Email:From on the server, or the organization's domains on Access & distribution, first."
                 : $"The archive copy gets every email TIDE sends, a brief's editions included, so it must be inside {inside.Describe}.");
-        await SaveCopyRowsAsync(new Dictionary<string, string> { [EmailCopyRules.ArchiveKey] = EmailCopyRules.Join(list) }, ct);
-    }
-
-    // Each key's row: written, or removed when blank. Then the copies in force are read again.
-    private async Task SaveCopyRowsAsync(IReadOnlyDictionary<string, string> values, CancellationToken ct)
-    {
-        await using (var db = await dbs.CreateAsync(ct))
+        string value = EmailCopyRules.Join(list), was = loaded ?? "";
+        if (value == was) return;
+        var stale = new Articles.StaleEditException("Someone changed the archive address since you opened it, so nothing was saved: " +
+            "it would have undone their change. Reload the page, then make yours again.");
+        await StaleSave.SerializedAsync(dbs, stale, async db =>
         {
-            var keys = values.Keys.ToList();
-            var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
-            WriteCopyRows(db, rows, values);
-            await db.SaveChangesAsync(ct);
-        }
+            var rows = await db.Settings.Where(s => s.Key == EmailCopyRules.ArchiveKey).ToListAsync(ct);
+            if (StaleMerge.Conflicts(was, value, rows.FirstOrDefault()?.Value ?? "")) throw stale;
+            WriteCopyRows(db, rows, new Dictionary<string, string> { [EmailCopyRules.ArchiveKey] = value });
+        }, ct);
         await _copies.RefreshAsync(dbs, ct);
     }
 
+    // Each key's row: written, or removed when blank.
     private void WriteCopyRows(IAppDbContext db, List<AppSetting> rows, IReadOnlyDictionary<string, string> values)
     {
         foreach (var (key, value) in values)

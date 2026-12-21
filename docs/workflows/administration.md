@@ -340,7 +340,8 @@ so each is checked as it's saved:
   administrator confirms *Copy anyway*.
 - **The archive copy** (`SaveArchiveAsync`, `EmailCopy:Archive`): one address blind-copied on every email TIDE sends, a
   brief's editions, corrections and test copies included: a record of what was sent and when. It gets TLP:AMBER
-  editions, so it must be inside the organization's domain, with no override.
+  editions, so it must be inside the organization's domain, with no override. As with a template's copies, an address
+  left as the page loaded it saves nothing, and one changed here that someone else has changed since is refused.
 - **Kept and reported.** Each is a `Settings` row (`EmailCopy:{id}:{Cc|Bcc}`, `EmailCopy:Archive`), audited like any
   change, and never carried in a configuration bundle, so an import can't add a copy nobody confirmed. The preview
   says *Also sent to*, and the list marks a template with copies.
