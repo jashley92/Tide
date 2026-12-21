@@ -486,8 +486,10 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 - **Indexes and bounds.** `AuditLog` is indexed on `AtUtc`, `(EntityType, EntityKey)` and `(UserId, AtUtc)`. Filtering by
   action or words with no person is held to at most 92 days, and the page says so.
 - **Secrets.** A secret setting's value is written only as set, and the page masks again whatever a row holds: "(set)"
-  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. The words filter matches a
-  secret setting's row by its key only, so a search can't confirm a value.
+  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. A webhook's address is
+  itself the secret (whoever has a Slack or Teams one can post), so it's written and shown as its host only
+  (`SecretMask.HostOnly`). The words filter matches a secret setting's row, and a webhook's, by its key only, so a search
+  can't confirm a value.
 - **Export.** `/admin/system/audit.csv` with the same query names, at most 10,000 rows, one line per field.
 
 Administrators only, by the page's policy and in the service, since the log holds text at every TLP marking. The

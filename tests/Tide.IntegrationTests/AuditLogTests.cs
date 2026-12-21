@@ -335,6 +335,35 @@ public class AuditLogServiceTests : IDisposable
         (await Audit().PageAsync(new AuditFilter { Search = "NvdApiKey" })).Rows.Should().ContainSingle("the key itself can be searched");
     }
 
+    [Theory]
+    [InlineData("https://hooks.slack.com/services/T0AAAA/B0BBBB/sl4ckpath", "sl4ckpath", "https://hooks.slack.com/")]
+    [InlineData("https://prod-12.westus.logic.azure.com/workflows/fl0wid/triggers/manual/paths/invoke?api-version=2016-06-01&sig=t3amssig", "fl0wid", "https://prod-12.westus.logic.azure.com/")]
+    public async Task AWebhooksAddress_IsASecret_KeptAndShownAsItsHostOnly(string url, string secret, string host)
+    {
+        // Added and removed now, and a row written before the interceptor masked it.
+        var hook = await _db.Webhooks().AddAsync(url, [Tide.Application.Api.WebhookService.ActionRaised]);
+        await _db.Webhooks().RemoveAsync(hook.Id);
+        await using (var ctx = _db.PlainContext())
+        {
+            foreach (var row in ctx.AuditLog.Where(e => e.EntityType == nameof(Webhook)))
+                row.ChangesJson.Should().NotContain(secret).And.NotContain("sig=").And.Contain(host, "which service it posts to is still recorded");
+            ctx.AuditLog.Add(new AuditLogEntry
+            {
+                AtUtc = DateTimeOffset.UtcNow, UserId = "dev:old", UserName = "Old", Action = "Added", EntityType = nameof(Webhook),
+                EntityKey = "old-hook", ChangesJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?[]> { ["Url"] = [null, url] }),
+            });
+            await ctx.SaveChangesAsync();
+        }
+
+        var rows = await Audit().ExportAsync(new AuditFilter { Kind = nameof(Webhook) });
+
+        rows.Should().HaveCount(3);
+        rows.Should().OnlyContain(r => r.Changes.Any(c => c.Field == "Url" && (c.After ?? c.Before)!.StartsWith(host, StringComparison.Ordinal)));
+        AuditCsv.Write(rows, _db.Clock).Should().NotContain(secret).And.NotContain("sig=");
+        (await Audit().PageAsync(new AuditFilter { Search = secret })).Rows.Should().BeEmpty("a match would tell the secret");
+        (await Audit().PageAsync(new AuditFilter { Search = "old-hook" })).Rows.Should().ContainSingle("the key itself can be searched");
+    }
+
     [Fact]
     public async Task People_AreEveryoneWhoSignedIn_AndTheBackgroundJobs()
     {

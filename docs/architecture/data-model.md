@@ -1559,7 +1559,7 @@ An address TIDE posts to when something happens, signed with HMAC-SHA256. Writte
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `Id` | uniqueidentifier | no | |
-| `Url` | nvarchar(2000) | no | |
+| `Url` | nvarchar(2000) | no | The address posted to. A Slack or Teams one is itself a secret, so the audit log records its host only (`SecretMask.HostOnly`). |
 | `Events` | nvarchar(200) | no | Space-separated, for example `action.raised brief.sent`. |
 | `Secret` | nvarchar(1000) | no | The signing secret, encrypted with ASP.NET Core data protection (`DataProtectionSecrets`). The audit log records it only as set. |
 | `Enabled` | bit | no | |
@@ -1725,8 +1725,9 @@ The C# class is `AuditLogEntry`. The app never updates these rows, and deletes t
 every save.
 
 **Masked:** `Sources.Url` is recorded without any key or sign-in it carries (`SecretMask.Url`). A `Settings.Value`
-whose key `SettingsCatalog.IsSecret` matches, and `Webhooks.Secret`, are recorded only as set. Anything that reads the
-log masks again when it shows a row.
+whose key `SettingsCatalog.IsSecret` matches, and `Webhooks.Secret`, are recorded only as set. `Webhooks.Url` is
+recorded as its host only (`SecretMask.HostOnly`). Anything that reads the log masks again when it shows a row, and the
+archive does the same for a webhook's address recorded before it was masked.
 
 **Not audited** (`AuditInterceptor.NotAudited`):
 

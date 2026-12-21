@@ -85,6 +85,7 @@ public static class AuditArchive
         {
             await foreach (var e in month.OrderBy(e => e.AtUtc).ThenBy(e => e.Id).AsAsyncEnumerable().WithCancellation(ct))
             {
+                e.ChangesJson = HistoryFormatter.ArchivedJson(e);
                 await writer.WriteLineAsync(JsonSerializer.Serialize(e, Json));
                 ids.Add(e.Id);
             }

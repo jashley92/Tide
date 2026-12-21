@@ -291,7 +291,8 @@ public static class HistoryFormatter
     /// The fields an audit row changed, for the whole-system audit log: as <see cref="Changes(string?)"/> (a link row as
     /// what it names), with the record bookkeeping left out too, and whatever could hold a credential masked here, at
     /// display, whatever the row holds: a secret setting's value only as <see cref="SecretSet"/> or
-    /// <see cref="SecretChanged"/>, a source's address without its key or sign-in, and an error's credentials hidden.
+    /// <see cref="SecretChanged"/>, a source's address without its key or sign-in, a webhook's as its host, and an
+    /// error's credentials hidden.
     /// </summary>
     public static IReadOnlyList<HistoryChange> AuditChanges(AuditLogEntry row, Func<Guid, string?>? tagName = null)
     {
@@ -328,12 +329,25 @@ public static class HistoryFormatter
             nameof(Source.LastError) => (Scrubbed(before), Scrubbed(after)),
             _ => (before, after),
         },
+        nameof(Webhook) => (field, before, after) => field == nameof(Webhook.Url) ? (Host(before), Host(after)) : (before, after),
         _ => null,
     };
+
+    /// <summary>What <paramref name="row"/> changed, as the archive keeps it: as stored, but for a webhook's address
+    /// recorded before the interceptor masked it, kept as its host only.</summary>
+    internal static string? ArchivedJson(AuditLogEntry row)
+    {
+        if (row.EntityType != nameof(Webhook) || Raw(row.ChangesJson) is not { } raw || raw.GetValueOrDefault(nameof(Webhook.Url)) is not { } url)
+            return row.ChangesJson;
+        raw[nameof(Webhook.Url)] = [.. url.Select(Host)];
+        return JsonSerializer.Serialize(raw);
+    }
 
     private static string? Set(string? value) => string.IsNullOrEmpty(value) ? null : SecretSet;
 
     private static string? Address(string? value) => string.IsNullOrEmpty(value) ? value : SecretMask.Url(value);
+
+    private static string? Host(string? value) => string.IsNullOrEmpty(value) ? value : SecretMask.HostOnly(value);
 
     private static string? Scrubbed(string? value) => string.IsNullOrEmpty(value) ? value : SecretMask.Scrub(value);
 
