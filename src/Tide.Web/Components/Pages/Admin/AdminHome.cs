@@ -43,16 +43,13 @@ internal static class AdminHome
         // A folder or key ring that needs seeing to is said in the cell, with where it's fixed, over the disk's figure: the
         // strip is its only place on the Overview (a note, as development's default key ring, isn't).
         var storageIssue = r.Checks.Where(c => c.Part == HealthPart.Storage && c.Level >= CheckLevel.Attention).MaxBy(c => c.Level);
-        var troubled = r.JobHealth.Findings.Count + r.Jobs.Count(j => j.Enabled && j.LastSucceeded == false && r.JobHealth.For(j.Job) is null);
         return
         [
             new("Database", Worst(r.Checks, HealthPart.Database),
                 !db.Reachable ? "Not answering" : db.Pending.Count > 0 ? $"{Ui.Plural(db.Pending.Count, "migration")} to apply" : $"{db.Provider} answers",
                 DiagnosticsPart(DiagnosticsAdmin.ServerItem, "diag-db")),
             new("Background jobs", Worst(r.Checks, HealthPart.Jobs),
-                r.JobHealth.StandingBy ? $"Run by {r.Lease.HolderName ?? "another process"}"
-                : troubled > 0 ? $"{Ui.Plural(troubled, "job")} to look at"
-                : $"{r.Jobs.Count(j => j.Enabled)} on, none failing",
+                JobsFigure(r),
                 DiagnosticsPart(DiagnosticsAdmin.JobsItem, "diag-jobs")),
             new("Email", Worst(r.Checks, HealthPart.Email),
                 !r.Email.Enabled ? "Off" : r.Email.Problem is not null ? "Not set up" : r.Email.BackedOffFor > TimeSpan.Zero ? "Relay backed off"
@@ -66,6 +63,25 @@ internal static class AdminHome
                 !facts.BackupsRead ? "Couldn't be read" : facts.LastFullBackup is { } at ? "Last full " + Ui.When(clock, at) : "None recorded",
                 DiagnosticsPart(DiagnosticsAdmin.DataItem, "diag-data-backup")),
         ];
+    }
+
+    /// <summary>How the background jobs stand, in a few words: the jobs to look at (hung, overdue, failing, or whose last run
+    /// failed), else what's wrong with who runs them, as the checks on them say. Diagnostics' own list says it too.</summary>
+    internal static string JobsFigure(DiagnosticsReport r)
+    {
+        // Standing by, no job runs here: a run that failed before then is the other process's to say.
+        var troubled = r.JobHealth.StandingBy ? 0
+            : r.JobHealth.Findings.Count + r.Jobs.Count(j => j.Enabled && j.LastSucceeded == false && r.JobHealth.For(j.Job) is null);
+        return troubled > 0 ? $"{Ui.Plural(troubled, "job")} to look at"
+            : ToLookAt(r.Checks, HealthPart.Jobs)
+            ?? (r.JobHealth.StandingBy ? $"Run by {r.Lease.HolderName ?? "another process"}" : $"{r.Jobs.Count(j => j.Enabled)} on, none failing");
+    }
+
+    /// <summary>The checks on <paramref name="parts"/> that need a look, by name ("Schema, Screenshot folder to look at"); null for none.</summary>
+    internal static string? ToLookAt(IEnumerable<HealthItem> checks, params HealthPart[] parts)
+    {
+        var labels = checks.Where(c => c.Level >= CheckLevel.Attention && parts.Contains(c.Part)).Select(c => c.Label).ToList();
+        return labels.Count == 0 ? null : string.Join(", ", labels) + " to look at";
     }
 
     // A section of Diagnostics, in the part that has it: without the part, the page opens on its health checks.

@@ -1,5 +1,7 @@
 using System.Net;
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +19,7 @@ using Tide.Application.Operations;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Pages.Admin;
+using Tide.Web.Services;
 using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
@@ -242,6 +245,61 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
             await using var page = await RenderAsync<DiagnosticsAdmin>(app, $"/admin/system?item={item}");
             (await page.HtmlOnce($"id=\"{section}\"")).Should().Contain($"id=\"{section}\"", $"{item} is the part with #{section}");
         }
+    }
+
+    [Fact]
+    public async Task DiagnosticsList_SaysAFailedRunAndAnEmailProblem_AsItsHealthChecksDo()
+    {
+        await using var page = await RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await page.HtmlOnce("Job lease");
+        var ran = page.Component.Report!;
+        var jobs = new JobMonitor(new ManualClock(AdminOverviewApp.Now));
+        jobs.Scheduled(JobMonitor.Reminders, enabled: true);
+        jobs.Failed(JobMonitor.Reminders, "the relay refused an email");
+        var lease = new LeaseStatus(LeaseState.Held, "WEB01/100/aaaa", AdminOverviewApp.Now.AddMinutes(3), AdminOverviewApp.Now, AdminOverviewApp.Now, null);
+        var health = JobHealth.Evaluate(jobs.States, lease, AdminOverviewApp.Now);
+        health.Findings.Should().BeEmpty("one failed run isn't a finding yet, but the check says it");
+
+        async Task<string> Row(string item, DiagnosticsReport report)
+        {
+            await page.Set(c =>
+            {
+                c.Report = report;
+                typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, null);
+            });
+            var html = WebUtility.HtmlDecode(await page.Html());
+            var at = html.IndexOf($"href=\"admin/system?item={item}\"", StringComparison.Ordinal);
+            return html[at..html.IndexOf("</a>", at, StringComparison.Ordinal)];
+        }
+
+        var failed = await Row("jobs", ran with
+        {
+            Jobs = jobs.States, Lease = lease, JobHealth = health,
+            Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Jobs), .. SystemDiagnostics.JobChecks(jobs.States, lease, health)],
+        });
+        failed.Should().Contain("1 job to look at", "as the Overview says it").And.Contain("tide-li-dot tide-badge-warn");
+
+        var unreachable = new LeaseStatus(LeaseState.Unreachable, null, null, null, AdminOverviewApp.Now, "timed out");
+        var idle = new JobMonitor(new ManualClock(AdminOverviewApp.Now)).States;
+        var none = JobHealth.Evaluate(idle, unreachable, AdminOverviewApp.Now);
+        (await Row("jobs", ran with
+        {
+            Jobs = idle, Lease = unreachable, JobHealth = none,
+            Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Jobs), .. SystemDiagnostics.JobChecks(idle, unreachable, none)],
+        })).Should().Contain("Job lease to look at", "the dot is never all there is").And.Contain("tide-li-dot tide-badge-danger");
+
+        (await Row("server", ran with { Checks = [.. ran.Checks, new HealthItem("Data Protection keys", CheckLevel.Attention, "") { Part = HealthPart.Storage }] }))
+            .Should().Contain("Data Protection keys to look at", "this server's part has its storage too").And.Contain("tide-li-dot tide-badge-warn");
+
+        DiagnosticsReport Mail(EmailInfo email, CheckLevel level) => ran with
+        {
+            Email = email, Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Email), new HealthItem("Email", level, "") { Part = HealthPart.Email }],
+        };
+        var on = new EmailInfo(true, "relay:25 without TLS", "Without signing in", null, TimeSpan.Zero);
+        (await Row("email", Mail(on with { BackedOffFor = TimeSpan.FromMinutes(1) }, CheckLevel.Attention)))
+            .Should().Contain("Sending on · relay backed off").And.Contain("tide-li-dot tide-badge-warn");
+        (await Row("email", Mail(on with { Problem = "Email:Enabled is on but no relay is set (Email:SmtpHost)." }, CheckLevel.Problem)))
+            .Should().Contain("Sending on · not set up").And.NotContain("last send failed", "nothing was ever sent").And.Contain("tide-li-dot tide-badge-danger");
     }
 
     [Fact]
