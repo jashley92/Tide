@@ -54,7 +54,9 @@ one's inspector (`?item=<group id>`, `?item=new` for a new one), retired groups 
 - **Metrics.** Name, key, format (`Count` "42", `Percent` "97.5%", `Hours` "3.5 h", `Number`), direction
   (`HigherIsBetter`, `LowerIsBetter`, `Neutral`), optional warning and critical thresholds, and whether a missing value
   is flagged. A rename keeps the key and the history. Retiring keeps the values; a metric that never had a value is
-  deleted instead.
+  deleted instead. An edit saves only the fields changed in its dialog, so a colleague's change to the others since the
+  page loaded stands; a field changed here that they have changed too, or a threshold that no longer fits beside theirs,
+  is refused as stale (`StaleEditException`), and the page reads the metrics again to show theirs.
 - **Example set.** Under the list's first row, *Imports and examples*, "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
   count, an SLA split) that aren't there yet, by key, naming no product (`ImportExampleSetAsync`).
 
@@ -387,6 +389,7 @@ before this was kept start from the date they had at the upgrade, with no moves.
 |---|---|
 | A number typed as the brief is sent | The save is refused; the toast names the box and what was typed. |
 | A file dropped while still being written | Left until unchanged for 30 seconds and not held open. |
+| Two administrators edit one metric | Changes to different fields both stand; the second to change the same field is refused. |
 | The same file dropped twice | Every row is unchanged or already set; nothing changes. |
 | A CSV row for a metric renamed since | Matched by key, which a rename keeps. |
 | A group all zeros but one value missing | Keeps its slide: the gap is something the room should see. |

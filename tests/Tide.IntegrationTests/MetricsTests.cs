@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
+using Tide.Application.Articles;
 using Tide.Application.Metrics;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
@@ -173,6 +174,49 @@ public class MetricsServiceTests : IDisposable
         history.Metrics.Single().Should().Match<Domain.Entities.MetricDefinition>(m => m.Name == "Aged > 24h" && m.Key == key && m.IsRetired);
         history.Values.Single().Value.Should().Be(3);
         MetricsService.ToCsv(history).Should().Contain("2026-10-23,Alert queue," + key + ",Aged > 24h,3,Count,LowerIsBetter,yes");
+    }
+
+    // The metric as the admin page's Edit fills its dialog, from the list it loaded.
+    private async Task<MetricForm> EditForm() => MetricForm.From((await _db.Metrics().ListAsync()).SelectMany(g => g.Metrics).Single());
+
+    [Fact]
+    public async Task AMetricRenamedOnAPageOpenedEarlier_KeepsAColleaguesNewerThresholdsFormatAndGroup()
+    {
+        await Metric(warn: 5, critical: 25);
+        var mine = await EditForm();
+        var theirs = await EditForm();
+        var svc = _db.Metrics();
+        var elsewhere = await svc.AddGroupAsync("Queues");
+        (theirs.CriticalThreshold, theirs.Format, theirs.GroupId) = (10, MetricFormat.Hours, elsewhere);
+        await svc.SaveMetricAsync(theirs);
+
+        mine.Name = "Aged alerts";
+        await svc.SaveMetricAsync(mine);
+
+        await using var ctx = _db.Context();
+        var now = await ctx.MetricDefinitions.SingleAsync();
+        (now.Name, now.WarnThreshold, now.CriticalThreshold, now.Format, now.GroupId).Should().Be(("Aged alerts", 5m, 10m, MetricFormat.Hours, elsewhere));
+    }
+
+    [Fact]
+    public async Task AThresholdAColleagueChangedSince_IsRefusedAsStale_NotWrittenOver()
+    {
+        await Metric(warn: 5, critical: 25);
+        var mine = await EditForm();
+        var theirs = await EditForm();
+        var svc = _db.Metrics();
+        theirs.CriticalThreshold = 10;
+        await svc.SaveMetricAsync(theirs);
+
+        // The same threshold changed, then one that no longer fits beside theirs.
+        mine.CriticalThreshold = 30;
+        await FluentActions.Awaiting(() => svc.SaveMetricAsync(mine)).Should().ThrowAsync<StaleEditException>();
+        (mine.WarnThreshold, mine.CriticalThreshold) = (15, 25);
+        await FluentActions.Awaiting(() => svc.SaveMetricAsync(mine)).Should().ThrowAsync<StaleEditException>();
+
+        await using var ctx = _db.Context();
+        var now = await ctx.MetricDefinitions.SingleAsync();
+        (now.WarnThreshold, now.CriticalThreshold).Should().Be((5m, 10m));
     }
 
     [Fact]

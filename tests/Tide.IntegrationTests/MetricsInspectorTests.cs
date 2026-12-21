@@ -102,6 +102,32 @@ public class MetricsInspectorTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AMetricAColleagueChangedSince_IsRefusedOnSave_AndTheListThenShowsTheirs()
+    {
+        var id = await NewGroup(Named("Inspector Stale"), "Open alerts");
+        await using var page = await RenderAsync<MetricsAdmin>(app, $"/admin/metrics?item={id}");
+        MetricDefinition Shown() => page.Component.Chosen!.Metrics.Single();
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var theirs = MetricForm.From(Shown());
+            theirs.Name = "Theirs";
+            await scope.ServiceProvider.GetRequiredService<MetricsService>().SaveMetricAsync(theirs);
+        }
+
+        bool? saved = null;
+        await page.Click(async p =>
+        {
+            var form = MetricForm.From(Shown());
+            _ = p.Edit(form);
+            form.Name = "Mine";
+            saved = await p.SaveMetric();
+        });
+
+        saved.Should().BeFalse("the dialog stays open, with what was typed");
+        Shown().Name.Should().Be("Theirs");
+    }
+
+    [Fact]
     public async Task ARetiredGroup_IsUnderItsChip_AndChosenByItsAddressShowsThere_WithBringBack()
     {
         var tag = Guid.NewGuid().ToString("N")[..8];

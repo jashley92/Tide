@@ -398,7 +398,7 @@
         ? "A value at or below a threshold colors it (critical must be at or below warning)."
         : "A value at or above a threshold colors it (critical must be at or above warning).";
 
-    private async Task Edit(MetricForm form)
+    internal async Task Edit(MetricForm form)
     {
         _form = form;
         _warn = form.WarnThreshold?.ToString("0.####", CultureInfo.InvariantCulture);
@@ -415,13 +415,20 @@
             : throw new ArgumentException($"The {label} threshold isn't a number.");
     }
 
-    private Task<bool> SaveMetric() => _gate.Run(async () =>
+    // Refused, the dialog stays open and the groups are read again: a colleague's change (or the metric gone) is what the
+    // list, and the next Edit, show.
+    internal async Task<bool> SaveMetric()
     {
-        _form!.WarnThreshold = Parse(_warn, "warning");
-        _form.CriticalThreshold = Parse(_critical, "critical");
-        await MetricsSvc.SaveMetricAsync(_form);
-        Toasts.Show("Metric saved.");
-    });
+        var saved = await _gate.Run(async () =>
+        {
+            _form!.WarnThreshold = Parse(_warn, "warning");
+            _form.CriticalThreshold = Parse(_critical, "critical");
+            await MetricsSvc.SaveMetricAsync(_form);
+            Toasts.Show("Metric saved.");
+        });
+        if (!saved) await _gate.ReadAgain();
+        return saved;
+    }
 
     private Task ImportExamples() => _gate.Run(async () =>
     {
