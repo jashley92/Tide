@@ -2,10 +2,12 @@ using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
+using Tide.Application.Articles;
 using Tide.Application.Content;
 using Tide.Application.Org;
 using Tide.Application.Scorecard;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -80,8 +82,13 @@ public sealed class MetricForm
     public decimal? CriticalThreshold { get; set; }
     public bool FlagMissing { get; set; } = true;
 
+    /// <summary>The metric as it was when the form was filled from it, so a save can tell what was changed here from what
+    /// someone else has changed since; null for a new metric.</summary>
+    public MetricDefinition? Loaded { get; private init; }
+
     public static MetricForm From(MetricDefinition m) => new()
     {
+        Loaded = m,
         Id = m.Id, GroupId = m.GroupId, Name = m.Name, Format = m.Format, Direction = m.Direction,
         WarnThreshold = m.WarnThreshold, CriticalThreshold = m.CriticalThreshold, FlagMissing = m.FlagMissing,
     };
@@ -374,7 +381,10 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Adds a metric (no <see cref="MetricForm.Id"/>) or changes one. A rename keeps its key and history.</summary>
+    /// <summary>Adds a metric (no <see cref="MetricForm.Id"/>) or changes one. A rename keeps its key and history. From a
+    /// form filled from the metric (<see cref="MetricForm.From"/>), only what was changed in it is saved, so another
+    /// administrator's change to the rest stands; a field changed here that someone else has changed since is refused
+    /// (<see cref="StaleEditException"/>).</summary>
     public async Task<Guid> SaveMetricAsync(MetricForm form, CancellationToken ct = default)
     {
         RequireAdmin();
@@ -384,32 +394,42 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         // Thresholds are kept in the same column as values: one too large (or too fine) would only fail on SQL Server.
         if ((form.WarnThreshold is { } warn && !MetricMath.Fits(warn)) || (form.CriticalThreshold is { } crit && !MetricMath.Fits(crit)))
             throw new ArgumentException("That threshold is too large.");
-        await using var db = await dbs.CreateAsync(ct);
-        if (!await db.MetricGroups.AnyAsync(g => g.Id == form.GroupId, ct)) throw new KeyNotFoundException("That group no longer exists.");
-        MetricDefinition metric;
-        if (form.Id is { } id)
+
+        // The check and the save it guards in one serializable transaction, so a colleague's change can't land between them.
+        return await dbs.SerializedAsync(async db =>
         {
-            metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
-            if (metric.GroupId != form.GroupId)
-                metric.SortOrder = (await db.MetricDefinitions.Where(m => m.GroupId == form.GroupId).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1) + 1;
-        }
-        else
-        {
-            var key = await AdminLists.UniqueKeyAsync(ScorecardService.KeyFor(name), k => db.MetricDefinitions.AnyAsync(m => m.Key == k, ct));
-            var order = await db.MetricDefinitions.Where(m => m.GroupId == form.GroupId).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1;
-            metric = new MetricDefinition { Key = key, SortOrder = order + 1 };
-            db.MetricDefinitions.Add(metric);
-        }
-        metric.GroupId = form.GroupId;
-        metric.Name = name;
-        metric.Format = form.Format;
-        metric.Direction = form.Direction;
-        metric.WarnThreshold = form.WarnThreshold is { } w ? Math.Round(w, 4) : null;
-        metric.CriticalThreshold = form.CriticalThreshold is { } c ? Math.Round(c, 4) : null;
-        metric.FlagMissing = form.FlagMissing;
-        await db.SaveChangesAsync(ct);
-        return metric.Id;
+            MetricDefinition metric;
+            if (form.Id is { } id)
+                metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
+            else
+            {
+                metric = new MetricDefinition { Key = await AdminLists.UniqueKeyAsync(ScorecardService.KeyFor(name), k => db.MetricDefinitions.AnyAsync(m => m.Key == k, ct)) };
+                db.MetricDefinitions.Add(metric);
+            }
+            // Without what the form was filled from, it's the whole metric. With it, a field left alone keeps what's saved now.
+            var was = form.Loaded ?? metric;
+            var stale = false;
+            var group = StaleMerge.Pick(form.GroupId, was.GroupId, metric.GroupId, ref stale);
+            metric.Name = StaleMerge.Pick(name, was.Name, metric.Name, ref stale);
+            metric.Format = StaleMerge.Pick(form.Format, was.Format, metric.Format, ref stale);
+            metric.Direction = StaleMerge.Pick(form.Direction, was.Direction, metric.Direction, ref stale);
+            metric.WarnThreshold = StaleMerge.Pick(Rounded(form.WarnThreshold), was.WarnThreshold, metric.WarnThreshold, ref stale);
+            metric.CriticalThreshold = StaleMerge.Pick(Rounded(form.CriticalThreshold), was.CriticalThreshold, metric.CriticalThreshold, ref stale);
+            metric.FlagMissing = StaleMerge.Pick(form.FlagMissing, was.FlagMissing, metric.FlagMissing, ref stale);
+            // A threshold or direction changed here may not fit beside the ones someone else changed since.
+            if (stale || MetricMath.ThresholdProblem(metric.Direction, metric.WarnThreshold, metric.CriticalThreshold) is not null)
+                throw new StaleEditException("Someone else changed this metric since you opened it, so it wasn't saved. Cancel and choose Edit again to start from theirs.");
+            if (form.Id is null || group != metric.GroupId)
+            {
+                if (!await db.MetricGroups.AnyAsync(g => g.Id == group, ct)) throw new KeyNotFoundException("That group no longer exists.");
+                metric.SortOrder = (await db.MetricDefinitions.Where(m => m.GroupId == group).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1) + 1;
+                metric.GroupId = group;
+            }
+            return metric.Id;
+        }, ct);
     }
+
+    private static decimal? Rounded(decimal? threshold) => threshold is { } t ? Math.Round(t, 4) : null;
 
     /// <summary>Retires (or brings back) a metric. One that never had a value is deleted instead of retired.</summary>
     public async Task SetMetricRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
