@@ -179,6 +179,53 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GivingThisWeekByHand_AfterItsAnalystLeft_LeavesTheComingWeeksAsTheyWere()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        var lastWeek = _week1.AddDays(-14);
+        await using (var ctx = _db.Context())
+        {
+            ctx.RotationWeeks.Add(new RotationWeek { WeekStart = lastWeek, AnalystId = Sam, AnalystName = "Sam", UpdatedBy = "x" });
+            await ctx.SaveChangesAsync();
+        }
+        await r.SetLeavingAsync(Me, _db.Clock.Today);   // from now: this week stays theirs
+        (await Weeks(r, 5)).Should().Equal("Test Analyst", "Robin", "Sam", "Robin", "Sam");
+
+        await r.SetWeekAsync(_db.Clock.Today, Robin);
+
+        (await r.KeepFilledAsync()).Should().Be(0, "an exception doesn't move the cycle");
+        (await Weeks(r, 5)).Should().Equal("Robin", "Robin", "Sam", "Robin", "Sam");
+
+        // Given again, to someone else or to the same person, or last week set by hand too: still the cycle's turn it was.
+        await r.SetWeekAsync(_db.Clock.Today, Sam);
+        await r.SetWeekAsync(_db.Clock.Today, Sam, correctPastDays: true);
+        await r.SetWeekAsync(lastWeek, Robin);
+        (await r.KeepFilledAsync()).Should().Be(0);
+        (await r.RotaAsync(_db.Clock.Today, 1))[0].Should().Match<RotaWeek>(w => w.AnalystName == "Sam" && w.IsException && w.CycleName == "Test Analyst");
+
+        await r.ResetWeekAsync(_db.Clock.Today);
+        (await r.KeepFilledAsync()).Should().Be(0);
+        (await Weeks(r, 5)).Should().Equal("Test Analyst", "Robin", "Sam", "Robin", "Sam");
+    }
+
+    [Fact]
+    public async Task GivingThisWeekByHand_AfterAReorder_LeavesTheComingWeeksAsTheyWere()
+    {
+        await Upgraded(Me);
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        await r.MoveMemberAsync(Me, 1);   // Robin, Test Analyst, Sam: Sam is next after this week
+        var coming = (await Weeks(r, 6))[1..];
+
+        await r.SetWeekAsync(_db.Clock.Today, Sam);
+
+        (await r.KeepFilledAsync()).Should().Be(0, "an exception doesn't move the cycle");
+        (await Weeks(r, 6))[1..].Should().Equal(coming);
+    }
+
+    [Fact]
     public async Task TheFirstFill_KeepsWeeksAlreadySet_AsExceptions()
     {
         // Next week already Sam's, where the cycle would give Robin.

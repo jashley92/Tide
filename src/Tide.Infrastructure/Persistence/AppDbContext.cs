@@ -916,6 +916,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.HasKey(x => x.WeekStart);
             Person(e, x => x.AnalystId, x => x.AnalystName);
+            e.Property(x => x.CycleAnalystId).HasMaxLength(256);
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
             e.HasIndex(x => x.AnalystId);
         });
