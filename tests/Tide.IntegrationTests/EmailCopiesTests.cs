@@ -1,8 +1,12 @@
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tide.Application.Distribution;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Notifications;
+using Tide.Web.Components.Pages.Admin;
 
 namespace Tide.IntegrationTests;
 
@@ -77,13 +81,13 @@ public class EmailCopiesTests : IDisposable
     public async Task TheArchiveCopy_IsOneAddressInsideTheOrganization_Only()
     {
         var admin = _db.EmailTemplateAdmin();
-        await admin.SaveArchiveAsync("tide-archive@example.org");
+        await admin.SaveArchiveAsync("tide-archive@example.org", loaded: null);
         admin.Archive.Should().Be("tide-archive@example.org");
-        await FluentActions.Invoking(() => admin.SaveArchiveAsync("records@elsewhere.example")).Should().ThrowAsync<ArgumentException>().WithMessage("*must be inside example.org*");
-        await FluentActions.Invoking(() => admin.SaveArchiveAsync("a@example.org; b@example.org")).Should().ThrowAsync<ArgumentException>().WithMessage("*at most 1 address*");
-        await FluentActions.Invoking(() => _db.EmailTemplateAdmin(from: null).SaveArchiveAsync("tide-archive@example.org"))
+        await FluentActions.Invoking(() => admin.SaveArchiveAsync("records@elsewhere.example", loaded: null)).Should().ThrowAsync<ArgumentException>().WithMessage("*must be inside example.org*");
+        await FluentActions.Invoking(() => admin.SaveArchiveAsync("a@example.org; b@example.org", loaded: null)).Should().ThrowAsync<ArgumentException>().WithMessage("*at most 1 address*");
+        await FluentActions.Invoking(() => _db.EmailTemplateAdmin(from: null).SaveArchiveAsync("tide-archive@example.org", loaded: null))
             .Should().ThrowAsync<ArgumentException>().WithMessage("*set Email:From*", "with no domain known, nothing is inside it");
-        await admin.SaveArchiveAsync("");
+        await admin.SaveArchiveAsync("", loaded: admin.Archive);
         admin.Archive.Should().BeNull();
     }
 
@@ -101,7 +105,7 @@ public class EmailCopiesTests : IDisposable
     {
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
         await FluentActions.Invoking(() => _db.EmailTemplateAdmin().SaveCopiesAsync(DueSoon, null, "x@example.org")).Should().ThrowAsync<Tide.Application.Security.ForbiddenException>();
-        await FluentActions.Invoking(() => _db.EmailTemplateAdmin().SaveArchiveAsync("x@example.org")).Should().ThrowAsync<Tide.Application.Security.ForbiddenException>();
+        await FluentActions.Invoking(() => _db.EmailTemplateAdmin().SaveArchiveAsync("x@example.org", loaded: null)).Should().ThrowAsync<Tide.Application.Security.ForbiddenException>();
     }
 
     [Fact]
@@ -109,7 +113,7 @@ public class EmailCopiesTests : IDisposable
     {
         var admin = _db.EmailTemplateAdmin();
         await admin.SaveCopiesAsync(DueSoon, "lead@example.org", "records@example.org");
-        await admin.SaveArchiveAsync("archive@example.org");
+        await admin.SaveArchiveAsync("archive@example.org", loaded: null);
         var sender = new CopyingEmailSender(_db.Email, _db.EmailCopies);
 
         await sender.SendAsync(new OutgoingEmail(["robin@example.org", "lead@example.org"], "s", "<p>h</p>", "t", []) { Template = DueSoon });
@@ -163,9 +167,45 @@ public class EmailCopiesPageTests(TideApp app) : IClassFixture<TideApp>
     [Fact]
     public async Task TheEmailTemplatesPage_HasTheArchiveCopy_AndEachTemplatesCopies()
     {
-        await using var r = await ComponentHarness.RenderAsync<Tide.Web.Components.Pages.Admin.EmailTemplatesAdmin>(app, "/admin/email-templates");
+        await using var r = await ComponentHarness.RenderAsync<EmailTemplatesAdmin>(app, "/admin/email-templates");
         var html = System.Net.WebUtility.HtmlDecode(await r.Html());
         html.Should().Contain("id=\"etpl-archive\"").And.Contain("Archive copy").And.Contain("blind-copied on every email TIDE sends")
             .And.Contain("id=\"etpl-cc\"").And.Contain("id=\"etpl-bcc\"").And.Contain("aren't carried in a configuration bundle");
     }
+
+    [Fact]
+    public async Task ColleaguesNewArchiveAndCopies_LeaveAnUntouchedPageSaved_AndTheirArchiveIsntReplacedOrRemovedFromIt()
+    {
+        await using var r = await ComponentHarness.RenderAsync<EmailTemplatesAdmin>(app, "/admin/email-templates");
+        await r.HtmlOnce("Preview of the email");   // opened with no archive copy
+        await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        var colleague = scope.ServiceProvider.GetRequiredService<EmailTemplateService>();
+        var inForce = app.Services.GetRequiredService<EmailCopyStore>();
+        await colleague.SaveArchiveAsync("compliance-archive@example.org", loaded: null);
+        await colleague.SaveCopiesAsync(EmailTemplateCatalog.All[0].Id, null, "records@example.org");
+
+        await r.Click(p =>
+        {
+            p.ArchiveUnsaved.Should().BeFalse("nobody typed in the archive address here");
+            p.CopiesUnsaved.Should().BeFalse("nobody typed in the copies here");
+            return Task.CompletedTask;
+        });
+
+        await r.Click(p => { Archive.SetValue(p, "tide-archive@example.org"); return p.SaveArchive(); });
+        inForce.Archive.Should().Be("compliance-archive@example.org", "a stale save is refused, not written over theirs");
+        await r.Click(p => { typeof(ComponentBase).GetMethod("StateHasChanged", Private)!.Invoke(p, null); return Task.CompletedTask; });
+        (await r.Html()).Should().Contain("Someone changed the archive address since you opened it");
+
+        // The box left blank, as it opened: theirs stays, and is shown.
+        await r.Click(p => { Archive.SetValue(p, ""); return p.SaveArchive(); });
+        inForce.Archive.Should().Be("compliance-archive@example.org", "a box nobody changed removes nothing");
+        await r.Click(p => { Archive.GetValue(p).Should().Be("compliance-archive@example.org"); return Task.CompletedTask; });
+
+        // Now that this page has seen it, it can be taken out.
+        await r.Click(p => { Archive.SetValue(p, ""); return p.SaveArchive(); });
+        inForce.Archive.Should().BeNull();
+    }
+
+    private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
+    private static readonly FieldInfo Archive = typeof(EmailTemplatesAdmin).GetField("_archive", Private)!;
 }
