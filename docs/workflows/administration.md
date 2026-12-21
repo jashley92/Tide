@@ -491,7 +491,8 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
   itself the secret (whoever has a Slack or Teams one can post), so it's written and shown as its host only
   (`SecretMask.HostOnly`). The words filter matches a secret setting's row, and a webhook's, by its key only, so a search
   can't confirm a value.
-- **Export.** `/admin/system/audit.csv` with the same query names, at most 10,000 rows, one line per field.
+- **Export.** `/admin/system/audit.csv` with the same query names, one line per field, at most the newest
+  10,000 changes. When more match, the page says so under its title: export them a range of dates at a time.
 
 Administrators only, by the page's policy and in the service, since the log holds text at every TLP marking. The
 per-record History on an article or brief is a different, narrower view for analysts

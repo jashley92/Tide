@@ -417,6 +417,28 @@ public class AuditLogPageTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ThePage_SaysWhenTheExportHoldsOnlyTheNewestOfTheMatches()
+    {
+        var at = new DateTimeOffset(2020, 3, 2, 12, 0, 0, TimeSpan.Zero);
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            db.AuditLog.AddRange(Enumerable.Range(0, AuditLogService.MaxExport + 1).Select(i => new AuditLogEntry
+            {
+                // One on the second day: that day and the one before are over the limit together, the first alone isn't.
+                AtUtc = i == 0 ? at.AddDays(1) : at, UserId = "dev:old", UserName = "Old", Action = "Added", EntityType = nameof(Holiday), EntityKey = $"export-{i}",
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        await using var over = await RenderAsync<AuditLogAdmin>(app, "/admin/system/audit?from=2020-03-02&to=2020-03-03");
+        (await over.HtmlOnce("10,001")).Should().Contain("Export CSV holds only the newest 10,000 of these 10,001 changes");
+
+        await using var within = await RenderAsync<AuditLogAdmin>(app, "/admin/system/audit?from=2020-03-02&to=2020-03-02");
+        (await within.HtmlOnce("10,000")).Should().NotContain("Export CSV holds only");
+    }
+
+    [Fact]
     public async Task TheOverview_AndTheSystemTabs_ListIt()
     {
         var html = await (await app.CreateClient().GetAsync("/admin")).Content.ReadAsStringAsync();
