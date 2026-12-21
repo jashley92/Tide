@@ -1,5 +1,6 @@
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Reviews;
 using Tide.Application.Settings;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Pages.Admin;
@@ -81,5 +82,49 @@ public class AccessAdminStaleSaveTests(TideApp app) : IClassFixture<TideApp>
         });
 
         (await Saved()).Ceilings.Should().Be((TlpLevel.Green, TlpLevel.Green), "the team ceiling wasn't changed on this page");
+    }
+
+    // The review rule, set or read in a request of a colleague's own.
+    private async Task<ReviewRule> ColleaguesRule(ReviewRule? set = null)
+    {
+        await using var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst);
+        var reviews = scope.ServiceProvider.GetRequiredService<ReviewService>();
+        if (set is { } rule) await reviews.SaveRuleAsync(rule);
+        return await reviews.RuleAsync();
+    }
+
+    [Fact]
+    public async Task SavingAReviewRuleAColleagueChangedSince_IsRefused_AndTheirsStands()
+    {
+        await ColleaguesRule(ReviewRule.Off);
+        await using var page = await ComponentHarness.RenderAsync<AccessAdmin>(app, "/admin/access?item=review");
+
+        await ColleaguesRule(ReviewRule.AmberAndAbove);
+        var saved = true;
+        await page.Click(async a =>
+        {
+            SetField(a, "_reviewRule", ReviewRule.Threats);
+            saved = await a.SaveAll();
+        });
+
+        (await ColleaguesRule()).Should().Be(ReviewRule.AmberAndAbove, "articles the colleague's rule holds must still wait for review");
+        saved.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task SavingTheReviewRuleTwice_OnOnePage_IsntRefusedAsStale()
+    {
+        await ColleaguesRule(ReviewRule.Off);
+        await using var page = await ComponentHarness.RenderAsync<AccessAdmin>(app, "/admin/access?item=review");
+
+        foreach (var rule in new[] { ReviewRule.Threats, ReviewRule.Off })
+        {
+            await page.Click(a =>
+            {
+                SetField(a, "_reviewRule", rule);
+                return a.SaveAll();
+            });
+            (await ColleaguesRule()).Should().Be(rule);
+        }
     }
 }

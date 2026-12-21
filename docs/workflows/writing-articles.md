@@ -521,7 +521,8 @@ date once `ScreenshotsChangedAtUtc` is after its decision.
 article's highest marking (`ReviewService.Marking`). While it's on, `ReviewService.RequireApprovedAsync` holds every
 way an article can leave: an edition's send, the SharePoint copy, marking the brief distributed, finishing it as not
 sent, and a correction whose "now" lines add words. The Send dialog lists the brief's articles without a current
-approval (`GapsAsync`) whether or not the rule is on. See [distribution.md](distribution.md#review-holds).
+approval (`GapsAsync`) whether or not the rule is on. See [distribution.md](distribution.md#review-holds). Saving the rule from a
+page opened before another administrator changed it is refused (`StaleEditException`) rather than written over theirs.
 
 ## Handing an article on
 
