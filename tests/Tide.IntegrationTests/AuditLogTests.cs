@@ -378,6 +378,23 @@ public class AuditLogServiceTests : IDisposable
         people.Should().Contain(new AuditPerson("dev:robin", "Robin"));
         people[^1].UserId.Should().Be(AuditLogService.SystemUser);
     }
+
+    [Fact]
+    public async Task People_OfferEachApiToken_ByItsName_AsTheLogKeepsIt()
+    {
+        var tokens = _db.ApiTokens();
+        var token = await tokens.IssueAsync("XSOAR playbooks", [Tide.Application.Api.ApiScopes.ActionsWrite], TlpLevel.Green, 90);
+        var renewed = await tokens.RenewAsync(token.Id);
+        await tokens.RevokeAsync(token.Id);
+
+        var people = await Audit().PeopleAsync();
+
+        // The user id ApiTokenAuthentication signs a token in as, which its changes are recorded under.
+        var old = people.Should().ContainSingle(p => p.UserId == "api:" + token.Id.ToString("N"), "a revoked token's changes are still in the log").Subject;
+        old.Name.Should().StartWith("XSOAR playbooks (API token");
+        people.Should().ContainSingle(p => p.UserId == "api:" + renewed.Id.ToString("N")).Which.Name.Should()
+            .StartWith("XSOAR playbooks").And.NotBe(old.Name, "a renewed token keeps its name, so the two must be told apart");
+    }
 }
 
 /// <summary>The Audit log page: drawn for an administrator, with its filters from the address, and its export.</summary>

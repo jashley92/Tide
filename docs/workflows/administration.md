@@ -477,7 +477,8 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 
 - **Filters**, all kept in the address: person, kind of record, one record ("Only this record"), dates (organization
   time zone), action, and words over the changed values. In the filter bar (`FilterBar`), *Deleted* is a pill
-  (`action=deleted`); person (`who`), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
+  (`action=deleted`); person (`who`: whoever has signed in, each API token by its name and last four characters, or the
+  background jobs), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
   each filter in force is a chip that links to the log without it. Newest first, 50 a page (`?page=`). The words
   ignore case for every letter, accented and non-Latin ones too, though the values hold those as JSON escapes
   (`AuditLogService.Folds`: "SOCIÉTÉ" finds "Société"); accents still count.

@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Tide.Application.Abstractions;
+using Tide.Application.Api;
 using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Org;
@@ -34,7 +35,7 @@ public sealed record AuditChip(string Label, AuditFilter Without, string Key);
 /// </summary>
 public sealed record AuditFilter
 {
-    /// <summary>Who saved it: the user id the log keeps ("system" for the background jobs).</summary>
+    /// <summary>Who saved it: the user id the log keeps ("system" for the background jobs, "api:…" for an API token).</summary>
     public string? Person { get; init; }
 
     /// <summary>The kind of record, by its type's name ("Article", "AppSetting").</summary>
@@ -266,12 +267,15 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
         return await DescribeAsync(db, await Newest(query).Take(MaxExport).ToListAsync(ct), ct);
     }
 
-    /// <summary>The people the log can be narrowed to: everyone who has signed in, and the background jobs.</summary>
+    /// <summary>The people the log can be narrowed to: everyone who has signed in, each API token (revoked and expired
+    /// ones too: their changes stay), and the background jobs. A renewed token keeps its name, so each says how it ends.</summary>
     public async Task<IReadOnlyList<AuditPerson>> PeopleAsync(CancellationToken ct = default)
     {
         RequireAdministrator();
         await using var db = await dbs.CreateAsync(ct);
         var people = await db.Users.AsNoTracking().Select(u => new AuditPerson(u.Sid, u.DisplayName)).ToListAsync(ct);
+        var tokens = await db.ApiTokens.AsNoTracking().Select(t => new { t.Id, t.Name, t.Hint }).ToListAsync(ct);
+        people.AddRange(tokens.Select(t => new AuditPerson(ApiTokenService.UserId(t.Id), $"{t.Name} (API token ending ····{t.Hint})")));
         return [.. people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), new AuditPerson(SystemUser, "System (background jobs)")];
     }
 
