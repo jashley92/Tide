@@ -119,7 +119,7 @@ public class WorkingDaysTests
         var crOnly = "BEGIN:VCALENDAR\rBEGIN:VEVENT\rDTSTART;VALUE=DATE:20261126\rSUMMARY:Thanksgiving\rEND:VEVENT\rEND:VCALENDAR\r";
         HolidayService.ReadCalendar(crOnly).Days.Should().Equal((Thanksgiving, "Thanksgiving"));
 
-        var quoted = "BEGIN:VEVENT\nDTSTART;TZID=\"Region:East\":20261126T090000\nSUMMARY:Thanksgiving\nEND:VEVENT\n";
+        var quoted = "BEGIN:VEVENT\nDTSTART;TZID=\"Region:East\":20261126T000000\nSUMMARY:Thanksgiving\nEND:VEVENT\n";
         HolidayService.ReadCalendar(quoted).Days.Should().Equal((Thanksgiving, "Thanksgiving"));
 
         // Boxing Day written as midnight in Sydney, which is 13:00 UTC the day before.
@@ -131,6 +131,41 @@ public class WorkingDaysTests
         var read = HolidayService.ReadCalendar(far);
         read.Days.Should().BeEmpty();
         read.Skipped.Should().ContainSingle().Which.Should().Contain("9999 isn't a year");
+    }
+
+    [Theory]
+    [InlineData("DTSTART;TZID=Central Standard Time:20270112T100000\nDTEND;TZID=Central Standard Time:20270112T110000", "a meeting")]
+    [InlineData("DTSTART:20270112T160000Z\nDTEND:20270112T170000Z", "a meeting in UTC")]
+    [InlineData("DTSTART:20270112T000000\nDTEND:20270112T003000", "a short event at midnight")]
+    [InlineData("DTSTART:20270112T090000\nDTEND:20270113T090000", "a day long, but not a calendar day")]
+    [InlineData("DTSTART:20270112T100000\nDTEND:20270112T110000\nRRULE:FREQ=WEEKLY", "a repeating meeting")]
+    public void ACalendarFilesTimedEvent_IsSkipped_NotMadeAHoliday(string when, string because)
+    {
+        var (days, skipped) = HolidayService.ReadCalendar($"BEGIN:VEVENT\n{when}\nSUMMARY:Vendor call\nEND:VEVENT\n", TimeZoneInfo.Utc);
+
+        days.Should().BeEmpty(because);
+        skipped.Should().Equal("Tue Jan 12, 2027 (Vendor call): not an all-day event.");
+    }
+
+    [Theory]
+    [InlineData("DTSTART:20270112T000000\nDTEND:20270114T000000")]
+    [InlineData("DTSTART:20270112T000000\nDTEND:20270113T235900")]
+    [InlineData("DTSTART:20270112T000000\nDTEND:20270113T235959")]
+    public void ACalendarFilesWholeDays_WrittenAsTimes_AreEachAHoliday(string when)
+    {
+        var (days, skipped) = HolidayService.ReadCalendar($"BEGIN:VEVENT\n{when}\nSUMMARY:Shutdown\nEND:VEVENT\n", TimeZoneInfo.Utc);
+
+        days.Should().Equal((new DateOnly(2027, 1, 12), "Shutdown"), (new DateOnly(2027, 1, 13), "Shutdown"));
+        skipped.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ACalendarFilesCancelledEvent_IsSkipped()
+    {
+        var (days, skipped) = HolidayService.ReadCalendar("BEGIN:VEVENT\nDTSTART;VALUE=DATE:20270112\nSTATUS:CANCELLED\nSUMMARY:Shutdown\nEND:VEVENT\n");
+
+        days.Should().BeEmpty();
+        skipped.Should().Equal("Tue Jan 12, 2027 (Shutdown): it was cancelled.");
     }
 
     private static RotationDay Day(DateOnly d) => new(d, "a", "Robin", "a", "Robin", null);
