@@ -188,6 +188,10 @@ public class TodayBusyRotationTests(HeldMeetingReadApp app) : IClassFixture<Held
             await rotation.AddMemberAsync(partner.UserId, partner.Name);
             week = RotationService.WeekStart(rotation.Today).AddDays(14);
             await rotation.SetWeekAsync(week, asker.UserId);
+            // The weeks either side are the partner's: the cycle, which moves with the date, could give the asker one of them,
+            // and Today would say the two as one run.
+            await rotation.SetWeekAsync(week.AddDays(-7), partner.UserId);
+            await rotation.SetWeekAsync(week.AddDays(7), partner.UserId);
         }
         RotationChange cover;
         Guid ready;
