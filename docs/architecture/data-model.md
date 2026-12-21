@@ -502,6 +502,7 @@ erDiagram
         date WeekStart PK "a Monday"
         string AnalystId
         bool IsException
+        string CycleAnalystId "null: not kept"
     }
     RotationChanges {
         uuid Id PK
@@ -1393,7 +1394,7 @@ tables, and every change to them is published on the `rotation` change-feed topi
 | Table | Key | Columns | Meaning |
 |---|---|---|---|
 | `RotationMembers` (A) | `UserId` nvarchar(256) | `DisplayName`, `SortOrder`, `IsActive` | The analysts in the rotation, in the order weeks are handed out. |
-| `RotationWeeks` (A) | `WeekStart` date | `AnalystId`/`AnalystName` (indexed), `UpdatedAtUtc`, `UpdatedBy` | Who presents Monday to Friday of the week starting `WeekStart` (a Monday). |
+| `RotationWeeks` (A) | `WeekStart` date | `AnalystId`/`AnalystName` (indexed), `IsException`, `CycleAnalystId` nvarchar(256) null, `UpdatedAtUtc`, `UpdatedBy` | Who presents Monday to Friday of the week starting `WeekStart` (a Monday). `CycleAnalystId`: for a week given by hand once it had begun, whoever the cycle had given it. |
 | `RotationChanges` (A) | `Id` | `Kind` (`RotationChangeKind`), `RequesterId`/`Name` (indexed), `PartnerId`/`Name`, `GiveFrom`/`GiveTo` date, `TakeFrom`/`TakeTo` date null, `Note` nvarchar(500), `Status` (`RotationChangeStatus`, indexed with `PartnerId`), `CreatedById`/`Name`/`AtUtc`, `DecidedAtUtc`, `DecidedByName`, `DecisionNote` nvarchar(500) | A cover or swap request. Only the partner approves it. |
 | `RotationOverrides` (A) | `Date` date | `AnalystId`/`AnalystName` (indexed), `ChangeId` (nullable FK → `RotationChanges`, **cascade**, indexed) | One business day's presenter when it differs from the week's: created by an approved change, or, with `ChangeId` null, a presented day kept for its presenter when its week was given to someone else (`RotationService.SetWeekAsync`). |
 | `Holidays` (A) | `Date` date | `Name` nvarchar(100) | A non-working day besides weekends. No brief is held, nothing is sent, and the day doesn't count towards deadlines. Written by `HolidayService` and `ConfigBundleService`, and loaded into `OrgClock` at startup and on save. |

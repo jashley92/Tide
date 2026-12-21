@@ -278,21 +278,23 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     }
 
     // The cycle's people for the weeks from this one: carrying on after the last week up to this one that the cycle gave
-    // (an exception doesn't move it), at most a year back. When that's this week, it's theirs: it isn't moved.
+    // (an exception doesn't move it: one made once its week had begun still says who the cycle gave it), at most a year
+    // back. When that's this week, it's theirs: it isn't moved.
     private static async Task<IReadOnlyList<RotationMember?>> CycleAsync(IAppDbContext db, DateOnly thisWeek, int weeks, CancellationToken ct)
     {
         var order = InOrder(await db.RotationMembers.AsNoTracking().ToListAsync(ct));
         var anchor = await db.RotationWeeks.AsNoTracking()
-            .Where(w => w.WeekStart <= thisWeek && w.WeekStart >= thisWeek.AddDays(-364) && !w.IsException && w.AnalystId != null)
+            .Where(w => w.WeekStart <= thisWeek && w.WeekStart >= thisWeek.AddDays(-364) && (!w.IsException || w.CycleAnalystId != null))
             .OrderByDescending(w => w.WeekStart).FirstOrDefaultAsync(ct);
+        var last = anchor?.CycleAnalystId ?? anchor?.AnalystId;
         if (anchor?.WeekStart == thisWeek)
         {
-            var holder = order.Find(m => m.UserId == anchor.AnalystId) ?? new RotationMember { UserId = anchor.AnalystId!, DisplayName = anchor.AnalystName };
-            return [holder, .. Plan(order, anchor.AnalystId, thisWeek.AddDays(7), weeks - 1)];
+            var holder = order.Find(m => m.UserId == last) ?? new RotationMember { UserId = last!, DisplayName = anchor.AnalystName };
+            return [holder, .. Plan(order, last, thisWeek.AddDays(7), weeks - 1)];
         }
         var from = anchor is null ? thisWeek : anchor.WeekStart.AddDays(7);
         var lead = WeeksFrom(from, thisWeek);
-        return [.. Plan(order, anchor?.AnalystId, from, lead + weeks).Skip(lead)];
+        return [.. Plan(order, last, from, lead + weeks).Skip(lead)];
     }
 
     // Who the cycle gives the week starting start (this week or one to come).
@@ -428,13 +430,18 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         var row = await db.RotationWeeks.FirstOrDefaultAsync(w => w.WeekStart == start, ct);
         var was = row?.AnalystId;
         var wasName = row?.AnalystName;
+        // An exception made once the week has begun remembers whoever the cycle had given it, so the coming weeks still
+        // follow on from them; one made ahead doesn't, as the cycle can change before its week comes.
+        var cycleGave = !isException ? null
+            : row is { IsException: false } && start <= WeekStart(clock.Today) ? row.AnalystId
+            : row?.CycleAnalystId;
         RotationMember? m = null;
         if (!string.IsNullOrWhiteSpace(userId))
             m = await db.RotationMembers.AsNoTracking().FirstOrDefaultAsync(x => x.UserId == userId, ct) ?? throw new ArgumentException("Add them to the rotation first.");
         if (m?.UserId == was && !correctPastDays)
         {
             // The same analyst: only whether it's an exception can change (put back to the cycle, or given by hand).
-            if (row is not null) row.IsException = isException;
+            if (row is not null) (row.IsException, row.CycleAnalystId) = (isException, cycleGave);
             return new WeekSet([], []);
         }
 
@@ -482,7 +489,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             if (row is null) db.RotationWeeks.Add(row = new RotationWeek { WeekStart = start });
             row.AnalystId = m.UserId;
             row.AnalystName = m.DisplayName;
-            row.IsException = isException;
+            (row.IsException, row.CycleAnalystId) = (isException, cycleGave);
             row.UpdatedAtUtc = DateTimeOffset.UtcNow;
             row.UpdatedBy = user.UserId;
             // The week's days that no change moves and that weren't presented pass to the new analyst, and so do their briefs.

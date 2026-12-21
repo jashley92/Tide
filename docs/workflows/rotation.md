@@ -27,7 +27,7 @@ colleague, and the manager is told). Holidays: [ADR 0018](../decisions/0018-holi
 | Entity | Holds |
 |---|---|
 | `RotationMember` | An analyst in the rotation's cycle, their place in its order (`SortOrder`), and the weeks they join (`JoinsOn`) and leave (`LeavesOn`), either set ahead or empty (`InOn(week)`). |
-| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday, and whether it was given by hand to someone other than the cycle gives (`IsException`). |
+| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday, and whether it was given by hand to someone other than the cycle gives (`IsException`; one made once the week had begun also keeps whom the cycle had given it, `CycleAnalystId`). |
 | `RotationChange` | A request: a cover (the requester's days `GiveFrom`–`GiveTo` go to the partner) or a swap (also the partner's days `TakeFrom`–`TakeTo` go to the requester), a note, a status, who asked and who decided. |
 | `RotationOverride` | One business day whose presenter differs from the week's, written when a change is approved, pointing at that change (`ChangeId`); or, with no `ChangeId`, a day kept for whoever presented it when its week was given to someone else afterwards (below). |
 
@@ -190,7 +190,10 @@ leaving week set ahead takes effect.
 **Exceptions.** A week given by hand to someone other than the cycle gives is an exception. A coming week can't be left empty ("The cycle fills every coming week…"); a week gone by can
 (`RotationWeek.IsException`); given to whoever the cycle gives, it isn't. A week gone by set by hand is always one. The
 first time the cycle starts (before its first change, or the job's first pass) (the `Rotation:CycleSince` setting records when), weeks already set to someone the
-cycle wouldn't give become exceptions rather than being given away. Approved swaps and cover change single days on top
+cycle wouldn't give become exceptions rather than being given away. Giving this week, or one gone by, to someone else
+keeps whom the cycle had given it (`RotationWeek.CycleAnalystId`), so the coming weeks still follow on from them, even
+when the cycle has changed since (the week's analyst left from now, or the order moved); *Back to the cycle* gives this
+week back to them. Approved swaps and cover change single days on top
 of the weeks (`RotationOverride`), so they're not exceptions: they show on the calendar.
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days

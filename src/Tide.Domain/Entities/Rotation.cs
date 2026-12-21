@@ -34,6 +34,10 @@ public class RotationWeek
 
     /// <summary>Given by hand to someone other than the cycle gives it: the cycle leaves it be until it's put back.</summary>
     public bool IsException { get; set; }
+
+    /// <summary>For an exception made once the week had begun: whoever the cycle had given it, for the cycle to carry on
+    /// after; else null.</summary>
+    public string? CycleAnalystId { get; set; }
 }
 
 /// <summary>
