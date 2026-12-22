@@ -285,8 +285,8 @@ else
 <UnsavedGuard Dirty="Unsaved" Message="@UnsavedMessage" Save="SaveUnsaved" Discard="DiscardUnsaved" />
 @* The Send step: the test copy and each edition's confirmation, in a dialog; only the send log for someone who can't send. *@
 <ConfirmDialog @ref="_send" CloseOnly="true" Wide="true" Title="@SendTitle">
-    <DistributePanel Date="_date" Sent="Load" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
-                     BriefId="_brief?.Id" Ended="Load" Brief="_brief" />
+    <DistributePanel Date="_date" Sent="SendDialogActed" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
+                     BriefId="_brief?.Id" Ended="SendDialogActed" Brief="_brief" />
 </ConfirmDialog>
 
 @code {
@@ -721,7 +721,7 @@ else
     {
         if (_brief is null) return;
         ShowDetails(_brief);
-        _teamNote = _brief.TeamNote;
+        (_teamNote, _noteChangedBy) = (_brief.TeamNote, null);
     }
 
     // The meeting's form as the brief is saved, with nothing changed in it.
@@ -771,8 +771,9 @@ else
         await Load(keepDetails, keepNote);
         var clash = _changedBy is not null && _brief is not null && BriefDetails.Of(_brief) != theirsBefore;
         if (clash) _changedBy = who;
-        if (keepNote && _brief is not null && _brief.TeamNote != noteBefore) _noteChangedBy = who;
-        if (!clash && _noteChangedBy is null) Toasts.Tell($"{who} updated this brief.");
+        var noteClash = keepNote && _brief is not null && _brief.TeamNote != noteBefore;
+        if (noteClash) _noteChangedBy = who;
+        if (!clash && !noteClash) Toasts.Tell($"{who} updated this brief.");
         StateHasChanged();
     }
 
@@ -854,6 +855,14 @@ else
 
     private Task LoadKeeping(Typed keep) => Load(keepDetails: keep.HasFlag(Typed.Details), keepNote: keep.HasFlag(Typed.Note));
 
+    // The Send dialog ended the meeting, sent (or tried to), settled a send or finished the brief: read again as after the
+    // page's own actions (Run). Once it's Sent what's typed can't be saved, so the page shows what was.
+    private async Task SendDialogActed()
+    {
+        await LoadKeeping(TypedNow());
+        if (_brief?.Status == BriefStatus.Sent) DiscardUnsaved();
+    }
+
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
     // opening note, as typed (a colleague's save heard while they're unsaved). A read the page has moved on from (a step
     // to another day, or a newer read, while it was still loading) stops at its next await and keeps nothing more.
@@ -862,7 +871,7 @@ else
         var gone = _reads.Begin();
         _loading = true;
         if (!keepDetails) _changedBy = null;   // else KeepDetails says whether theirs still stands against what's typed
-        _noteChangedBy = null;
+        if (!keepNote) _noteChangedBy = null;   // else saving what's typed would still replace theirs
         _justReady = false;   // a stamp is for marking it ready here (MarkReady), not for any status a reload brings
         var date = _date;
         var brief = await BriefSvc.GetAsync(date);

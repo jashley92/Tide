@@ -86,7 +86,8 @@ and the brief's **history**. From 1500px wide the rail is docked beside the brie
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
 elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
-ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does. In the meeting form, the
+ready, a Fix, Take it, or saving the other of the two), or one in the Send dialog that leaves the brief open (*End the
+meeting*, a send the relay refused, a send settled as not sent): only saving it, or Cancel, does. In the meeting form, the
 presenter or the title slide line (with its marking) you haven't changed follows what's saved, so saving the line never
 puts back a presenter a colleague or an approved swap changed. One you both changed stays flagged, and its save is
 refused, until you reload or cancel.

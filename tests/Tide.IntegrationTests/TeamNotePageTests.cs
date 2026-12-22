@@ -284,6 +284,23 @@ public partial class TeamNotePageTests(TideApp app) : IClassFixture<TideApp>
         saved.Intro.Should().NotBe("A line typed and not saved");
     }
 
+    [Fact]
+    public async Task TheBriefPage_ANoteAColleagueChangedToo_StaysFlagged_AfterYourOwnActions()
+    {
+        var (day, brief) = await Brief(77, Note);
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+        await page.Set(p => typeof(BriefPage).GetField("_teamNote", Private)!.SetValue(p, "- Typed and not saved"));
+        const string Flag = "Saving now would replace theirs.";
+        await SaveAs(Robin, brief, "- Robin's note");
+        (await page.HtmlOnce(Flag)).Should().Contain(Flag);
+
+        var item = ((Tide.Domain.Entities.Brief)typeof(BriefPage).GetField("_brief", Private)!.GetValue(page.Component)!).Items.Single();
+        await page.Click(p => p.Remove(item));
+        await page.Click(p => p.EditTeamNote());   // drawn again
+        (await page.Html()).Should().Contain(Flag, "the note is still as typed, and saving it would still replace Robin's");
+    }
+
     [GeneratedRegex(@"<li>Invoice lures are up\s*<ul>\s*<li>Most spoof a payroll vendor</li>\s*</ul>\s*</li>")]
     private static partial Regex NestedList();
 
