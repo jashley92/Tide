@@ -339,7 +339,8 @@ about 15 seconds of the minute's end (or as TIDE stops).
      `mail`, has none. An unassigned action goes to its team's mailbox, else its members.
   6. Email is off or failing (previous section). A recipient whose email failed is tried again at the next scan, and
      the run is a failure: its error says "N emails not sent: …" with the relay's reason, and Diagnostics' *Reminder
-     and digest emails* job shows failing, naming the scan.
+     and digest emails* job shows failing, naming the scan. Copy addresses that got the email aren't sent it again
+     with each try.
      One whose email may have gone (the relay timed out or dropped the connection) isn't: it's marked as sent, and the
      run's note (and Diagnostics' *Reminder and digest emails* job) says "N emails may not have arrived … check with
      the recipients before sending again".

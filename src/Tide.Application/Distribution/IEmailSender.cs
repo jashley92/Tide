@@ -44,6 +44,10 @@ public sealed record EmailSendResult(EmailSendStatus Status, string? Error = nul
     /// its recipients.</summary>
     public int RefusedCopies { get; init; }
 
+    /// <summary>On a failure, the copy addresses that got the email all the same: the relay refused every recipient but
+    /// took the message for them, so sending it again shouldn't copy them again.</summary>
+    public IReadOnlyList<string> CopiesReached { get; init; } = [];
+
     /// <summary>Whether it went or may have: either way it isn't sent again by itself.</summary>
     public bool MayHaveGone => Status is EmailSendStatus.Sent or EmailSendStatus.Unknown;
 }

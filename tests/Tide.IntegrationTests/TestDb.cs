@@ -779,8 +779,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public Tide.Application.Preferences.NotificationPreferenceService NotificationPrefs(ReminderOptions? options = null) =>
         new(this, User, Preferences(), new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions));
 
-    public ReminderService Reminders(ReminderOptions? options = null, OrgClock? clock = null, ReminderLog? log = null) =>
-        new(this, Email, clock ?? Clock, new StaticOptionsMonitor<ReminderOptions>(options ?? new ReminderOptions()),
+    public ReminderService Reminders(ReminderOptions? options = null, OrgClock? clock = null, ReminderLog? log = null, IEmailSender? sender = null) =>
+        new(this, sender ?? Email, clock ?? Clock, new StaticOptionsMonitor<ReminderOptions>(options ?? new ReminderOptions()),
             Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), log ?? new ReminderLog(), User, Rotation(clock), EmailTemplates,
             editions: Settings(), boundary: Boundary);
 
