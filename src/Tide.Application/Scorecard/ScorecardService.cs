@@ -47,13 +47,19 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         return cats.InOrder(c => c.SortOrder, c => c.Name).ToList();
     }
 
-    /// <summary>Adds the starter set when there are no categories at all (first run).</summary>
+    /// <summary>The setting that marks the starter set as offered, saved with it.</summary>
+    public const string StarterSetKey = "Data:StarterScorecard";
+
+    /// <summary>Adds the starter set when there are no categories at all, once: an administrator who then deletes every
+    /// category doesn't see it come back.</summary>
     public async Task SeedStarterSetAsync(CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        if (await db.ScorecardCategories.AnyAsync(ct)) return;
+        if (await db.Settings.AnyAsync(s => s.Key == StarterSetKey, ct)) return;
+        db.Settings.Add(new AppSetting { Key = StarterSetKey, Value = "1", UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = "system" });
+        var starters = await db.ScorecardCategories.AnyAsync(ct) ? [] : StarterSet;
         var order = 0;
-        foreach (var (name, description, tags) in StarterSet)
+        foreach (var (name, description, tags) in starters)
         {
             var cat = new ScorecardCategory { Key = KeyFor(name), Name = name, Description = description, SortOrder = order++ };
             var tagOrder = 0;
@@ -132,13 +138,19 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         return stale ? throw new StaleEditException(refusal) : merged;
     }
 
-    /// <summary>Retires (or brings back) a category. Its tags stay on past articles but can't be chosen while it's retired.</summary>
+    /// <summary>Retires (or brings back) a category. Its tags stay on past articles but can't be chosen while it's retired.
+    /// One with no tag an article ever used is deleted instead, with its tags.</summary>
     public async Task SetCategoryRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
-        var cat = await db.ScorecardCategories.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
-        cat.IsRetired = retired;
+        var cat = await db.ScorecardCategories.Include(c => c.Tags).FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
+        if (retired && !await db.ArticleTags.AnyAsync(a => db.ScorecardTags.Any(t => t.Id == a.TagId && t.CategoryId == id), ct))
+        {
+            db.ScorecardTags.RemoveRange(cat.Tags);
+            db.ScorecardCategories.Remove(cat);
+        }
+        else cat.IsRetired = retired;
         await db.SaveChangesAsync(ct);
     }
 

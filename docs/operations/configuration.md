@@ -497,6 +497,7 @@ These rows live in the `Settings` table with no server default.
 | `Data:IndicatorsCanonical` | Marks a one-time pass over stored indicators as done (`DatabaseInitializer.CanonicalizeIndicatorsAsync`). | Written at start-up | No |
 | `Data:UrlHashesToFill` | Says older articles and links may still be without their address hash (`UrlHashFill`, filled by the "Hashing stored addresses" job); while it's there, triage's past coverage reads every recent address. | Written by the migration that added the hashes when there were addresses to fill; deleted by the job when it's done | No |
 | `Data:StarterSavedQueries`, `Data:StarterOutreachTemplates`, `Data:StarterPlaybooks` | Mark each library's starter set as offered, so it's added once, only to an empty library, and starters the team removes don't return (`DatabaseInitializer.SeedStarterLibrariesAsync`). | Written at start-up | No |
+| `Data:StarterScorecard` | Marks the scorecard's starter categories as offered, so they're added once, only when there are none, and don't return once an administrator deletes them (`ScorecardService.SeedStarterSetAsync`). | Written at start-up | No |
 
 `SettingsCatalog.IsInApp` decides which rows are an administrator's (and so travel in a bundle) and which are the
 app's own bookkeeping.
