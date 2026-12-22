@@ -61,40 +61,46 @@ public sealed class ScreenshotService(IAppDbContextFactory dbs, ICurrentUser use
         if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Only analysts can add screenshots.");
         if (uploads.Count == 0) return [];
 
-        await using var db = await dbs.CreateAsync(ct);
-        var article = await db.Articles.Include(a => a.Screenshots).FirstOrDefaultAsync(a => a.Id == articleId, ct)
-                      ?? throw new KeyNotFoundException("That article no longer exists.");
-        var room = Article.MaxScreenshots - article.Screenshots.Count;
-        if (uploads.Count > room)
-            throw new ArgumentException(room <= 0
-                ? $"An article can have at most {Article.MaxScreenshots} screenshots."
-                : $"Only {Content.Words.Plural(room, "more screenshot")} fit on this article (the most is {Article.MaxScreenshots}).");
+        // The article, with room for these: checked before a file is written, and again as they're added.
+        async Task<Article> WithRoomAsync(IAppDbContext db)
+        {
+            var article = await db.Articles.Include(a => a.Screenshots).FirstOrDefaultAsync(a => a.Id == articleId, ct)
+                          ?? throw new KeyNotFoundException("That article no longer exists.");
+            var room = Article.MaxScreenshots - article.Screenshots.Count;
+            if (uploads.Count > room)
+                throw new ArgumentException(room <= 0
+                    ? $"An article can have at most {Article.MaxScreenshots} screenshots."
+                    : $"Only {Content.Words.Plural(room, "more screenshot")} fit on this article (the most is {Article.MaxScreenshots}).");
+            return article;
+        }
+        await using (var db = await dbs.CreateAsync(ct)) await WithRoomAsync(db);
 
         var checkedFiles = uploads.Select(u => (Upload: u, Type: Checked(u))).ToList();
 
-        var added = new List<ArticleScreenshot>();
-        var written = new List<Guid>();
+        var written = new List<StoredFile>();
         try
         {
-            var order = article.Screenshots.Count == 0 ? 0 : article.Screenshots.Max(s => s.SortOrder) + 1;
-            foreach (var (u, type) in checkedFiles)
+            foreach (var (u, type) in checkedFiles) written.Add(await WriteAsync(store, SafeName(u.FileName, type), type, u.Bytes, ct));
+            // Counted and added in one step, so two uploads at once can't both take the last places.
+            return await dbs.SerializedAsync(async db =>
             {
-                var file = await WriteAsync(store, SafeName(u.FileName, type), type, u.Bytes, ct);
-                written.Add(file.Id);
-                db.Files.Add(file);
-                var shot = new ArticleScreenshot { ArticleId = article.Id, FileId = file.Id, SortOrder = order++, Tlp = article.Effective(ArticleScreenshot.NewFloor) };
-                db.ArticleScreenshots.Add(shot);
-                added.Add(shot);
-            }
-            await MarkChangedAsync(db, article.Id, ct);
-            await db.SaveChangesAsync(ct);
+                var article = await WithRoomAsync(db);
+                var order = article.Screenshots.Count == 0 ? 0 : article.Screenshots.Max(s => s.SortOrder) + 1;
+                var added = written.Select(file => new ArticleScreenshot
+                {
+                    ArticleId = article.Id, FileId = file.Id, SortOrder = order++, Tlp = article.Effective(ArticleScreenshot.NewFloor),
+                }).ToList();
+                db.Files.AddRange(written);
+                db.ArticleScreenshots.AddRange(added);
+                await MarkChangedAsync(db, article.Id, ct);
+                return added;
+            }, ct);
         }
         catch
         {
-            foreach (var id in written) store.Delete(id);
+            foreach (var file in written) store.Delete(file.Id);
             throw;
         }
-        return added;
     }
 
     /// <summary>Removes a screenshot from its article and deletes the file.</summary>

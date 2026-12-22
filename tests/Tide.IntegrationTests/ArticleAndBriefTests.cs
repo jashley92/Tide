@@ -226,6 +226,36 @@ public class ArticleServiceTests : IDisposable
         entries.Should().OnlyContain(e => e.UserId == _db.User.UserId);
     }
 
+    // Each upload counts the article's screenshots before it adds its own: two at once can't both take the last places.
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task TwoUploadsAtOnce_NeverTakeAnArticlePastItsScreenshotLimit(string provider)
+    {
+        using var db = new TestDb(connectionPerContext: true).On(provider);
+        var id = await db.Articles().CreateAsync("Two uploads at once", "Vendor", null, TlpLevel.Clear);
+        ScreenshotUpload[] Six(string from) => [.. Enumerable.Range(1, 6).Select(n => new ScreenshotUpload($"{from}-{n}.png", Samples.Png))];
+
+        // A colleague's upload arrives as this one is about to save: it goes in now, or waits for this one to finish.
+        Task? theirs = null;
+        db.BeforeSave = ctx =>
+        {
+            if (!ctx.ChangeTracker.Entries<ArticleScreenshot>().Any()) return;
+            db.BeforeSave = null;
+            using (ExecutionContext.SuppressFlow()) theirs = Task.Run(() => db.Screenshots().AddAsync(id, Six("theirs")));
+            Task.WhenAny(theirs, Task.Delay(500)).Wait();
+        };
+        var refused = 0;
+        try { await db.Screenshots().AddAsync(id, Six("mine")); }
+        catch (ArgumentException) { refused++; }
+        try { await theirs!; }
+        catch (ArgumentException) { refused++; }
+
+        refused.Should().Be(1, "twelve don't fit where ten do");
+        await using var ctx = db.Context();
+        (await ctx.ArticleScreenshots.CountAsync(s => s.ArticleId == id)).Should().Be(6);
+        (await ctx.Files.CountAsync()).Should().Be(6, "the refused upload leaves no files behind");
+    }
+
     [Fact]
     public async Task Screenshots_AreSniffed_Limited_AndTakeTheArticlesTlp()
     {

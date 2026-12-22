@@ -733,10 +733,12 @@ else
     private bool OnTodaysBrief => _briefDates.Contains(Briefs.CurrentDate);
     private bool _notFound, _dirty, _busy, _canWrite, _showPasteBullets;
 
-    // The article screenshots are uploading to: a slow upload carries on for it when the editor steps to another, which
-    // isn't held up by it.
-    private Guid? _uploadingTo;
-    private bool _uploading => _uploadingTo == Id;
+    // The articles screenshots are uploading to, once for each upload under way: a slow one carries on for its article when
+    // the editor steps to another, which isn't held up by it.
+    private readonly List<Guid> _uploadingTo = [];
+    private bool _uploading => _uploadingTo.Contains(Id);
+    // The article read after each upload: of two that end together, the later read has both and the earlier is dropped.
+    private readonly ReadSequence _uploadReads = new();
 
     // "Hand to…": whoever may edit the article may hand it on, while it's still being written (ADR 0031).
     private HandToDialog _handTo = default!;
@@ -1406,23 +1408,17 @@ else
     internal async Task OnFiles(InputFileChangeEventArgs e)
     {
         var (id, title) = (Id, _form!.Title);
-        _uploadingTo = id;
+        _uploadingTo.Add(id);
         try
         {
             var room = Article.MaxScreenshots - _form.Screenshots.Count;
             var files = e.GetMultipleFiles(Article.MaxScreenshots);
             if (files.Count > room) throw new ArgumentException($"Only {Ui.Plural(room, "more screenshot")} fit on this article.");
-            var uploads = new List<ScreenshotUpload>();
-            foreach (var f in files)
-            {
-                if (f.Size > Shots.MaxBytes) throw new ArgumentException($"'{f.Name}' is over the {Shots.MaxBytes / 1024 / 1024} MB limit.");
-                await using var stream = f.OpenReadStream(Shots.MaxBytes);
-                using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms);
-                uploads.Add(new ScreenshotUpload(f.Name, ms.ToArray()));
-            }
-            var added = await Shots.AddAsync(id, uploads);
+            if (files.FirstOrDefault(f => f.Size > Shots.MaxBytes) is { } big) throw new ArgumentException($"'{big.Name}' is over the {Shots.MaxBytes / 1024 / 1024} MB limit.");
+            var read = await BrowserFiles.ReadAllAsync(files, Shots.MaxBytes);
+            var added = await Shots.AddAsync(id, [.. files.Zip(read, (f, r) => new ScreenshotUpload(f.Name, r.Bytes))]);
             var marking = Tlp.Label(added[0].Tlp);
+            var overtaken = id == Id ? _uploadReads.Begin() : () => true;
             var saved = await ArticleSvc.GetAsync(id);
             if (id != Id || id != _form.Id)
             {
@@ -1430,7 +1426,7 @@ else
                     new ToastService.ToastLink($"/articles/{id}", "Open it"));
                 return;
             }
-            if (saved is not null)
+            if (saved is not null && !overtaken())
             {
                 // The review card reads from the saved article (a new image needs review too).
                 _article = saved;
@@ -1443,7 +1439,7 @@ else
         {
             Toasts.Error(id == Id ? UserFacingError.For(ex) : $"Screenshots not added to “{Ui.Clip(title)}”: {UserFacingError.For(ex)}");
         }
-        finally { if (_uploadingTo == id) _uploadingTo = null; }
+        finally { _uploadingTo.Remove(id); }
     }
 
     private async Task RemoveShot(ScreenshotForm s)
