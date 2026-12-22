@@ -115,6 +115,25 @@ public partial class SearchRailTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ALongUrlsExport_HasNoPartOfItsAddressTooLongForTheServer_AndDownloads()
+    {
+        var url = $"https://{Unique("long")}.example.net/{string.Concat(Enumerable.Repeat("folder/", 200))}drop.php";
+        await Article("Rail long URL article", [(IndicatorType.Url, url)]);
+
+        await using var r = await Open(url, Person("Analyst"));
+        var link = WebUtility.HtmlDecode(ExportLink().Match(Split(await r.Html()).Rail).Groups[1].Value);
+
+        // http.sys, under IIS, refuses a part of the path over 260 characters before the app sees it.
+        link.Split('?')[0].Split('/').Should().OnlyContain(part => part.Length <= 260);
+        var export = await app.CreateClient().GetAsync("/" + link.Replace("tlp=clear", "tlp=amber"));
+        export.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await export.Content.ReadAsStringAsync()).Should().Contain(url);
+    }
+
+    [GeneratedRegex("href=\"(exports/lookup/[^\"]+format=csv[^\"]*)\"")]
+    private static partial Regex ExportLink();
+
+    [Fact]
     public async Task ACveLookup_PutsTheSweepsOfItsArticlesAndTheExportInTheRail_AndHasNoHuntQuery()
     {
         var cve = $"CVE-2032-{Random.Shared.Next(100000, 999999)}";

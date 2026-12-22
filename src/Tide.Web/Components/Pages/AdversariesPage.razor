@@ -552,7 +552,7 @@ else
         await Load();
     });
 
-    private Task Watch(bool on) => Run(async () =>
+    internal Task Watch(bool on) => Run(async () =>
     {
         var versions = await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
         Toasts.Show(on ? "Watched: triage marks new items that name it." : "No longer watched.");
@@ -562,7 +562,7 @@ else
         await ReadKeepingTyped();
     });
 
-    private Task Retire(bool retired) => Run(async () =>
+    internal Task Retire(bool retired) => Run(async () =>
     {
         await Adversaries.SetRetiredAsync(_detail!.Adversary.Id, retired);
         await ReadKeepingTyped();
@@ -576,6 +576,7 @@ else
         var (typed, before, changedBy) = (_form, _detail?.Adversary, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Adversary is not { } now) return;
+        if (now.Id != before.Id) return;   // the page moved on to another profile meanwhile: the form is that one's
         typed.Watched = now.Watched;
         (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }

@@ -362,7 +362,9 @@ else
             if (Id is { } id)
             {
                 var before = _detail?.Product;
-                _detail = await Stack.GetAsync(id);
+                var read = await Stack.GetAsync(id);
+                if (Id != id) return;   // the page moved on to another product meanwhile
+                _detail = read;
                 var now = _detail?.Product;
                 if (now is null) _form = null;
                 else if (_form is null || before is null || Untouched(_form, before)) (_form, _changedBy) = (StackForm.From(now), null);
@@ -504,7 +506,7 @@ else
         Toasts.Show("Reloaded. Your unsaved changes were dropped.");
     }
 
-    private Task Retire(bool retired) => Run(async () =>
+    internal Task Retire(bool retired) => Run(async () =>
     {
         await Stack.SetRetiredAsync(_detail!.Product.Id, retired);
         Toasts.Show(retired ? "Retired. Its history stays; triage no longer lifts it." : "Back on Our stack.");
@@ -519,6 +521,7 @@ else
         var (typed, before, changedBy) = (_form, _detail?.Product, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Product is not { } now) return;
+        if (now.Id != before.Id) return;   // the page moved on to another product meanwhile: the form is that one's
         (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 }

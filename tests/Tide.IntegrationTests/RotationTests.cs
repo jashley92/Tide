@@ -413,6 +413,36 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwap_CantBeApprovedOnceTheRequesterCanNoLongerPresent_ButTheirDaysCanStillBeCovered()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.SetWeekAsync(_week1, Me);
+        await r.SetWeekAsync(_week2, Robin);
+        As(Me);
+        var swap = await _db.Rotation().RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(1), TakeFrom = _week2, TakeTo = _week2.AddDays(1),
+        });
+        var cover = await _db.Rotation().RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1.AddDays(2), GiveTo = _week1.AddDays(2) });
+
+        // The requester was moved to a read-only role since, and has signed in with it.
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.Users.SingleAsync(u => u.Sid == Me)).RolesCsv = "Viewer";
+            await ctx.SaveChangesAsync();
+        }
+        As(Robin);
+        await FluentActions.Invoking(() => _db.Rotation().ApproveAsync(swap.Id)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Test Analyst's role can't present briefs any more*Decline it*");
+        (await _db.Rotation().CalendarAsync(_week2, _week2.AddDays(4))).Should().OnlyContain(d => d.AnalystId == Robin, "the partner keeps the days");
+
+        // A cover gives the requester no days, so it can still be approved.
+        await _db.Rotation().ApproveAsync(cover.Id);
+        (await _db.Rotation().CalendarAsync(_week1.AddDays(2), _week1.AddDays(2))).Should().OnlyContain(d => d.AnalystId == Robin);
+    }
+
+    [Fact]
     public async Task Swap_WholeWeeks_TradesEveryDay()
     {
         await Roster();
