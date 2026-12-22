@@ -1,0 +1,23 @@
+using Tide.Application.Articles;
+using Tide.Application.Settings;
+using Tide.Domain.Entities;
+using Tide.Domain.Enums;
+
+namespace Tide.Application.Briefs;
+
+/// <summary>What the meeting's form on the brief page edits: the presenter, and the title slide line with its marking.</summary>
+public sealed record BriefDetails(string AnalystId, string? Intro, TlpLevel IntroTlp)
+{
+    public static BriefDetails Of(Brief brief) => new(brief.AnalystId, brief.Intro, brief.IntroTlp);
+
+    /// <summary>These, over what's saved <paramref name="now"/>, by <see cref="StaleMerge"/>'s rule: what's still as it was
+    /// <paramref name="loaded"/> takes what's saved now; <paramref name="stale"/> is set when someone else changed what
+    /// was changed here. The line and its marking are one value, so a marking never lands on words it wasn't chosen for.</summary>
+    public BriefDetails Merge(BriefDetails loaded, BriefDetails now, ref bool stale)
+    {
+        var line = StaleMerge.Pick(Line, loaded.Line, now.Line, ref stale);
+        return new(StaleMerge.Pick(AnalystId, loaded.AnalystId, now.AnalystId, ref stale), line == Line ? Intro : line.Text, line.Tlp);
+    }
+
+    private (string? Text, TlpLevel Tlp) Line => (ArticleService.TidyOrNull(Intro, multiline: true), IntroTlp);
+}

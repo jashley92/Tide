@@ -104,4 +104,26 @@ public class AuditArchiveTests : IDisposable
         public string ContentRootPath { get; set; } = Path.GetTempPath();
         public Microsoft.Extensions.FileProviders.IFileProvider ContentRootFileProvider { get; set; } = new Microsoft.Extensions.FileProviders.NullFileProvider();
     }
+
+    [Fact]
+    public async Task A_webhooks_address_recorded_before_it_was_masked_is_archived_as_its_host_only()
+    {
+        using var db = new TestDb();
+        await using (var ctx = db.PlainContext())
+        {
+            ctx.AuditLog.Add(new AuditLogEntry
+            {
+                AtUtc = Now.AddYears(-3), UserId = "x", UserName = "X", Action = "Added", EntityType = nameof(Webhook), EntityKey = "h",
+                ChangesJson = """{"Url":[null,"https://hooks.slack.com/services/T0AAAA/B0BBBB/sl4ckpath"],"Events":[null,"brief.sent"]}""",
+            });
+            await ctx.SaveChangesAsync();
+        }
+
+        await using (var ctx = db.Context())
+            await AuditArchive.RunAsync(ctx, new AuditOptions { RetentionDays = 365 }, _folder, Now);
+
+        await using var gz = new GZipStream(File.OpenRead(Directory.GetFiles(_folder, "*.jsonl.gz").Single()), CompressionMode.Decompress);
+        var line = await new StreamReader(gz).ReadToEndAsync();
+        line.Should().NotContain("sl4ckpath").And.Contain("hooks.slack.com").And.Contain("brief.sent");
+    }
 }

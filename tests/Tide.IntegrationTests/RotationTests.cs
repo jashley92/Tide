@@ -288,6 +288,53 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwap_ThatGivesTheRequesterDaysAfterTheyLeave_IsRefused()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.SetWeekAsync(_week1, Sam);
+        await r.SetWeekAsync(_week2, Robin);
+        await r.SetLeavingAsync(Sam, _week2);
+        As(Sam);
+
+        var swap = () => r.RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(4), TakeFrom = _week2, TakeTo = _week2.AddDays(4),
+        });
+        await swap.Should().ThrowAsync<ArgumentException>().WithMessage("Sam isn't in the rotation for all of the days taken*");
+
+        // Giving days away is still fine: Sam holds them, and Robin is in the cycle.
+        await r.RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1 });
+    }
+
+    [Theory]
+    [InlineData(Robin, "Robin")]   // the partner, who'd take the days given
+    [InlineData(Sam, "Sam")]       // the requester, who'd take the days in return
+    public async Task Approval_IsRefused_WhenSomeoneWouldTakeDaysAfterTheyLeave_SetSinceTheRequest(string leaver, string name)
+    {
+        await Roster();
+        var r = _db.Rotation();
+        // The days the leaver would take are in the second week, whichever side they're on.
+        var other = leaver == Sam ? Robin : Sam;
+        await r.SetWeekAsync(_week1, leaver);
+        await r.SetWeekAsync(_week2, other);
+        var (sams, robins) = leaver == Sam ? (_week1, _week2) : (_week2, _week1);
+        As(Sam);
+        var change = await r.RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = sams, GiveTo = sams, TakeFrom = robins, TakeTo = robins,
+        });
+
+        As(Me, AppRole.Admin);
+        await r.SetLeavingAsync(leaver, _week2);
+        await r.SetWeekAsync(_week2, other);   // still theirs, whatever the cycle moved
+        As(Robin);
+        var approve = () => _db.Rotation().ApproveAsync(change.Id);
+        await approve.Should().ThrowAsync<InvalidOperationException>().WithMessage($"{name} isn't in the rotation for all of the days they'd take*");
+        await _db.Rotation().DeclineAsync(change.Id);
+    }
+
+    [Fact]
     public void Plan_PassesByWhoeverIsntInTheCycleThatWeek_AndGivesNobodyWhenNoOneIs()
     {
         var monday = new DateOnly(2027, 1, 4);

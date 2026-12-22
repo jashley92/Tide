@@ -70,8 +70,9 @@ Each source carries what triage and drafting need from it:
 
 Administrators manage sources at Administration › Sources (`/admin/sources`): a list of them beside the chosen one's
 inspector (`?item=<id>`), its fields saved there, with its last poll and health; Add source (`?item=new`) adds one by
-hand or from the starter sources (`StarterSources`) in a click. The settings for every source and the Source health
-table (`/admin/sources#source-health`) are under the list's first row, Defaults for every source. See [administration.md](administration.md).
+hand or from the starter sources (`StarterSources`) in a click. A source added by hand with polling on is polled at once;
+its form empties as soon as it's stored, so the page can be left while the poll runs. The settings for every source and
+the Source health table (`/admin/sources#source-health`) are under the list's first row, Defaults for every source. See [administration.md](administration.md).
 
 ## Polling a source
 

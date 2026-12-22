@@ -155,14 +155,21 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         return await AddAllAsync(days, skipped, ct);
     }
 
-    /// <summary>Whether to remind an administrator that next year has no holidays: in December, once any were kept.</summary>
+    /// <summary>
+    /// Whether <paramref name="year"/>'s holidays are in, of those kept (<paramref name="holidays"/>): it has one after
+    /// January, as a calendar of the year before often ends on January 1. January's are enough when no year has any other.
+    /// </summary>
+    public static bool FilledIn(IReadOnlyCollection<DateOnly> holidays, int year) =>
+        holidays.Any(d => d.Year == year && (d.Month > 1 || holidays.All(h => h.Month == 1)));
+
+    /// <summary>Whether to remind an administrator that next year's holidays aren't in (<see cref="FilledIn"/>): in December, once any were kept.</summary>
     public async Task<bool> NextYearMissingAsync(CancellationToken ct = default)
     {
         var today = clock.Today;
         if (today.Month != 12) return false;
         await using var db = await dbs.CreateAsync(ct);
-        var next = new DateOnly(today.Year + 1, 1, 1);
-        return await db.Holidays.AnyAsync(ct) && !await db.Holidays.AnyAsync(h => h.Date >= next, ct);
+        var kept = await db.Holidays.AsNoTracking().Select(h => h.Date).ToListAsync(ct);
+        return kept.Count > 0 && !FilledIn(kept, today.Year + 1);
     }
 
     /// <summary>What an import over <see cref="MaxCalendarBytes"/> is told.</summary>
