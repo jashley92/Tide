@@ -104,10 +104,11 @@ else
         @if (_article.Status != ArticleStatus.Draft && !_dirty)
         {
             @* A ready article that can't wait for the next brief (ADR 0032): saved first, as a send reads what's saved. *@
-            <FlashDialog ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
+            <FlashDialog @key="Id" @ref="_flash" ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
         }
     </div>
-    <HandToDialog @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
+    @* These two are keyed by the article: left open on one, they close with it rather than act on the next. *@
+    <HandToDialog @key="Id" @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
     <FlashLog @ref="_flashLog" ArticleId="Id" />
 
     var (checks, why) = Checks();
@@ -739,6 +740,7 @@ else
 
     // "Hand to…": whoever may edit the article may hand it on, while it's still being written (ADR 0031).
     private HandToDialog _handTo = default!;
+    private FlashDialog? _flash;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
 
     // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed.
@@ -856,7 +858,7 @@ else
         }
         if (CanHandOn)
             yield return new("Hand this draft to…", "hand off over writer colleague", Permission.WriteArticles, "This article",
-                _handTo.OpenAsync, "bi-person-up");
+                () => _handTo.OpenAsync(), "bi-person-up");
     }
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
@@ -907,8 +909,10 @@ else
         // A question still open about the article before (Discard's, Delete's, a screenshot's) is answered Cancel: it was
         // about that one, and Discard's would otherwise hold this one's autosave until it was answered.
         _confirm?.Cancel();
-        // Lines or a report half-entered for the article before were for that one: the boxes are closed and empty here.
+        // Lines or a report half-entered for the article before, or techniques ticked, were for that one: the boxes are
+        // closed and empty here, and the picker's closed.
         (_showPasteBullets, _pasteBullets, _addingLink, _linkUrl, _linkSource, _linkError) = (false, null, false, null, null, null);
+        _techniquesOpen = false;
         _topic = ChangeFeed.Article(Id);
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the
