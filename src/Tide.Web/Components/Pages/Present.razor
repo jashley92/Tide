@@ -1380,7 +1380,8 @@ else
             LeaveMeeting();
             _followedToEnd = false;
             (_noteText, _noteOn, _addName, _editText, _editingNote, _showNotes) = (null, null, null, null, null, false);
-            (_actionDetail, _ownAction, _sharedSeen) = (null, false, null);
+            DropAction();
+            _sharedSeen = null;
             DropCard(forget: true);
             _seen.Clear();
             _follow = [];
@@ -1808,7 +1809,8 @@ else
         if (Enum.TryParse<Edition>(e.Value?.ToString(), out var ed)) _edition = ed;
         if (!TeamEdition)
         {
-            (_showNotes, _actionDetail, _tagEdit) = (false, null, null);   // the meeting notes are the team's, like its actions
+            (_showNotes, _tagEdit) = (false, null);   // the meeting notes are the team's, like its actions
+            DropAction();
             DropCard(forget: true);   // and Our stack's notes, internal to it
         }
         _slide = SlideNamed(shown) ?? Math.Min(_slide, LastSlide);
@@ -3350,6 +3352,10 @@ else
     private ActionDetail? _actionDetail;
     private int _actionVersion;
 
+    // The number of the action open, or of the one being read to open: a read the page has moved on from (it was closed,
+    // the slide changed, another was opened) isn't the one wanted any more, and is dropped.
+    private int? _actionWanted;
+
     // Opened by this page alone (a follower's own look), not the presenter's shown to the room; and the presenter's open
     // action this page last went along with, so one a follower closed for themselves stays closed until it changes.
     private bool _ownAction, _focusAction;
@@ -3461,7 +3467,7 @@ else
         _ownAction = _seat is not null && !Presenting;
         await LoadAction(number, focus: true);
         // Not found: the room isn't left with one the presenter can't see (or close).
-        if (Presenting && _actionDetail?.Action.Number != number && _view?.Action == number)
+        if (Presenting && _actionWanted != number && _view?.Action == number)
         {
             Meetings.Open(_seat!, null);
             Refresh();
@@ -3471,7 +3477,7 @@ else
     /// <summary>Closes the action: the presenter's, for everyone following; anyone else's, for themselves.</summary>
     internal Task CloseAction()
     {
-        if (_actionDetail is null || Held) return Task.CompletedTask;
+        if (_actionWanted is null || Held) return Task.CompletedTask;
         if (Presenting)
         {
             Meetings.Open(_seat!, null);
@@ -3484,32 +3490,41 @@ else
 
     private void DropAction()
     {
-        if (_actionDetail is null) return;
-        (_actionDetail, _ownAction, _focusAction) = (null, false, false);
+        if (_actionWanted is null) return;
+        (_actionDetail, _actionWanted, _ownAction, _focusAction) = (null, null, false, false);
         _follow = Followed();
     }
 
     private async Task LoadAction(int number, bool focus = false)
     {
-        ActionDetail? detail;
+        DropCard();   // one thing open over the slide at a time
+        _actionWanted = number;
+        ActionDetail? detail = null;
         try { detail = await ActionSvc.MeetingViewAsync(number, _teamMax); }
         catch (ForbiddenException) when (_visitor)
         {
-            DropAction();   // the presenter closed it a moment ago: a Visitor sees only the one open for the room
+            if (_actionWanted == number) DropAction();   // the presenter closed it a moment ago: a Visitor sees only the one open for the room
             return;
+        }
+        finally
+        {
+            // Not read: whatever was open still is.
+            if (detail is null && _actionWanted == number) _actionWanted = _actionDetail?.Action.Number;
         }
         if (detail is null)
         {
             Toasts.Error($"{Ui.ActionLabel(number)} wasn't found.");
             return;
         }
-        DropCard();   // one thing open over the slide at a time
+        if (_actionWanted != number) return;
         (_actionDetail, _focusAction) = (detail, focus);
         _actionVersion++;
         _follow = Followed();
     }
 
-    private Task ReloadAction() => _actionDetail is { } open ? LoadAction(open.Action.Number, _focusAction) : Task.CompletedTask;
+    // Not while another is being read to open in its place.
+    private Task ReloadAction() => _actionDetail is { } open && open.Action.Number == _actionWanted
+        ? LoadAction(open.Action.Number, _focusAction) : Task.CompletedTask;
 
     // A status move or a tick in the panel: re-read it, and the slides' lists that show its status, the actions that need
     // review among them (this page doesn't hear its own change, as the others following do).
@@ -3530,7 +3545,7 @@ else
         {
             _sharedSeen = shared;
             _ownAction = false;
-            if (_actionDetail?.Action.Number == shared) return;
+            if (_actionWanted == shared) return;
             if (shared is { } n) await LoadAction(n);
             else DropAction();
             return;
@@ -3658,6 +3673,7 @@ else
         switch (TeamEdition ? _popup.Shown : null)
         {
             case { Kind: MeetingCardKind.Product, Id: var id } shown:
+                DropAction();   // one still being read doesn't open over the card
                 Tide.Application.Stack.StackCard? card = null;
                 try { card = await StackSvc.CardAsync(id, _teamMax, ShownArticle()); }
                 catch (ForbiddenException) { /* not theirs to read: closed quietly */ }
@@ -3682,7 +3698,7 @@ else
     private async Task MirrorPresenter(LiveMeetingView live)
     {
         if (!TeamEdition) return;
-        if (live.Action != _actionDetail?.Action.Number)
+        if (live.Action != _actionWanted)
         {
             if (live.Action is { } n) await LoadAction(n);
             else DropAction();
@@ -3700,7 +3716,7 @@ else
         // Only what's still open for the room: the presenter may have opened another while this was read.
         if (_seat is null) return;
         var now = Meetings.Get(_date);
-        if (live.Action is not null && _actionDetail is null && now?.Action == live.Action) Meetings.Open(_seat, null);
+        if (live.Action is not null && _actionWanted is null && now?.Action == live.Action) Meetings.Open(_seat, null);
         if (live.Card is not null && !CardOpen && now?.Card == live.Card) Meetings.Show(_seat, null);
         Refresh();
     }
