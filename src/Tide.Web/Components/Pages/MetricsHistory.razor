@@ -265,9 +265,9 @@ else
 
     private void SetView(MetricChartView view) => Go(MetricChartPicks.ViewParameter, view == MetricChartView.Grid ? MetricChartPicks.GridValue : null);
 
-    // Every current metric of the groups the table shows.
+    // The groups the table shows, each as its box in the picker charts it.
     private void ChartGroups(IReadOnlyList<MetricColumnGroup> shown) =>
-        Chart([.. _history!.Metrics.Where(m => !m.OutOfUse && shown.Any(g => g.GroupId == m.GroupId))]);
+        Chart(MetricChartPicks.OfGroups(_history!.Metrics, shown.Select(g => g.GroupId)));
 
     private void Go(string name, string? value) => Nav.NavigateTo(Nav.GetUriWithQueryParameter(name, value), replace: true);
 
