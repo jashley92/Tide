@@ -58,7 +58,7 @@ else
                     <a class="small" href="">Today's</a>
                 }
             </div>
-            <ChangedElsewhere By="@_changedBy" What="brief's presenter or title slide line" Consequence="Saving now would replace theirs." OnReload="ReloadTheirs" />
+            <ChangedElsewhere By="@_changedBy" What="brief's presenter or title slide line" OnReload="ReloadTheirs" />
             <ChangedElsewhere By="@_noteChangedBy" What="team's opening note" Consequence="Saving now would replace theirs." OnReload="ReloadTheirs" />
             <h1>@(AsToday ? "Today, " : "Brief for ")@Ui.Day(_date)</h1>
             <GuideLink />
@@ -341,6 +341,7 @@ else
     private string? _teamNote;   // the team's opening note as typed
     private string? _noteChangedBy;   // a colleague who saved the note while this page had unsaved changes to it
     private TlpLevel _introTlp;
+    private BriefDetails _detailsFrom = new("", null, TlpLevel.Clear);   // the presenter and title slide line as saved, which the form's started from
     private int _tab;
     private Edition _shown = Edition.Team;   // the edition the preview shows on a narrow screen
     private TlpLevel _publicMax = TlpLevel.Green, _teamMax = TlpLevel.AmberStrict;
@@ -704,11 +705,7 @@ else
         try
         {
             if (NoteDirty) await BriefSvc.SetTeamNoteAsync(_brief!.Id, _teamNote);
-            if (DetailsDirty)
-            {
-                var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-                await BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp);
-            }
+            if (DetailsDirty) await WriteDetails();
             Toasts.Show("Saved.");
             return true;
         }
@@ -723,7 +720,26 @@ else
     private void DiscardUnsaved()
     {
         if (_brief is null) return;
-        (_analystId, _intro, _introTlp, _teamNote) = (_brief.AnalystId, _brief.Intro, _brief.IntroTlp, _brief.TeamNote);
+        ShowDetails(_brief);
+        _teamNote = _brief.TeamNote;
+    }
+
+    // The meeting's form as the brief is saved, with nothing changed in it.
+    private void ShowDetails(Brief brief)
+    {
+        _detailsFrom = BriefDetails.Of(brief);
+        (_analystId, _intro, _introTlp) = _detailsFrom;
+        _changedBy = null;
+    }
+
+    // The meeting's form with a newer read of the brief under it: what wasn't changed here shows what's saved now, and
+    // what a colleague changed too stays as typed and is flagged (ChangedElsewhere), its save refused until Reload.
+    private void KeepDetails(Brief brief)
+    {
+        var (now, stale) = (BriefDetails.Of(brief), false);
+        (_analystId, _intro, _introTlp) = new BriefDetails(_analystId, _intro, _introTlp).Merge(_detailsFrom, now, ref stale);
+        if (!stale) _detailsFrom = now;
+        _changedBy = stale ? _changedBy ?? "Someone else" : null;
     }
 
     // What else this page follows, beyond the brief it shows.
@@ -748,14 +764,15 @@ else
         }
         var who = LiveChanges.Who(changes);
         // What's typed and not saved stays as it is, typing that goes on while the brief is read again included: the
-        // fields aren't read back over it. If the colleague changed them too, ChangedElsewhere says so.
+        // fields aren't read back over it. If the colleague changed them too, ChangedElsewhere says so (KeepDetails).
         var (keepDetails, keepNote) = (DetailsDirty, NoteDirty);
-        var theirsBefore = (_brief?.AnalystId, _brief?.Intro, _brief?.IntroTlp);
+        var theirsBefore = _brief is null ? null : BriefDetails.Of(_brief);
         var noteBefore = _brief?.TeamNote;
         await Load(keepDetails, keepNote);
-        if (keepDetails && _brief is not null && (_brief.AnalystId, _brief.Intro, _brief.IntroTlp) != theirsBefore) _changedBy = who;
+        var clash = _changedBy is not null && _brief is not null && BriefDetails.Of(_brief) != theirsBefore;
+        if (clash) _changedBy = who;
         if (keepNote && _brief is not null && _brief.TeamNote != noteBefore) _noteChangedBy = who;
-        if (_changedBy is null && _noteChangedBy is null) Toasts.Tell($"{who} updated this brief.");
+        if (!clash && _noteChangedBy is null) Toasts.Tell($"{who} updated this brief.");
         StateHasChanged();
     }
 
@@ -821,7 +838,7 @@ else
     {
         (_publicMax, _teamMax, _people, _recent, _upcoming) = (p._publicMax, p._teamMax, p._people, p._recent, p._upcoming);
         (_brief, _follow, _rotaDay, _presenter, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._presenter, p._mine, p._queue);
-        (_readiness, _analystId, _intro, _introTlp, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._teamNote);
+        (_readiness, _analystId, _intro, _introTlp, _detailsFrom, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._detailsFrom, p._teamNote);
         (_candidates, _shortlist, _actions, _meeting, _carried, _newInFeed, _newOnKev) = (p._candidates, p._shortlist, p._actions, p._meeting, p._carried, p._newInFeed, p._newOnKev);
         (_sends, _nothingToSend, _asSent, _copies, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._copies, p._missingNumbers, p._sendBoth);
         _loading = false;
@@ -844,7 +861,8 @@ else
     {
         var gone = _reads.Begin();
         _loading = true;
-        (_changedBy, _noteChangedBy) = (null, null);
+        if (!keepDetails) _changedBy = null;   // else KeepDetails says whether theirs still stands against what's typed
+        _noteChangedBy = null;
         _justReady = false;   // a stamp is for marking it ready here (MarkReady), not for any status a reload brings
         var date = _date;
         var brief = await BriefSvc.GetAsync(date);
@@ -864,7 +882,8 @@ else
             var flashed = await Sends.FlashedAsync(brief.Items.Select(i => i.ArticleId).ToList());
             if (gone()) return;
             _flashed = flashed;
-            if (!keepDetails) (_analystId, _intro, _introTlp) = (brief.AnalystId, brief.Intro, brief.IntroTlp);
+            if (keepDetails) KeepDetails(brief);
+            else ShowDetails(brief);
             if (!keepNote) _teamNote = brief.TeamNote;
             if (_canWrite)
             {
@@ -1168,17 +1187,26 @@ else
 
     private Task RecordCover() => Run(() => Rotation.RecordPastCoverAsync(_date), "Recorded in the brief rotation.");
 
-    private Task SaveDetails()
+    private Task SaveDetails() => Run(WriteDetails, "Saved.", () => _meetingOpen = false, Typed.Details);
+
+    // Refused because a colleague changed the same detail: the brief is read again, so the form flags it.
+    private async Task WriteDetails()
     {
         var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false, Typed.Details);
+        try { await BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp, _detailsFrom); }
+        catch (StaleEditException)
+        {
+            await LoadKeeping(TypedNow());
+            throw;
+        }
     }
 
     // Cancel in the meeting's form: back to the presenter and line as saved, and the form closes.
     private void CancelDetails()
     {
         if (_brief is null) return;
-        (_analystId, _intro, _introTlp, _meetingOpen, _changedBy) = (_brief.AnalystId, _brief.Intro, _brief.IntroTlp, false, null);
+        ShowDetails(_brief);
+        _meetingOpen = false;
     }
 
     // The line under the title, after the status: who presents, then when it met (and how much was discussed, and when it
