@@ -1234,6 +1234,33 @@ public class IntakeServiceTests : IDisposable
         (await intake.PollNowAsync(id)).New.Should().Be(1, "the item the old filter left out comes in now");
     }
 
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AFilterChangedWhileTheSourceIsPolled_StillHasTheNextPollReadTheWholeFeed(string provider)
+    {
+        _db = _db.On(provider);
+        var intake = _db.Intake();
+        var id = await intake.SaveSourceAsync(new SourceForm { Name = "Slow news", Url = FeedUrl, PollMinutes = 30, OnlyTitleWords = "ransomware" });
+        _db.Http.Responses[FeedUrl] = new HttpFetch(FetchStatus.Ok, System.Text.Encoding.UTF8.GetBytes(Rss(
+            ("Ransomware gang hits a hospital", "https://e.com/1", null), ("Chrome zero-day exploited", "https://e.com/2", null))),
+            ETag: "\"v1\"", LastModified: "Mon, 26 Oct 2026 09:00:00 GMT");
+        _db.Http.During = async () =>
+        {
+            var form = SourceForm.From((await intake.SourcesAsync()).Single());
+            form.OnlyTitleWords = null;
+            await intake.SaveSourceAsync(form);
+        };
+
+        (await intake.PollNowAsync(id)).New.Should().Be(1, "this poll began under the old filter");
+        (await intake.PollNowAsync(id)).New.Should().Be(1, "the item the old filter left out comes in now");
+
+        _db.Http.Requests.Last().Request.Should().Match<OutboundRequest>(r => r.ETag == null && r.LastModified == null,
+            "a conditional request could be answered Not Modified");
+        var source = (await intake.SourcesAsync()).Single();
+        source.ETag.Should().Be("\"v1\"", "a poll nobody edited the source under keeps the feed's validators");
+        source.LastModified.Should().Be("Mon, 26 Oct 2026 09:00:00 GMT");
+    }
+
     [Fact]
     public async Task ATitleFilter_WorksAlongsideTheTagFilter()
     {

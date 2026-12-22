@@ -756,6 +756,7 @@ its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the
 | Two first proposals from one API caller at once | The unique source name; the loser reads the winner's source. |
 | The same address proposed twice at once | The unique `UrlHash`; the second returns null. |
 | An ETag longer than its column | Dropped rather than cut, so the next poll is a plain one. |
+| A source's address or filter changed while it's being polled | That poll doesn't store the feed's ETag and Last-Modified (the source's `EditVersion` moved), so the next one reads the feed whole. |
 | An NVD answer that isn't JSON | The run stops with nothing marked, and the error says so. |
 | An invalid setting hand-edited into the server's file | The pass logs it and tries again in a minute; the app keeps running. |
 | Pruning races a promotion | The delete re-checks the state as it runs. |
