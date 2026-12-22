@@ -188,8 +188,9 @@ The Overview reads; it changes nothing. Each part links to the page, and where i
 
 - **Health**: the database, background jobs, email, storage and backups, each with its state (OK, Note, See to it or
   Problem, as Diagnostics' checks badge them) and a short figure, each linking to its section on Diagnostics
-  (`admin/system#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
-  each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree; storage adds the data root's disk below its floor
+  (`admin/system?item=server#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
+  each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree, and
+  Diagnostics' own list of parts shows each part the same way (a job whose last run failed is *1 job to look at* on both); storage adds the data root's disk below its floor
   (`SystemStats.DiskProblem`), and backups say *See to it* when `Backup:StaleAfterHours` is set and the newest full
   backup is older or missing (`SystemStats.BackupProblem`), else a note when none is recorded. A storage check that
   needs seeing to (the screenshot folder, the Data Protection keys) is said in the Storage cell, linking to its fix.
@@ -205,7 +206,7 @@ The Overview reads; it changes nothing. Each part links to the page, and where i
   | A source is worth pausing | Source health suggests it: nothing promoted or shortlisted in 60 days (Sources' *Worth pausing* chip; read after the page is drawn) | that source |
   | An API token expires soon | a live token used in the last 30 days is within 14 days of expiring (`TokenExpiry.Stage`, as the expiry emails and Diagnostics warn) | that token (`admin/api?item=`) |
   | TIDE has a newer release | the update check found one (`UpdateCheckService`) | Updates |
-  | Next year has no holidays | in December, once any holidays are kept (`HolidayService.NextYearMissingAsync`) | Organization settings' holidays |
+  | Next year's holidays aren't in | in December, once any holidays are kept, while next year has none after January (`HolidayService.NextYearMissingAsync`) | Organization settings' holidays |
   | Diagnostics' other warnings | any check Diagnostics marks *See to it* or *Problem* about a part the strip and the items above don't cover (an AI limit, NTLM sign-ins, a role mapping reload that failed...) | where Diagnostics says it's fixed, else its checks |
 
   Several failing sources, sources worth pausing or expiring tokens make one item each, naming them and going to the
@@ -235,8 +236,9 @@ The Overview shows a checklist while any step is undone, read from the live conf
 | Add intelligence sources | at least one source (the step says polling is off when `Intake:Enabled` is) | Sources |
 | Define the opening metrics | at least one metric group (optional) | Opening metrics |
 
-In December, once any holidays are kept, the Overview's Needs you also says when next year has none
-(`HolidayService.NextYearMissingAsync`), since its holidays would count as working days.
+In December, once any holidays are kept, the Overview's Needs you also says when next year's aren't in: it has
+none, or only January's, as a calendar of this year often ends on January 1 (`HolidayService.NextYearMissingAsync`).
+They would count as working days.
 
 ## How an in-app setting is saved
 
@@ -409,7 +411,7 @@ characters).
 | Remove | `RemoveAsync` | |
 | Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one with a time of day (a meeting), cancelled, already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
 | Import a list (.csv) | `ImportCsvAsync` | a date and a name a row, either column first under a heading (Date, Name or Holiday), date first without one; a date is written 2027-01-01, 1 Jan 2027 or January 1, 2027, never 01/02/2027; a row it can't read, already kept or on a weekend is skipped and said so; a row with no name is Holiday; at most 1 MB and 100 days |
-| Copy a year | `CopyYearAsync` | copies that year's holidays to the same dates next year, for the administrator to check (a holiday that moves needs its date changed) |
+| Copy a year | `CopyYearAsync` | offered for this year and later ones kept, and for last year while this year's aren't in; copies that year's holidays to the same dates next year, skipping a date already kept, for the administrator to check (a holiday that moves needs its date changed) |
 
 After every change, and at start-up and after a bundle import, `HolidayService` loads the holidays into the
 organization clock (`OrgClock.UseHolidays`), so every rule that counts days follows at once: SLA due dates and "due

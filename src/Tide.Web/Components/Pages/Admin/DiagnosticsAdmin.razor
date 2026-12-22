@@ -377,30 +377,35 @@
         (AiQualityItem, _) => "The drafts made, and what was made of them",
         (PerformanceItem, _) => "Timed since the app started",
         (DataItem, _) => "Size, growth and what's pruned",
-        (ServerItem, { } r) => $"{r.Build.Version} · {r.Database.Provider}{(r.Database.Pending.Count > 0 ? $" · {Ui.Plural(r.Database.Pending.Count, "migration")} to apply" : "")}",
-        (EmailItem, { } r) => !r.Email.Enabled ? "Sending off" : r.Email.Problem is not null ? "Sending on · the last send failed" : "Sending on",
-        (ConnectionsItem, { } r) => $"{r.Connection.CurrentName} · {(r.SignIn.Yours is { } y ? SignInProtocols.Name(y.Protocol) : "sign-in not seen")}",
-        (JobsItem, { } r) => r.Jobs.Count(j => r.JobHealth.For(j.Job) is not null) is var bad and > 0
-            ? $"{Ui.Plural(bad, "job needs", "jobs need")} a look"
-            : $"{r.Jobs.Count(j => j.Enabled)} on, none failing",
+        (ServerItem, { } r) => $"{r.Build.Version} · {r.Database.Provider}{ToLookAt(p, r)}",
+        (EmailItem, { } r) => !r.Email.Enabled ? "Sending off" : r.Email.Problem is not null ? "Sending on · not set up"
+            : r.Email.BackedOffFor > TimeSpan.Zero ? "Sending on · relay backed off" : "Sending on",
+        (ConnectionsItem, { } r) => $"{r.Connection.CurrentName} · {(r.SignIn.Yours is { } y ? SignInProtocols.Name(y.Protocol) : "sign-in not seen")}{ToLookAt(p, r)}",
+        (JobsItem, { } r) => AdminHome.JobsFigure(r),
         _ => null,
     };
 
-    // A part's dot: the worst of its checks, where it has any.
-    private BadgeTone? Tone(ListPart p) => (p.Key, _report) switch
+    // The health checks on a part of the page, by what each is about.
+    private static HealthPart[] ChecksOn(ListPart p) => p.Key switch
     {
-        (ServerItem, { } r) => ToneOf(r.Database.Reachable ? (r.Database.Pending.Count > 0 ? CheckLevel.Attention : CheckLevel.Ok) : CheckLevel.Problem),
-        (EmailItem, { } r) => r.Email.Problem is not null ? BadgeTone.Warn : null,
-        (ConnectionsItem, { } r) => ToneOf((CheckLevel)Math.Max((int)r.Connection.Level, (int)r.SignIn.Level)),
-        (JobsItem, { } r) => r.Jobs.Any(j => r.JobHealth.For(j.Job) is { Level: JobHealthLevel.Unhealthy }) ? BadgeTone.Danger
-            : r.Jobs.Any(j => r.JobHealth.For(j.Job) is not null) ? BadgeTone.Warn : null,
-        _ => null,
+        ServerItem => [HealthPart.Database, HealthPart.Storage],
+        EmailItem => [HealthPart.Email],
+        ConnectionsItem => [HealthPart.Connection, HealthPart.SignIn],
+        JobsItem => [HealthPart.Jobs],
+        _ => [],
     };
+
+    // The part's checks that need a look, to end its line with: the dot is never all there is.
+    private static string? ToLookAt(ListPart p, DiagnosticsReport r) =>
+        AdminHome.ToLookAt(r.Checks, ChecksOn(p)) is { } look ? " · " + look : null;
+
+    // A part's dot: the worst of its checks, where it has any.
+    private BadgeTone? Tone(ListPart p) => _report is { } r ? ToneOf(ChecksOn(p).Select(part => AdminHome.Worst(r.Checks, part)).DefaultIfEmpty().Max()) : null;
 
     private DiagnosticsReport? _report;
 
-    /// <summary>The checks' last report, for a test to read; null until they've run, or when they failed.</summary>
-    internal DiagnosticsReport? Report => _report;
+    /// <summary>The checks' last report, for a test to read or put in its place; null until they've run, or when they failed.</summary>
+    internal DiagnosticsReport? Report { get => _report; set => _report = value; }
     private bool _busy;
 
     protected override Task OnInitializedAsync()
