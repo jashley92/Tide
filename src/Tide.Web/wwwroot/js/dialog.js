@@ -51,6 +51,15 @@ window.tideDialog = (function () {
             if (into) { e.preventDefault(); into.focus(); }
             return;
         }
+        // Focus dropped to the body (the button pressed was disabled while it sent): Escape is the top dialog's, which only
+        // hears keys pressed in it, so it's pressed there again.
+        var dropped = e.key === 'Escape' && e.target === document.body ? lastOf(DIALOGS) : null;
+        if (dropped) {
+            e.preventDefault();
+            dropped.focus();
+            dropped.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+            return;
+        }
         if (modal && e.key === 'Tab') {
             var f = focusables(modal);
             if (f.length === 0) return;

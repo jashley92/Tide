@@ -15,7 +15,8 @@
 
 @if (CanFlash)
 {
-    <button type="button" class="btn btn-outline-danger" id="flash-open" disabled="@_busy" @onclick="Open">
+    @* Not disabled while it loads (Open ignores a second press): a disabled button loses focus, and the dialog gives it back here. *@
+    <button type="button" class="btn btn-outline-danger" id="flash-open" @onclick="Open">
         <span class="bi bi-lightning-charge" aria-hidden="true"></span> Send as flash…
     </button>
 }
