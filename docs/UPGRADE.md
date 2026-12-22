@@ -283,8 +283,8 @@ them first.
 - **Files on an action**: one file over the size limit refuses the whole pick.
 - **Today's warning about feeds not pulled** leaves out feeds that are on schedule, and goes once they've been pulled.
 - **The starter scorecard set** is offered once, so categories you delete stay deleted.
-- **Six rounds of fixes**, most of them where two people change the same thing at once: the later save is refused or keeps
-  the other's change, rather than undoing it.
+- **Bugs fixed**, most of them where two people change the same thing at once: the later save is refused or keeps the
+  other's change, rather than undoing it.
 
 ### v1.20.0
 
