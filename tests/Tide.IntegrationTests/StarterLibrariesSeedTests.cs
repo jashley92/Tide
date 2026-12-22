@@ -2,6 +2,7 @@ using AwesomeAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
+using Tide.Application.Scorecard;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
@@ -79,6 +80,25 @@ public class StarterLibrariesSeedTests
 
         await Initialize(app);
         (await Counts(app)).Should().Be((0, 0, 0, 3), "deleted starters don't come back");
+    }
+
+    // Retiring a scorecard category nothing has used deletes it, so a new install's administrator can remove them all.
+    [Fact]
+    public async Task AScorecardWhoseStarterCategoriesAreAllDeleted_StaysEmpty()
+    {
+        using var app = new TideApp();
+        await Change(app, async db => db.ArticleTags.RemoveRange(await db.ArticleTags.ToListAsync()));   // the sample articles' tags
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var scorecard = scope.ServiceProvider.GetRequiredService<ScorecardService>();
+            var starters = await scorecard.ListAsync();
+            starters.Should().HaveCount(ScorecardService.StarterSet.Count);
+            foreach (var c in starters) await scorecard.SetCategoryRetiredAsync(c.Id, true);
+        }
+        (await Read(app, db => db.ScorecardCategories.CountAsync())).Should().Be(0);
+
+        await Initialize(app);
+        (await Read(app, db => db.ScorecardCategories.CountAsync())).Should().Be(0, "deleted starters don't come back");
     }
 
     [Fact]

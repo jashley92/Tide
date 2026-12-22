@@ -206,6 +206,36 @@ public class EmailCopiesPageTests(TideApp app) : IClassFixture<TideApp>
         inForce.Archive.Should().BeNull();
     }
 
+    [Fact]
+    public async Task CopiesTypedAndNotSaved_AreKeptWhileAnotherTemplateIsShown_MarkedUnsaved()
+    {
+        await using var r = await ComponentHarness.RenderAsync<EmailTemplatesAdmin>(app, "/admin/email-templates");
+        var (first, second) = (EmailTemplateCatalog.All[0].Id, EmailTemplateCatalog.All[1].Id);
+        var bcc = typeof(EmailTemplatesAdmin).GetField("_bcc", Private)!;
+        var select = typeof(EmailTemplatesAdmin).GetMethod("Select", Private)!;
+        Task Show(string id) => r.Set(p =>
+        {
+            select.Invoke(p, [id]);
+            typeof(ComponentBase).GetMethod("StateHasChanged", Private)!.Invoke(p, null);
+        });
+
+        await Show(first);
+        await r.Set(p => bcc.SetValue(p, "typed@example.org"));
+        await Show(second);
+        ((string?)bcc.GetValue(r.Component)).Should().NotContain("typed@example.org", "the other template's own copies are shown");
+        r.Component.CopiesUnsaved.Should().BeFalse("nothing's typed for this one");
+        r.Component.AnyUnsaved.Should().BeTrue("leaving the page would lose the first's copies");
+        (await r.Html()).Should().Contain("Unsaved</span>", "the list marks the first");
+
+        await Show(first);
+        bcc.GetValue(r.Component).Should().Be("typed@example.org", "as its wording is kept");
+        await r.Click(p => p.SaveCopies(false));
+        app.Services.GetRequiredService<EmailCopyStore>().For(first).Bcc.Should().Equal("typed@example.org");
+        r.Component.AnyUnsaved.Should().BeFalse("saved");
+        await r.Set(p => bcc.SetValue(p, ""));
+        await r.Click(p => p.SaveCopies(false));
+    }
+
     private const BindingFlags Private = BindingFlags.Instance | BindingFlags.NonPublic;
     private static readonly FieldInfo Archive = typeof(EmailTemplatesAdmin).GetField("_archive", Private)!;
 }

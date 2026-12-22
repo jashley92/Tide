@@ -222,7 +222,8 @@ as Opening metrics' groups are: with none chosen it shows the set in use, and a 
 its place and its tags (each edited in a dialog). Saving a category's or tag's name and description changes only what
 was changed in its form, so another administrator's change to the other stands; one they changed since the form opened
 is refused (`ScorecardService.UpdateCategoryAsync`, `UpdateTagAsync`) rather than put back. A tag or category in use is
-retired, never deleted, so past articles keep their tags and the history holds.
+retired, never deleted, so past articles keep their tags and the history holds; a tag no article has used, or a
+category none of whose tags one has used, is deleted instead (a category with its tags).
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
 view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a

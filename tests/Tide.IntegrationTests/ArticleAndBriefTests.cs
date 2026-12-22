@@ -647,6 +647,32 @@ public class ScorecardServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ACategoryNothingHasUsed_IsDeletedWithItsTags_AUsedOne_Retired()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var svc = _db.Scorecard();
+        var empty = await svc.AddCategoryAsync("Third-prty risk", null);
+        var unused = await svc.AddCategoryAsync("Fraud", null);
+        await svc.AddTagAsync(unused, "Card skimming", null);
+        var used = await svc.AddCategoryAsync("Phishing", null);
+        var tag = await svc.AddTagAsync(used, "Smishing", null);
+        await svc.AddTagAsync(used, "Quishing", null);
+        var form = ArticleForm.From((await _db.Articles().GetAsync(await _db.Articles().CreateAsync("x")))!);
+        form.TagIds = [tag];
+        await _db.Articles().SaveAsync(form);
+
+        foreach (var id in new[] { empty, unused, used }) await svc.SetCategoryRetiredAsync(id, true);
+
+        var left = (await svc.ListAsync(includeRetired: true)).Should().ContainSingle("nothing had used the others").Subject;
+        (left.Id, left.IsRetired).Should().Be((used, true));
+        left.Tags.Should().HaveCount(2, "a category in use keeps all its tags, to come back with");
+
+        // Its key is free again.
+        var again = await svc.AddCategoryAsync("Fraud", null);
+        (await svc.ListAsync()).Single(c => c.Id == again).Key.Should().Be("fraud");
+    }
+
+    [Fact]
     public async Task MovingATagUp_PassesAHiddenRetiredOneInOneClick()
     {
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };

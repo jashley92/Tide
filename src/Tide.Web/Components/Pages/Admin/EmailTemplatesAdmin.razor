@@ -43,7 +43,7 @@ else
                         @onclick="() => Select(v.Template.Id)" disabled="@_busy">
                     <span>@v.Template.Title</span>
                     @if (Templates.Copies(v.Template.Id).Any) { <span class="bi bi-people small tide-muted" title="Copied to standing addresses" aria-label="Has copies"></span> }
-                    @if (_drafts.ContainsKey(v.Template.Id) || (current && Unsaved)) { <Badge Tone="BadgeTone.Warn">Unsaved</Badge> }
+                    @if (_drafts.ContainsKey(v.Template.Id) || _copyDrafts.ContainsKey(v.Template.Id) || (current && (Unsaved || CopiesUnsaved))) { <Badge Tone="BadgeTone.Warn">Unsaved</Badge> }
                     else if (v.IsCustomized) { <Badge Tone="BadgeTone.Ok">Customized</Badge> }
                 </button>
             }
@@ -173,9 +173,9 @@ else
 
     internal bool ArchiveUnsaved => Differs(_archive, _archiveLoaded is { } a ? [a] : [], max: 1);
 
-    /// <summary>Whether leaving would lose anything: a template's wording (this one's, or a draft kept for another), its
-    /// copies, or the archive address.</summary>
-    internal bool AnyUnsaved => _views is not null && (Unsaved || _drafts.Count > 0 || CopiesUnsaved || ArchiveUnsaved);
+    /// <summary>Whether leaving would lose anything: a template's wording or copies (this one's, or a draft kept for
+    /// another), or the archive address.</summary>
+    internal bool AnyUnsaved => _views is not null && (Unsaved || _drafts.Count > 0 || CopiesUnsaved || _copyDrafts.Count > 0 || ArchiveUnsaved);
 
     private string UnsavedMessage
     {
@@ -184,7 +184,8 @@ else
             var parts = new List<string>();
             var wording = _drafts.Count + (Unsaved ? 1 : 0);   // the one shown is never among the drafts
             if (wording > 0) parts.Add(wording == 1 ? "a template's wording" : $"{wording} templates' wording");
-            if (CopiesUnsaved) parts.Add("this template's copies");
+            var copies = _copyDrafts.Count + (CopiesUnsaved ? 1 : 0);
+            if (copies > 0) parts.Add(copies == 1 ? "a template's copies" : $"{copies} templates' copies");
             if (ArchiveUnsaved) parts.Add("the archive address");
             return $"You've changed {string.Join(" and ", parts)}, and not saved it.";
         }
@@ -194,6 +195,7 @@ else
     private void DiscardAll()
     {
         _drafts.Clear();
+        _copyDrafts.Clear();
         if (Selected is { } v) (_subject, _heading, _body, _stamp) = (v.Subject, v.Heading, v.Body, v.Stamp);
         ShowArchive();
         ShowCopies();
@@ -268,6 +270,7 @@ else
 
     // What was typed into a template not yet saved, so moving to another one doesn't lose it.
     private readonly Dictionary<string, (string Subject, string Heading, string Body, string Stamp)> _drafts = new();
+    private readonly Dictionary<string, (string? Cc, string? Bcc, TemplateCopies? Loaded)> _copyDrafts = new();
 
     private EmailTemplateView? Selected => _views?.FirstOrDefault(v => v.Template.Id == _id);
 
@@ -290,11 +293,13 @@ else
         if (_busy) return;
         if (Unsaved) _drafts[_id] = (_subject, _heading, _body, _stamp);
         else _drafts.Remove(_id);
+        if (CopiesUnsaved) _copyDrafts[_id] = (_cc, _bcc, _copiesLoaded);
         _id = id;
         _error = null;
         if (Selected is not { } v) return;
         (_subject, _heading, _body, _stamp) = _drafts.Remove(id, out var draft) ? draft : (v.Subject, v.Heading, v.Body, v.Stamp);
         ShowCopies();
+        if (_copyDrafts.Remove(id, out var copies)) (_cc, _bcc, _copiesLoaded) = copies;
         UpdatePreview();
     }
 
