@@ -169,6 +169,13 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
     }
 
     [Fact]
+    public async Task TheGettingStartedSteps_OpenTheRoles_AndTheRecipients()
+    {
+        (await OverviewAsync()).Should().Contain("Give the CTI team the Analyst role").And.Contain("href=\"admin/access?item=roles\"")
+            .And.Contain("Say who gets each edition").And.Contain("href=\"admin/access?item=recipients\"");
+    }
+
+    [Fact]
     public async Task NextYearWithoutHolidays_NeedsYou_InDecember_UntilItHasSome()
     {
         foreach (var h in await As<HolidayService, IReadOnlyList<Holiday>>(s => s.ListAsync()))
@@ -177,6 +184,7 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2026, 12, 25), "Christmas Day"));
         (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet").And.Contain("href=\"admin/organization?item=holidays#holidays-title\"");
+        (await app.CreateClient().GetStringAsync("/admin/organization?item=holidays")).Should().Contain("id=\"holidays-title\"", "the link opens the holidays themselves");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 1, 1), "New Year's Day"));
         (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet", "a calendar of 2026 often ends on January 1");

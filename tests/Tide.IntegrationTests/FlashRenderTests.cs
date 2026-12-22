@@ -53,6 +53,19 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AnEditionWithNoRecipients_LinksToTheRecipients()
+    {
+        var id = await ReadyAmber("Flash to nobody yet");
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<DistributionSettings>().SaveRecipientsAsync(Edition.Team, "");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "x" });
+
+        await r.Click(d => d.Open());
+
+        (await r.HtmlOnce("Set the list")).Should().Contain("<a href=\"admin/access?item=recipients\">Set the list</a>");
+    }
+
+    [Fact]
     public async Task ChangingTheReason_ClearsTheTicks_SoItsConfirmedAgain()
     {
         var id = await ReadyAmber("Reason re-confirmed flash");

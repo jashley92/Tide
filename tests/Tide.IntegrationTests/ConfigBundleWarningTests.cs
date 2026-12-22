@@ -121,6 +121,49 @@ public sealed class ConfigBundleWarningTests : IDisposable
         c.Detail.Should().Contain("company-wide edition's ceiling").And.Contain(Tlp.Label(TlpLevel.Clear)).And.Contain(Tlp.Label(TlpLevel.Amber));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("Amber")]
+    public async Task RaisingTheTeamCeiling_AboveACompanyWideOneItHeldDown_WarnsThatBothRise(string? publicInBundle)
+    {
+        // The company-wide ceiling is saved as AMBER but held to the team's GREEN: raising the team's alone lifts it.
+        await Save(DistributionSettings.PublicMaxTlpKey, "Amber");
+        await Save(DistributionSettings.TeamMaxTlpKey, "Green");
+        List<BundleSetting> settings = [new(DistributionSettings.TeamMaxTlpKey, "Amber")];
+        if (publicInBundle is not null) settings.Add(new(DistributionSettings.PublicMaxTlpKey, publicInBundle));
+
+        var c = (await Service().PreviewAsync(Bundle(settings))).Changes.Single(c => c.Item == DistributionSettings.TeamMaxTlpKey);
+
+        c.Warning.Should().BeTrue();
+        c.Detail.Should().Be("Raises the team edition's ceiling from TLP:GREEN to TLP:AMBER. " +
+                             "Raises the company-wide edition's ceiling from TLP:GREEN to TLP:AMBER.");
+    }
+
+    [Fact]
+    public async Task ACompanyWideCeilingBroughtDownFromAHeldOne_ThatStillEndsHigher_IsWarnedFromTheOneInForce()
+    {
+        // RED held to GREEN, to AMBER with the team's: lower than what's saved, but higher than what's in force.
+        await Save(DistributionSettings.PublicMaxTlpKey, "Red");
+        await Save(DistributionSettings.TeamMaxTlpKey, "Green");
+        var preview = await Service().PreviewAsync(Bundle([new(DistributionSettings.TeamMaxTlpKey, "Amber"), new(DistributionSettings.PublicMaxTlpKey, "Amber")]));
+
+        var pub = preview.Changes.Single(c => c.Item == DistributionSettings.PublicMaxTlpKey);
+        pub.Warning.Should().BeTrue();
+        pub.Detail.Should().Be("Raises the company-wide edition's ceiling from TLP:GREEN to TLP:AMBER.");
+        preview.Changes.Single(c => c.Item == DistributionSettings.TeamMaxTlpKey).Detail.Should().Be("Raises the team edition's ceiling from TLP:GREEN to TLP:AMBER.");
+    }
+
+    [Fact]
+    public async Task RaisingTheTeamCeiling_WhileTheBundleSetsTheHeldCompanyWideOneToWhatsInForce_WarnsOfTheTeamsOnly()
+    {
+        await Save(DistributionSettings.PublicMaxTlpKey, "Amber");
+        await Save(DistributionSettings.TeamMaxTlpKey, "Green");
+        var preview = await Service().PreviewAsync(Bundle([new(DistributionSettings.TeamMaxTlpKey, "Amber"), new(DistributionSettings.PublicMaxTlpKey, "Green")]));
+
+        preview.Changes.Single(c => c.Item == DistributionSettings.PublicMaxTlpKey).Warning.Should().BeFalse();
+        preview.Changes.Single(c => c.Item == DistributionSettings.TeamMaxTlpKey).Detail.Should().Be("Raises the team edition's ceiling from TLP:GREEN to TLP:AMBER.");
+    }
+
     [Fact]
     public async Task LoweringACeiling_IsNotWarned()
     {

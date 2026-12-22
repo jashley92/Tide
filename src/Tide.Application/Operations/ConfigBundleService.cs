@@ -136,7 +136,9 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
         // Each key as the app writes it: a hand-edited "org:timezone" was matched to the catalogue ignoring case but stored
         // as typed, a second row that SQL Server's key refused (the whole import failed) and SQLite kept beside the real one,
         // unread, while the preview said it was added. Its checks by key were missed too.
-        foreach (var s in bundle.Settings.Select(s => s with { Key = CanonicalKey(s.Key) }).DistinctBy(s => s.Key))
+        var incoming = bundle.Settings.Select(s => s with { Key = CanonicalKey(s.Key) }).DistinctBy(s => s.Key).ToList();
+        var (publicNow, publicLifted) = PublicCeiling(rows, incoming);
+        foreach (var s in incoming)
         {
             if (SettingProblem(s) is { } problem)
             {
@@ -157,7 +159,10 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 ? boundary.CurrentOrUnknown().Outside(OperationalSettings.SplitAddresses(value)
                     .Except(OperationalSettings.SplitAddresses(row?.Value ?? ServerValue(s.Key) ?? ""), StringComparer.OrdinalIgnoreCase))
                 : [];
-            var risks = new[] { Widens(s.Key, row?.Value ?? ServerValue(s.Key), value), outside.Count > 0 ? $"Outside the organization: {string.Join("; ", outside)}." : null }
+            var current = s.Key == DistributionSettings.PublicMaxTlpKey ? publicNow : row?.Value ?? ServerValue(s.Key);
+            var lifts = s.Key == DistributionSettings.TeamMaxTlpKey && publicLifted is not null
+                ? Widens(DistributionSettings.PublicMaxTlpKey, publicNow, publicLifted) : null;
+            var risks = new[] { Widens(s.Key, current, value), lifts, outside.Count > 0 ? $"Outside the organization: {string.Join("; ", outside)}." : null }
                 .OfType<string>().ToList();
             changes.Add(new(SettingsArea, s.Key, kind, risks.Count > 0 ? string.Join(" ", risks) : Content.Words.Ellipsis(value, 80), Warning: risks.Count > 0));
             if (!apply) continue;
@@ -166,6 +171,17 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             row.UpdatedAtUtc = time.GetUtcNow();
             row.UpdatedBy = user.UserId;
         }
+    }
+
+    // The company-wide ceiling in force before the import (one saved above the team's is held down to it), and, when the
+    // bundle leaves its own value as it is, the one in force after: raising the team's ceiling alone can lift it.
+    private (string Now, string? Lifted) PublicCeiling(Dictionary<string, AppSetting> rows, List<BundleSetting> incoming)
+    {
+        TlpLevel Ceiling(string key) => Tlp.Parse(rows.GetValueOrDefault(key)?.Value) ?? Tlp.Parse(ServerValue(key))!.Value;
+        TlpLevel After(string key) => Tlp.Parse(incoming.Find(s => s.Key == key)?.Value) ?? Ceiling(key);
+        var (pub, team) = (Ceiling(DistributionSettings.PublicMaxTlpKey), Ceiling(DistributionSettings.TeamMaxTlpKey));
+        return (DistributionSettings.HeldPublic(pub, team).ToString(), After(DistributionSettings.PublicMaxTlpKey) == pub
+            ? DistributionSettings.HeldPublic(pub, After(DistributionSettings.TeamMaxTlpKey)).ToString() : null);
     }
 
     // What a setting is when no row is saved for it: the server's value (or the built-in default), written as a row

@@ -20,7 +20,8 @@ public sealed partial class ReminderService
     // retention is for a period that's over and is never read again: the team digest ({team}:{week}), the personal digest
     // ({who}:{day} or {who}:w{week}), the brief-not-ready nudge ({day}), the presenter's reminder ({who}:{day}) and a
     // contact reminded today ({action}:{day}:{contact}). Each is written during its period, so its SentAtUtc dates it.
-    private static readonly string[] PeriodMarks = ["digest", "personal-digest", "brief-not-ready", "presenting", ContactMark];
+    // DigestFromMark goes with them: it's compared only with the current week's digest time.
+    private static readonly string[] PeriodMarks = ["digest", DigestFromMark, "personal-digest", "brief-not-ready", "presenting", ContactMark];
 
     // Rows read or deleted per statement: each delete names its keys, so it's short on SQL Server and never locks the table.
     private const int PruneBatch = 500;
