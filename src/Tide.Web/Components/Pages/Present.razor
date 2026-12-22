@@ -1914,7 +1914,14 @@ else
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_brief is null) return;
+        if (_brief is null)
+        {
+            // Opened before the day's brief was started: the day is read again once it is, joining its meeting if it's live.
+            if (!changes.Any(c => c.Topic == ChangeFeed.BriefDay(_date))) return;
+            await LoadDay();
+            StateHasChanged();
+            return;
+        }
         // A change to the action open over the slide: it's re-read in place.
         var actionTopic = _actionDetail is { } open ? ChangeFeed.Action(open.Action.Id) : null;
         if (actionTopic is not null && changes.Any(c => c.Topic == actionTopic)) await ReloadAction();
