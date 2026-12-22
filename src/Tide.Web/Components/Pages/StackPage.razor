@@ -511,13 +511,14 @@ else
         await ReadKeepingTyped();
     });
 
-    // After the page's own Retire: the product read again, and the form keeps what's typed in it (and who saved meanwhile).
+    // After the page's own Retire: the product read again, and the form keeps what's typed in it, the edit version it's
+    // from (Retire doesn't move it) and who saved meanwhile. A colleague's save this read is the first to show is said
+    // too, and saving the form over it is refused.
     private async Task ReadKeepingTyped()
     {
         var (typed, before, changedBy) = (_form, _detail?.Product, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Product is not { } now) return;
-        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
-        (_form, _changedBy) = (typed, changedBy);
+        (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 }

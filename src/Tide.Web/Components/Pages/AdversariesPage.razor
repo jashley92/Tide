@@ -315,6 +315,12 @@ else
         else _view = null;   // the list's table goes: its rows are told afresh when it's back
         // Another page of the list (?page=) is the same list, already read: only a profile, or the list after one, reads afresh.
         if (_loaded && Id is null && _shownId is null) return;
+        if (_shownId != Id)
+        {
+            // A merge chosen, or being asked about, was the last profile's.
+            _confirm?.Cancel();
+            MergeInto = null;
+        }
         _shownId = Id;
         await Load();
     }
@@ -338,6 +344,7 @@ else
     internal string? ChangedBy => _changedBy;
     internal AdversaryForm? Form => _form;
     internal AdversaryDetail? Detail => _detail;
+    internal ConfirmDialog Confirmer => _confirm;
     internal Guid? MergeInto { get; set; }
 
     protected override void OnInitialized() =>
@@ -541,8 +548,11 @@ else
 
     private Task Watch(bool on) => Run(async () =>
     {
-        await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
+        var versions = await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
         Toasts.Show(on ? "Watched: triage marks new items that name it." : "No longer watched.");
+        // Watch moves the edit version: a form up to date until then follows it, so it can still be saved. One from
+        // before a colleague's save keeps its own.
+        if (_form is { } form && form.EditVersion == versions.Before) form.EditVersion = versions.After;
         await ReadKeepingTyped();
     });
 
@@ -552,16 +562,16 @@ else
         await ReadKeepingTyped();
     });
 
-    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it (and who saved
-    // meanwhile). Watch changes the edit version and Watched, which the form carries: a form up to date before takes both.
+    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it, the edit version
+    // it's from and who saved meanwhile. A colleague's save this read is the first to show is said too, and saving the
+    // form over it is refused. Watched, which the form carries, is as it is now.
     private async Task ReadKeepingTyped()
     {
         var (typed, before, changedBy) = (_form, _detail?.Adversary, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Adversary is not { } now) return;
-        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
         typed.Watched = now.Watched;
-        (_form, _changedBy) = (typed, changedBy);
+        (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 
     internal Task LinkAll() => Run(async () =>
@@ -573,7 +583,7 @@ else
 
     internal async Task Merge()
     {
-        if (MergeInto is not { } into || _detail is null) return;
+        if (MergeInto is not { } into || _detail?.Adversary is not { } from) return;
         // A colleague retired or merged the one chosen since: it's gone from the list, and Merge waits for another choice.
         if (_others.FirstOrDefault(o => o.Adversary.Id == into)?.Adversary.Name is not { } name)
         {
@@ -581,10 +591,11 @@ else
             Toasts.Error("The profile chosen has been retired or merged meanwhile. Choose another profile to merge into.");
             return;
         }
-        if (!await _confirm.Ask($"Merge {_detail.Adversary.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge")) return;
+        // The profile the question was asked about: one left open while the address moved to another merges nothing.
+        if (!await _confirm.Ask($"Merge {from.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge") || Id != from.Id) return;
         await Run(async () =>
         {
-            await Adversaries.MergeAsync(_detail.Adversary.Id, into);
+            await Adversaries.MergeAsync(from.Id, into);
             Nav.NavigateTo($"adversaries/{into}");
         });
     }
