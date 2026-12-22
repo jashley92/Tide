@@ -86,7 +86,9 @@ and the brief's **history**. From 1500px wide the rail is docked beside the brie
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
 elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
-ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does.
+ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does. A save of the opening note
+over a colleague's newer one is refused, as it is in present mode; their change to the rest of the brief doesn't stop
+it.
 
 ## Starting a brief
 
