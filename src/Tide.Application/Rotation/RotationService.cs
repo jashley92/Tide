@@ -567,8 +567,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     /// <summary>
     /// Asks a colleague to cover some of the requester's days, or to swap them for some of the colleague's. The requester
-    /// must hold every business day they give; for a swap, the colleague on every day they give back. The
-    /// colleague is emailed to approve. Returns the request.
+    /// must hold every business day they give; for a swap, the colleague on every day they give back. Each must be in the
+    /// cycle for the days they'd take. The colleague is emailed to approve. Returns the request.
     /// </summary>
     public async Task<RotationChange> RequestAsync(RotationRequest r, CancellationToken ct = default)
     {
@@ -589,8 +589,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         var members = await db.RotationMembers.AsNoTracking().ToDictionaryAsync(m => m.UserId, ct);
         if (!members.TryGetValue(requesterId, out var requester)) throw new ArgumentException("Only someone in the rotation can give days away.");
         if (!members.TryGetValue(r.PartnerId, out var partner)) throw new ArgumentException("Choose someone in the rotation to take the days.");
-        // In the cycle every week of the days they'd take: not someone who joins after, or leaves before, some of them.
-        if (!give.All(d => partner.InOn(WeekStart(d)))) throw new ArgumentException($"{partner.DisplayName} isn't in the rotation for all of those days: choose someone who is.");
+        // Each in the cycle for the days they'd take.
+        if (!InCycle(partner, give)) throw new ArgumentException($"{partner.DisplayName} isn't in the rotation for all of those days: choose someone who is.");
+        if (!InCycle(requester, take)) throw new ArgumentException($"{requester.DisplayName} isn't in the rotation for all of the days taken: choose other days, or ask for cover.");
         await CheckHolds(give, requesterId, requester.DisplayName, ct);
         if (take.Count > 0) await CheckHolds(take, partner.UserId, partner.DisplayName, ct);
         var change = new RotationChange
@@ -643,6 +644,10 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             // Still true? Another change may have moved these days since the request.
             await CheckHolds(give, change.RequesterId, change.RequesterName, ct);
             if (take.Count > 0) await CheckHolds(take, change.PartnerId, change.PartnerName, ct);
+            // And still in the cycle for the days they'd take? Someone's leaving or joining week may have been set since.
+            var members = await db.RotationMembers.AsNoTracking().Where(m => m.UserId == change.PartnerId || m.UserId == change.RequesterId).ToListAsync(ct);
+            if (members.Find(m => !InCycle(m, m.UserId == change.PartnerId ? give : take)) is { } away)
+                throw new InvalidOperationException($"{away.DisplayName} isn't in the rotation for all of the days they'd take. Decline it, and ask again for other days if needed.");
             var existing = await db.RotationOverrides.Where(o => give.Contains(o.Date) || take.Contains(o.Date)).ToDictionaryAsync(o => o.Date, ct);
             void Set(DateOnly d, string id2, string name)
             {
@@ -971,6 +976,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         if (notTheirs.Count > 0)
             throw new InvalidOperationException($"{name} isn't presenting on {string.Join(", ", notTheirs.Take(3).Select(Day))}{(notTheirs.Count > 3 ? "…" : "")}.");
     }
+
+    // Whether they're in the cycle every week of these days: not someone who joins after, or leaves before, some of them.
+    private static bool InCycle(RotationMember m, IReadOnlyList<DateOnly> days) => days.All(d => m.InOn(WeekStart(d)));
 
     // Decisions (approve, decline, undo, a past cover) check who holds the days and then write; run one at a time, two
     // decisions about overlapping days can't both pass the check. (TIDE runs as one process: ADR 0001.)
