@@ -1190,6 +1190,26 @@ public class IntakeServiceTests : IDisposable
         (await _db.Intake().InboxAsync(new InboxFilter { Status = FeedItemStatus.Dismissed })).Single().Item.Id.Should().Be(item.Id);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("<pubDate>Thu, 01 Jan 1970 00:00:00 GMT</pubDate>")]
+    public async Task Prune_AnUndatedItemLeftInNew_ThatTheFeedStillLists_DoesntComeBackAtTheTopOfNew(string date)
+    {
+        var source = await Source();
+        var feed = $"<rss version=\"2.0\"><channel><item><title>Evergreen advisory page</title><link>https://news.example.com/advisory</link>{date}</item></channel></rss>";
+        _db.Http.Set(FeedUrl, feed, etag: "\"v1\"");
+        var added = new DateTimeOffset(2026, 3, 3, 12, 0, 0, TimeSpan.Zero);
+        var later = added.AddDays(100);   // past the 90-day retention
+
+        (await _db.Intake(time: new TestClock(added)).PollNowAsync(source)).New.Should().Be(1);
+        await _db.Intake(time: new TestClock(later)).PruneAsync();
+
+        _db.Http.Set(FeedUrl, feed, etag: "\"v2\"");
+        (await _db.Intake(time: new TestClock(later)).PollNowAsync(source)).New.Should().Be(0, "it's the item that came in 100 days ago, not a new one");
+        await using var check = _db.Context();
+        (await check.FeedItems.SingleAsync()).FetchedAtUtc.Should().Be(added);
+    }
+
     [Fact]
     public async Task Sources_AreValidated_AndForAdministrators()
     {
