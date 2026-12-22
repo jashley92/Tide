@@ -746,6 +746,39 @@ public class RotationServiceTests : IDisposable
         (await _db.Briefs().GetAsync(tuesday))!.AnalystName.Should().Be("Test Analyst", "and follow the rota when the week changes hands");
     }
 
+    [Fact]
+    public async Task ABriefWhoseMeetingWasStartedByMistake_NamesWhoeverTheRotaHandsItsDayTo_NotItsStarter()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Sam);
+        var tuesday = _week1.AddDays(1);
+        var id = (await _db.Briefs().GetOrStartAsync(tuesday)).Id;
+        // Present mode started and left: what RecordPresentersAsync keeps of it.
+        async Task StartedAndLeftBy(string name)
+        {
+            await using var ctx = _db.Context();
+            (await ctx.Briefs.SingleAsync(b => b.Id == id)).PresentedByName = name;
+            await ctx.SaveChangesAsync();
+        }
+        async Task<string> PresentedBy() => BriefService.PresentedBy((await _db.Briefs().GetAsync(tuesday))!);
+
+        await StartedAndLeftBy("Sam");
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { RequesterId = Sam, PartnerId = Robin, GiveFrom = tuesday, GiveTo = tuesday });
+        As(Robin);
+        await _db.Rotation().ApproveAsync(change.Id);
+        (await PresentedBy()).Should().Be("Robin", "Robin covers the day");
+        (await _db.Rotation().PresenterOfAsync((await _db.Briefs().GetAsync(tuesday))!)).Name.Should().Be("Robin", "so no cover back to Sam is offered");
+
+        await StartedAndLeftBy("Robin");
+        As(Me, AppRole.Admin);
+        await _db.Rotation().CancelAsync(change.Id);
+        (await PresentedBy()).Should().Be("Sam", "the cover was undone");
+
+        await StartedAndLeftBy("Sam");
+        await _db.Rotation().SetWeekAsync(_week1, Me);
+        (await PresentedBy()).Should().Be("Test Analyst", "the week was given to someone else");
+    }
+
     // A clock some days after week one: week one is in the past.
     private OrgClock Later(int days = 9, int hour = 15)
     {
