@@ -68,13 +68,16 @@ Every change publishes the `metrics` topic, so every open numbers form re-reads.
 ### Entering the day's numbers
 
 On the brief's page (Today's numbers, `MetricEntry.razor`), an analyst types each value. Each box saves when it
-changes (`MetricsService.SaveValueAsync`); a blank box clears the value; a box holding something that isn't a number is
-marked, with why, and not saved. Before a value is typed the box shows the one it will be compared with.
+changes; a blank box clears the value; a box holding something that isn't a number is marked, with why, and not saved.
+Before a value is typed the box shows the one it will be compared with.
 
+- A number and its note save separately (`MetricsService.SaveNumberAsync`, `SaveNoteAsync`), so a colleague's change to
+  the other a moment earlier stands. They're written together (`SaveValueAsync`) only when both were typed here and
+  neither has saved yet. A note whose number a colleague has cleared meanwhile is refused, and kept in its box.
 - Values are kept for business days only: a weekend is refused. A holiday's value is kept if someone enters it, just not
   expected.
 - Two people saving the day's first value at the same moment both find no row; the second insert hits the unique
-  `(metric, day)` index, and `SaveValueAsync` reads again and saves once more as an update.
+  `(metric, day)` index, and the save reads again and saves once more as an update.
 - Typing over an imported value makes it the analyst's: `Source` becomes Manual and `IsOverride` is set, so later imports
   leave it alone.
 - A colleague's save re-reads the form in place (the `metrics-day:{date}` topic), keeping a box being typed in and
@@ -407,7 +410,7 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | Concern | Code |
 |---|---|
 | Entities | `src/Tide.Domain/Entities/Metrics.cs`; enums in `src/Tide.Domain/Enums/AppEnums.cs` (`MetricDirection`, `MetricFormat`, `MetricChart`, `MetricSource`, `MetricImportOrigin`) |
-| Defining and entering | `src/Tide.Application/Metrics/MetricsService.cs` (`SaveValueAsync`, `IsLockedAsync`, `GetDayAsync`, `HistoryAsync`, `ToCsv`) |
+| Defining and entering | `src/Tide.Application/Metrics/MetricsService.cs` (`SaveValueAsync`, `SaveNumberAsync`, `SaveNoteAsync`, `IsLockedAsync`, `GetDayAsync`, `HistoryAsync`, `ToCsv`) |
 | Rules | `src/Tide.Application/Metrics/MetricMath.cs` |
 | Slides and charts | `src/Tide.Application/Metrics/MetricSlides.cs`, `MetricCharts.cs` |
 | Entry form progress, history columns and charts | `src/Tide.Application/Metrics/MetricEntryProgress.cs`, `MetricHistoryColumns.cs`, `MetricChartPicks.cs` (and `MetricBands`); `src/Tide.Web/Components/Shared/MetricChartPicker.razor` |
