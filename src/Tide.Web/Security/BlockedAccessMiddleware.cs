@@ -48,6 +48,8 @@ public sealed class BlockedAccessMiddleware(RequestDelegate next, IAccessBlocks 
         // A connection already open has a moment left (OpenConnections.Grace) to bring its page the no-access page; without
         // WebSockets that comes over requests of its own. One that isn't open is refused here or as it connects.
         if (path == "/_blazor" && context.Request.Query.ContainsKey("id") && connections.Has(Person.Of(context.User))) return next(context);
+        // Leaving for that page, the old one says its circuit can go: that ends a session, and opens none.
+        if (path == "/_blazor/disconnect") return next(context);
         context.Items[RefusedItem] = true;
         // A page's or an endpoint's refusal is recorded with every other 403 (Program.cs), which leaves the circuit's out.
         if (path.StartsWithSegments("/_blazor"))

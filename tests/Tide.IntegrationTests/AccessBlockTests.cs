@@ -25,12 +25,15 @@ internal sealed class FakeAccounts : IDirectoryAccounts
     public bool Down { get; set; }
     public List<string> Asked { get; } = [];
 
+    /// <summary>How many calls go unanswered before it answers.</summary>
+    public int Slow { get; set; }
+
     public void Set(string account, DirectoryState state, string? sid = null) => Accounts[account] = new(state, account, sid);
 
     public Task<DirectoryAccount> LookAsync(string account, string? sid = null)
     {
         lock (Asked) Asked.Add(account);
-        return Task.FromResult(Down ? new(DirectoryState.NoAnswer) : Accounts.GetValueOrDefault(account) ?? new(DirectoryState.NotFound));
+        return Task.FromResult(Down || Slow-- > 0 ? new(DirectoryState.NoAnswer) : Accounts.GetValueOrDefault(account) ?? new(DirectoryState.NotFound));
     }
 }
 
@@ -134,6 +137,26 @@ public class AccessBlockServiceTests
         (await b.Rows()).Should().ContainSingle().Which.LiftedBy.Should().Be(b.Db.User.UserId, "a lifted block is kept");
         await using var db = b.Db.PlainContext();
         (await db.AuditLog.CountAsync(a => a.EntityType == nameof(AccessBlock))).Should().Be(2, "both are in the audit log");
+    }
+
+    [Fact]
+    public async Task ALateAnswerFromAd_NamesTheAccountAsASignInDoes_AndNeverBlocksWhoeverMadeIt()
+    {
+        using var b = new BlockBench();
+        await b.Seen(BlockBench.Pat, "Pat");
+        b.Ad.Accounts[@"corp.example\pat"] = new(DirectoryState.Enabled, BlockBench.Pat, BlockBench.PatSid);
+        b.Ad.Slow = 1;
+        var block = await b.Service(ad: true).BlockAsync(@"corp.example\pat", "why", confirmed: true);
+        (block.UserId, block.DisplayName, block.WindowsSid).Should().Be((BlockBench.Pat, "Pat", BlockBench.PatSid));
+
+        var admin = new CurrentUser(new HttpContextAccessor { HttpContext = new DefaultHttpContext
+            { User = new ClaimsPrincipal(new ClaimsIdentity([new(ClaimTypes.Name, @"CORP\boss"), new(ClaimTypes.PrimarySid, "S-1-5-21-1-2-3-9"),
+                new(AppClaimTypes.Permission, nameof(Permission.Administer))], "Negotiate", ClaimTypes.Name, ClaimTypes.Role)) } }, new ServerAuthenticationStateProvider(), blocks: b.Directory);
+        b.Ad.Accounts[@"corp.example\boss"] = new(DirectoryState.Enabled, @"CORP\boss", "S-1-5-21-1-2-3-9");
+        b.Ad.Slow = 1;
+        await b.Service(ad: true, user: admin).Invoking(x => x.BlockAsync(@"corp.example\boss", "why", confirmed: true))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*can't block yourself*");
+        admin.IsBlocked.Should().BeFalse();
     }
 
     [Fact]

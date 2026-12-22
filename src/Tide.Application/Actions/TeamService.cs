@@ -50,10 +50,10 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         await using var db = await dbs.CreateAsync(ct);
         var teams = await db.Teams.AsNoTracking().Include(t => t.Members)
             .Where(t => includeRetired || !t.IsRetired).ToListAsync(ct);
-        HashSet<string> cant = holdersOnly
-            ? [.. (await db.Users.AsNoTracking().Where(u => db.TeamMembers.Any(m => m.UserId == u.Sid)).Select(u => new { u.Sid, u.RolesCsv }).ToListAsync(ct))
-                .Where(u => !TeamMemberRoles.HoldsActions(u.RolesCsv)).Select(u => u.Sid),
-                .. await BlockedPeople.IdsAsync(db, ct)]
+        var cant = holdersOnly
+            ? (await db.Users.AsNoTracking().Where(u => db.TeamMembers.Any(m => m.UserId == u.Sid)).Select(u => new { u.Sid, u.RolesCsv }).ToListAsync(ct))
+                .Where(u => !TeamMemberRoles.HoldsActions(u.RolesCsv)).Select(u => u.Sid)
+                .Concat(await BlockedPeople.IdsAsync(db, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : [];
         foreach (var t in teams) t.Members = t.Members.Where(m => !cant.Contains(m.UserId)).OrderByName(m => m.DisplayName).ToList();
         return teams.InOrder(t => t.SortOrder, t => t.Name).ToList();

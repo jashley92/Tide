@@ -85,13 +85,17 @@ public sealed class AccessBlockService(IAppDbContextFactory dbs, ICurrentUser us
         blocks.Enforce(block);
 
         // It's in force: a closed tab or a directory that doesn't answer takes nothing back from here.
-        if (sid is null && directory is not null && (await directory.LookAsync(userId)).Sid is { } known
-            && await AccessBlockUpkeep.FillSidAsync(dbs, block.Id, known, CancellationToken.None) is { } filled)
+        if (sid is not null || directory is null || await directory.LookAsync(userId) is not { Sid: { } known } late) return block;
+        if (string.Equals(known, user.WindowsSid, StringComparison.OrdinalIgnoreCase))
         {
-            blocks.Reload();
-            return filled;
+            // Their own account by another name, which AD didn't say when it was typed.
+            await LiftAsync(block.Id, CancellationToken.None);
+            RefuseSelf(account, known);
         }
-        return block;
+        // A name TIDE didn't know is kept as a sign-in gives it, which is what the senders and pickers go by.
+        if (await AccessBlockUpkeep.FillAsync(dbs, block.Id, known, person is null ? late.Account : null, CancellationToken.None) is not { } filled) return block;
+        blocks.Reload();
+        return filled;
     }
 
     /// <summary>Ends a block. One TIDE set comes back at the next check while the account is still disabled in AD.</summary>

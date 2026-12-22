@@ -14,7 +14,7 @@ public sealed class DirectoryCheckHostedService(DirectoryCheck check, ActivePeop
 {
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        var due = time.GetUtcNow() + options.CurrentValue.Interval;
+        var due = time.GetUtcNow() + Interval;
         var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // since the last whole check
         while (!stoppingToken.IsCancellationRequested)
         {
@@ -25,7 +25,7 @@ public sealed class DirectoryCheckHostedService(DirectoryCheck check, ActivePeop
                 var everyone = now >= due;
                 if (everyone)
                 {
-                    due = now + options.CurrentValue.Interval;
+                    due = now + Interval;
                     arrived = [.. active.Take(), .. connections.People];
                     asked.Clear();
                 }
@@ -39,6 +39,17 @@ public sealed class DirectoryCheckHostedService(DirectoryCheck check, ActivePeop
             {
                 log.LogWarning(ex, "Checking people's AD accounts failed; it's tried again at the next check");
             }
+        }
+    }
+
+    // A setting that can't be read (a word where the number goes) fails every read of the options: the check then fails each
+    // time it's due, and says so, rather than at once and again without a pause.
+    private TimeSpan Interval
+    {
+        get
+        {
+            try { return options.CurrentValue.Interval; }
+            catch (Exception) { return new AccessOptions().Interval; }
         }
     }
 

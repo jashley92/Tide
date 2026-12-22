@@ -23,15 +23,17 @@ public sealed class AccessBlockUpkeep(IAppDbContextFactory dbs, IAccessBlocks bl
     /// <summary>Keeps the SID a blocked person signed in with, for a block made by name alone.</summary>
     public async Task FillSidAsync(Guid id, string sid, CancellationToken ct = default)
     {
-        if (await FillSidAsync(dbs, id, sid, ct) is not null) blocks.Reload();
+        if (await FillAsync(dbs, id, sid, null, ct) is not null) blocks.Reload();
     }
 
-    /// <summary>The block with its SID now kept; null when it had one, or is gone.</summary>
-    internal static async Task<AccessBlock?> FillSidAsync(IAppDbContextFactory dbs, Guid id, string sid, CancellationToken ct)
+    /// <summary>The block with its SID now kept, and the person's name as AD gives it when <paramref name="account"/> is
+    /// passed; null when it had a SID, or is gone.</summary>
+    internal static async Task<AccessBlock?> FillAsync(IAppDbContextFactory dbs, Guid id, string sid, string? account, CancellationToken ct)
     {
         await using var db = await dbs.CreateAsync(ct);
         if (await db.AccessBlocks.FirstOrDefaultAsync(b => b.Id == id && b.WindowsSid == null, ct) is not { } row) return null;
         row.WindowsSid = sid;
+        if (account is not null) (row.UserId, row.DisplayName) = (account, await NameAsync(db, account, ct));
         await db.SaveChangesAsync(ct);
         return row;
     }
@@ -50,10 +52,9 @@ public sealed class AccessBlockUpkeep(IAppDbContextFactory dbs, IAccessBlocks bl
         {
             // Read and written as one, so two processes checking at once don't make two.
             if ((await LiveFromDirectoryAsync(db, ct)).Exists(b => b.IsOf(userId, sid))) return null;
-            var name = await db.Users.AsNoTracking().Where(u => u.Sid == userId).Select(u => u.DisplayName).FirstOrDefaultAsync(ct);
             var row = new AccessBlock
             {
-                UserId = userId, WindowsSid = sid, DisplayName = string.IsNullOrWhiteSpace(name) ? userId : name, Reason = reason,
+                UserId = userId, WindowsSid = sid, DisplayName = await NameAsync(db, userId, ct), Reason = reason,
                 Origin = BlockOrigin.Directory, BlockedAtUtc = time.GetUtcNow(), BlockedBy = AccessBlock.BySystem,
             };
             db.AccessBlocks.Add(row);
@@ -68,15 +69,23 @@ public sealed class AccessBlockUpkeep(IAppDbContextFactory dbs, IAccessBlocks bl
         if (await LiftAsync(b => b.Id == id && b.Origin == BlockOrigin.Directory, AccessBlock.BySystem, ct)) blocks.Reload();
     }
 
+    private static async Task<string> NameAsync(IAppDbContext db, string userId, CancellationToken ct) =>
+        await db.Users.AsNoTracking().Where(u => u.Sid == userId).Select(u => u.DisplayName).FirstOrDefaultAsync(ct) is { } name
+            && !string.IsNullOrWhiteSpace(name) ? name : userId;
+
     private static Task<List<AccessBlock>> LiveFromDirectoryAsync(IAppDbContext db, CancellationToken ct) =>
         db.AccessBlocks.AsNoTracking().Where(b => b.LiftedAtUtc == null && b.Origin == BlockOrigin.Directory).ToListAsync(ct);
 
     private async Task<bool> LiftAsync(Expression<Func<AccessBlock, bool>> which, string by, CancellationToken ct)
     {
-        await using var db = await dbs.CreateAsync(ct);
-        var rows = await db.AccessBlocks.Where(b => b.LiftedAtUtc == null).Where(which).ToListAsync(ct);
-        foreach (var row in rows) (row.LiftedAtUtc, row.LiftedBy) = (time.GetUtcNow(), by);
-        if (rows.Count > 0) await db.SaveChangesAsync(ct);
-        return rows.Count > 0;
+        await using (var read = await dbs.CreateAsync(ct))
+            if (!await read.AccessBlocks.Where(b => b.LiftedAtUtc == null).AnyAsync(which, ct)) return false;   // nearly always
+        // Read and written as one, so an end is recorded once, and as whoever's it was.
+        return await dbs.SerializedAsync(async db =>
+        {
+            var rows = await db.AccessBlocks.Where(b => b.LiftedAtUtc == null).Where(which).ToListAsync(ct);
+            foreach (var row in rows) (row.LiftedAtUtc, row.LiftedBy) = (time.GetUtcNow(), by);
+            return rows.Count > 0;
+        }, ct);
     }
 }

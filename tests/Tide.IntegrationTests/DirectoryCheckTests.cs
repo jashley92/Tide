@@ -115,6 +115,42 @@ public sealed class DirectoryCheckTests : IDisposable
     }
 
     [Fact]
+    public async Task PeopleHeld_AreNoLongerSaidToBe_OnceAnAdministratorBlocksThem()
+    {
+        var people = Enumerable.Range(1, 3).Select(n => new Person($@"CORP\user{n}", $"S-1-5-21-1000-2000-3000-{2000 + n}")).ToArray();
+        foreach (var p in people) _b.Ad.Set(p.UserId, DirectoryState.Disabled);
+        await Now(people);
+        _check.Status().Held.Should().HaveCount(3);
+
+        foreach (var p in people) await _b.Service().BlockAsync(p.UserId, "why", confirmed: true);
+        await Later(people);
+        Shown.Should().Be(CheckLevel.Ok);
+    }
+
+    [Fact]
+    public async Task ASettingThatCantBeRead_DoesntRunTheCheckWithoutAPause()
+    {
+        var clock = new ManualClock();
+        using var service = new DirectoryCheckHostedService(_check, new ActivePeople(), new OpenConnections(_b.Directory, clock, NullLogger<OpenConnections>.Instance),
+            new BrokenOptions(), clock, new Logger<DirectoryCheckHostedService>(_loggers));
+        await service.StartAsync(default);
+        int Failures() => _log.Messages.Count(m => m.Contains("Checking people's AD accounts failed"));
+        (await Poll.Until(() => clock.Pending > 0)).Should().BeTrue("it waits for the next check rather than ending");
+        clock.Advance(TimeSpan.FromMinutes(2));
+        (await Poll.Until(() => Failures() > 0)).Should().BeTrue();
+        await Task.Delay(300);
+        Failures().Should().Be(1);
+        await service.StopAsync(default);
+    }
+
+    private sealed class BrokenOptions : Microsoft.Extensions.Options.IOptionsMonitor<AccessOptions>
+    {
+        public AccessOptions CurrentValue => throw new InvalidOperationException("Failed to convert configuration value 'two'");
+        public AccessOptions Get(string? name) => CurrentValue;
+        public IDisposable? OnChange(Action<AccessOptions, string?> listener) => null;
+    }
+
+    [Fact]
     public async Task ADevSignIn_AndWindowsOwnAccounts_ArentAskedAbout()
     {
         await Now(new Person("dev:tester", null), new Person(@"NT AUTHORITY\SYSTEM", "S-1-5-18"));

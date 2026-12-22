@@ -10,6 +10,8 @@
 @inject Tide.Application.Org.OrgClock Clock
 @inject TimeProvider Time
 @inject ToastService Toasts
+@inject Microsoft.Extensions.Options.IOptionsMonitor<Tide.Web.Security.AccessOptions> Access
+@inject IServiceProvider Services
 
 <ListInspectorHead Title="Blocked people" Meta="People kept out of TIDE, whatever their AD groups grant." />
 <section class="tide-card" aria-labelledby="blocked-title">
@@ -117,7 +119,10 @@
             handled: ex => ex is UnknownAccountException))
         {
             (_account, _reason, _days) = (null, null, 0);
-            Toasts.Show($"Blocked {made!.DisplayName}.");
+            // With AD there to ask, no SID means it didn't answer or has no such account: after a rename, say.
+            Toasts.Show(made!.WindowsSid is null && Services.GetService<IDirectoryAccounts>() is not null
+                ? $"Blocked {made.DisplayName}, by name only: Active Directory didn't confirm the account. If it's been renamed, block its new name too."
+                : $"Blocked {made.DisplayName}.");
         }
         else if (_gate.Handled is UnknownAccountException ex && await _confirm.Ask("Block an account TIDE can't check?", ex.Message, "Block anyway"))
             await Block(confirmed: true);
@@ -126,7 +131,8 @@
     internal async Task Lift(AccessBlock b)
     {
         var message = b.Origin == BlockOrigin.Directory
-            ? "TIDE set this block because the account is disabled or expired in Active Directory. If it still is, the block comes back at the next check."
+            ? "TIDE set this block because the account is disabled, expired or gone in Active Directory."
+                + (Access.CurrentValue.DirectoryCheck ? " If it still is, the block comes back at the next check." : "")
             : "They get back whatever their AD groups grant.";
         if (!await _confirm.Ask($"Lift the block on {b.DisplayName}?", message, "Lift", danger: false)) return;
         await _gate.Run(async () =>
@@ -156,5 +162,5 @@
         : _people.FirstOrDefault(p => p.Sid.Equals(userId, StringComparison.OrdinalIgnoreCase))?.DisplayName ?? userId;
 
     private string Until(AccessBlock b) => b.ExpiresAtUtc is { } at ? "until " + Ui.When(Clock, at)
-        : b.Origin == BlockOrigin.Directory ? "until the account is enabled again" : "until lifted";
+        : b.Origin == BlockOrigin.Directory && Access.CurrentValue.DirectoryCheck ? "until the account is enabled again" : "until lifted";
 }

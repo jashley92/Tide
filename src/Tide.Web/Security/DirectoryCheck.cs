@@ -81,6 +81,7 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
     {
         await using var scope = scopes.CreateAsyncScope();
         var upkeep = scope.ServiceProvider.GetRequiredService<AccessBlockUpkeep>();
+        var inForce = scope.ServiceProvider.GetRequiredService<IAccessBlocks>();
         var blocked = await upkeep.FromDirectoryAsync(ct);
         var asked = people.Where(IsAccount).Concat(everyone ? blocked.Select(b => new Person(b.UserId, b.WindowsSid)) : [])
             .DistinctBy(KeyOf, StringComparer.OrdinalIgnoreCase).ToList();
@@ -107,6 +108,13 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
                 foreach (var b in live) await upkeep.LiftFromDirectoryAsync(b.Id, ct);
             var reason = ReasonToBlock(who, account.State);
             if (live.Count > 0 && account.State is not (DirectoryState.Enabled or DirectoryState.NoAnswer)) continue;   // blocked already: nothing new to weigh
+            if (reason is not null && inForce.Find(who.UserId, sid) is not null)
+            {
+                // An administrator already has: TIDE's own block beside it takes nothing more from them, so it isn't weighed.
+                lock (_lock) _latest.Remove(KeyOf(who));
+                await upkeep.BlockFromDirectoryAsync(who.UserId, sid, reason, ct);
+                continue;
+            }
             Note(who, reason is not null ? Outcome.ToBlock : account.State == DirectoryState.NoAnswer ? Outcome.Unanswered : Outcome.Fine);
             if (reason is not null) toBlock.Add((who, sid, reason));
         }
