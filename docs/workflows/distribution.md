@@ -497,7 +497,9 @@ flowchart LR
   the line out of the article as sent: it's a note on the edition, not the article's text.
 - **The flash log** (`FlashLog.razor`) on the article lists its flashes, newest first, with the reason, the count (who,
   for analysts), the outcome and "View as sent"; analysts settle an unknown outcome and "Send a correction" of one that
-  went. Corrections are listed under the flash they correct. It follows flashes sent elsewhere.
+  went. Corrections are listed under the flash they correct. One sent from the log says how it went as the Send
+  dialog does: anything but wholly delivered (addresses refused included) is an error that stays. It follows flashes
+  sent elsewhere.
 - **Corrections** of a flash work as a brief's: diffed against the flash as sent, cut at the lower ceiling, to its
   recipients. One that adds words waits for the article's own review when review is required (the flash's article is
   rarely on its day's brief). The slip form warns when the article also went out in a company-wide edition that a slip

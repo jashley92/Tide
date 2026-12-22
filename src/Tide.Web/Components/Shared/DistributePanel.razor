@@ -398,12 +398,8 @@ else if (_canSend)
     // A correction went to the relay: say how it went, and show the log with it.
     internal async Task Corrected(BriefCorrection c)
     {
-        var (done, clean) = Outcome($"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to", c.Status, c.RecipientCount, c.Error);
-        // A slip withdraws the day's sends so far whatever became of its email.
-        if (c.IsTlpSlip)
-            done += c.Status == SendStatus.Sent
-                ? " The day's sends so far are withdrawn from the published briefs: send the edition again to publish the corrected version."
-                : " The day's sends so far are withdrawn from the published briefs all the same; send the slip again to reach the recipients.";
+        var (done, clean) = CorrectionOutcome(c, "The day's sends so far are withdrawn from the published briefs",
+            ": send the edition again to publish the corrected version");
         Toast(done, clean);
         _correcting = null;
         await Load();
@@ -467,6 +463,17 @@ else if (_canSend)
     // address refused. Anything else is shown as an error, so a partly refused send never toasts as a success.
     internal static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
         status == SendStatus.Sent ? (WentTo(lead, recipients, error), error is null) : (error ?? "The relay didn't take the message.", false);
+
+    // What a correction says (Outcome), here and in an article's flash log. A slip withdraws what it covers whatever became
+    // of its email, so it says that too ("withdrawn"), with what to do next: "next" once the relay took it, and otherwise
+    // to send the slip again.
+    internal static (string Text, bool Clean) CorrectionOutcome(BriefCorrection c, string withdrawn, string next = "")
+    {
+        var (text, clean) = Outcome($"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to", c.Status, c.RecipientCount, c.Error);
+        if (c.IsTlpSlip)
+            text += $" {withdrawn}" + (c.Status == SendStatus.Sent ? $"{next}." : " all the same; send the slip again to reach the recipients.");
+        return (text, clean);
+    }
 
     private void Toast(string text, bool clean)
     {
