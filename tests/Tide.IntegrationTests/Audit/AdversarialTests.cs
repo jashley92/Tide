@@ -898,7 +898,7 @@ public sealed class ServiceWorld : IDisposable
             ("Teams.RemoveMember", () => db.Teams().RemoveMemberAsync(TeamA, Owner)),
             ("Sla.Save", () => db.Sla().SaveAsync(new Dictionary<Priority, int?>(), new Dictionary<ActionKind, int?>())),
             ("Queries.SaveTemplate", () => db.Queries().SaveTemplateAsync("kql", HuntValueKind.Domain, "x", null)),
-            ("Queries.ResetTemplate", () => db.Queries().ResetTemplateAsync("kql", HuntValueKind.Domain)),
+            ("Queries.ResetTemplate", () => db.Queries().ResetTemplateAsync("kql", HuntValueKind.Domain, null)),
             // Playbooks are the team's library (EP-89): an action owner keeps them, as the saved queries.
             ("CardRules.Save", () => db.CardRules().SaveAsync(new ActionCardRule { Name = "x" })),
             ("CardRules.Delete", () => db.CardRules().DeleteAsync(Guid.NewGuid())),

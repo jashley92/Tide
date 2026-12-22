@@ -177,11 +177,12 @@
         return true;
     }
 
-    // Back to the built-in template (or none): the box shows what's in force then.
-    private async Task Reset(QueryTemplateRow r)
+    /// <summary>Back to the built-in template (or none): the box shows what's in force then. Refused, as a save is, if someone
+    /// else has changed the template since the page read it.</summary>
+    internal async Task Reset(QueryTemplateRow r)
     {
         if (_form?.Guard is { } guard && !await guard.MayLeave()) return;
-        if (!await _gate.Run(() => Queries.ResetTemplateAsync(r.Dialect.Key, r.Kind))) return;
+        if (!await _gate.Run(() => Queries.ResetTemplateAsync(r.Dialect.Key, r.Kind, r.Saved))) return;
         if (Chosen is { } now) Text = TextOf(now);
     }
 }
