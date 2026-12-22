@@ -90,7 +90,7 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
             return record;
         }
 
-        var metrics = (await db.MetricDefinitions.ToListAsync(ct)).ToDictionary(m => m.Key, StringComparer.OrdinalIgnoreCase);
+        var metrics = (await db.MetricDefinitions.Include(m => m.Group).ToListAsync(ct)).ToDictionary(m => m.Key, StringComparer.OrdinalIgnoreCase);
         var dates = file.Rows.Select(r => ParseDate(r.Date)).OfType<DateOnly>().Distinct().ToList();
         var sent = (await MetricsService.LockedDays(db).Where(d => dates.Contains(d)).ToListAsync(ct)).ToHashSet();
         var existing = (await db.MetricValues.Where(v => dates.Contains(v.BriefDate)).ToListAsync(ct))
@@ -113,6 +113,7 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
             if (!metrics.TryGetValue(row.Key, out var metric)) { Skip(row.Key.Length == 0 ? "no metric_key." : $"no metric has the key '{Show(row.Key)}'."); continue; }
             var label = $"{metric.Name} on {day:yyyy-MM-dd}";
             if (metric.IsRetired) { Skip($"{metric.Name} is retired."); continue; }
+            if (metric.OutOfUse) { Skip($"{metric.Name} is in a retired group, {metric.Group!.Name}."); continue; }
             if (row.Value.Length == 0) { Skip($"{label} has no value."); continue; }
             if (!MetricMath.TryParseValue(row.Value, out var parsed)) { Skip($"'{Show(row.Value)}' isn't a number TIDE can keep."); continue; }
             if (WorkingDays.IsWeekend(day)) { Skip($"{day:yyyy-MM-dd} is a weekend; metrics are kept for business days."); continue; }

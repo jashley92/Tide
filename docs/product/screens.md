@@ -1003,7 +1003,7 @@ under the picker until cleared.
 
 A **watched** profile marks triage items that name it ("Watching: Scattered Spider"). Two profiles that turn out to be
 one group can be merged. MITRE ATT&CK's groups and campaigns can be imported for their ids and aliases: fetched from
-MITRE's TAXII server, or uploaded from a saved copy where the server has no internet.
+MITRE's TAXII server, or uploaded from a saved copy where the server has no internet. A group the team retired or merged isn't added again.
 
 **The context rail.** On the list a row is selected, as on Our stack (a click, `J` and `K`, the row named in the
 address; `Enter` opens the profile), and the rail is **About** that profile: its badges (Watched, Retired or Merged,
@@ -1158,8 +1158,9 @@ judged from the send log.
   today's deadlines) and any excuse, with who gave it and when.
 
 A Manager or an administrator marks a late or missed day *Notified of late…* with what the analyst told them and when.
-It no longer counts against the analyst, who sees the reason on their own days. *Undo the excuse* takes it back. Both
-are in the audit log. An analyst sees only their own days: asking for anyone else's, by the address or the CSV, is
+It no longer counts against the analyst, who sees the reason on their own days. The excuse is that analyst's, not the
+day's: if someone else takes the day over, it counts for them, without the first analyst's reason, until they're
+excused themselves (which replaces the first excuse). *Undo the excuse* takes it back. Both are in the audit log. An analyst sees only their own days: asking for anyone else's, by the address or the CSV, is
 refused. Viewers, Action owners, Readers and Visitors don't get the tab or the page. The days download as CSV,
 as the page shows them.
 

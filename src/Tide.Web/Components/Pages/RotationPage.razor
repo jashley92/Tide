@@ -148,8 +148,9 @@
                         <div class="small fw-semibold">Waiting for you</div>
                         <div class="small mb-1">@RotationService.Describe(c)</div>
                         @if (c.Note is not null) { <div class="small tide-muted mb-1">&ldquo;@c.Note&rdquo;</div> }
+                        @if (!CanPresent) { <div class="small tide-muted mb-1">Your role can't present briefs any more, so you can only decline it.</div> }
                         <div class="d-flex gap-2">
-                            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, true)">Approve</button>
+                            @if (CanPresent) { <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, true)">Approve</button> }
                             <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, false)">Decline</button>
                         </div>
                     </div>
@@ -209,6 +210,9 @@
     private IReadOnlyList<RotationMember> _members = [];
     private RotationRequest? _form;
     private bool _busy, _canRequest;
+
+    // Approving takes the days on, so it needs what presenting them does (RotationService.ApproveAsync); declining doesn't.
+    private bool CanPresent => CurrentUser.Has(Permission.WriteArticles);
 
     // A colleague asked, approved, declined or withdrew, or an administrator changed the weeks: re-read in place, once per
     // burst, and say what it means for this person. A request being filled in is the page's own and stays as it is.

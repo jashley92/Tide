@@ -176,6 +176,17 @@ public class MetricsServiceTests : IDisposable
         MetricsService.ToCsv(history).Should().Contain("2026-10-23,Alert queue," + key + ",Aged > 24h,3,Count,LowerIsBetter,yes");
     }
 
+    [Fact]
+    public async Task ARetiredGroupsMetrics_AreRetiredInTheCsv()
+    {
+        var id = await Metric();
+        var svc = _db.Metrics();
+        await svc.SaveValueAsync(id, Fri, 3, null);
+        await svc.SetGroupRetiredAsync((await svc.ListAsync()).Single().Id, true);
+
+        MetricsService.ToCsv(await svc.HistoryAsync(Thu, Mon)).Split("\r\n")[1].Should().Contain(",3,Count,LowerIsBetter,yes,");
+    }
+
     // The metric as the admin page's Edit fills its dialog, from the list it loaded.
     private async Task<MetricForm> EditForm() => MetricForm.From((await _db.Metrics().ListAsync()).SelectMany(g => g.Metrics).Single());
 

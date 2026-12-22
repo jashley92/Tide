@@ -82,8 +82,9 @@ The restore drill. It takes the newest set of this install (or `-BackupSet`) and
   live instance by default, or a recovery server's;
 - runs `DBCC CHECKDB`;
 - checks the restored database has TIDE's migration history;
-- checks every screenshot the database lists is in the set at its recorded size, and that `-Sample` (200) of them, or
-  all with `-HashAll`, match their SHA-256;
+- checks every stored file the database lists, but for removed ones whose bytes were purged
+  (`Files:PurgeRemovedAfterDays`), is in the set at its recorded size, and that `-Sample` (200) of them, or all with
+  `-HashAll`, match their SHA-256;
 - checks the set holds the key ring and the site's settings file. With `DataProtection:KeyPath` not set there's no key
   ring to back up, so that check is skipped and marked `[SKIP]` with why, not failed.
 

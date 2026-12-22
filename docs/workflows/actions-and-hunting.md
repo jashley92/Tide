@@ -962,8 +962,8 @@ others. An administrator can run any scan now from Teams & SLA.
 |---|---|---|---|
 | Due soon | reminder time on business days (the team's own, if it has one) | assignee; unassigned: the team mailbox, else its members | `due-soon` per action per due date and recipient |
 | Overdue | reminder time | as due soon | `overdue` |
-| Weekly team digest | the digest's day and time (the team's own, if it has them), or the next poll that week (Monday to Sunday) if it was missed. A team added, brought back, first given a mailbox or member, or moved to another digest day after that week's time had passed hasn't missed one: its first goes on its next digest day (Run now still sends it) | team mailbox, else members | `digest` |
-| Personal digest | daily at reminder time, or weekly as the team digest | each person who chose one | `personal-digest`, `digest-seen` |
+| Weekly team digest | the digest's day and time (the team's own, if it has them), or the next poll that week (Monday to Sunday) if it was missed. A team added, brought back, first given a mailbox or member, or moved to another digest day after that week's time had passed hasn't missed one, nor has any when the digest is turned on, or the organization's day moved, after it (that setting's `UpdatedAtUtc`): the first goes on its next digest day (Run now still sends it) | team mailbox, else members | `digest` |
+| Personal digest | daily at reminder time, or weekly as the team digest. Chosen, or offered again, after that day's or week's time (or the weekly day moved to one past), the first goes at the next | each person who chose one | `personal-digest`, `digest-seen` |
 | Brief not ready | its time on business days, before the meeting | the presenting analyst, else the fallback recipients | per day |
 | Presenting next | reminder time, the business day before a stretch | the analyst presenting next | per stretch |
 | Outreach follow-up | reminder time, N business days after an email was marked sent (1 to 30, default 5) | whoever marked it sent | `outreach-follow-up` per email |

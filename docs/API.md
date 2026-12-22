@@ -595,7 +595,9 @@ item.
 | `summary` | No | Cut to 2,000 characters. CVE ids in the title or summary are picked up as for a feed item. |
 
 The item comes in under a source named after the caller ("Sentinel automation (API)"; the name is cut to 90
-characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled.
+characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled. An
+administrator can rename it: the caller's proposals keep coming in under it, at its TLP. A token with another name is
+another caller, with its own source.
 
 **Response 201 Created:** the item is new. `Location` is the item's place in the triage inbox
 (`<path base>/triage?at=<id>`), a page for a person, not an API address.
@@ -742,7 +744,7 @@ still open, if it takes `action.overdue`.
 | Event | When | `id` (also `X-Tide-Event-Id`) | `data` |
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
-| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
+| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change, and so is one that fell due while it was deleted, once it's restored; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
 | `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 

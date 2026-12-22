@@ -187,6 +187,20 @@ public class MetricImportTests : IDisposable
     }
 
     [Fact]
+    public async Task ARetiredGroupsMetrics_AreSkipped_AsARetiredMetricIs()
+    {
+        var (open, _) = await Metrics();
+        await _db.Metrics().SaveValueAsync(open, Thu, 4, null);   // kept, so retiring keeps the group
+        await _db.Metrics().SetGroupRetiredAsync((await _db.Metrics().ListAsync()).Single().Id, true);
+
+        var result = await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-23,open,5,"));
+
+        result.Should().BeEquivalentTo(new { Applied = 0, Skipped = 1 });
+        result.Problems.Should().Be("Row 2: Open is in a retired group, Alert queue.");
+        (await Value(open, Fri)).Should().BeNull("nobody sees the group's numbers any more");
+    }
+
+    [Fact]
     public async Task OnAWeekendOrHoliday_AnImport_TakesTheNextBriefDaysNumbers_AsTypingThemWould()
     {
         var (open, _) = await Metrics();

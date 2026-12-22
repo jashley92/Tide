@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
@@ -14,7 +15,7 @@ namespace Tide.IntegrationTests;
 /// with the box's text, so Blazor treats them as it does in a real session (a bound box's value follows the typing).
 /// Scripts are recorded rather than run.
 /// </summary>
-internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(services, NullLoggerFactory.Instance)
+internal sealed partial class RecordingRenderer(IServiceProvider services) : Renderer(services, NullLoggerFactory.Instance)
 {
     public sealed class Scripts : IJSRuntime
     {
@@ -41,6 +42,8 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
         new(new ServiceCollection().AddSingleton<IJSRuntime, Scripts>().AddSingleton<NavigationManager, Navigation>().BuildServiceProvider());
 
     public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
+
+    protected override RendererInfo RendererInfo { get; } = new("Server", isInteractive: true);
 
     /// <summary>Each value a render would set on a box in the browser, in order.</summary>
     public List<string?> ValuesSent { get; } = [];
@@ -141,6 +144,17 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
         await handled;
     }
 
+    // What the frames read as together, icons left out: Razor draws an icon and the words beside it as one piece of markup.
+    private static string Words(IEnumerable<RenderTreeFrame> frames) => Tag().Replace(string.Concat(frames.Select(f => f.FrameType switch
+    {
+        RenderTreeFrameType.Text => f.TextContent,
+        RenderTreeFrameType.Markup => f.MarkupContent,
+        _ => "",
+    })), "").Trim();
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tag();
+
     /// <summary>Clicks the button that reads <paramref name="label"/>, or is named it (its aria-label). A disabled one is
     /// refused, as a browser wouldn't send its click.</summary>
     public async Task Click(string label)
@@ -157,7 +171,8 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
                 var attributes = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute)
                     .ToDictionary(f => f.Frame.AttributeName, f => f.Frame);
                 if ((!attributes.TryGetValue("aria-label", out var named) || named.AttributeValue as string != label)
-                    && !frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)) continue;
+                    && !frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)
+                    && Words(frames.Skip(i).Take(end - i).Select(f => f.Frame)) != label) continue;
                 if (attributes.TryGetValue("disabled", out var disabled) && disabled.AttributeValue is true) throw new InvalidOperationException($"The {label} button is disabled.");
                 handled = DispatchEventAsync(attributes["onclick"].AttributeEventHandlerId, null, new MouseEventArgs());
                 return;

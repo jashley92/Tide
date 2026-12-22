@@ -109,7 +109,7 @@ else
                     var m = latest.Metric;
                     <section class="tide-mc-cell" aria-label="@m.Name">
                         <header class="tide-mc-cell-head">
-                            <h3 title="@m.Group?.Name: @m.Name, @DirectionText(m.Direction)">@m.Name@(m.IsRetired ? " (retired)" : "")</h3>
+                            <h3 title="@m.Group?.Name: @m.Name, @DirectionText(m.Direction)">@m.Name@(m.OutOfUse ? " (retired)" : "")</h3>
                             <button type="button" class="btn btn-sm tide-mc-remove" title="Take off the chart" aria-label="Take @m.Name off the chart"
                                     @onclick="() => Chart(MetricChartPicks.Toggle(_history.Metrics, picked, m))"><span class="bi bi-x" aria-hidden="true"></span></button>
                         </header>
@@ -178,7 +178,7 @@ else
                                 @for (var i = 0; i < g.Metrics.Count; i++)
                                 {
                                     var m = g.Metrics[i];
-                                    <th scope="col" class="tide-table-num @(i == 0 ? "tide-mh-gstart" : "")" title="@(g.Name): @m.Name">@m.Name@(m.IsRetired ? " (retired)" : "")</th>
+                                    <th scope="col" class="tide-table-num @(i == 0 ? "tide-mh-gstart" : "")" title="@(g.Name): @m.Name">@m.Name@(m.OutOfUse ? " (retired)" : "")</th>
                                 }
                             }
                         </tr>
@@ -267,7 +267,7 @@ else
 
     // Every current metric of the groups the table shows.
     private void ChartGroups(IReadOnlyList<MetricColumnGroup> shown) =>
-        Chart([.. _history!.Metrics.Where(m => !m.IsRetired && shown.Any(g => g.GroupId == m.GroupId))]);
+        Chart([.. _history!.Metrics.Where(m => !m.OutOfUse && shown.Any(g => g.GroupId == m.GroupId))]);
 
     private void Go(string name, string? value) => Nav.NavigateTo(Nav.GetUriWithQueryParameter(name, value), replace: true);
 

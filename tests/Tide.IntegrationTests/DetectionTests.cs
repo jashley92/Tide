@@ -326,6 +326,30 @@ public class DetectionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoPushesOfTheSameNewRulesAtOnce_BothSucceed()
+    {
+        // A second push from the same caller lands between this one's read and its save: both found the rule new, and this
+        // one's insert failed on the unique rule id (a 500).
+        var pushed = false;
+        _db.BeforeSave = saving =>
+        {
+            if (pushed || !saving.ChangeTracker.Entries<DetectionRule>().Any(e => e.State == EntityState.Added)) return;
+            pushed = true;
+            Push("The other push's name").GetAwaiter().GetResult();
+        };
+
+        var result = await Push("Script interpreters");
+
+        pushed.Should().BeTrue();
+        (result.Added, result.Changed).Should().Be((0, 1), "the other push added it");
+        await using var ctx = _db.Context();
+        (await ctx.DetectionRules.AsNoTracking().SingleAsync()).Name.Should().Be("Script interpreters");
+        (await ctx.AuditLog.CountAsync(e => e.EntityType == nameof(DetectionRule))).Should().Be(2, "one entry a push");
+
+        Task<DetectionImport> Push(string name) => Detections().PushAsync([new ParsedRule("r1", name, ["T1059"], null, true)]);
+    }
+
+    [Fact]
     public async Task RaisingAGap_FromAStaleCoveragePage_IsRefused_OnceARuleCoversIt()
     {
         var team = await _db.Teams().AddAsync("Detection engineering", null, null);

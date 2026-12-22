@@ -137,6 +137,7 @@ else
     private Period _period;
     private PeriodReport? _report;
     private bool _failed, _busy, _canAssess;
+    private readonly List<Change> _heardWhileBusy = [];
 
     // Why no assessment can be drafted (the numbers are marked above the AI limit), said in place of the Draft buttons.
     private string? _draftBlocked;
@@ -235,7 +236,13 @@ else
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy || _report is null) return;   // this page's own save is under way, and reads theirs with it
+        if (_report is null) return;
+        // This page's own save is under way: theirs is read once it's done, so its toast can't credit them with this one.
+        if (_busy)
+        {
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         var who = LiveChanges.Who(changes);
         var period = _period;
         var fresh = await ReportSvc.AssessmentsAsync(period);
@@ -339,6 +346,17 @@ else
         }
         catch (Exception ex) { Refused(section, ex); }
         finally { _busy = false; }
+        await CatchUp();
+    }
+
+    // Shows what colleagues saved while this page was saving.
+    private async Task CatchUp()
+    {
+        if (_heardWhileBusy.Count == 0) return;
+        List<Change> heard = [.. _heardWhileBusy];
+        _heardWhileBusy.Clear();
+        try { await OnChangedElsewhere(heard); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
     private async Task SaveOne(string section)

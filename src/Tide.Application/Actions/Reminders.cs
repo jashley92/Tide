@@ -10,6 +10,7 @@ using Tide.Application.Distribution;
 using Tide.Application.Operations;
 using Tide.Application.Org;
 using Tide.Application.Preferences;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using static Tide.Application.Distribution.EmailComposer;
@@ -470,6 +471,14 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     private bool OrgRemindsNow => IsDailyTime(Options.ReminderTimeOfDay);
     private bool OrgDigestsNow => IsWeeklyTime(Options.Digest.Day, Options.Digest.TimeOfDay);
 
+    // Whether a digest time come this period was one to keep for whoever is sent it: no change that made them due one
+    // (null: none) came after it. One that did didn't miss that time, so it isn't caught up: the first goes at the next.
+    private bool WasDueAt(DateTime at, params IEnumerable<DateTimeOffset?> changes) => changes.All(c => c is null || clock.ToLocal(c.Value).DateTime <= at);
+
+    // When an administrator last changed each of these settings; one never changed isn't there.
+    private static Task<Dictionary<string, DateTimeOffset?>> ChangedAsync(IAppDbContext db, string[] settings, CancellationToken ct) =>
+        db.Settings.AsNoTracking().Where(s => settings.Contains(s.Key)).ToDictionaryAsync(s => s.Key, s => (DateTimeOffset?)s.UpdatedAtUtc, StringComparer.OrdinalIgnoreCase, ct);
+
     private bool RemindsNow(Team team) => IsDailyTime(Options.ReminderTimeFor(team));
 
     private bool DigestsNow(Team team)
@@ -599,8 +608,8 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     internal const string DigestFromMark = "digest-from";
 
     // Each team in service not yet sent this week's: on a scheduled run, once its own day and time (else the
-    // organization's) have come, unless it was only added, or only due one (DigestFromMark), after that: its first goes on
-    // its next digest day. Only those teams' members are looked up.
+    // organization's) have come, unless it was only added, or only due one (DigestFromMark, or the organization's switch
+    // turned on or its day moved), after that: its first goes on its next digest day. Only those teams' members are looked up.
     private async Task<Scan> DigestAsync(IReadOnlyList<Team> teams, bool scheduled, CancellationToken ct)
     {
         var today = clock.Today;
@@ -617,11 +626,13 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         {
             var ids = waiting.Select(t => t.Id.ToString("N")).ToList();
             var from = await db.NotificationMarks.AsNoTracking().Where(m => m.Kind == DigestFromMark && ids.Contains(m.Key)).ToDictionaryAsync(m => m.Key, m => m.SentAtUtc, ct);
+            var changed = await ChangedAsync(db, [OperationalSettings.Digest, OperationalSettings.DigestDay], ct);
             bool WasDue(Team t)
             {
                 var (day, at) = Options.DigestAtFor(t);
-                var since = from.TryGetValue(t.Id.ToString("N"), out var marked) && marked > t.CreatedAtUtc ? marked : t.CreatedAtUtc;
-                return clock.ToLocal(since).DateTime <= ThisWeeks(day, at);
+                return WasDueAt(ThisWeeks(day, at), t.CreatedAtUtc, from.TryGetValue(t.Id.ToString("N"), out var marked) ? marked : null,
+                    changed.GetValueOrDefault(OperationalSettings.Digest),
+                    t is { HasOwnDefaults: true, DigestDay: not null } ? null : changed.GetValueOrDefault(OperationalSettings.DigestDay));
             }
             waiting = [.. waiting.Where(WasDue)];
         }
@@ -754,7 +765,8 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     // Each person who chose a digest gets one a day (on business days) or a week: their open actions that are overdue
     // or due soon, and the others not in an earlier digest of theirs. "Theirs" is as the reminders have it: assigned to
     // them, or unassigned on a team of theirs without a mailbox. A mark per period stops repeats, and one per action
-    // listed says it's no longer new to them.
+    // listed says it's no longer new to them. On a scheduled run, a choice made after this period's time (or offered
+    // again, or its weekly day moved, by an administrator) didn't miss it: its first goes at the next.
     private async Task<Scan> PersonalDigestAsync(bool scheduled, CancellationToken ct)
     {
         var today = clock.Today;
@@ -765,6 +777,14 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var choices = await db.UserPreferences.AsNoTracking()
             .Where(p => p.Name == UserPreferences.NotifyDigest && (p.Value == UserPreferences.Daily || p.Value == UserPreferences.Weekly)).ToListAsync(ct);
         choices = [.. choices.Where(c => c.Value == UserPreferences.Daily ? daily : weekly)];
+        if (scheduled && choices.Count > 0)
+        {
+            var changed = await ChangedAsync(db, [OperationalSettings.PersonalDigest, OperationalSettings.DigestDay], ct);
+            var offered = changed.GetValueOrDefault(OperationalSettings.PersonalDigest);
+            choices = [.. choices.Where(c => c.Value == UserPreferences.Daily
+                ? WasDueAt(today.ToDateTime(Options.ReminderTimeOfDay), c.UpdatedAtUtc, offered)
+                : WasDueAt(ThisWeeks(Options.Digest.Day, Options.Digest.TimeOfDay), c.UpdatedAtUtc, offered, changed.GetValueOrDefault(OperationalSettings.DigestDay)))];
+        }
         if (choices.Count == 0) return 0;
         var ids = choices.Select(c => c.UserId).ToList();
         var people = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Sid)).ToDictionaryAsync(u => u.Sid, ct);

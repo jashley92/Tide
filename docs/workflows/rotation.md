@@ -84,7 +84,7 @@ the audit log) says which.
 
 | Step | Who | Service | What it changes | Email |
 |---|---|---|---|---|
-| Approve | the partner only | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
+| Approve | the partner only, while their role can still write briefs (`WriteArticles`) | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
 | Decline | the partner only | `DeclineAsync` | status Declined, with the optional note | "declined" to the requester and whoever made it |
 | Withdraw | the requester, whoever made it, or an administrator | `CancelAsync` on a Pending change | status Cancelled | none |
 | Undo | an administrator | `CancelAsync` on an Approved change | days still to come go back (below), status Cancelled | none |
@@ -221,7 +221,8 @@ templates ([administration.md](administration.md#email-templates)).
 | See the rotation, the calendar, Coming up for you, the `.ics` file | `ReadTeamEdition` |
 | Ask for a swap or cover for yourself | `WriteArticles`, and being in the rotation |
 | Ask on someone else's behalf | `Administer` |
-| Approve or decline | being the partner named on the request (nobody else, administrators included) |
+| Approve | `WriteArticles`, and being the partner named on the request (nobody else, administrators included) |
+| Decline | being the partner named on the request, whatever their role now |
 | Withdraw a pending request | the requester, whoever made it, or `Administer` |
 | Undo an approved change | `Administer` |
 | Record a past day's cover | `WriteArticles`, and being the brief's presenter, the rota's analyst, or an administrator |

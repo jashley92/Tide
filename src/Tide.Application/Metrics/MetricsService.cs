@@ -209,7 +209,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
                 v.BriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Csv.Cell(m.Group?.Name), Csv.Cell(m.Key), Csv.Cell(m.Name),
                 v.Value.ToString("0.####", CultureInfo.InvariantCulture),
-                m.Format, m.Direction, m.IsRetired ? "yes" : "no",
+                m.Format, m.Direction, m.OutOfUse ? "yes" : "no",
                 Csv.Cell(v.Note), Csv.Cell(v.EnteredByName));
             sb.Append("\r\n");
         }
@@ -226,11 +226,53 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     public Task SaveNumberAsync(Guid metricId, DateOnly day, decimal? value, CancellationToken ct = default) =>
         SaveAsync(metricId, day, value, null, keepNote: true, ct);
 
-    private async Task SaveAsync(Guid metricId, DateOnly day, decimal? value, string? note, bool keepNote, CancellationToken ct)
+    /// <summary>Sets (or clears) only the note, leaving the number as it is saved now (a colleague's correction a moment ago
+    /// included). A note goes with a number, so one is refused once the number has been cleared.</summary>
+    public async Task SaveNoteAsync(Guid metricId, DateOnly day, string? note, CancellationToken ct = default)
+    {
+        RequireEntry(day);
+        var cleanNote = Articles.ArticleService.CleanOrNull(note, 300);
+        await using var db = await dbs.CreateAsync(ct);
+        var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
+        if (metric.IsRetired) throw Retired();
+        if (row is null)
+        {
+            if (cleanNote is null) return;
+            throw new InvalidOperationException($"{metric.Name} has no value for this day any more. Enter one to keep the note with it.");
+        }
+        SetNote(row, cleanNote);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private void RequireEntry(DateOnly day)
     {
         if (!user.Has(Permission.EnterMetrics)) throw new ForbiddenException("Only analysts can enter the day's metrics.");
         // A holiday's numbers are kept if someone enters them (they're just not expected); a weekend's never are.
         if (WorkingDays.IsWeekend(day)) throw new ArgumentException("Metrics are kept for business days.");
+    }
+
+    // The metric and its row for the day (null when it has no value), once the day is known to be open to this user.
+    private async Task<(MetricDefinition Metric, MetricValue? Row)> ForEntryAsync(IAppDbContext db, Guid metricId, DateOnly day, CancellationToken ct)
+    {
+        if (!user.Has(Permission.Administer) && await IsLockedAsync(db, day, ct))
+            throw new InvalidOperationException("The brief for this day has been sent, so its numbers are fixed. An administrator can correct them.");
+        var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == metricId, ct)
+                     ?? throw new KeyNotFoundException("That metric no longer exists.");
+        return (metric, await db.MetricValues.FirstOrDefaultAsync(x => x.DefinitionId == metricId && x.BriefDate == day, ct));
+    }
+
+    private static InvalidOperationException Retired() => new("That metric is retired; bring it back to enter values.");
+
+    private static void SetNote(MetricValue row, string? cleanNote)
+    {
+        row.Note = cleanNote;
+        // An imported value's note a person wrote is theirs: a later file doesn't clear or replace it.
+        row.NoteByPerson = cleanNote is not null;
+    }
+
+    private async Task SaveAsync(Guid metricId, DateOnly day, decimal? value, string? note, bool keepNote, CancellationToken ct)
+    {
+        RequireEntry(day);
         if (value is { } v && !MetricMath.Fits(v)) throw new ArgumentException("That number is too large.");
         var cleanNote = Articles.ArticleService.CleanOrNull(note, 300);
         // Two people saving the day's first value at the same moment both found no row and both added one; the second
@@ -253,28 +295,19 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     private async Task SaveValueOnceAsync(Guid metricId, DateOnly day, decimal? value, string? cleanNote, bool keepNote, CancellationToken ct)
     {
         await using var db = await dbs.CreateAsync(ct);
-        if (!user.Has(Permission.Administer) && await IsLockedAsync(db, day, ct))
-            throw new InvalidOperationException("The brief for this day has been sent, so its numbers are fixed. An administrator can correct them.");
-        var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == metricId, ct)
-                     ?? throw new KeyNotFoundException("That metric no longer exists.");
-        var row = await db.MetricValues.FirstOrDefaultAsync(x => x.DefinitionId == metricId && x.BriefDate == day, ct);
+        var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
         if (value is null)
         {
             if (row is not null) db.MetricValues.Remove(row);
         }
         else
         {
-            if (metric.IsRetired) throw new InvalidOperationException("That metric is retired; bring it back to enter values.");
+            if (metric.IsRetired) throw Retired();
             if (row is null) db.MetricValues.Add(row = new MetricValue { DefinitionId = metricId, BriefDate = day });
             var rounded = Math.Round(value.Value, 4);
-            if (!keepNote)
-            {
-                row.Note = cleanNote;
-                // An imported value's note a person wrote is theirs: a later file doesn't clear or replace it.
-                row.NoteByPerson = cleanNote is not null;
-            }
+            if (!keepNote) SetNote(row, cleanNote);
             // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
-            // Saving it unchanged, as the note box does, only annotates it: it stays the import's, so a later file still corrects it.
+            // Saving it unchanged only annotates it: it stays the import's, so a later file still corrects it.
             if (row.Source != MetricSource.Imported || row.Value != rounded)
             {
                 if (row.Source == MetricSource.Imported) row.IsOverride = true;
