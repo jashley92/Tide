@@ -1664,7 +1664,7 @@ errors, because an orphaned file is harmless but a failed request isn't.
 when a draft article is deleted. Removing a file from an action or a comment **keeps** its bytes.
 
 **Backups** need both the database and the files folder. `Test-TideRestore.ps1` checks that every file the database
-lists is in the backup set. See [../operations/backup-and-recovery.md](../operations/backup-and-recovery.md).
+lists, but for purged ones, is in the backup set. See [../operations/backup-and-recovery.md](../operations/backup-and-recovery.md).
 
 ## The audit log
 

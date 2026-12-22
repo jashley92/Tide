@@ -1494,6 +1494,51 @@ public partial class DeployScriptPowerShellTests
         drill.Should().Contain("if (Test-TideSetHasKeyRing $manifest $site) {").And.Contain("Add-Check 'dp-keys' $true -Skipped");
     }
 
+    [WindowsFact]
+    public void The_restore_drill_doesnt_miss_the_bytes_of_a_removed_file_the_purge_deleted()
+    {
+        // The script itself over a made-up set whose one file row was purged (Files:PurgeRemovedAfterDays): the row stays
+        // with BytesPurgedAtUtc set and the set has no bytes for it. A stand-in for the connection answers its queries;
+        // in "before" the restored database is from before the purge, without the column, so naming it fails.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $dir = Join-Path ([IO.Path]::GetTempPath()) ('tide-drill-' + [guid]::NewGuid().ToString('N'))
+                $set = Join-Path $dir 'set'
+                New-Item -ItemType Directory -Path $set | Out-Null
+                try {
+                    Copy-Item -Path $deploy -Destination (Join-Path $dir 'deploy') -Recurse
+                    Add-Content -Path (Join-Path $dir 'deploy\lib\TideSql.ps1') -Value @'
+
+                function New-TideSqlConnection { $c = New-Object psobject; $c | Add-Member ScriptMethod Dispose { }; $c }
+                function Invoke-TideSqlScalar { param($Connection, $Sql, $Parameters)
+                    if ($Sql -like '*InstanceDefault*') { 'D:\data' } elseif ($Sql -like '*COL_LENGTH*') { [int]$global:hasPurge } else { 0 } }
+                function Invoke-TideSqlQuery { param($Connection, $Sql, $Parameters)
+                    $rows = @()
+                    if ($Sql -like '*dbo.Files*') {
+                        if ($Sql -like '*BytesPurgedAtUtc*' -and -not $global:hasPurge) { throw "Invalid column name 'BytesPurgedAtUtc'." }
+                        if ($Sql -notlike '*WHERE BytesPurgedAtUtc IS NULL') { $rows += [pscustomobject]@{ Id = [guid]::NewGuid(); SizeBytes = 5; Sha256 = 'AB' } }
+                    }
+                    return ,$rows }
+                '@
+                    Set-Content -Path (Join-Path $dir 'appsettings.Production.json') -Value '{ "Database": { "Provider": "SqlServer" }, "ConnectionStrings": { "Default": "Server=SQLHOST01;Database=Tide;Integrated Security=true" } }'
+                    Set-Content -Path (Join-Path $set 'backup-set.json') -Value '{ "format": 1, "database": { "file": "D:\\bak\\Tide.bak" }, "folders": [] }'
+                    $out = [ordered]@{}
+                    foreach ($case in 'purged', 'before') {
+                        $global:hasPurge = $case -eq 'purged'
+                        & (Join-Path $dir 'deploy\Test-TideRestore.ps1') -SitePath $dir -BackupSet $set 6>$null | Out-Null
+                        $file = @(Get-ChildItem -Path $set -Filter 'restore-check-*.json')[0].FullName
+                        $out[$case] = (@((Read-TideJsonFile $file).checks | Where-Object { $_.check -in 'files', 'drill' } | ForEach-Object { "$($_.check) $($_.passed) $($_.detail)" }) -join ', ')
+                        Remove-Item -LiteralPath $file
+                    }
+                } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            r.GetProperty("purged").GetString().Should().StartWith("files True", "its bytes are gone on purpose, under {0}", shell);
+            r.GetProperty("before").GetString().Should().StartWith("files False").And.Contain("1 missing", "nothing was purged then, under {0}", shell);
+        }
+    }
+
     [Fact]
     public void Backup_helpers_find_the_folders_and_files_a_set_holds()
     {
