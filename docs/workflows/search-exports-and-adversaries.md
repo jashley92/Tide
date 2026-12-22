@@ -43,7 +43,7 @@ every TLP, as the article pages do; Readers have the published archive's own fil
 3. A network indicator is looked for both live and defanged (`SearchText.Forms`): `evil[.]com` finds `evil.com` and the
    other way round.
 4. A term of four characters or more that names ATT&CK techniques ("phishing", "T1566") also finds articles tagged with
-   them (`AttackCatalog.Search`), and one that names an adversary profile or alias finds articles tagged with it.
+   any of them (`AttackCatalog.Matches`), and one that names an adversary profile or alias finds articles tagged with it.
 
 | Hits | Fields searched | Order |
 |---|---|---|
