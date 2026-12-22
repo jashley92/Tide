@@ -64,29 +64,30 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
         await Gate.WaitAsync(ct);
         try
         {
-            // A value an analyst types at the same moment can win the unique (metric, day) index; read again and retry once.
+            // The reads and the save are one serializable transaction, so a value corrected (or a brief sent) while the file
+            // is applied can't land between them and be written over. A value first typed at the same moment can still win
+            // the unique (metric, day) index; read again and retry once.
             for (var attempt = 0; ; attempt++)
             {
-                try { return await ApplyAsync(Clean(fileName), file, origin, byName, ct); }
+                try { return await dbs.SerializedAsync(db => ApplyAsync(db, Clean(fileName), file, origin, byName, ct), ct); }
                 catch (DbUpdateException) when (attempt == 0) { }
             }
         }
         finally { Gate.Release(); }
     }
 
-    private async Task<MetricImport> ApplyAsync(string fileName, MetricCsvFile file, MetricImportOrigin origin, string byName, CancellationToken ct)
+    // SerializedAsync saves what this changes, and runs it again from the start (a new record too) when it has to retry.
+    private async Task<MetricImport> ApplyAsync(IAppDbContext db, string fileName, MetricCsvFile file, MetricImportOrigin origin, string byName, CancellationToken ct)
     {
         var record = new MetricImport
         {
             FileName = fileName, Origin = origin, ReadAtUtc = time.GetUtcNow(), ImportedByName = Content.Words.Ellipsis(byName, 256), Rows = file.Rows.Count,
         };
-        await using var db = await dbs.CreateAsync(ct);
         db.MetricImports.Add(record);
         if (file.Refusal is { } refusal)
         {
             record.Rejected = true;
             record.Problems = refusal;
-            await db.SaveChangesAsync(ct);
             return record;
         }
 
@@ -147,7 +148,6 @@ public sealed class MetricImportService(IAppDbContextFactory dbs, ICurrentUser u
         }
 
         record.Problems = Summarize(problems);
-        await db.SaveChangesAsync(ct);
         return record;
     }
 

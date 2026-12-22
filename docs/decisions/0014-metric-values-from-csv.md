@@ -37,7 +37,8 @@ those systems can already export CSV on a schedule.
   - Only `*.csv` files directly in the folder are read. Links, hidden and temporary files are skipped.
   - A file is skipped until it has been unchanged for 30 seconds, and while it's still open.
   - Each file is moved to `processed` or `rejected` once read, and those copies are deleted after 90 days.
-  - Imports run one at a time, so an upload and the folder can't race.
+  - Imports run one at a time, so an upload and the folder can't race. Each reads and saves in one serializable
+    transaction, so a person's correction made meanwhile can't be written over either.
   - Only the background service may import as the drop folder.
 
 ## Consequences
