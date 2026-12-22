@@ -65,6 +65,28 @@ public class ArticlesBugRound4Tests : IDisposable
     }
 
     [Fact]
+    public async Task AMergedProfileBroughtBack_TakesItsNamesBack_FromEveryProfileTheyWentTo()
+    {
+        // Brought back, its name stayed among the other's: two live profiles went by it, and both claimed its articles.
+        var from = await Profile("Cozy Bear", "The Dukes");
+        var into = await Profile("Midnight Blizzard", "Nobelium");
+        var last = await Profile("APT29", "UNC2452");
+        await _db.Adversaries().MergeAsync(from, into);
+        await _db.Adversaries().MergeAsync(into, last);
+        var before = await Read(last);
+        before.Aliases.Should().Be("UNC2452; Midnight Blizzard; Nobelium; Cozy Bear; The Dukes");
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+
+        (await Read(from)).Aliases.Should().Be("The Dukes");
+        var after = await Read(last);
+        after.Aliases.Should().Be("UNC2452; Midnight Blizzard; Nobelium");
+        after.EditVersion.Should().NotBe(before.EditVersion, "a form opened before can't put them back");
+        (await Read(into)).Aliases.Should().Be("Nobelium", "it doesn't bring them back either, should it come back too");
+        (await _db.Adversaries().AddByNameAsync("cozy bear")).Should().Be(from);
+    }
+
+    [Fact]
     public async Task AMergeOntoAProfileRetiredMeanwhile_IsRefused()
     {
         // R4-3: the page offers the live profiles; one a colleague retired (or merged) since took the tags and names,
