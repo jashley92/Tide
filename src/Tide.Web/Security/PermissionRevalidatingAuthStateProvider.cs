@@ -135,7 +135,7 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     /// <summary>Re-derives the current principal's access and publishes it if it changed. Returns whether it did.</summary>
     public async Task<bool> RevalidateAsync()
     {
-        await _checking.WaitAsync();
+        await _checking.WaitAsync(CancellationToken.None);   // the check it waits for is bounded, and a page closing needs nothing from it
         try
         {
             var state = await GetAuthenticationStateAsync();
