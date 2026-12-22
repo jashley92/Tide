@@ -71,9 +71,9 @@ public class AuditFeedServiceTests : IDisposable
             await ctx.SaveChangesAsync();
         }
         var downloads = new DownloadAudit(_db, _db.User);
-        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{**key}", "lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
-        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{**key}", "Lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
-        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{**key}", "brief/2026-11-09", "brief.csv", TlpLevel.Red, 10));
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "Lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "brief/2026-11-09", "brief.csv", TlpLevel.Red, 10));
 
         var rows = (await Feed().PageAsync(since, null, null)).Rows;
 

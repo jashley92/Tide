@@ -728,7 +728,7 @@ public class EndpointAuditTests(LoggingReaderApp app) : IClassFixture<LoggingRea
     [InlineData("/metrics/export.csv", "exports")]
     [InlineData("/trends/export.csv", "exports")]
     [InlineData("/trends/articles.csv", "exports")]
-    [InlineData("/exports/{scope}/{**key}", "exports")]
+    [InlineData("/exports/{scope}/{key}", "exports")]
     [InlineData("/health", "health")]
     [InlineData("/health/live", "health")]
     public void AnEndpointThatReadsALot_IsRateLimited(string route, string policy)
