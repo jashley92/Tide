@@ -1956,7 +1956,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         {
             await using var db = await dbs.CreateAsync(ct);
             var named = db.Sources.AsNoTracking().Where(s => EF.Functions.Like(s.Name, exactName, Search.SearchText.Escape));
-            var found = await ApiSourceAtAsync(db, url, name, ct) ?? await named.FirstOrDefaultAsync(ct);
+            var found = await ApiSourceAtAsync(db, url, ct) ?? await named.FirstOrDefaultAsync(ct);
             if (found is not null)
             {
                 if (found.Kind != SourceKind.Api)
@@ -1985,13 +1985,14 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// The API source at an address, as saved. Two can have it (a second one was once made after a rename): the one with
     /// the caller's name is in use, else the one last made or proposed to, retired or not, so a retirement isn't got round.
     /// </summary>
-    private static async Task<Source?> ApiSourceAtAsync(IAppDbContext db, string url, string callersName, CancellationToken ct)
+    internal static async Task<Source?> ApiSourceAtAsync(IAppDbContext db, string url, CancellationToken ct)
     {
         var exactUrl = Search.SearchText.Literal(url);
         var found = await db.Sources.AsNoTracking()
             .Where(s => s.Kind == SourceKind.Api && EF.Functions.Like(s.Url, exactUrl, Search.SearchText.Escape))
             .OrderBy(s => s.Id).ToListAsync(ct);
         if (found.Count < 2) return found.FirstOrDefault();
+        var callersName = ApiSourceName(url.StartsWith(ApiSourceUrl, StringComparison.OrdinalIgnoreCase) ? Uri.UnescapeDataString(url[ApiSourceUrl.Length..]) : "");
         if (found.Find(s => string.Equals(s.Name, callersName, StringComparison.OrdinalIgnoreCase)) is { } named) return named;
         var ids = found.Select(s => s.Id).ToList();
         var last = await db.FeedItems.Where(i => ids.Contains(i.SourceId)).GroupBy(i => i.SourceId)

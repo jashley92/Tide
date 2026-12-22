@@ -16,8 +16,8 @@ namespace Tide.Application.Operations;
 
 /// <summary>
 /// Exports and imports the <see cref="ConfigBundle"/>. Import is additive: an item is matched by its name
-/// or key, updated when it differs and added when it's new; nothing is removed. Every item is checked as the app's own
-/// editors check it, one that isn't valid is skipped with the reason, and the preview shows all of it before anything is
+/// or key (an API source by its address), updated when it differs and added when it's new; nothing is removed. Every item
+/// is checked as the app's own editors check it, one that isn't valid is skipped with the reason, and the preview shows all of it before anything is
 /// written. The changes are saved together (all or nothing) and recorded in the audit trail like any other change.
 /// Administrators only.
 /// </summary>
@@ -382,7 +382,9 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
     private static async Task PlanSourcesAsync(IAppDbContext db, ConfigBundle bundle, bool apply, List<BundleChange> changes, CancellationToken ct)
     {
         var rows = (await db.Sources.ToListAsync(ct)).ToDictionary(s => s.Name, StringComparer.OrdinalIgnoreCase);
-        foreach (var b in bundle.Sources.DistinctBy(s => (s.Name ?? "").Trim(), StringComparer.OrdinalIgnoreCase))
+        var incoming = bundle.Sources.DistinctBy(s => (s.Name ?? "").Trim(), StringComparer.OrdinalIgnoreCase).ToList();
+        var renamed = new HashSet<Guid>();   // the API sources here matched under another name
+        foreach (var b in incoming)
         {
             var name = (b.Name ?? "").Trim();
             if (SourceProblem(b, out var kind, out var tlp, out var reliability, out var fetch, out var agent, out var customAgent) is { } problem)
@@ -391,14 +393,35 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 continue;
             }
             rows.TryGetValue(name, out var row);
+            // An API source is its caller's by its address (IntakeService.ApiSourceAtAsync), whatever it's called here: a
+            // second one at the address could take the caller's proposals. One entry changes it: the one with its name, if any.
+            if (kind == SourceKind.Api && !(row is not null && AtAddress(b, row)) && await IntakeService.ApiSourceAtAsync(db, b.Url.Trim(), ct) is { } callers)
+            {
+                if (incoming.Any(o => string.Equals((o.Name ?? "").Trim(), callers.Name, StringComparison.OrdinalIgnoreCase) && AtAddress(o, callers))
+                    || !renamed.Add(callers.Id))
+                {
+                    changes.Add(new(SourcesArea, name, BundleChangeKind.Skipped, $"another source in the bundle is for the same API caller, whose source here is {callers.Name}"));
+                    continue;
+                }
+                row = rows[callers.Name];
+            }
+            // Its address and kind stay as made, as on the Sources page.
+            else if (row is { Kind: SourceKind.Api } && !AtAddress(b, row) && !(b.UrlHidden && kind == SourceKind.Api))
+            {
+                changes.Add(new(SourcesArea, name, BundleChangeKind.Skipped, "an API caller's source here has that name, and its kind and address can't change"));
+                continue;
+            }
             // An address the bundle hides a key in can't be used: an existing source keeps its own, a new one comes in off.
-            var url = b.UrlHidden && row is not null ? row.Url : b.Url.Trim();
+            var url = row is not null && (b.UrlHidden || row.Kind == SourceKind.Api) ? row.Url : b.Url.Trim();
+            // Retiring an API source refuses its caller's proposals: only an administrator takes them again, not a bundle.
+            var staysRetired = row is { Kind: SourceKind.Api, IsRetired: true } && !b.IsRetired;
+            var retired = b.IsRetired || staysRetired;
             var enabled = b.Enabled && !(b.UrlHidden && row is null);
             // Filters as the Sources page stores them: normalised, and only for feeds.
             string? Rule(string? text) => kind == SourceKind.Feed ? CategoryFilter.Store(text) : null;
             var (only, skip, onlyWords, skipWords) = (Rule(b.OnlyCategories), Rule(b.SkipCategories), Rule(b.OnlyTitleWords), Rule(b.SkipTitleWords));
             if (row is not null && row.Kind == kind && row.Url == url && row.DefaultTlp == tlp && row.Reliability == reliability
-                && row.LicenseNote == b.LicenseNote && row.PollMinutes == b.PollMinutes && row.Enabled == enabled && row.IsRetired == b.IsRetired
+                && row.LicenseNote == b.LicenseNote && row.PollMinutes == b.PollMinutes && row.Enabled == enabled && row.IsRetired == retired
                 && row.OnlyCategories == only && row.SkipCategories == skip
                 && row.OnlyTitleWords == onlyWords && row.SkipTitleWords == skipWords
                 && row.ArticleFetch == fetch && row.ArticleBodySelector == b.ArticleBodySelector && row.ArticleRemoveSelector == b.ArticleRemoveSelector
@@ -407,9 +430,13 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
                 changes.Add(new(SourcesArea, name, BundleChangeKind.Unchanged));
                 continue;
             }
-            var detail = !b.UrlHidden ? null : row is null
+            var notes = new List<string>();
+            if (b.UrlHidden) notes.Add(row is null
                 ? "comes in turned off: enter its address again (the bundle hides a key in it)"
-                : "keeps its own address (the bundle hides a key in it)";
+                : "keeps its own address (the bundle hides a key in it)");
+            if (row is not null && renamed.Contains(row.Id)) notes.Add($"is the API source called {row.Name} here, and keeps that name");
+            if (staysRetired) notes.Add("stays retired, so its caller's proposals are still refused");
+            var detail = notes.Count == 0 ? null : string.Join("; ", notes);
             // A lower default TLP lets the source's items into a wider edition, and to the AI provider (its limit is checked
             // against the source's TLP).
             var risk = row is not null && Tlp.Below(tlp, row.DefaultTlp)
@@ -431,7 +458,7 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             row.LicenseNote = b.LicenseNote;
             row.PollMinutes = b.PollMinutes;
             row.Enabled = enabled;
-            row.IsRetired = b.IsRetired;
+            row.IsRetired = retired;
             (row.OnlyCategories, row.SkipCategories, row.OnlyTitleWords, row.SkipTitleWords) = (only, skip, onlyWords, skipWords);
             row.ArticleFetch = fetch;
             row.ArticleBodySelector = b.ArticleBodySelector;
@@ -441,6 +468,11 @@ public sealed class ConfigBundleService(IAppDbContextFactory dbs, ICurrentUser u
             row.EditVersion = Guid.NewGuid();   // a source form opened before the import can't save its old settings back
         }
     }
+
+    // Whether a bundle's source is the API source here by its address, whatever either is called.
+    private static bool AtAddress(BundleSource b, Source here) => here.Kind == SourceKind.Api
+        && string.Equals(b.Kind, nameof(SourceKind.Api), StringComparison.OrdinalIgnoreCase)
+        && string.Equals(b.Url?.Trim(), here.Url, StringComparison.OrdinalIgnoreCase);
 
     private static string? SourceProblem(BundleSource b, out SourceKind kind, out TlpLevel tlp, out SourceReliability reliability, out ArticleFetch fetch,
         out UserAgentChoice agent, out string? customAgent)

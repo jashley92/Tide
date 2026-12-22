@@ -452,6 +452,10 @@ A source is updated as saving it on the Sources page would: its filters stored t
 or filter forgetting the feed's ETag and Last-Modified so the next poll reads it whole, and a new address or a source
 turned back on dropping its backoff.
 
+An API source is matched by its address, which names its caller, so one renamed here is updated under its name here
+rather than added again beside it. A retired one stays retired: a bundle doesn't let its caller propose again. A bundle
+source that has an API source's name but another address or kind is skipped, and so is a second one for the same caller.
+
 **Warnings.** Some changes are marked in the preview for a careful look, with the reason beside them, because they
 change who uses TIDE or widen what leaves the organization:
 
