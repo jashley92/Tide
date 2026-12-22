@@ -294,12 +294,20 @@
     internal string GroupName { get; set; } = "";
     internal MetricChart GroupChart { get; set; } = MetricChart.Trend;
 
-    private void EditGroup(MetricGroup g) => (_editing, GroupName, GroupChart) = (g.Id, g.Name, g.Chart);
+    // The group's name and chart as the form opened with them: the list is read again under it, and a save must tell what
+    // was changed here from what a colleague changed since.
+    private (string Name, MetricChart Chart) _loaded;
+
+    private void EditGroup(MetricGroup g)
+    {
+        (_editing, _loaded) = (g.Id, (g.Name, g.Chart));
+        (GroupName, GroupChart) = _loaded;
+    }
 
     /// <summary>The inspector holds edits not saved: the group's name or chart changed, or a new group's name typed.</summary>
     internal bool GroupDirty => _chosen.IsNew
         ? !string.IsNullOrWhiteSpace(GroupName)
-        : Chosen is { } g && (GroupName.Trim() != g.Name || (!g.IsRetired && GroupChart != g.Chart));
+        : Chosen is { } g && (GroupName.Trim() != _loaded.Name || (!g.IsRetired && GroupChart != _loaded.Chart));
 
     /// <summary>The inspector's leave question, for a test to ask as a navigation would.</summary>
     internal UnsavedGuard? GroupGuard => _groupForm?.Guard;
@@ -311,7 +319,7 @@
     }
 
     // The inspector's Save: a new group added (its inspector opening, from its own Save), or the group's name and chart
-    // as typed, only what changed. True if it saved.
+    // where they were changed. Refused, the groups are read again, so Discard starts from theirs. True if it saved.
     internal async Task<bool> SaveGroup(bool go = false)
     {
         if (_chosen.IsNew)
@@ -328,14 +336,17 @@
             return true;
         }
         if (Chosen is not { } g) return false;
-        var (name, chart) = (GroupName, GroupChart);
-        var saved = await _gate.Run(async () =>
+        // A retired group's chart isn't on its form, so it's left alone.
+        var (name, chart) = (GroupName, g.IsRetired ? _loaded.Chart : GroupChart);
+        if (!await _gate.Run(async () =>
+            {
+                var saved = await MetricsSvc.UpdateGroupAsync(g.Id, name, chart, _loaded);
+                Toasts.Show(chart != _loaded.Chart ? $"Saved. {saved} shows {ChartName(chart).ToLowerInvariant()} on its slide." : $"{saved} saved.");
+            }))
         {
-            if (name.Trim() != g.Name) await MetricsSvc.RenameGroupAsync(g.Id, name);
-            if (!g.IsRetired && chart != g.Chart) await MetricsSvc.SetGroupChartAsync(g.Id, chart);
-        });
-        if (!saved) return false;
-        Toasts.Show(chart != g.Chart && !g.IsRetired ? $"Saved. {name.Trim()} shows {ChartName(chart).ToLowerInvariant()} on its slide." : $"{name.Trim()} saved.");
+            await _gate.ReadAgain();
+            return false;
+        }
         if (GroupOf(g.Id) is { } now) EditGroup(now);
         return true;
     }

@@ -50,7 +50,10 @@ one's inspector (`?item=<group id>`, `?item=new` for a new one), retired groups 
 
 - **Groups.** Add, rename (the key stays), move, retire, and pick the slide's chart (`MetricChart`: Trend, the default,
   a line per metric over 30 days; SmallMultiples; Stacked; Share, a donut; Bars; Bullet, today's value over its normal,
-  warning and critical bands; None). Retiring a group none of whose metrics has a value deletes it instead.
+  warning and critical bands; None). Saving changes only the name or chart changed in the form, so a colleague's change
+  to the other since it opened stands; one changed here that they have changed too is refused as stale
+  (`UpdateGroupAsync`), and the page reads the groups again so Discard shows theirs. Retiring a group
+  none of whose metrics has a value deletes it instead.
 - **Metrics.** Name, key, format (`Count` "42", `Percent` "97.5%", `Hours` "3.5 h", `Number`), direction
   (`HigherIsBetter`, `LowerIsBetter`, `Neutral`), optional warning and critical thresholds, and whether a missing value
   is flagged. A rename keeps the key and the history. Retiring keeps the values; a metric that never had a value is
