@@ -445,7 +445,8 @@ else
                 }
                 @if (_canWrite)
                 {
-                    <IndicatorAdd @ref="_indicatorBox" InputId="f-indicator" Have="_form.Indicators" HaveCves="_form.Cves" Adding="AddIndicators" />
+                    @* Keyed by the article: what's typed, pasted or found for one isn't there on the next. *@
+                    <IndicatorAdd @key="Id" @ref="_indicatorBox" InputId="f-indicator" Have="_form.Indicators" HaveCves="_form.Cves" Adding="AddIndicators" />
                 }
             </section>
 
@@ -904,6 +905,8 @@ else
         // A question still open about the article before (Discard's, Delete's, a screenshot's) is answered Cancel: it was
         // about that one, and Discard's would otherwise hold this one's autosave until it was answered.
         _confirm?.Cancel();
+        // Lines or a report half-entered for the article before were for that one: the boxes are closed and empty here.
+        (_showPasteBullets, _pasteBullets, _addingLink, _linkUrl, _linkSource, _linkError) = (false, null, false, null, null, null);
         _topic = ChangeFeed.Article(Id);
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the

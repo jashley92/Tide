@@ -1,3 +1,4 @@
+using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
@@ -160,5 +161,37 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
     {
         await using var s = SignedIn(app, SignIn.Analyst);
         return (await s.ServiceProvider.GetRequiredService<ArticleService>().GetAsync(id))!.Screenshots.Count;
+    }
+
+    private static void Type(ArticleEditorPanel p, string field, object? value) =>
+        typeof(ArticleEditorPanel).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(p, value);
+
+    // Lines in Paste several, an open Add a report link and finds not yet added aren't edits, so nothing asks on the way
+    // out: they're about the article left, and go with it.
+    [Fact]
+    public async Task SteppingToAnotherArticle_EmptiesTheBoxesHalfFilledOnTheOneLeft()
+    {
+        Guid left = await NewArticle("Half-filled article"), next = await NewArticle("Untouched article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        await r.Set(p =>
+        {
+            foreach (var (field, value) in new (string, object)[]
+            {
+                ("_showPasteBullets", true), ("_pasteBullets", "A line for the article left"),
+                ("_addingLink", true), ("_linkUrl", "https://report.example/left"), ("_linkSource", "Left Vendor"),
+            }) Type(p, field, value);
+            p.IndicatorBox!.FindIn("Seen calling back to 203.0.113.45.");
+        });
+        await r.Click(p => p.FocusAsync(ArticlePart.Assessment));   // drawn again
+        (await r.Html()).Should().Contain("A line for the article left").And.Contain("https://report.example/left").And.Contain("Add 1 selected");
+
+        await r.Click(To(next));
+
+        var html = await r.Html();
+        html.Should().Contain("Untouched article").And.NotContain("Lines to turn into bullets").And.NotContain("id=\"link-url\"")
+            .And.NotContain("Add 1 selected", "the finds were the other article's").And.NotContain("Seen calling back");
+        await r.Set(p => Type(p, "_showPasteBullets", true));
+        await r.Click(p => p.FocusAsync(ArticlePart.Assessment));
+        (await r.Html()).Should().Contain("Lines to turn into bullets").And.NotContain("A line for the article left", "opened again, the box is empty");
     }
 }

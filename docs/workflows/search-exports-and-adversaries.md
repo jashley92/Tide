@@ -86,7 +86,7 @@ no rail. In detail:
 - **Who is sweeping** (`IndicatorLookup.Sweeping`, in the rail): the open IOC sweeps and threat hunts raised from an
   article that carries the indicator, or carrying it themselves, each with its team, holder, status and hunt result,
   and *Open A-n*; "Nobody has swept for it yet" when there are none. *Take it* shows only to someone who may work that
-  team's actions, and goes through `ActionService.TakeAsync(onlyIfNobodys: true)`, which checks permission and staleness
+  team's actions, and goes through `ActionService.TakeAsync`, which checks permission and staleness
   and records history.
 - **Seen with** (`SeenWith`): the other indicators, CVEs, techniques and stories on the articles that carry the value
   (the newest 50 are read), the most shared first, at most 12 of each. Each is a link that looks that value up; a

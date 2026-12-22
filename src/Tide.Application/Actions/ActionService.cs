@@ -1882,19 +1882,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>Takes the action on (assigns it to me), starting it if it was open. Held to <see cref="ActionGuide.CanTake"/>
     /// as the action is now, so one closed or handed to an external team since the caller's copy was read is refused as
-    /// stale. From a list that showed it as nobody's (<paramref name="onlyIfNobodys"/>), it's also refused when someone
-    /// else has taken it since. Only a member of its team takes it, as only a member is given it (<see cref="HolderAsync"/>),
+    /// stale. <paramref name="from"/> is who the caller's copy showed holding it (null: nobody): it's also refused when
+    /// someone else has taken it since. Only a member of its team takes it, as only a member is given it (<see cref="HolderAsync"/>),
     /// under the name the team has for them.</summary>
-    public async Task TakeAsync(Guid id, bool onlyIfNobodys = false, CancellationToken ct = default)
+    public async Task TakeAsync(Guid id, string? from = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
-        await TakeOnAsync(db, a, onlyIfNobodys, ct);
+        await TakeOnAsync(db, a, from, ct);
         await SaveEditAsync(db, ct);
     }
 
     // The take itself, on a tracked action the caller may work, before the save (TakeAsync, and each of ManyAsync's).
-    private async Task TakeOnAsync(IAppDbContext db, ActionItem a, bool onlyIfNobodys, CancellationToken ct)
+    private async Task TakeOnAsync(IAppDbContext db, ActionItem a, string? from, CancellationToken ct)
     {
         var team = await db.Teams.Where(t => t.Id == a.TeamId)
             .Select(t => new { t.IsExternal, t.Name, Member = t.Members.Any(m => m.UserId == user.UserId) }).FirstAsync(ct);
@@ -1906,8 +1906,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // so. Whoever holds it already (from before the rule) keeps it.
         if (!team.Member && a.AssigneeId != user.UserId)
             throw new StaleEditException($"You're not on {team.Name}, so you can't take A-{a.Number} on.");
-        // Taken from a list that showed it as nobody's: someone who took it meanwhile keeps it.
-        if (onlyIfNobodys && a.AssigneeId is not null && a.AssigneeId != user.UserId)
+        // Someone who took it since the caller's copy was read keeps it: the caller wasn't shown it as theirs.
+        if (a.AssigneeId is not null && a.AssigneeId != from && a.AssigneeId != user.UserId)
             throw new StaleEditException($"{a.AssigneeName ?? "Someone"} took A-{a.Number} on in the meantime.");
         (a.AssigneeId, a.AssigneeName) = await HolderAsync(db, a, a.TeamId, user.UserId, ct);
         var started = a.Status == ActionStatus.Open;
@@ -2136,7 +2136,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             case ManyKind.Take:
                 // From a list that showed who had it: one someone else took meanwhile is theirs (the version says so too).
-                await TakeOnAsync(db, a, onlyIfNobodys: true, ct);
+                await TakeOnAsync(db, a, from: null, ct);
                 break;
             case ManyKind.Assign:
                 if (!await ReassignAsync(db, a, keepAssignee: false, op.AssigneeId, null, "", ct)) return;
@@ -2704,17 +2704,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Adds a query from the team's saved ones (<see cref="SavedQueryService"/>): its <c>{{days}}</c> and <c>{{values}}</c>
     /// filled with the window and indicators a query generated from the action would have (<see cref="HuntInputsAsync"/>,
-    /// <see cref="HuntQueryBuilder.FromSaved"/>). It's recorded like a generated one, and names the saved query it came
+    /// <see cref="HuntQueryBuilder.FromSaved"/>), <paramref name="fromStory"/> and <paramref name="days"/> choosing them as
+    /// they do for <see cref="GenerateHuntAsync"/>. It's recorded like a generated one, and names the saved query it came
     /// from. A retired saved query isn't added.
     /// </summary>
     /// <remarks>Given the <paramref name="previewed"/> query the person saw (<see cref="PreviewSavedHuntAsync"/>), it's refused
     /// as stale when the action changed since (its edit version moved) or the query would now be filled differently (an
     /// indicator added), so what's added is what they saw. It's filled over the window the preview was, so a day count that
     /// rolled over since doesn't make it differ.</remarks>
-    public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, CancellationToken ct = default)
+    public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, bool fromStory = false, int? days = null,
+        CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, tracked: true, ct);
+        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, fromStory, previewed?.Days ?? days, tracked: true, ct);
         if (previewed is not null && (previewed.EditVersion != a.EditVersion || previewed.Text != text)) throw StalePreview();
         var hunt = new HuntQuery
         {
@@ -2732,7 +2734,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<SavedHuntPreview> PreviewSavedHuntAsync(Guid actionId, Guid savedQueryId, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, tracked: false, ct);
+        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, fromStory: false, days: null, tracked: false, ct);
         return new SavedHuntPreview(text, a.EditVersion, days);
     }
 
@@ -2743,7 +2745,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     // window): what Add saves and its preview shows, and the window it was filled over. Tracked for Add, which moves the
     // action's version.
     private async Task<(ActionItem Action, SavedQuery Saved, IQueryDialect Dialect, string Text, int Days)> SavedHuntAsync(IAppDbContext db, Guid actionId,
-        Guid savedQueryId, int? days, bool tracked, CancellationToken ct)
+        Guid savedQueryId, bool fromStory, int? days, bool tracked, CancellationToken ct)
     {
         var a = await HuntActionAsync(db, actionId, tracked, ct);
         await RequireWork(db, user, a, ct);
@@ -2752,7 +2754,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                     ?? throw new KeyNotFoundException("That saved query no longer exists.");
         if (saved.IsRetired) throw new InvalidOperationException($"{saved.Name} is retired. Restore it in the Library, on Saved queries, to use it.");
         var d = QueryDialects.Find(saved.Dialect) ?? throw new ArgumentException("That saved query's language isn't one TIDE knows.");
-        var inputs = Over(await HuntInputsAsync(db, a, fromStory: false, ct), days);
+        var inputs = Over(await HuntInputsAsync(db, a, fromStory, ct), days);
         // TIDE wrote all of it (the saved query is held to its own limit), so however long the indicators make it, it's added.
         var filled = HuntQueryBuilder.FromSaved(d, saved.Name, saved.Text, inputs.Days, inputs.Indicators);
         return (a, saved, d, HuntText(Filled(filled), filled.Length), inputs.Days);
@@ -2897,8 +2899,17 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Records what a hunt found when it was run.</summary>
-    public async Task RecordHuntResultAsync(Guid huntId, HuntResult result, int? count, string? notes, Guid? evidenceFileId, CancellationToken ct = default)
+    // A result is for the text the person had in front of them: one edited since, here or by a colleague, isn't what ran.
+    private static void RequireShown(HuntQuery hunt, string? shown)
+    {
+        if (shown is not null && hunt.Text != shown)
+            throw new StaleEditException("This query was changed in the meantime. Check it's still what you ran, then record its result again.");
+    }
+
+    /// <summary>Records what a hunt found when it was run. <paramref name="shown"/> is the query's text as the person
+    /// recording it saw it: if it has been edited since, the result is refused as stale (null: not checked).</summary>
+    public async Task RecordHuntResultAsync(Guid huntId, HuntResult result, int? count, string? notes, Guid? evidenceFileId, string? shown = null,
+        CancellationToken ct = default)
     {
         if (!Enum.IsDefined(result) || result == HuntResult.NotRun) throw new ArgumentException("Choose hits or no hits.");
         if (count is < 0) throw new ArgumentException("The count can't be negative.");
@@ -2907,6 +2918,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // Once recorded, a result stands (as CloseWithNoHitsAsync holds it): a second recording, from another tab or a
         // colleague at the same moment, would overwrite what the action may already have been closed with.
         if (hunt.Result != HuntResult.NotRun) throw new InvalidOperationException("That query's result is already recorded.");
+        RequireShown(hunt, shown);
         hunt.Result = result;
         hunt.ResultCount = result == HuntResult.NoHits ? 0 : count;
         hunt.Notes = ArticleService.CleanOrNull(notes, 2000, multiline: true);
@@ -2930,9 +2942,10 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// Records a sweep's or hunt's query as run with no hits and closes the action Done (No hits), in one step and one
     /// line of history, which says how many days were searched and how many indicators the query left out. Refused when
     /// values were left out and <paramref name="checkedLeftOut"/> doesn't say they were checked another way, when another
-    /// query on the action found hits or hasn't been run, and on an action that isn't an open sweep or hunt.
+    /// query on the action found hits or hasn't been run, on an action that isn't an open sweep or hunt, and when the query
+    /// is no longer the text the person was <paramref name="shown"/> (null: not checked).
     /// </summary>
-    public async Task CloseWithNoHitsAsync(Guid huntId, int windowDays, bool checkedLeftOut, CancellationToken ct = default)
+    public async Task CloseWithNoHitsAsync(Guid huntId, int windowDays, bool checkedLeftOut, string? shown = null, CancellationToken ct = default)
     {
         if (windowDays is < 1 or > 3650) throw new ArgumentException("Say how many days the query searched.");
         await using var db = await dbs.CreateAsync(ct);
@@ -2940,6 +2953,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         if (a.Kind is not (ActionKind.IocSweep or ActionKind.ThreatHunt)) throw new InvalidOperationException("Only a sweep or a hunt closes with no hits.");
         if (!a.IsOpen) throw new InvalidOperationException($"A-{a.Number} is already closed.");
         if (hunt.Result != HuntResult.NotRun) throw new InvalidOperationException("That query's result is already recorded.");
+        RequireShown(hunt, shown);
         var others = await db.HuntQueries.Where(h => h.ActionId == a.Id && h.Id != hunt.Id).Select(h => h.Result).ToListAsync(ct);
         if (others.Contains(HuntResult.Hits)) throw new InvalidOperationException("Another query on this action found hits, so it can't close as no hits.");
         if (others.Contains(HuntResult.NotRun)) throw new InvalidOperationException("Another query on this action hasn't been run: record its result, or remove it, first.");

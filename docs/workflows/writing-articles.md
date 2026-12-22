@@ -136,6 +136,8 @@ Save saves it.
 
 On today's brief, `BriefStepper` walks to the article before or after this one in the running order. Stepped on again
 before an article has loaded, the editor drops that load (`ReadSequence`) and shows only the article in the address.
+Lines in *Paste several*, a report link not yet added and the indicator finder's text and finds belong to the article
+they were entered on: on another one, those boxes are empty.
 
 ### Keys
 

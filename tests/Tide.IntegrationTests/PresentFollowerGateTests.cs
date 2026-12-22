@@ -98,6 +98,29 @@ public class PresentFollowerGateTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ThePresentersTakeIt_LeavesTheActionWithAColleagueWhoTookItMeanwhile_ButTakesItFromTheHolderShown()
+    {
+        var (day, _, _, action) = await Brief(143);
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var teams = scope.ServiceProvider.GetRequiredService<TeamService>();
+            await teams.AddMemberAsync(action.TeamId, SignIn.Analyst.UserId, SignIn.Analyst.Name);
+            await teams.AddMemberAsync(action.TeamId, Andy.UserId, Andy.Name);
+        }
+        await using var pat = await Open(app, day);
+        await Do(pat, p => p.StartMeeting());
+        await using (var scope = SignedIn(app, Andy))
+            await scope.ServiceProvider.GetRequiredService<ActionService>().TakeAsync(action.Id);
+
+        await Do(pat, p => p.Take(action));   // the slide still shows it as nobody's
+        (await Read(action.Number)).AssigneeId.Should().Be(Andy.UserId, "the colleague who took it first keeps it");
+
+        await Do(pat, p => p.Take(action with { AssigneeId = Andy.UserId, AssigneeName = Andy.Name }));   // the slide shows Andy has it
+        (await Read(action.Number)).AssigneeId.Should().Be(SignIn.Analyst.UserId);
+        EndMeeting(app, day);
+    }
+
+    [Fact]
     public async Task AnAnalystFollowing_ChangesNothing_WithAnyOfTheRailsSteps()
     {
         var (day, brief, article, action) = await Brief(142);

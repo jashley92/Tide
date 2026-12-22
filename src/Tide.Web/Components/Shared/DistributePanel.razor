@@ -348,7 +348,7 @@ else if (_canSend)
     /// <summary>"Sent without a meeting", as the box sets it (a test sets it directly).</summary>
     internal void SendWithoutMeeting(bool on) => _withoutMeeting = on;
 
-    private async Task EndMeeting()
+    internal async Task EndMeeting()
     {
         if (_busy || BriefId is not { } id) return;
         _busy = true;

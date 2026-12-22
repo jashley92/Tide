@@ -1,5 +1,7 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Abstractions;
 using Tide.Application.Actions;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -43,6 +45,70 @@ public class ActionPageTests(TideApp app) : IClassFixture<TideApp>
     private static Dictionary<string, object?> For(ActionItem a) => new() { ["Action"] = a };
 
     private static IReadOnlyList<ToastService.Toast> Toasts<T>(Rendered<T> r) => r.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts;
+
+    // An action on a team the tester and a colleague are on, held by nobody.
+    private async Task<ActionItem> SharedAction(string title)
+    {
+        var team = await As((_, teams) => teams.AddAsync(Named("Take team"), null, null));
+        await As(async (_, teams) =>
+        {
+            foreach (var who in new[] { SignIn.Analyst, Owner, Second }) await teams.AddMemberAsync(team, who.UserId, who.Name);
+        });
+        return await As(async (actions, _) =>
+            (await actions.GetAsync(await actions.CreateAsync(new ActionForm { Title = title, Kind = ActionKind.Block, TeamId = team })))!.Action);
+    }
+
+    private static readonly SignIn Second = new("dev:page-second", "Second", "ActionOwner");
+
+    // Given to someone without the live feed hearing, so a page open on it still shows who had it before.
+    private async Task HeldQuietlyBy(ActionItem a, SignIn who)
+    {
+        await using var scope = SignedIn(app, who);
+        await using var db = await scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>().CreateAsync();
+        await db.Actions.Where(x => x.Id == a.Id).ExecuteUpdateAsync(s => s
+            .SetProperty(x => x.AssigneeId, who.UserId).SetProperty(x => x.AssigneeName, who.Name));
+    }
+
+    [Fact]
+    public async Task TakeIt_OnAnActionAColleagueTookMeanwhile_IsRefused_AndTheyKeepIt()
+    {
+        var a = await SharedAction("Block the relay");
+        await using var r = await RenderAsync<ActionPage>(app, "/actions/" + a.Number, new() { ["Number"] = (int?)a.Number });
+        await HeldQuietlyBy(a, Owner);
+
+        await r.Click(p => p.Run(ActionFlow.TakeIt));
+
+        (await Reread(a)).AssigneeId.Should().Be(Owner.UserId, "the colleague who took it first keeps it");
+        Toasts(r).Should().ContainSingle().Which.Message.Should().Be($"Owner took A-{a.Number} on in the meantime.");
+    }
+
+    [Fact]
+    public async Task TakeIt_FromSomeone_TakesItOnlyFromThePersonItAskedAbout()
+    {
+        var a = await SharedAction("Block the second relay");
+        await HeldQuietlyBy(a, Owner);
+        await using var r = await RenderAsync<ActionPage>(app, "/actions/" + a.Number, new() { ["Number"] = (int?)a.Number });
+        async Task TakeFromOwner()
+        {
+            await r.Press(p => p.Run(ActionFlow.TakeIt));
+            (await r.HtmlOnce("Take this action from Owner?")).Should().Contain("Take this action from Owner?");
+        }
+
+        // Someone else takes it from Owner while the question is open.
+        await TakeFromOwner();
+        await HeldQuietlyBy(a, Second);
+        await r.Click(p => p.Confirmer.Confirm());
+        (await r.Until(_ => Toasts(r).Count > 0)).Should().BeTrue();
+        Toasts(r).Should().ContainSingle().Which.Message.Should().Be($"Second took A-{a.Number} on in the meantime.");
+        (await Reread(a)).AssigneeId.Should().Be(Second.UserId, "nobody was asked about taking it from them");
+
+        // Still Owner's: it's taken, as asked.
+        await HeldQuietlyBy(a, Owner);
+        await TakeFromOwner();
+        await r.Click(p => p.Confirmer.Confirm());
+        (await r.Until(_ => Toasts(r).Any(t => t.Message == "It's yours now; Owner no longer has it."))).Should().BeTrue();
+        (await Reread(a)).AssigneeId.Should().Be(SignIn.Analyst.UserId);
+    }
 
     [Fact]
     public async Task TheStatus_IsOneRowOfToggleButtons_AndAClickOnAnOpenStatus_MovesItStraightAway()
