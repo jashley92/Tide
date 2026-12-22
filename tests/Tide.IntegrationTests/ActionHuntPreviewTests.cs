@@ -203,6 +203,30 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
     }
 
     [Fact]
+    public async Task AResultRefusedBecauseTheQueryChanged_IsRecordedWhenSavedAgain_WithWhatWasEntered()
+    {
+        var (number, _) = await Raise("Sweep edited while its result is recorded");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+        await page.Press(p => p.Drawer!.Hunt!.StartRecord(hunt));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.Event(new PickedFile("seen.png", Samples.Png, "image/png"))));
+        await page.Set(p => p.Drawer!.Hunt!.Found(HuntResult.Hits));
+
+        // A colleague saves another text while the dialog is open: the first save is refused, as that text wasn't shown.
+        await As(async sp => { await sp.GetRequiredService<ActionService>().SaveHuntTextAsync(hunt.Id, hunt.Text + "\n| where colleague_line", hunt.Text); return true; });
+        await page.Click(async p => (await p.Drawer!.Hunt!.Record()).Should().BeFalse());
+        (await Read(number)).Hunts.Single().Result.Should().Be(HuntResult.NotRun);
+        Toasts(page).Select(t => t.Message).Should().ContainMatch("*record its result again*");
+
+        // The card shows their text now, and the dialog is still open on what was entered: saved again, it goes.
+        await page.Click(async p => (await p.Drawer!.Hunt!.Record()).Should().BeTrue());
+        var recorded = (await Read(number)).Hunts.Single();
+        recorded.Result.Should().Be(HuntResult.Hits);
+        recorded.EvidenceFileId.Should().NotBeNull("the evidence picked before the refusal is still there");
+    }
+
+    [Fact]
     public async Task Copy_KeepsThePreviewsWindow_WhenTheDayCountRollsOverSinceItWasShown()
     {
         var (number, id) = await Raise("Preview sweep window rollover");

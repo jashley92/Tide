@@ -469,7 +469,8 @@ result marks it "edited after the result" in its row and the history. A query wi
 Saving an edit carries the text the editor opened with (`SaveHuntTextAsync`): if a colleague saved another text since,
 the save is refused as stale, the card reads the query again, and their lines aren't written over. Recording a result
 carries the text too, as it was when *Record the result* was opened: a query edited since is refused as stale, so a
-result isn't recorded against text nobody ran. Picking another evidence file drops the one picked before it, even when
+result isn't recorded against text nobody ran. The dialog stays open on what was entered and the card shows the new text;
+saving again records the result against that. Picking another evidence file drops the one picked before it, even when
 the new one is refused as too large; the reply's file (*Record the reply*, below) is picked the same way.
 
 **How long a query is.** A person writes at most 20,000 characters (`HuntQuery.MaxWritten`): all of a hand-written
