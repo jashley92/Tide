@@ -320,7 +320,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
         // Retrying, as production's SQL Server is (EnableRetryOnFailure): a transaction the code opens itself must then run
         // inside the execution strategy, and one that doesn't fails here as it would there.
         _options = Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying)
-            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands, Held)
+            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, new RecordTime(this)), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands, Held)
             .Options;
         if (_connection is not null)
         {
@@ -639,7 +639,17 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeEmailSender Email { get; } = new();
 
-    public TeamService Teams(ReminderOptions? options = null) => new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary);
+    public TeamService Teams(ReminderOptions? options = null) =>
+        new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary, new RecordTime(this));
+
+    /// <summary>When a record is made or a team changed, for a test whose story is on another day than the one it runs on;
+    /// null is now.</summary>
+    public DateTimeOffset? RecordedAt { get; set; }
+
+    private sealed class RecordTime(TestDb db) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => db.RecordedAt ?? System.GetUtcNow();
+    }
 
     /// <summary>Changes an internal team's form as Teams &amp; SLA does (opened on the team as it is), and saves it.</summary>
     public async Task EditTeamAsync(Guid id, Action<TeamForm> change)

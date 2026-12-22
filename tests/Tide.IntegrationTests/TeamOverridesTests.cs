@@ -170,6 +170,7 @@ public class TeamOverridesTests : IDisposable
     [Fact]
     public async Task TheTeamDigest_GoesOnEachTeamsOwnDayAndTime_OnceAWeek()
     {
+        _db.RecordedAt = Local(25, 12).Now;
         var usual = await _db.Teams().AddAsync("Usual", null, "usual@example.org");
         var midweek = await _db.Teams().AddAsync("Midweek", null, "midweek@example.org");
         await Override(midweek, f => (f.DigestDay, f.DigestTime) = (DayOfWeek.Wednesday, new TimeOnly(9, 0)));
@@ -188,6 +189,7 @@ public class TeamOverridesTests : IDisposable
     [Fact]
     public async Task ATeamDigestTimeAlone_KeepsTheDefaultDay()
     {
+        _db.RecordedAt = Local(25, 12).Now;
         var team = await _db.Teams().AddAsync("Afternoon", null, "afternoon@example.org");
         await Override(team, f => f.DigestTime = new TimeOnly(15, 0));
         var options = new ReminderOptions { Digest = { Enabled = true } };
@@ -196,6 +198,71 @@ public class TeamOverridesTests : IDisposable
         _db.Email.Sent.Should().BeEmpty();
         await _db.Reminders(options, Local(26, 15, 5)).RunDueAsync();
         _db.Email.Sent.Should().ContainSingle().Which.To.Should().Equal("afternoon@example.org");
+    }
+
+    // A team that wasn't there, or wasn't to be sent one, on its digest day hasn't missed a digest. The organization's is
+    // Monday at 08:00; the change is on Wednesday the 28th or Thursday the 29th, and every team was there the week before.
+    [Theory]
+    [InlineData("added")]
+    [InlineData("brought back")]
+    [InlineData("given a mailbox")]
+    [InlineData("given its first member")]
+    [InlineData("moved to a day already past")]
+    public async Task ATeamWhoseDigestDayPassedBeforeItWasDueOne_GetsItsFirstOnItsNextDigestDay(string how)
+    {
+        var options = new ReminderOptions { Digest = { Enabled = true } };
+        async Task<int> SentAsync(OrgClock at) { await _db.Reminders(options, at).RunDueAsync(); return _db.Email.Sent.Count; }
+        _db.RecordedAt = Local(20, 12).Now;
+        await using (var ctx = _db.Context())
+        {
+            ctx.Users.Add(new AppUser { Sid = "S-ROBIN", DisplayName = "Robin", Email = "robin@example.org", RolesCsv = "Analyst", LastSeenUtc = Local(27, 9).Now });
+            await ctx.SaveChangesAsync();
+        }
+        var reachable = how is "brought back" or "moved to a day already past";
+        var id = how == "added" ? Guid.Empty : await _db.Teams().AddAsync("SOC", null, reachable ? "soc@example.org" : null);
+        if (how == "brought back")
+        {
+            await _db.Actions().CreateAsync(new ActionForm { Title = "Keeps the team", TeamId = id });
+            await _db.Teams().SetRetiredAsync(id, true);
+        }
+        if (how == "moved to a day already past") await Override(id, f => f.DigestDay = DayOfWeek.Friday);
+        (await SentAsync(Local(26, 9))).Should().Be(0, "it isn't due one on Monday");
+
+        _db.RecordedAt = Local(29, 10).Now;
+        await (how switch
+        {
+            "added" => _db.Teams().AddAsync("SOC", null, "soc@example.org"),
+            "brought back" => _db.Teams().SetRetiredAsync(id, false),
+            "given a mailbox" => Override(id, f => f.Email = "soc@example.org"),
+            "given its first member" => _db.Teams().AddMemberAsync(id, "S-ROBIN", "Robin"),
+            _ => Override(id, f => f.DigestDay = null),
+        });
+
+        (await SentAsync(Local(29, 10, 5))).Should().Be(0, "its digest day was before that");
+        (await SentAsync(Local(31, 9))).Should().Be(0);
+        var nextMonday = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 14, 0, 0, TimeSpan.Zero)));
+        (await SentAsync(nextMonday)).Should().Be(1, "its next digest day");
+    }
+
+    [Fact]
+    public async Task RunNow_SendsATeamAddedMidweek_ItsDigest()
+    {
+        _db.RecordedAt = Local(28, 10).Now;
+        await _db.Teams().AddAsync("SOC", null, "soc@example.org");
+        (await _db.Reminders(new ReminderOptions { Digest = { Enabled = true } }, Local(28, 11)).RunAsync(ReminderKind.Digest)).Should().Be(1);
+    }
+
+    [Fact]
+    public async Task AMissedDigest_StillGoesLater_ToATeamOtherwiseChangedSince()
+    {
+        // Down on Monday; on Tuesday, before the first poll, its name, mailbox and digest time are changed.
+        _db.RecordedAt = Local(20, 12).Now;
+        var id = await _db.Teams().AddAsync("SOC", null, "soc@example.org");
+        _db.RecordedAt = Local(27, 9).Now;
+        await Override(id, f => (f.Name, f.Email, f.DigestTime) = ("Security operations", "secops@example.org", new TimeOnly(7, 0)));
+
+        await _db.Reminders(new ReminderOptions { Digest = { Enabled = true } }, Local(27, 9, 5)).RunDueAsync();
+        _db.Email.Sent.Should().ContainSingle().Which.To.Should().Equal("secops@example.org");
     }
 
     // --- escalation per team ----------------------------------------------------------------------------------

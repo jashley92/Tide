@@ -460,8 +460,10 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     // by for sends it at the next poll.
     private bool IsDailyTime(TimeOnly at) => clock.Days.IsWorkingDay(clock.Today) && TimeOnly.FromDateTime(clock.Now.DateTime) >= at;
 
-    private bool IsWeeklyTime(DayOfWeek day, TimeOnly at) =>
-        clock.Now.DateTime >= Rotation.RotationService.WeekStart(clock.Today).AddDays(Rotation.RotationService.DaysFromMonday(day)).ToDateTime(at);
+    private bool IsWeeklyTime(DayOfWeek day, TimeOnly at) => clock.Now.DateTime >= ThisWeeks(day, at);
+
+    private DateTime ThisWeeks(DayOfWeek day, TimeOnly at) =>
+        Rotation.RotationService.WeekStart(clock.Today).AddDays(Rotation.RotationService.DaysFromMonday(day)).ToDateTime(at);
 
     // Whether the organization's reminder time, and its digest day and time, have come; and a team's own (else the
     // organization's).
@@ -592,8 +594,13 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
 
     // --- weekly digest ------------------------------------------------------------------------------------------
 
+    /// <summary>The mark of a team due its digests only from a moment (its <see cref="NotificationMark.SentAtUtc"/>), by its
+    /// id: brought back, first given someone to send to, or its digest day moved (TeamService writes it).</summary>
+    internal const string DigestFromMark = "digest-from";
+
     // Each team in service not yet sent this week's: on a scheduled run, once its own day and time (else the
-    // organization's) have come. Only those teams' members are looked up.
+    // organization's) have come, unless it was only added, or only due one (DigestFromMark), after that: its first goes on
+    // its next digest day. Only those teams' members are looked up.
     private async Task<Scan> DigestAsync(IReadOnlyList<Team> teams, bool scheduled, CancellationToken ct)
     {
         var today = clock.Today;
@@ -606,6 +613,18 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var keys = waiting.Select(KeyOf).ToList();
         var marks = (await db.NotificationMarks.AsNoTracking().Where(m => m.Kind == "digest" && keys.Contains(m.Key)).Select(m => m.Key).ToListAsync(ct)).ToHashSet();
         waiting = [.. waiting.Where(t => !marks.Contains(KeyOf(t)))];
+        if (scheduled && waiting.Count > 0)
+        {
+            var ids = waiting.Select(t => t.Id.ToString("N")).ToList();
+            var from = await db.NotificationMarks.AsNoTracking().Where(m => m.Kind == DigestFromMark && ids.Contains(m.Key)).ToDictionaryAsync(m => m.Key, m => m.SentAtUtc, ct);
+            bool WasDue(Team t)
+            {
+                var (day, at) = Options.DigestAtFor(t);
+                var since = from.TryGetValue(t.Id.ToString("N"), out var marked) && marked > t.CreatedAtUtc ? marked : t.CreatedAtUtc;
+                return clock.ToLocal(since).DateTime <= ThisWeeks(day, at);
+            }
+            waiting = [.. waiting.Where(WasDue)];
+        }
         if (waiting.Count == 0) return 0;
         var members = await RecipientResolver.ResolveAsync(db, NotificationKinds.For(ReminderKind.Digest),
             waiting.Where(t => string.IsNullOrWhiteSpace(t.Email)).SelectMany(t => t.Members.Select(m => m.UserId)), ct, Active(Permission.ReadActions));

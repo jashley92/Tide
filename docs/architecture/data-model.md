@@ -1178,12 +1178,14 @@ Each of the ladder's emails is `escalation-email` and `{action}:{due}:{step}|{r 
 goes, so a run stopped before the step is marked sends only what didn't go; the ladder reads them only for steps not yet
 marked.
 That an external team's contact was reminded about an action today, by either, is `contact-reminded` and
-`{action}:{day}:{contact}` (the address as a short hash), so the other is skipped that day. `Kind` is nvarchar(32), `Key`
+`{action}:{day}:{contact}` (the address as a short hash), so the other is skipped that day. `digest-from` and `{team}`
+isn't a send: its `SentAtUtc` is when the team was brought back, first given a mailbox or member, or moved to another
+digest day (written by `TeamService`), and a digest time before it isn't caught up. `Kind` is nvarchar(32), `Key`
 nvarchar(200), and `SentAtUtc` is indexed. Written by `ReminderService` (`Actions/Reminders.cs`, `EscalationScan.cs`).
 
 The reminder job prunes it once a day (`ReminderService.PruneMarksAsync`, `Actions/ReminderMarks.cs`; when it last ran is
 the mark `marks-pruned`/`last`). A mark goes only when its absence can't send anything twice, after
-`MarkRetentionDays` (90): a past period's (`digest`, `personal-digest`, `brief-not-ready`, `presenting`,
+`MarkRetentionDays` (90): a past period's (`digest`, `digest-from`, `personal-digest`, `brief-not-ready`, `presenting`,
 `contact-reminded`, which a scan only looks up by the current period's key), and, for an action closed that long ago
 (deleted ones too), its recipients' `due-soon` and `overdue` marks (the action's own mark for that kind and due date
 stays, and a scan that finds it reads no further), its `escalation-email` marks whose step's `escalation` mark is there
