@@ -70,7 +70,7 @@ public sealed class WebhookHostedService(IServiceScopeFactory scopes, JobMonitor
 
     /// <summary>One poll: a run of the job when this process holds the lease and a webhook is on. A post a receiver didn't
     /// take (an error status, no answer, a secret that can't be read) makes the run a failure on Diagnostics, naming the
-    /// address, though the other hooks still ran. A failure is recorded and logged, never thrown (except for shutting down).</summary>
+    /// address's host, though the other hooks still ran. A failure is recorded and logged, never thrown (except for shutting down).</summary>
     internal async Task PassAsync(CancellationToken stoppingToken)
     {
         await using var scope = scopes.CreateAsyncScope();

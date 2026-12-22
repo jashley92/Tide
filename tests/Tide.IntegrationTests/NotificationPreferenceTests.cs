@@ -424,6 +424,7 @@ public class NotificationPreferenceTests : IDisposable
     [Fact]
     public async Task WeeklyDigests_MissedOnTheDigestDay_GoLaterThatWeek_ButNotBeforeTheDayNextWeek()
     {
+        _db.RecordedAt = At(20).Now;
         await Person(Robin, "robin@example.org");
         var team = await TeamWith("defense@example.org", Robin);
         await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, DueDate = new DateOnly(2026, 10, 27), AssigneeId = Robin, AssigneeName = "robin" });

@@ -137,6 +137,7 @@ builder.Services.AddSingleton<ISecurityEventSink>(sp => sp.GetRequiredService<Wi
 builder.Services.AddSingleton<Tide.Application.Abstractions.ISecretProtector, Tide.Web.Security.DataProtectionSecrets>();
 builder.Services.AddScoped<Tide.Application.Api.IWebhookPoster, HttpWebhookPoster>();
 builder.Services.AddHttpClient(HttpWebhookPoster.Client, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .RemoveAllLoggers()   // they log each request's address, and a Slack or Teams one is itself the secret
     .ConfigurePrimaryHttpMessageHandler(sp => HttpWebhookPoster.Handler(
         HttpWebhookPoster.Refusal(sp.GetRequiredService<IOptionsMonitor<Tide.Application.Api.WebhookOptions>>())));
 

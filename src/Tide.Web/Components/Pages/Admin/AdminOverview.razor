@@ -214,9 +214,9 @@
             _steps =
             [
                 new("Give the CTI team the Analyst role", "Map the team's AD group to Analyst, and other teams' groups to Action owner or Reader.",
-                    "admin/access", mappings.Any(m => m.RoleName == nameof(AppRole.Analyst))),
+                    AccessAdmin.RolesHref, mappings.Any(m => m.RoleName == nameof(AppRole.Analyst))),
                 new("Say who gets each edition", "Set the recipients of the team edition and of the company-wide edition.",
-                    "admin/access", team.Count > 0 && everyone.Count > 0),
+                    AccessAdmin.RecipientsHref, team.Count > 0 && everyone.Count > 0),
                 new("Add the teams that own actions", "Each team, its members, and the SLA targets for its actions.",
                     "admin/teams", (await Teams.ListAsync()).Count > 0),
                 new("Fill the brief rotation", "Who presents the brief, and the weekly rota.",

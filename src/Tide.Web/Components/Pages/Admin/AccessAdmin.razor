@@ -261,6 +261,9 @@
 
     internal const string ReviewItem = "review", RecipientsItem = "recipients", FlashesItem = "flashes", DomainsItem = "domains", RolesItem = "roles";
 
+    /// <summary>Links from other pages, each to the section it means rather than the one the page opens on.</summary>
+    internal const string RecipientsHref = $"admin/access?{ListSelection.Parameter}={RecipientsItem}", RolesHref = $"admin/access?{ListSelection.Parameter}={RolesItem}";
+
     private static readonly ListPart[] Parts =
     [
         new(ReviewItem, "Review before send", "bi-check2-square"),

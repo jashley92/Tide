@@ -90,7 +90,8 @@ ready, a Fix, Take it, or saving the other of the two), or one in the Send dialo
 meeting*, a send the relay refused, a send settled as not sent): only saving it, or Cancel, does. In the meeting form, the
 presenter or the title slide line (with its marking) you haven't changed follows what's saved, so saving the line never
 puts back a presenter a colleague or an approved swap changed. One you both changed stays flagged, and its save is
-refused, until you reload or cancel.
+refused, until you reload or cancel. A save of the opening note over a colleague's newer one is refused too, as it is in
+present mode; their change to the rest of the brief doesn't stop it.
 
 ## Starting a brief
 

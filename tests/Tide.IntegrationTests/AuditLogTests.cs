@@ -75,7 +75,8 @@ public class AuditLogServiceTests : IDisposable
         var setting = page.Rows.Single(r => r.EntityType == nameof(AppSetting));
         setting.Should().Match<AuditRow>(r => r.Kind == "Setting" && r.Record == "Distribution: Company-wide edition recipients" && r.Href == "admin/access");
         setting.Changes.Should().ContainSingle().Which.Should().Be(new HistoryChange("Value", null, "all@example.org"), "the stamps are bookkeeping");
-        page.Rows.Single(r => r.EntityType == nameof(AdGroupRoleMapping)).Should().Match<AuditRow>(r => r.Kind == "Role mapping" && r.Record == @"EXAMPLE\Hunters as Analyst");
+        page.Rows.Single(r => r.EntityType == nameof(AdGroupRoleMapping)).Should().Match<AuditRow>(r => r.Kind == "Role mapping" && r.Record == @"EXAMPLE\Hunters as Analyst"
+            && r.Href == "admin/access?item=" + Tide.Web.Components.Pages.Admin.AccessAdmin.RolesItem);
     }
 
     [Theory]

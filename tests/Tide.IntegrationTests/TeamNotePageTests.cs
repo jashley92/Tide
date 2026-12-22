@@ -284,21 +284,94 @@ public partial class TeamNotePageTests(TideApp app) : IClassFixture<TideApp>
         saved.Intro.Should().NotBe("A line typed and not saved");
     }
 
-    [Fact]
-    public async Task TheBriefPage_ANoteAColleagueChangedToo_StaysFlagged_AfterYourOwnActions()
-    {
-        var (day, brief) = await Brief(77, Note);
-        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
-        const System.Reflection.BindingFlags Private = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
-        await page.Set(p => typeof(BriefPage).GetField("_teamNote", Private)!.SetValue(p, "- Typed and not saved"));
-        const string Flag = "Saving now would replace theirs.";
-        await SaveAs(Robin, brief, "- Robin's note");
-        (await page.HtmlOnce(Flag)).Should().Contain(Flag);
+    // What the page keeps to itself: the note as typed, and its Save.
+    private const System.Reflection.BindingFlags Hidden = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
 
-        var item = ((Tide.Domain.Entities.Brief)typeof(BriefPage).GetField("_brief", Private)!.GetValue(page.Component)!).Items.Single();
-        await page.Click(p => p.Remove(item));
-        await page.Click(p => p.EditTeamNote());   // drawn again
-        (await page.Html()).Should().Contain(Flag, "the note is still as typed, and saving it would still replace Robin's");
+    private static Task Type(Rendered<BriefPage> page, string note) =>
+        page.Click(p => { typeof(BriefPage).GetField("_teamNote", Hidden)!.SetValue(p, note); return Task.CompletedTask; });
+
+    private static Task Save(Rendered<BriefPage> page) =>
+        page.Click(p => (Task)typeof(BriefPage).GetMethod("SaveTeamNote", Hidden)!.Invoke(p, null)!);
+
+    // The markup as the page is now, drawn again as it is after any button pressed on it.
+    private static async Task<string> Redrawn(Rendered<BriefPage> page)
+    {
+        await page.Click(p => { typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", Hidden)!.Invoke(p, null); return Task.CompletedTask; });
+        return await page.Html();
+    }
+
+    private static Tide.Domain.Entities.Brief Shown(Rendered<BriefPage> page) =>
+        (Tide.Domain.Entities.Brief)typeof(BriefPage).GetField("_brief", Hidden)!.GetValue(page.Component)!;
+
+    private async Task<string?> Saved(DateOnly day)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return (await scope.ServiceProvider.GetRequiredService<BriefService>().GetAsync(day))!.TeamNote;
+    }
+
+    [Fact]
+    public async Task TheBriefPage_NeverSavesOverAColleaguesNewerNote_WhateverIsDoneOnThePageMeanwhile()
+    {
+        var (day, brief) = await Brief(78, Note);
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        await page.Click(p => p.EditTeamNote());
+        await Type(page, "- Ann's older edit");
+        await SaveAs(Robin, brief, "- Robin's newer note");
+        (await page.HtmlOnce("while you were editing")).Should().Contain("Robin Analyst saved this team&#x27;s opening note").And.Contain("Saving now would be refused.");
+
+        // Her own action reads the brief again: the notice stays, and so does what she typed.
+        await page.Click(p => p.Remove(Shown(page).Items.Single()));
+        var html = await Redrawn(page);
+        await Save(page);
+        (await Saved(day)).Should().Be("- Robin's newer note", "the save is refused");
+        html.Should().Contain("Robin Analyst saved this team&#x27;s opening note", "the page still said so before she pressed Save");
+        await page.Click(async p => (await p.SaveUnsaved()).Should().BeFalse("Save and leave stays, too"));
+        (await Saved(day)).Should().Be("- Robin's newer note");
+        page.Component.Unsaved.Should().BeTrue("what she typed is still there to copy");
+
+        // Reload: theirs in the box, and an edit of it saves.
+        await page.Click(p => (Task)typeof(BriefPage).GetMethod("ReloadTheirs", Hidden)!.Invoke(p, null)!);
+        (await Redrawn(page)).Should().NotContain("while you were editing");
+        await Type(page, "- Robin's newer note, and Ann's line");
+        await Save(page);
+        (await Saved(day)).Should().Be("- Robin's newer note, and Ann's line");
+    }
+
+    [Fact]
+    public async Task TheBriefPage_ANoteSavedWhileYourOwnActionRuns_IsNotSavedOver()
+    {
+        var (day, brief) = await Brief(80, Note);
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        await page.Click(p => p.EditTeamNote());
+        await Type(page, "- Ann's older edit");
+        var run = typeof(BriefPage).GetMethod("Run", Hidden)!;
+        // Robin's save is his own request's: outside the page's flow, so it doesn't sign her out.
+        Func<Task> theirs = () =>
+        {
+            using (ExecutionContext.SuppressFlow()) return Task.Run(() => SaveAs(Robin, brief, "- Robin's newer note"));
+        };
+        await page.Click(p => (Task)run.Invoke(p, [theirs, null, null, Enum.ToObject(run.GetParameters()[3].ParameterType, 0)])!);
+        var html = await Redrawn(page);
+        await Save(page);
+        (await Saved(day)).Should().Be("- Robin's newer note", "the save is refused");
+        html.Should().Contain("saved this team&#x27;s opening note while you were editing", "the page said so before she pressed Save");
+    }
+
+    [Fact]
+    public async Task TheBriefPage_AColleaguesChangeToTheRestOfTheBrief_DoesNotStopTheNoteSaving()
+    {
+        var (day, brief) = await Brief(82, Note);
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        await page.Click(p => p.EditTeamNote());
+        await Type(page, "- Ann's edit");
+        // Saved at once, whether or not the page has heard the colleague's change yet.
+        await using (var scope = SignedIn(app, Robin))
+        {
+            var briefs = scope.ServiceProvider.GetRequiredService<BriefService>();
+            await briefs.SetDetailsAsync(brief, Robin.UserId, Robin.Name, "Robin's line");
+        }
+        await Save(page);
+        (await Saved(day)).Should().Be("- Ann's edit");
     }
 
     [GeneratedRegex(@"<li>Invoice lures are up\s*<ul>\s*<li>Most spoof a payroll vendor</li>\s*</ul>\s*</li>")]

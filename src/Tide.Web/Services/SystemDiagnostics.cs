@@ -525,7 +525,7 @@ public sealed class SystemDiagnostics(
 
         Add(HealthPart.Access, roles.IsCurrent
             ? new("Role mappings", CheckLevel.Ok, "Loaded.")
-            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change.", "admin/access"));
+            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change.", Tide.Web.Components.Pages.Admin.AccessAdmin.RolesHref));
 
         checks.Add(SecurityEventCheck(eventLog.Source, eventLog.Registered, OperatingSystem.IsWindows(), env.IsDevelopment()));
 
