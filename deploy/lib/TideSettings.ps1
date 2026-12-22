@@ -13,6 +13,7 @@
 # never one an administrator changes in the app (SettingsCatalog.InApp): a test checks both.
 function Get-TideServerSettingPaths {
     return @(
+        'Access:DirectoryCheck', 'Access:DirectoryCheckMinutes',
         'Email:SmtpUsername', 'Email:SmtpUseDefaultCredentials', 'Email:SmtpTimeoutSeconds',
         'Intake:Proxy', 'Intake:AllowPrivateNetworks', 'Intake:TimeoutSeconds', 'Intake:MaxResponseKB',
         'Webhooks:AllowPrivateNetworks',

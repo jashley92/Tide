@@ -19,6 +19,7 @@ public sealed class SessionPermissionRefresher
     private readonly bool _windowsMode;
     private readonly SidNames? _sids;
     private readonly WindowsNames _names;
+    private readonly IAccessBlocks? _blocks;
 
     public SessionPermissionRefresher(IRoleDirectory directory, bool windowsMode)
         : this(() => directory, windowsMode) { }
@@ -29,12 +30,16 @@ public sealed class SessionPermissionRefresher
     /// </param>
     /// <param name="sids">The group-name lookup (tests stand in for the directory here); the sign-in's by default.</param>
     /// <param name="names">The display-name and email lookup (tests stand in for AD here); the sign-in's by default.</param>
-    public SessionPermissionRefresher(Func<IRoleDirectory> directory, bool windowsMode, SidNames? sids = null, WindowsNames? names = null)
+    /// <param name="blocks">The access blocks in force (null: none). Someone blocked loses everything, whatever AD says or fails
+    /// to say.</param>
+    public SessionPermissionRefresher(Func<IRoleDirectory> directory, bool windowsMode, SidNames? sids = null, WindowsNames? names = null,
+        IAccessBlocks? blocks = null)
     {
         _directoryFactory = directory;
         _windowsMode = windowsMode;
         _sids = sids;
         _names = names ?? WindowsNames.Shared;
+        _blocks = blocks;
     }
 
     private IRoleDirectory Directory => _directoryFactory();
@@ -45,6 +50,7 @@ public sealed class SessionPermissionRefresher
     /// </summary>
     public ClaimsPrincipal? Refresh(ClaimsPrincipal principal) =>
         principal.Identity?.IsAuthenticated != true ? null
+            : _blocks.On(principal) is not null ? Stripped(principal)
             : Apply(principal, _windowsMode ? RoleClaimsTransformer.GroupCandidates(principal, _sids) : null);
 
     /// <summary>As <see cref="Refresh"/>, without holding the caller's thread while group names are looked up. A Windows
@@ -53,12 +59,23 @@ public sealed class SessionPermissionRefresher
     public async Task<ClaimsPrincipal?> RefreshAsync(ClaimsPrincipal principal)
     {
         if (principal.Identity?.IsAuthenticated != true) return null;
+        // First: a slow directory mustn't hold this up, and a partial answer from it keeps roles (KeptOnPartialAnswer).
+        if (_blocks.On(principal) is not null) return Stripped(principal);
         if (!_windowsMode) return Apply(principal, null);
         var groups = await RoleClaimsTransformer.GroupCandidatesAsync(principal, _sids);
         var lateEmail = principal.HasClaim(c => c.Type == ClaimTypes.Email) || ApiTokenAuthenticationHandler.IsToken(principal)
             ? null : await _names.EmailAsync(principal.Identity.Name);
-        return Apply(principal, groups, lateEmail);
+        // Asked again: they may have been blocked while the directory was answering.
+        return _blocks.On(principal) is not null ? Stripped(principal) : Apply(principal, groups, lateEmail);
     }
+
+    // The principal with no role or permission; null when it has none already. A dev sign-in's roles are only on the
+    // principal, so its open page doesn't get them back when the block is lifted: a reload does.
+    private static ClaimsPrincipal? Stripped(ClaimsPrincipal principal) =>
+        principal.HasClaim(c => c.Type == AppClaimTypes.Permission || IsAppRoleClaim(c)) ? WithoutGrants(principal) : null;
+
+    /// <summary>The same sign-in holding no TIDE role and no permission.</summary>
+    public static ClaimsPrincipal WithoutGrants(ClaimsPrincipal principal) => WithGrants(principal, [], [], null);
 
     // lateEmail: an AD address the session didn't have, added to it.
     private ClaimsPrincipal? Apply(ClaimsPrincipal principal, RoleClaimsTransformer.GroupNames? groups, string? lateEmail = null)
@@ -77,6 +94,11 @@ public sealed class SessionPermissionRefresher
 
         if (heldRoles.SetEquals(roles) && heldPerms.SetEquals(permNames) && lateEmail is null) return null;
 
+        return WithGrants(principal, roles, permNames, lateEmail);
+    }
+
+    private static ClaimsPrincipal WithGrants(ClaimsPrincipal principal, IEnumerable<string> roles, IEnumerable<string> permNames, string? lateEmail)
+    {
         // Keep each authenticated identity minus the app-role and permission claims, then add the current ones.
         var identities = principal.Identities
             .Where(i => i.IsAuthenticated)
@@ -107,9 +129,8 @@ public sealed class SessionPermissionRefresher
         return held.Where(r => granted.Contains(r) || byName.Contains(r)).ToHashSet(StringComparer.OrdinalIgnoreCase);
     }
 
-    private IEnumerable<Claim> AppRoleClaims(ClaimsPrincipal p) => p.FindAll(ClaimTypes.Role).Where(IsAppRoleClaim);
+    private static IEnumerable<Claim> AppRoleClaims(ClaimsPrincipal p) => p.FindAll(ClaimTypes.Role).Where(IsAppRoleClaim);
 
     // A TIDE role, as opposed to a Windows group SID carried as a role claim.
-    private bool IsAppRoleClaim(Claim c) =>
-        c.Type == ClaimTypes.Role && (RoleDefinitions.TryParseRole(c.Value, out _) || Directory.IsRole(c.Value));
+    private static bool IsAppRoleClaim(Claim c) => c.Type == ClaimTypes.Role && RoleDefinitions.TryParseRole(c.Value, out _);
 }

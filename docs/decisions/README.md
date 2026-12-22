@@ -37,3 +37,4 @@ contributor; supersede one rather than editing it once it's accepted.
 | [0031](0031-an-article-has-an-author-and-a-writer.md) | An article has an author and a writer (Proposed) |
 | [0032](0032-a-flash-is-a-one-article-send.md) | A flash is a one-article send (Proposed) |
 | [0033](0033-a-preview-is-the-renderers-copy.md) | A preview of a brief or a flash is the renderer's copy |
+| [0034](0034-one-person-can-be-blocked.md) | One person can be blocked from TIDE, whatever their groups grant, and someone whose AD account is disabled is |

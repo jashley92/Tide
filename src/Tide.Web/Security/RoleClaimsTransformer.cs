@@ -23,13 +23,16 @@ public sealed class RoleClaimsTransformer : IClaimsTransformation
     private readonly IRoleDirectory _directory;
     private readonly SidNames? _sids;
     private readonly WindowsNames _names;
+    private readonly IAccessBlocks? _blocks;
 
     /// <param name="sids">Tests only: stands in for the shared SID lookup.</param>
     /// <param name="names">Tests only: stands in for the shared display-name and email lookup.</param>
+    /// <param name="blocks">The access blocks in force (null: none).</param>
     public RoleClaimsTransformer(IRoleDirectory directory, ILogger<RoleClaimsTransformer>? log = null, SidNames? sids = null,
-        WindowsNames? names = null)
+        WindowsNames? names = null, IAccessBlocks? blocks = null)
     {
         _directory = directory;
+        _blocks = blocks;
         _sids = sids;
         _names = names ?? WindowsNames.Shared;
         if (log is not null) _log = log;
@@ -44,6 +47,9 @@ public sealed class RoleClaimsTransformer : IClaimsTransformation
             return principal;
         // An API token's caller has its scopes' permissions, never an AD group's role.
         if (ApiTokenAuthenticationHandler.IsToken(principal))
+            return principal;
+        // Someone blocked is granted nothing, and before AD is asked anything.
+        if (_blocks.On(principal) is not null)
             return principal;
 
         // A group not named in time gives this request only its by-SID mappings (failing closed).

@@ -2,6 +2,7 @@
 @attribute [Authorize(Policy = Policies.Administer)]
 @layout AdminLayout
 @inject Tide.Application.Admin.RoleMappingService Mappings
+@inject Tide.Application.Admin.AccessBlockService Blocks
 @inject Tide.Application.Settings.DistributionSettings Distribution
 @inject Tide.Application.Reviews.ReviewService Reviews
 @inject IRoleDirectory Directory
@@ -36,6 +37,7 @@
             case FlashesItem: @FlashesPart break;
             case DomainsItem: @DomainsPart break;
             case RolesItem: @RolesPart break;
+            case BlockedItem: <BlockedPeoplePanel Count="n => _blocked = n" /> break;
             default: @CeilingsPart break;
         }
     </Inspector>
@@ -142,7 +144,7 @@
             <h3 class="visually-hidden" id="roles-title">AD groups and roles</h3>
             @if (!Directory.IsCurrent)
             {
-                <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
+                <div class="alert alert-warning small">The role directory couldn't reload, so the last change may not have taken effect yet. It's being retried.</div>
             }
             <table class="tide-table mb-3">
                 <thead><tr><th>Role</th><th>What it allows</th><th>AD groups</th></tr></thead>
@@ -259,7 +261,7 @@
 
     /// <summary>A section of the page, as the list shows it: its key in the address (?item=roles), its name and icon.</summary>
 
-    internal const string ReviewItem = "review", RecipientsItem = "recipients", FlashesItem = "flashes", DomainsItem = "domains", RolesItem = "roles";
+    internal const string ReviewItem = "review", RecipientsItem = "recipients", FlashesItem = "flashes", DomainsItem = "domains", RolesItem = "roles", BlockedItem = "blocked";
 
     /// <summary>Links from other pages, each to the section it means rather than the one the page opens on.</summary>
     internal const string RecipientsHref = $"admin/access?{ListSelection.Parameter}={RecipientsItem}", RolesHref = $"admin/access?{ListSelection.Parameter}={RolesItem}";
@@ -271,6 +273,7 @@
         new(FlashesItem, "Urgent recipients (flashes)", "bi-lightning"),
         new(DomainsItem, "Your organization", "bi-building"),
         new(RolesItem, "AD groups and roles", "bi-people"),
+        new(BlockedItem, "Blocked people", "bi-person-slash"),
     ];
 
     /// <summary>The section a setting's row is in: the settings search goes there (AdminLayout.SettingHref). Null for the
@@ -320,6 +323,7 @@
             RecipientsItem => $"Team {Addresses(_teamRecipients)} · company-wide {Addresses(_publicRecipients)}",
             FlashesItem => $"Team {Addresses(_teamUrgent)} · company-wide {Addresses(_publicUrgent)}",
             DomainsItem => string.IsNullOrWhiteSpace(_domains) ? "The sending address's domain" : _domains!,
+            BlockedItem => _blocked == 0 ? "Nobody" : $"{Ui.Plural(_blocked, "person", "people")} blocked",
             _ => $"{Ui.Plural(_rows.Count, "group")} mapped to a role",
         };
         return SettingsDraft.WithUnsaved(ChangedIn(item), what);
@@ -394,7 +398,14 @@
         Toasts.Show("Saved.");
     });
 
-    private async Task Load() => _rows = await Mappings.ListAsync();
+    private async Task Load()
+    {
+        _rows = await Mappings.ListAsync();
+        _blocked = Tide.Application.Admin.AccessBlockService.PeopleIn(await Blocks.ListAsync());
+    }
+
+    // How many people are blocked: read with the page, then as the section says.
+    private int _blocked;
 
     internal Task Add() => Run(async () =>
     {

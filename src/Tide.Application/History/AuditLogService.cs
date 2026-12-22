@@ -170,6 +170,7 @@ public static class AuditKinds
         [nameof(TeamMember)] = new("Team member", Administration: true),
         [nameof(AppSetting)] = new("Setting", Administration: true),
         [nameof(AdGroupRoleMapping)] = new("Role mapping", Administration: true),
+        [nameof(AccessBlock)] = new("Access block", Administration: true),
         [nameof(ScorecardCategory)] = new("Scorecard category", Administration: true),
         [nameof(ScorecardTag)] = new("Scorecard tag", Administration: true),
         [nameof(MetricGroup)] = new("Metric group", Administration: true),
@@ -633,6 +634,8 @@ internal static class AuditRecords
             case nameof(AdGroupRoleMapping):
                 return (await db.RoleMappings.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.AdGroup, x.RoleName }).ToListAsync(ct))
                     .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)AdminItem.Href("admin/access", "roles")));
+            case nameof(AccessBlock):
+                return Named(await db.AccessBlocks.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.DisplayName }).ToListAsync(ct), x => x.Id, x => x.DisplayName, _ => AdminItem.Href("admin/access", "blocked"));
             default:
                 return [];
         }

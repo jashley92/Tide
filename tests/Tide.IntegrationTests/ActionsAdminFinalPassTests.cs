@@ -119,6 +119,22 @@ public class ActionsAdminFinalPassTests : IDisposable
         holders.Should().BeEquivalentTo([Owner, "dev:never-signed-in"], "a Reader and a Viewer read; they don't work actions");
     }
 
+    [Fact]
+    public async Task ABlockedMember_IsNeitherOfferedAnAction_NorGivenOne()
+    {
+        var team = await MixedTeam();
+        await using (var db = _db.Context())
+        {
+            db.AccessBlocks.Add(new AccessBlock { UserId = Owner, DisplayName = "Owner", Reason = "why", BlockedAtUtc = DateTimeOffset.UtcNow, BlockedBy = "dev:admin" });
+            await db.SaveChangesAsync();
+        }
+        (await _db.Teams().ListAsync(holdersOnly: true)).Single(t => t.Id == team).Members.Should().NotContain(m => m.UserId == Owner);
+        await using var read = _db.Context();
+        var member = await TeamMemberRoles.OfAsync(read, team, Owner, default);
+        member!.CanHold.Should().BeFalse();
+        member.CantHold.Should().Contain("no access to TIDE");
+    }
+
     // --- a closed action takes nothing new ------------------------------------------------------------------------
 
     [Fact]

@@ -15,7 +15,7 @@ internal static class StoredRoles
             .Contains(permission);
 
     /// <summary>Everyone with a name whose stored roles let them write articles: who may review an article, or be
-    /// handed one.</summary>
+    /// handed one. Never someone blocked.</summary>
     public static async Task<IReadOnlyList<AppUser>> WritersAsync(IAppDbContext db, CancellationToken ct)
     {
         // The roles that can write articles narrow the read; the stored roles as a whole then decide.
@@ -23,7 +23,8 @@ internal static class StoredRoles
         foreach (var role in WriterRoles)
             foreach (var u in await db.Users.AsNoTracking().Where(u => u.RolesCsv.Contains(role)).ToListAsync(ct))
                 people.TryAdd(u.Sid, u);
-        return [.. people.Values.Where(u => u.DisplayName.Length > 0 && Has(u.RolesCsv, Permission.WriteArticles))];
+        var blocked = await BlockedPeople.IdsAsync(db, ct);
+        return [.. people.Values.Where(u => u.DisplayName.Length > 0 && Has(u.RolesCsv, Permission.WriteArticles) && !blocked.Contains(u.Sid))];
     }
 
     private static readonly string[] WriterRoles = RoleDefinitions.SystemRoles

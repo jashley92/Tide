@@ -14,6 +14,10 @@ public static class Words
     public static string List(IReadOnlyList<string> items, string and = "and") =>
         items.Count <= 1 ? string.Concat(items) : string.Join(", ", items.Take(items.Count - 1)) + $" {and} " + items[^1];
 
+    /// <summary>"a, b, c and 4 more": the first <paramref name="max"/> of <paramref name="items"/>, and how many are left.</summary>
+    public static string Few(IReadOnlyList<string> items, int max = 5) =>
+        string.Join(", ", items.Take(max)) + (items.Count > max ? $" and {items.Count - max} more" : "");
+
     /// <summary>"An" before <paramref name="word"/> when it starts with a vowel, else "A", to start a sentence ("An Outreach
     /// action", "A Block action"). By the letter, not the sound, which is right for the names it's used with.</summary>
     public static string AOrAn(string word) => word.Length > 0 && "AEIOU".Contains(char.ToUpperInvariant(word[0])) ? "An" : "A";

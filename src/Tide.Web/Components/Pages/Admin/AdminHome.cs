@@ -149,10 +149,5 @@ internal static class AdminHome
     }
 
     // "Alpha, Beta, Gamma and 2 more".
-    private static string Names(IEnumerable<string> names)
-    {
-        var all = names.ToList();
-        var shown = string.Join(", ", all.Take(3));
-        return all.Count > 3 ? $"{shown} and {all.Count - 3} more" : shown;
-    }
+    private static string Names(IEnumerable<string> names) => Tide.Application.Content.Words.Few([.. names], 3);
 }

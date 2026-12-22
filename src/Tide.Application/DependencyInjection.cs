@@ -133,6 +133,8 @@ public static class DependencyInjection
         services.AddScoped<MeetingService>();
         services.AddScoped<ScorecardService>();
         services.AddScoped<RoleMappingService>();
+        services.AddScoped<AccessBlockService>();
+        services.AddScoped<AccessBlockUpkeep>();
         services.AddScoped<DistributionSettings>();
         services.AddScoped<MetricsService>();
         services.AddScoped<MetricImportService>();

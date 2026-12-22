@@ -31,6 +31,7 @@ team. What it protects, from whom, and the main control for each:
 | "Our stack" notes and "why it matters" (our own exposure) | The company-wide audience; an AI provider | AMBER defaults and readiness warnings; AI notes only when `Ai:MaxTlp` allows AMBER |
 | Team content in general | A Reader or Visitor reading past their role | Permission claims, checked by page policy and again in each service |
 | Access that was revoked | Someone with an open Blazor session for days | Permissions re-derived every two minutes (`PermissionRevalidatingAuthStateProvider`) |
+| One person who must be out now | Someone whose groups still grant them access, or whose disabled AD account Windows still accepts | An access block, in force at once, and a check of each active person's AD account every two minutes ([below](#blocked-people)) |
 | The signed-in user's Windows credentials | A hostile page riding them (CSRF, cross-site WebSocket hijacking) | No cookie-auth writes outside the circuit; the circuit refuses foreign `Origin`s; no CORS policy |
 | The browser session | Script injected through stored text (bullets, notes, feed items) | Markdown with raw HTML off, link schemes filtered, strict CSP with `script-src 'self'` |
 | Analysts' machines | Malware samples and evidence files added to actions | Files are always attachments, sniffed, sandboxed, risky ones zipped with the password `infected` |
@@ -198,6 +199,42 @@ A Blazor circuit keeps the principal it started with, possibly for days. `Permis
   `ClaimsIdentity` objects, so a reconnect or a laptop waking doesn't break every permission check.
 
 AD group membership itself changes only with a new Windows logon; that's the OS token, not something TIDE refreshes.
+
+### Blocked people
+
+An `AccessBlocks` row keeps one person out whatever their groups grant (ADR
+[0034](../decisions/0034-one-person-can-be-blocked.md)). An administrator adds and lifts them under **Access &
+distribution › Blocked people** (`AccessBlockService`), and TIDE adds and lifts its own as AD disables and enables
+accounts (`AccessBlockUpkeep`).
+
+- **Who it's on.** `AccessBlock.IsOf`: the SIDs decide when the block and the sign-in both have one (`PrimarySid`), else
+  the user id does. A block made while AD didn't answer has only the name, and learns the SID at the person's next
+  request. API tokens are never blocked (`AccessBlockChecks.On`).
+- **In memory.** `RoleDirectory` holds the blocks beside the mappings (`IAccessBlocks`). `Enforce` puts a new one in
+  force without waiting for a reload, and a load that began earlier can't drop it. A lift takes effect by a reload that
+  worked. `AccessReloadHostedService` reads both again every 30 seconds.
+- **Where it's asked,** each time before AD is: `BlockedAccessMiddleware` (a 403 for every request, `/_blazor` among
+  them; `/access-denied` is let through, and so are an open connection's own requests until it's dropped), `RoleClaimsTransformer`, `SessionPermissionRefresher` (again once AD has
+  answered) and `CurrentUser.Has`, `Permissions` and `Roles`.
+- **Open pages.** `IAccessBlocks.Changed` has `PermissionRevalidatingAuthStateProvider` re-check at once, one re-check at
+  a time, so one begun before the block can't publish the old permissions after it. `OpenConnections` aborts the
+  person's connections two seconds later, once their page has had time to go to the no-access page, and a reconnect
+  gets the 403. A browser that was asleep then shows Blazor's "can't reach the server" over the old page until it's
+  reloaded.
+- **Notifications.** A blocked person is left out of reminders, digests and other personal email, and of who may
+  review or be handed an article or be given an action. Editions go to address lists, which a block doesn't touch.
+- **The AD check** (`DirectoryCheck`, run by `DirectoryCheckHostedService`, Windows sign-in only) asks about everyone
+  with an open page or a request since the last check, and about each arrival. It has its own lookup
+  (`DirectoryAccounts`), as `WindowsNames` keeps answers for a day and can't tell "no such account" from a failure.
+
+| AD says | TIDE |
+|---|---|
+| Disabled, or expired | Blocks them |
+| Enabled | Lifts a block it set itself, never an administrator's |
+| Not found | Blocks them once a second check agrees |
+| Locked out, or password expired | Nothing: anyone can lock a colleague out |
+| No answer, or a flag it can't read | Nothing; a warning in the log (hourly) and on Diagnostics |
+| Three or more people, and over a quarter of those checked in 10 minutes, to be blocked | Blocks none of them; a warning in the log and a problem on Diagnostics |
 
 ## Permissions as code
 
@@ -683,10 +720,10 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   found" isn't recorded as a download.
 - **Security events.** For a SOC, `SecurityEventLog` (`src/Tide.Application/Security/SecurityEvents.cs`, singleton)
   writes access denials, token sign-in failures, tokens issued and revoked, role mapping and ceiling changes, exports
-  above GREEN, file downloads and refused circuit origins, each under a fixed event id (7301 to 7309, listed in
+  above GREEN, file downloads, refused circuit origins and people blocked and let back in, each under a fixed event id (7301 to 7311, listed in
   [troubleshooting.md](../operations/troubleshooting.md#security-events)), with who, what and when and never content.
   They go to the log (`Tide.Security`, Information) and, through `WindowsEventLogSink`, to the Application event log
-  under the source `TIDE` the installer registers. Role mapping and ceiling changes come from
+  under the source `TIDE` the installer registers. Role mapping, access block and ceiling changes come from
   `SecurityEventInterceptor`, so every path that saves them is heard. A failure is held to one event a minute for each
   person, token hint or origin, with a count.
 - **Edits are versioned.** Articles, briefs and other edited records carry an `EditVersion` concurrency token; a save
@@ -806,6 +843,7 @@ An upgrade runs a release's scripts as an administrator, so a bundle has to be t
 | Sign-in mode | `src/Tide.Web/Security/AuthModeGuard.cs` (`UseWindows`), `DevAuthenticationHandler.cs` | `tests/Tide.IntegrationTests/Audit/SecurityAuditTests.cs` (`DevSignIn_NeverStartsWhereItIsNotAllowed`, `Production_RefusesTheDemoOptIn`) |
 | Groups to roles | `src/Tide.Web/Security/RoleClaimsTransformer.cs`, `SidNames.cs`, `BoundedDirectoryCalls.cs`, `src/Tide.Infrastructure/Security/RoleDirectory.cs` | `Audit/SecurityAuditTests.cs` (`AGroupNotNamedInTime_GrantsNothingByName_AndTheRequestSaysSo`, `AWindowsSignIn_InAnUnmappedGroup_GetsNothing`) |
 | Open sessions | `src/Tide.Web/Security/PermissionRevalidatingAuthStateProvider.cs`, `SessionPermissionRefresher.cs` | `Audit/SecurityAuditTests.cs` (`AnOpenSession_LosesARevokedRole_AndKeepsOneAPartialAnswerCannotRuleOut`, `ACircuitsSignIn_IsCopiedOffItsConnection_SoAClosedTokenCantBreakItsChecks`) |
+| Blocked people | `src/Tide.Domain/Entities/AccessBlock.cs`, `src/Tide.Application/Admin/AccessBlockService.cs`, `AccessBlockUpkeep.cs`, `src/Tide.Web/Security/BlockedAccessMiddleware.cs`, `OpenConnections.cs`, `DirectoryCheck.cs`, `DirectoryAccounts.cs` | `AccessBlockTests.cs`, `AccessBlockAppTests.cs`, `DirectoryCheckTests.cs` |
 | Permissions and roles | `src/Tide.Application/Security/Security.cs` (`RoleDefinitions`, `Policies`), `Capabilities.cs`, `AppClaimTypes.cs`, `StoredRoles.cs` | `CapabilitiesTests.cs`, `ViewerVisitorRoleTests.cs` |
 | Visitor window | `src/Tide.Application/Briefs/MeetingsInProgress.cs` (`MeetingAccess`), `src/Tide.Web/Services/LiveMeetings.cs` | `ViewerVisitorRoleTests.cs`, `ViewerVisitorAppTests.cs` |
 | API tokens | `src/Tide.Application/Api/ApiTokens.cs`, `src/Tide.Web/Security/ApiTokenAuthentication.cs`, `src/Tide.Web/Api/ApiEndpoints.cs` | `ApiTests.cs` (`AToken_IsStoredOnlyAsAHash_AndStopsWhenRevokedOrExpired`, `AScopeNotHeld_IsRefused_AndABadTokenIsntSignedIn`) |

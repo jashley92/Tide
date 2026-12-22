@@ -15,14 +15,17 @@ public sealed class CurrentUser : ICurrentUser
     private readonly IHttpContextAccessor _http;
     private readonly AuthenticationStateProvider _authState;
     private readonly IUserDirectory? _users;
+    private readonly IAccessBlocks? _blocks;
     private ClaimsPrincipal? _cached;
 
     /// <param name="users">The user mirror, for the real name of someone AD didn't name in time (null: none).</param>
-    public CurrentUser(IHttpContextAccessor http, AuthenticationStateProvider authState, IUserDirectory? users = null)
+    /// <param name="blocks">The access blocks in force (null: none).</param>
+    public CurrentUser(IHttpContextAccessor http, AuthenticationStateProvider authState, IUserDirectory? users = null, IAccessBlocks? blocks = null)
     {
         _http = http;
         _authState = authState;
         _users = users;
+        _blocks = blocks;
         // The circuit's principal can be refreshed in place (roles/permissions re-derived); drop the cached one.
         _authState.AuthenticationStateChanged += _ => _cached = null;
     }
@@ -57,11 +60,21 @@ public sealed class CurrentUser : ICurrentUser
 
     public string UserId => IdOf(Principal) ?? "system";
 
-    /// <summary>The stable id a principal is known by: its SID (or the dev sign-in's id), else its UPN, else its name.</summary>
+    /// <summary>The stable id a principal is known by: the dev sign-in's or a token's id, else its UPN, else its name. A
+    /// Windows sign-in has only the last, so its id is <c>DOMAIN\sam</c>, not its SID (<see cref="SidOf"/>).</summary>
     public static string? IdOf(ClaimsPrincipal principal) =>
         principal.FindFirstValue(ClaimTypes.NameIdentifier)
         ?? principal.FindFirstValue(ClaimTypes.Upn)
         ?? principal.Identity?.Name;
+
+    /// <summary>The account's own SID on a Windows sign-in; null on any other.</summary>
+    public static string? SidOf(ClaimsPrincipal principal) => principal.FindFirstValue(ClaimTypes.PrimarySid);
+
+    public string? WindowsSid => SidOf(Principal);
+
+    // Asked again on every check, so a block reaches the work of a page already open at its next call, before the page's own
+    // principal is refreshed. IsAuthenticated and UserId stay as they are: what they still do is recorded as theirs.
+    public bool IsBlocked => _blocks.On(Principal) is not null;
 
     // Windows auth only exposes DOMAIN\sam as the name; resolve the real AD display name (cached),
     // degrading to the bare username so the UI never shows the domain. Dev auth already sets a real name, and so does an
@@ -87,20 +100,20 @@ public sealed class CurrentUser : ICurrentUser
 
     public string? Email => Principal.FindFirstValue(ClaimTypes.Email);
 
-    public IReadOnlySet<AppRole> Roles =>
+    public IReadOnlySet<AppRole> Roles => IsBlocked ? new HashSet<AppRole>() :
         Principal.FindAll(ClaimTypes.Role)
             .Select(c => RoleDefinitions.TryParseRole(c.Value, out var r) ? r : (AppRole?)null)
             .OfType<AppRole>()
             .ToHashSet();
 
-    public IReadOnlySet<Permission> Permissions =>
+    public IReadOnlySet<Permission> Permissions => IsBlocked ? new HashSet<Permission>() :
         Principal.FindAll(AppClaimTypes.Permission)
             .Select(c => Enum.TryParse<Permission>(c.Value, out var p) ? p : (Permission?)null)
             .OfType<Permission>()
             .ToHashSet();
 
     public bool Has(Permission permission) =>
-        Principal.HasClaim(AppClaimTypes.Permission, permission.ToString());
+        Principal.HasClaim(AppClaimTypes.Permission, permission.ToString()) && !IsBlocked;
 
     public IReadOnlyCollection<Guid> TokenTeams => ApiTokenAuthenticationHandler.Teams(Principal);
 }

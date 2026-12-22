@@ -136,7 +136,7 @@ role holds it; an administrator also holds every other permission
 | Intelligence › Detection rules | `/admin/detections` | a paged list of the rules (all, enabled, disabled, no longer counted) beside an inspector (`?item=`) that reads one; under Imports: rule imports, API callers' sets | `DetectionService` | detection tables |
 | Intelligence › Query templates | `/admin/queries` | each dialect's template per kind of value | `HuntQueryBuilder.SaveTemplateAsync`, `ResetTemplateAsync` | `QueryTemplates` |
 | Brief › Opening metrics | `/admin/metrics` | a list of the groups (in use, retired) beside an inspector (`?item=`): a group's name, chart, place, retiring, and its metrics and thresholds; New group; under Imports and examples: the example set and its Metric imports section (`#metric-imports`): upload a CSV, drop folder on or off and its interval, recent imports | `MetricsService`, `MetricImportService`, `OperationalSettingsService` | metric tables, `MetricImports`, `Settings` |
-| People & distribution › Access & distribution | `/admin/access` | AD group to role mappings; edition TLP ceilings; review before send; SharePoint required; the organization's email domains (`Email:OrganizationDomains`); each edition's recipients; the capabilities table (read-only) | `RoleMappingService`, `DistributionSettings`, `ReviewService`, `OperationalSettingsService` | `RoleMappings`, `Settings` |
+| People & distribution › Access & distribution | `/admin/access` | AD group to role mappings; people blocked from TIDE, and the API tokens they made (`?item=blocked`); edition TLP ceilings; review before send; SharePoint required; the organization's email domains (`Email:OrganizationDomains`); each edition's recipients; the capabilities table (read-only) | `RoleMappingService`, `AccessBlockService`, `DistributionSettings`, `ReviewService`, `OperationalSettingsService` | `RoleMappings`, `AccessBlocks`, `Settings` |
 | People & distribution › Email templates | `/admin/email-templates` | the wording of the notification emails; each template's standing copies (CC, BCC) and the archive copy | `EmailTemplateService` | `Settings` (`EmailTemplate:*`, `EmailCopy:*`) |
 | People & distribution › API access | `/admin/api` | a list of the API tokens and webhooks beside an inspector (`?item=`): issue, renew and revoke a token; add a webhook, change its ceiling, format and teams, test, turn off, remove | `ApiTokenService`, `WebhookService` | see [API.md](../API.md) |
 | System › Diagnostics | `/admin/system` | nothing: health checks, this server, database, email delivery, storage, connections, background jobs; its AI quality section (`#ai-quality`): the AI drafts summed, and their CSV | `SystemDiagnostics`, `AiQualityService` | |
@@ -182,6 +182,38 @@ detection rules in [search-exports-and-adversaries.md](search-exports-and-advers
 directory so it takes effect at once, and open sessions re-derive their roles within two minutes. The last mapping
 granting Admin can't be removed, checked in a serializable transaction (`RoleMappingService`), so TIDE can't lock
 itself out.
+
+**Blocked people.** To put one person out now, whatever their groups grant: **Access & distribution › Blocked people**,
+choose them (or type `DOMAIN\name`), say why, and choose how long (until lifted, or up to 90 days). Their next request is
+refused, their open pages lose access at once and are disconnected seconds later, and they see the ordinary no-access
+page. An account TIDE has never seen and can't find in AD is asked about first, as a mistyped name blocks nobody. You
+can't block yourself.
+
+A block covers TIDE only, so also:
+
+- **Disable the account in Active Directory.** TIDE then blocks the person by itself within about two minutes, if they're
+  using it, and lets them back in once the account is enabled again. An administrator's own block stays until it's
+  lifted or expires.
+- **Revoke the API tokens they made.** The page lists them under the person; they work until revoked.
+- **Take their address off the editions' lists**, if it's there by itself: a block stops their reminders, not a mailing list.
+
+How it's enforced, and what the AD check does with each answer, is in
+[security.md](../architecture/security.md#blocked-people).
+
+### When no administrator can get in
+
+If a rogue administrator has blocked the others, change the rows on the database server. TIDE reads them within 30
+seconds; it needn't restart. A row changed this way writes no audit entry and no security event, so record it yourself.
+
+```sql
+-- Block the rogue administrator, by the name they sign in with. Do this first, so they can't undo the rest.
+INSERT INTO AccessBlocks (Id, UserId, WindowsSid, DisplayName, Reason, Origin, BlockedAtUtc, BlockedBy)
+VALUES (NEWID(), N'CONTOSO\rogue', NULL, N'CONTOSO\rogue', N'Break-glass', 0, SYSUTCDATETIME(), N'break-glass');
+
+-- Then lift the blocks they made.
+UPDATE AccessBlocks SET LiftedAtUtc = SYSUTCDATETIME(), LiftedBy = N'break-glass'
+WHERE LiftedAtUtc IS NULL AND BlockedBy = N'CONTOSO\rogue';
+```
 
 ## The Overview
 
@@ -584,6 +616,7 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Frame and index | `src/Tide.Web/Components/Layout/AdminLayout.razor` (`Groups`), `src/Tide.Web/Components/Pages/Admin/AdminOverview.razor` |
 | Pages | `src/Tide.Web/Components/Pages/Admin/*.razor` |
 | Role mappings | `src/Tide.Application/Admin/RoleMappingService.cs` |
+| Blocked people | `src/Tide.Application/Admin/AccessBlockService.cs`, `AccessBlockUpkeep.cs`; `src/Tide.Web/Components/Pages/Admin/BlockedPeoplePanel.razor` |
 | In-app settings | `src/Tide.Application/Settings/OperationalSettings.cs`, `SavedSettings.cs`, `DistributionSettings.cs` |
 | Email templates | `src/Tide.Application/Distribution/EmailTemplates.cs` (`EmailTemplateCatalog`, `EmailTemplateRenderer`, `EmailTemplateStore`), `EmailTemplateService.cs` |
 | Holidays | `src/Tide.Application/Org/HolidayService.cs`, `OrgClock.cs`, `WorkingDays.cs` |
