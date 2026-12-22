@@ -6,6 +6,7 @@ using Tide.Application.Org;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Application.Preferences;
+using Tide.Application.Settings;
 using Tide.TestSupport;
 using Tide.Web.Components.Pages.Admin;
 
@@ -242,6 +243,31 @@ public class TeamOverridesTests : IDisposable
         (await SentAsync(Local(31, 9))).Should().Be(0);
         var nextMonday = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 14, 0, 0, TimeSpan.Zero)));
         (await SentAsync(nextMonday)).Should().Be(1, "its next digest day");
+    }
+
+    // Turned on, or its day moved, on Wednesday the 28th, for every team at once: none of them missed Monday's.
+    [Theory]
+    [InlineData("turned on")]
+    [InlineData("moved to a day already past")]
+    public async Task ADigestTurnedOn_OrMovedToADayAlreadyPast_ForEveryTeam_FirstGoesOnTheNextDigestDay(string how)
+    {
+        _db.RecordedAt = Local(20, 12).Now;
+        await _db.Teams().AddAsync("SOC", null, "soc@example.org");
+        var tuesdays = await _db.Teams().AddAsync("Tuesdays", null, "tuesdays@example.org");
+        await Override(tuesdays, f => f.DigestDay = DayOfWeek.Tuesday);
+        await new OperationalSettingsService(_db, _db.User, new SavedSettings(), new TestClock(Local(28, 14).Now)).SaveAsync(how == "turned on"
+            ? new Dictionary<string, string?> { [OperationalSettings.Digest] = "true" }
+            : new Dictionary<string, string?> { [OperationalSettings.DigestDay] = "Monday" });
+        var options = new ReminderOptions { Digest = { Enabled = true } };
+
+        await _db.Reminders(options, Local(28, 14, 5)).RunDueAsync();
+        // A team with its own day isn't touched by the organization's moving: its Tuesday was missed, so it's caught up.
+        _db.Email.Sent.SelectMany(m => m.To).Should().Equal(how == "turned on" ? [] : ["tuesdays@example.org"]);
+        _db.Email.Sent.Clear();
+
+        var nextMonday = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 14, 0, 0, TimeSpan.Zero)));
+        await _db.Reminders(options, nextMonday).RunDueAsync();
+        _db.Email.Sent.SelectMany(m => m.To).Should().Equal("soc@example.org");
     }
 
     [Fact]

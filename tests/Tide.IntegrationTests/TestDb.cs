@@ -646,7 +646,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public TeamService Teams(ReminderOptions? options = null) =>
         new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary, new RecordTime(this));
 
-    /// <summary>When a record is made or a team changed, for a test whose story is on another day than the one it runs on;
+    /// <summary>When a record is made, a team changed or a preference chosen, for a test whose story is on another day than the one it runs on;
     /// null is now.</summary>
     public DateTimeOffset? RecordedAt { get; set; }
 
@@ -777,7 +777,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     /// <summary>The reminder settings an administrator saved, as the notification choices read them.</summary>
     public ReminderOptions ReminderOptions { get; } = new();
 
-    public Tide.Application.Preferences.UserPreferenceService Preferences() => new(this, User, TimeProvider.System);
+    public Tide.Application.Preferences.UserPreferenceService Preferences() => new(this, User, new RecordTime(this));
     public Tide.Application.Preferences.SavedViewService SavedViews() => new(this, User, TimeProvider.System);
 
     public Tide.Application.Preferences.NotificationPreferenceService NotificationPrefs(ReminderOptions? options = null) =>

@@ -12,8 +12,9 @@
       - the restored database has TIDE's migration history;
       - the installed build can run on the restored database (Tide.Web.dll --verify-database: migrations and a page of
         each core table);
-      - every screenshot the database lists is in the set's files folder at its recorded size, and -Sample of them (200;
-        -HashAll for every one) hash to their recorded SHA-256;
+      - every stored file the database lists, but for removed ones whose bytes were purged (Files:PurgeRemovedAfterDays),
+        is in the set's files folder at its recorded size, and -Sample of them (200; -HashAll for every one) hash to
+        their recorded SHA-256;
       - the set holds the Data Protection key ring (skipped, and said so, when DataProtection:KeyPath isn't set, as then
         there's none to back up) and the site's appsettings.Production.json.
     It refuses a -ScratchDatabase named like the live database, on any instance, and replaces an existing database of
@@ -153,7 +154,11 @@ try {
         $scratch = Get-SqlName $ScratchDatabase
         $migrations = [int](Invoke-TideSqlScalar -Connection $conn -Sql "IF OBJECT_ID(N'$($ScratchDatabase.Replace("'", "''")).dbo.__EFMigrationsHistory') IS NULL SELECT 0 ELSE SELECT COUNT(*) FROM $scratch.dbo.__EFMigrationsHistory")
         Add-Check 'schema' ($migrations -gt 0) "$migrations migration(s) recorded"
-        $stored = Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files"
+        # A removed file the purge emptied (Files:PurgeRemovedAfterDays) keeps its row and has no bytes to look for. A
+        # database from before the purge has no column that says so.
+        $hasPurge = [int](Invoke-TideSqlScalar -Connection $conn -Sql "SELECT COUNT(COL_LENGTH(N'$($scratch.Replace("'", "''")).dbo.Files', N'BytesPurgedAtUtc'))")
+        $unpurged = if ($hasPurge) { ' WHERE BytesPurgedAtUtc IS NULL' } else { '' }
+        $stored = Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files$unpurged"
     } finally { $conn.Dispose() }
 
     # Whether the installed build would run on the restored database: Tide.Web.dll --verify-database opens it, checks
