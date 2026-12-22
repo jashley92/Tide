@@ -530,7 +530,7 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
 
     // What a profile's merge gave the one it went into: as recorded, or, merged before that was kept, all it has.
     private static (IReadOnlyList<string> Names, string? MitreId) Gave(Adversary a) =>
-        (NamesOf(a), a.MergeGaveNames is null ? a.MitreId : a.MergeGaveMitreId);
+        a.MergeGaveNames is { } names ? (StackService.SplitNames(names), a.MergeGaveMitreId) : (NamesOf(a), a.MitreId);
 
     // Every name a profile goes by, as a merge adds them to another's: split, as other names are.
     private static IReadOnlyList<string> NamesOf(Adversary a) => StackService.SplitNames($"{a.Name};{a.Aliases}");

@@ -257,8 +257,10 @@ picker (`AddByNameAsync`), watch (triage marks items naming a watched profile), 
 another (`MergeAsync`: its tags move, its name and aliases become the other's aliases, and it's retired pointing at
 it). When there are more names than a profile holds (40, or 1,000 characters), the merged profile's own name is kept
 first, then the other's aliases, then the merged one's, and the page says which were left out. A merged profile brought
-back takes its name and aliases, and its MITRE id if the merge gave it, off the profile it was merged into (and any that
-one was merged into since), so two live profiles don't go by them and a MITRE import updates the right one; its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
+back takes the names and the MITRE id the merge gave off the profile it was merged into (and any that one was merged into
+since), so two live profiles don't go by them and a MITRE import updates the right one. A name or id that profile had
+before the merge (separate groups can share an alias), or that another profile merged into it has too, stays on it
+(`MergeGaveNames`, `MergeGaveMitreId`; a merge from before they were kept gives back all its names). Its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
 the old profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page
 still showing a merged profile goes there too, and an untag there takes the tag off the profile it was merged into. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged
