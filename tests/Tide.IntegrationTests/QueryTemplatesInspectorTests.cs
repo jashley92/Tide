@@ -71,6 +71,25 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task SavingATurnedOffTemplateAgain_Unchanged_LeavesTheKindOff()
+    {
+        var row = await BuiltIn(skipLanguages: 0);
+        await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+        try
+        {
+            await page.Set(p => { p.Text = ""; });
+            await page.Click(p => p.Save());
+            page.Component.Chosen!.IsOff.Should().BeTrue();
+            page.Component.Text.Should().Contain(QueryDialects.Placeholder, "the box offers a start for a template of your own");
+
+            await page.Click(p => p.Save());
+
+            page.Component.Chosen!.IsOff.Should().BeTrue("the start the box offers was never typed, so it isn't saved as the kind's query");
+        }
+        finally { await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind)); }
+    }
+
+    [Fact]
     public async Task ATemplateAColleagueTurnedOffSinceThePageOpened_IsntTurnedBackOnByItsSave()
     {
         var row = await BuiltIn(skipLanguages: 2);

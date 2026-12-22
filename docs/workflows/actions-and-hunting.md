@@ -430,7 +430,8 @@ a week before the earliest of those articles was published, at least 30 days and
    that IPv4 and IPv6, and MD5, SHA-1, SHA-256 and SHA-512 (told apart by length), are kinds of their own, because a
    SIEM keeps them in different fields.
 2. Each kind gets one block from the dialect's template: the administrator's `QueryTemplate` if saved, else the
-   dialect's default. A saved empty template turns the kind off.
+   dialect's default. A saved empty template turns the kind off; saving a
+   template that's unchanged does nothing.
 3. A kind with no template, or turned off, isn't dropped silently: a comment names it and how many values it left out.
 4. Values are quoted and escaped as the dialect writes a list (`QueryDialects.Quote`). An international domain name
    ("bücher.example") is searched in its punycode form too ("xn--bcher-kva.example"), as DNS, proxy and endpoint logs
