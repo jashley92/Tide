@@ -1451,6 +1451,8 @@ into another points at it. Written by `AdversaryService`.
 | `Watched` | bit | no | Triage marks new items that name a watched adversary. |
 | `IsRetired` | bit | no | |
 | `MergedIntoId` | uniqueidentifier | yes | The profile this one was merged into. **No FK**. |
+| `MergeGaveNames` | nvarchar(1000) | yes | The names that merge added to the other profile, separated by semicolons (empty when it had them all): what bringing this one back takes off it. Null when it isn't merged, or was merged before this was kept (all its names are taken off then). |
+| `MergeGaveMitreId` | nvarchar(16) | yes | The MITRE id that merge gave the other profile, when it had none. |
 | `EditVersion` | uniqueidentifier | no | Concurrency token, moved by a save, watching or not, a merge into it (or of it) and a MITRE import that adds names; a form opened before any of those is refused. |
 | stamps | | | **S** columns. |
 
