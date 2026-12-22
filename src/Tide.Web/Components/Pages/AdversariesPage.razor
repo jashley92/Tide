@@ -592,7 +592,7 @@ else
     internal Task Fetch() => Run(async () =>
     {
         var r = await Adversaries.ImportFromMitreAsync();
-        Toasts.Show($"Imported from MITRE: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated).");
+        Toasts.Show($"Imported from MITRE: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated, or retired here).");
         await Load();
     });
 
@@ -603,7 +603,7 @@ else
         await stream.CopyToAsync(copy);
         copy.Position = 0;
         var r = await Adversaries.ImportMitreAsync(copy);
-        Toasts.Show($"Imported: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated).");
+        Toasts.Show($"Imported: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated, or retired here).");
         await Load();
     });
 }

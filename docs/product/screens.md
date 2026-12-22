@@ -1003,7 +1003,7 @@ under the picker until cleared.
 
 A **watched** profile marks triage items that name it ("Watching: Scattered Spider"). Two profiles that turn out to be
 one group can be merged. MITRE ATT&CK's groups and campaigns can be imported for their ids and aliases: fetched from
-MITRE's TAXII server, or uploaded from a saved copy where the server has no internet.
+MITRE's TAXII server, or uploaded from a saved copy where the server has no internet. A group the team retired or merged isn't added again.
 
 **The context rail.** On the list a row is selected, as on Our stack (a click, `J` and `K`, the row named in the
 address; `Enter` opens the profile), and the rail is **About** that profile: its badges (Watched, Retired or Merged,
