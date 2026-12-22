@@ -9,6 +9,7 @@
 @inject ToastService Toasts
 @inject IJSRuntime JS
 @inject PrerenderHandoff Handoff
+@implements IDisposable
 
 <section class="tide-card tide-section tide-draft-assist" aria-labelledby="sec-draft">
     <h2 id="sec-draft" class="mb-0">
@@ -473,15 +474,24 @@
         finally { Done(); }
     }
 
+    // The editor has gone on to another article, or the page has closed: a draft still being made says nothing when it
+    // comes back, as its toast would read as about what's on screen now. It isn't cancelled, so what was sent is recorded.
+    private bool _left;
+
+    public void Dispose() => _left = true;
+
     internal async Task Draft()
     {
         Start("draft", "Drafting from the sources…");
         try
         {
             var r = await Assist.DraftAsync(ArticleId, Form, Sources());
-            Show(r, $"{r.SentTo} · {r.Model}");
+            if (!_left) Show(r, $"{r.SentTo} · {r.Model}");
         }
-        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or ForbiddenException)
+        {
+            if (!_left) Toasts.Error(UserFacingError.For(ex));
+        }
         finally { Done(); }
     }
 

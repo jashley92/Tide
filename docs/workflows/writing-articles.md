@@ -407,6 +407,10 @@ source set to Never isn't fetched. When that fails, and the source is marked Ope
 triage where it's kept. Fetch it, Fetch all (one at a time) or Add another report fill the rest. Every report with text
 is a numbered source, each cut to a fair share, at most 8 (`AssistService.MaxSources`).
 
+**Moving on while it works.** A fetch or a draft can take many seconds. One that comes back after the editor has moved to
+another article is dropped: it's never shown, or offered, as the next article's, whose buttons don't wait for it. A
+draft dropped this way was still sent, so its `AiDraft` row is kept.
+
 **The TLP limit.** Nothing above `Ai:MaxTlp` (GREEN by default) is sent. The input's marking is the highest of the
 article's TLP, the source's default TLP, and the default TLP of every feed a source text came from; one AMBER report
 keeps the whole draft at AMBER. Our notes on what we run (Our stack) are AMBER, so they go only when the limit allows

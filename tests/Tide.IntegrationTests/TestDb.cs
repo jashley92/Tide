@@ -199,10 +199,14 @@ public sealed class FakeAssistant : Tide.Application.Assist.IThreatIntelAssistan
     public List<Tide.Application.Assist.AssistRequest> Asked { get; } = [];
     public List<string> LookedUp { get; } = [];
 
-    public Task<Tide.Application.Assist.AssistAnswer> AnswerAsync(Tide.Application.Assist.AssistRequest request, CancellationToken ct = default)
+    /// <summary>What an answer waits for first: a model that takes its time.</summary>
+    public Task Hold { get; set; } = Task.CompletedTask;
+
+    public async Task<Tide.Application.Assist.AssistAnswer> AnswerAsync(Tide.Application.Assist.AssistRequest request, CancellationToken ct = default)
     {
         Asked.Add(request);
-        return Task.FromResult(Json is null ? new Tide.Application.Assist.AssistAnswer(null, Error) : new Tide.Application.Assist.AssistAnswer(Json));
+        await Hold.WaitAsync(ct);
+        return Json is null ? new Tide.Application.Assist.AssistAnswer(null, Error) : new Tide.Application.Assist.AssistAnswer(Json);
     }
 
     public Task<Tide.Application.Assist.FoundArticle> FindArticleAsync(string url, string? title, CancellationToken ct = default)
