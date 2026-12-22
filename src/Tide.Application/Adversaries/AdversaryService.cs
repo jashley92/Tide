@@ -619,18 +619,19 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
 
     /// <summary>
     /// Merges <paramref name="fromId"/> into <paramref name="intoId"/>: its tags move, its name and aliases become the
-    /// other's aliases, and it's retired pointing at it. For two profiles that turn out to be one group.
+    /// other's aliases, and it's retired pointing at it. For two profiles that turn out to be one group. Returns the names
+    /// left out when there are more than a profile holds (<see cref="MaxAliases"/>), for the page to say.
     /// </summary>
-    public async Task MergeAsync(Guid fromId, Guid intoId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<string>> MergeAsync(Guid fromId, Guid intoId, CancellationToken ct = default)
     {
         RequireWrite();
         if (fromId == intoId) throw new ArgumentException("Choose another profile to merge into.");
         // One serializable transaction: a colleague tagging an article with the old profile while it merges waits for the
         // merge and then tags the profile it was merged into, rather than landing on the retired one.
-        await Serialized(db => MergeAsync(db, fromId, intoId, ct), ct);
+        return await Serialized(db => MergeAsync(db, fromId, intoId, ct), ct);
     }
 
-    private static async Task MergeAsync(IAppDbContext db, Guid fromId, Guid intoId, CancellationToken ct)
+    private static async Task<IReadOnlyList<string>> MergeAsync(IAppDbContext db, Guid fromId, Guid intoId, CancellationToken ct)
     {
         var from = await db.Adversaries.FirstOrDefaultAsync(a => a.Id == fromId, ct) ?? throw new KeyNotFoundException("That profile no longer exists.");
         var into = await db.Adversaries.FirstOrDefaultAsync(a => a.Id == intoId, ct) ?? throw new KeyNotFoundException("The profile to merge into no longer exists.");
@@ -638,11 +639,14 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         // retired profile, or merge one that's already gone into another.
         if (from.IsRetired) throw new InvalidOperationException($"{from.Name} has been retired or merged meanwhile. Look at it again.");
         if (into.IsRetired) throw new InvalidOperationException($"{into.Name} has been retired or merged meanwhile. Choose another profile to merge into.");
-        var names = StackService.SplitNames(string.Join(";", new[] { into.Aliases, from.Name, from.Aliases }.Where(s => s is not null)))
+        var names = StackService.SplitNames($"{into.Aliases};{from.Name};{from.Aliases}")
             .Where(n => !string.Equals(n, into.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         // Whole names only, as many as the form takes: a name cut part way would match words it isn't, and a profile with
-        // more names than the form allows couldn't be saved again.
-        into.Aliases = Fit(names);
+        // more names than the form allows couldn't be saved again. The merged profile's own name is fitted first: its
+        // articles are found by it. The rest keep their order, the other's before the merged one's.
+        var kept = StackService.SplitNames(Fit([.. names.Intersect(StackService.SplitNames(from.Name), StringComparer.OrdinalIgnoreCase), .. names]));
+        var fitted = names.ToLookup(n => kept.Contains(n, StringComparer.OrdinalIgnoreCase));
+        into.Aliases = Fit([.. fitted[true]]);
         into.MitreId ??= from.MitreId;
         into.Watched |= from.Watched;
         // Its names changed: a form open on it from before the merge can't save them away.
@@ -655,6 +659,7 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         from.Watched = false;
         from.MergedIntoId = intoId;
         from.EditVersion = Guid.NewGuid();
+        return [.. fitted[false]];
     }
 
     /// <summary>

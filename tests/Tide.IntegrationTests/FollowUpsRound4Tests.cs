@@ -299,6 +299,41 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
 
     [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
+    public async Task MergingIntoAProfileWithNoRoomForMoreNames_KeepsTheMergedProfilesName_AndSaysWhatWasLeftOut()
+    {
+        var id = await NewProfile("R4c Absorbed");
+        var into = await NewProfile("R4c Full");
+        var known = Enumerable.Range(1, AdversaryService.MaxAliases).Select(i => $"R4c known {i:00}").ToList();
+        async Task<string> Name(Guid profile, params IEnumerable<string> aliases)
+        {
+            await using var scope = SignedIn(app, SignIn.Analyst);
+            var svc = scope.ServiceProvider.GetRequiredService<AdversaryService>();
+            var form = AdversaryForm.From((await svc.GetAsync(profile))!.Adversary);
+            form.Aliases = string.Join("; ", aliases);
+            await svc.SaveAsync(form);
+            return form.Name;
+        }
+        var name = await Name(id, "R4c extra");
+        await Name(into, known);
+        await using var page = await RenderAsync<AdversariesPage>(app, $"/adversaries/{id}", new() { ["Id"] = id });
+        await page.Set(p => p.MergeInto = into);
+
+        await page.Press(p => p.Merge());
+        var confirm = (Tide.Web.Components.Shared.ConfirmDialog)typeof(AdversariesPage)
+            .GetField("_confirm", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.GetValue(page.Component)!;
+        await page.Renderer.Dispatcher.InvokeAsync(confirm.Confirm);
+        // Going on to the other profile fails under this renderer, and the page says so: by either toast, it has merged.
+        (await page.Until(_ => Toasts(page).Count > 0)).Should().BeTrue();
+
+        await using var after = SignedIn(app, SignIn.Analyst);
+        var merged = (await after.ServiceProvider.GetRequiredService<AdversaryService>().GetAsync(into))!.Adversary;
+        var kept = Tide.Application.Stack.StackService.SplitNames(merged.Aliases);
+        kept.Should().Equal([.. known.SkipLast(1), name], "its articles are still found by the name of the one merged in");
+        Toasts(page).Should().ContainSingle(t => t.IsWarning).Which.Message.Should().EndWith($"Left out: {known[^1]}; R4c extra.");
+    }
+
+    [Trait(Areas.Trait, Areas.Adversaries)]
+    [Fact]
     public async Task AnUntouchedProfile_TakesAColleaguesChange_AndAnotherProfilesChangeIsQuiet()
     {
         var id = await NewProfile("R4c Libra");
