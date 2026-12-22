@@ -11,6 +11,7 @@ using Tide.Application.History;
 using Tide.Application.Operations;
 using Tide.Application.Preferences;
 using Tide.Application.Settings;
+using Tide.Application.Trends;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Security;
@@ -18,8 +19,8 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
-/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, a period's articles, every file, the configuration
-/// bundle and the audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
+/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, a period's report or articles, every file, the
+/// configuration bundle and the audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
 [Trait(Areas.Trait, Areas.Administration)]
 public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
 {
@@ -101,6 +102,21 @@ public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
         full.What.Should().Be("downloaded");
         full.Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
         rows.Single(r => r != full).Changes.Should().NotContain(c => c.Field == "TLP ceiling");
+    }
+
+    [Fact]
+    public async Task ThePeriodsReportCsv_IsAudited_WithTheHighestTlpInIt()
+    {
+        const string route = "/reports/export.csv";
+        (await app.CreateClient().GetAsync($"{route}?p=2025-06")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await As(sp => sp.GetRequiredService<ReportService>()
+            .SaveAssessmentAsync(new Period(PeriodKind.Month, 2025, 6), "teams", "Patching lagged", TlpLevel.Red, null));
+        (await app.CreateClient().GetAsync($"{route}?p=2025-06")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rows = await Downloads(route);
+        rows.Should().HaveCount(2).And.OnlyContain(r => r.What == "downloaded");
+        rows.Single(r => r.Record == "tide-report-2025-06-amber.csv").Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:AMBER");
+        rows.Single(r => r.Record == "tide-report-2025-06-red.csv").Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
     }
 
     [Fact]
