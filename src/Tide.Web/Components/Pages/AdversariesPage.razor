@@ -548,8 +548,11 @@ else
 
     private Task Watch(bool on) => Run(async () =>
     {
-        await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
+        var versions = await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
         Toasts.Show(on ? "Watched: triage marks new items that name it." : "No longer watched.");
+        // Watch moves the edit version: a form up to date until then follows it, so it can still be saved. One from
+        // before a colleague's save keeps its own.
+        if (_form is { } form && form.EditVersion == versions.Before) form.EditVersion = versions.After;
         await ReadKeepingTyped();
     });
 
@@ -559,16 +562,16 @@ else
         await ReadKeepingTyped();
     });
 
-    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it (and who saved
-    // meanwhile). Watch changes the edit version and Watched, which the form carries: a form up to date before takes both.
+    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it, the edit version
+    // it's from and who saved meanwhile. A colleague's save this read is the first to show is said too, and saving the
+    // form over it is refused. Watched, which the form carries, is as it is now.
     private async Task ReadKeepingTyped()
     {
         var (typed, before, changedBy) = (_form, _detail?.Adversary, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Adversary is not { } now) return;
-        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
         typed.Watched = now.Watched;
-        (_form, _changedBy) = (typed, changedBy);
+        (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 
     internal Task LinkAll() => Run(async () =>

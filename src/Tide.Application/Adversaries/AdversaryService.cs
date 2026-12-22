@@ -478,12 +478,20 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         await db.SaveChangesAsync(ct);
     }
 
-    public async Task SetWatchedAsync(Guid id, bool watched, CancellationToken ct = default) => await ChangeAsync(id, a =>
+    /// <summary>Watches a profile, or stops; its edit version before and after, so the form of the page that did it can
+    /// follow its own change, and only that one.</summary>
+    public async Task<(Guid Before, Guid After)> SetWatchedAsync(Guid id, bool watched, CancellationToken ct = default)
     {
-        if (a.Watched == watched) return;
-        a.Watched = watched;
-        a.EditVersion = Guid.NewGuid();   // the form carries Watched too: a form opened before can't turn it back
-    }, ct);
+        var versions = (Before: Guid.Empty, After: Guid.Empty);
+        await ChangeAsync(id, a =>
+        {
+            versions = (a.EditVersion, a.EditVersion);
+            if (a.Watched == watched) return;
+            a.Watched = watched;
+            versions.After = a.EditVersion = Guid.NewGuid();   // the form carries Watched too: a form opened before can't turn it back
+        }, ct);
+        return versions;
+    }
 
     private async Task ChangeAsync(Guid id, Action<Adversary> change, CancellationToken ct)
     {
