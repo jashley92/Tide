@@ -363,7 +363,8 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     /// <summary>
     /// Takes someone off a team. Their open actions for it go back to the team, unassigned and said so in each one's
     /// history: left with them they'd be on nobody's list (the team's queue reads them as a colleague's, they may no
-    /// longer work them, and the reminders would still go only to them). Returns how many were handed back.
+    /// longer work them, and the reminders would still go only to them). A deleted one goes back too, so a restore doesn't
+    /// give it to someone who has left. Returns how many were handed back, the deleted ones not counted.
     /// </summary>
     public async Task<int> RemoveMemberAsync(Guid teamId, string userId, CancellationToken ct = default)
     {
@@ -372,7 +373,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         if (await db.TeamMembers.FirstOrDefaultAsync(m => m.TeamId == teamId && m.UserId == userId, ct) is not { } row) return 0;
         db.TeamMembers.Remove(row);
         var team = await db.Teams.AsNoTracking().Where(t => t.Id == teamId).Select(t => t.Name).FirstAsync(ct);
-        var theirs = await db.Actions.WhereOpen().Where(a => a.TeamId == teamId && a.AssigneeId == userId).ToListAsync(ct);
+        var theirs = await db.Actions.IgnoreQueryFilters([ActionItem.DeletedFilter]).WhereOpen().Where(a => a.TeamId == teamId && a.AssigneeId == userId).ToListAsync(ct);
         foreach (var a in theirs)
         {
             a.AssigneeId = null;
@@ -385,7 +386,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
             });
         }
         await db.SaveChangesAsync(ct);
-        return theirs.Count;
+        return theirs.Count(a => a.DeletedAtUtc is null);
     }
 
     internal static string? Email(string? e)

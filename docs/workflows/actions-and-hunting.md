@@ -253,12 +253,14 @@ and asks why in a dialog that says which to use when (`ActionService.DeleteAsync
   comment without its action.
 - **Seen only where it must be** (`IgnoreQueryFilters([ActionItem.DeletedFilter])`, lifting this named filter alone): numbering (a number is never reused), the guards that keep
   what an action refers to (an article, a team or a playbook a deleted action names isn't deleted from under it), the
-  check that a stored file is still in use, a detection gap's row (raising a new gap action takes it over), the audit
+  check that a stored file is still in use, taking someone off a team (their deleted open actions go back to the team
+  too, `TeamService.RemoveMemberAsync`), a detection gap's row (raising a new gap action takes it over), the audit
   log's names ("A-12 … (deleted)", linked to the deleted list), and the administrator's list and restore. A filter
   ignored in a query is ignored in its subqueries too, so those ask for `DeletedAtUtc` outright where it matters.
 - **Restore.** Administration › Deleted actions (`/admin/deleted-actions`) lists each deleted action, the latest first,
   with its team and status, who deleted it, when and why, and *Restore* (`RestoreAsync`, administrators only). It comes
-  back as it was, with "Restored it (deleted … by …: why)." in its history, audited. A part whose parent is deleted too
+  back as it was, with "Restored it (deleted … by …: why)." in its history, audited. If its holder was taken off the
+  team while it was deleted, it comes back unassigned, and its history says so. A part whose parent is deleted too
   waits for the parent. With `Files:PurgeRemovedAfterDays` set, the purge counts a deleted action's files as gone, so a
   file whose bytes it deleted comes back under *Removed files* ("Its bytes were purged while its action was deleted",
   with *Bytes purged …*), not as a live download; the history line and the toast say how many.
