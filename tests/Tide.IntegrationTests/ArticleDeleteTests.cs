@@ -1,6 +1,4 @@
-using System.Reflection;
 using AwesomeAssertions;
-using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
@@ -231,13 +229,6 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
     private Task<ComponentHarness.Rendered<ArticleEditorPanel>> Editor(Guid id) =>
         ComponentHarness.RenderAsync<ArticleEditorPanel>(app, $"/articles/{id}", new() { ["Id"] = id });
 
-    // An event drawn as the browser's would be: the harness calls the handler alone.
-    private static Task Redraw(ComponentBase c)
-    {
-        typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, null);
-        return Task.CompletedTask;
-    }
-
     [Fact]
     public async Task AReadyArticleOnTodaysBrief_IsDeletedOffIt_OnceTheQuestionIsAnswered()
     {
@@ -291,7 +282,7 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         await db.Articles.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ArticleStatus.Presented));
         await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
         await deleting;
-        await r.Click(Redraw);
+        await r.Redraw();
 
         (await r.Html()).Should().MatchRegex("so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled", "the bar says why, without a reload");
         db.Articles.Any(a => a.Id == id).Should().BeTrue();
@@ -310,7 +301,7 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         db.BriefSends.Add(send);
         await db.SaveChangesAsync();
         await r.Click(p => p.Flashed(new(send, null)));
-        await r.Click(Redraw);
+        await r.Redraw();
 
         (await r.Html()).Should().MatchRegex("It was sent as a flash, so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled");
     }

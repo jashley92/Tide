@@ -97,6 +97,10 @@ public static class ComponentHarness
             return Task.CompletedTask;
         });
 
+        /// <summary>Draws it again, as a browser's event does once its handler ends (Click calls the handler alone).</summary>
+        public Task Redraw() => Set(c => typeof(ComponentBase).GetMethod("StateHasChanged",
+            System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(c, null));
+
         /// <summary>The leave question <paramref name="guard"/> asks as a link to another address is followed (another
         /// row of a list), answered Stay: its text, as asked.</summary>
         public async Task<string> AskedAndStayed(Func<T, UnsavedGuard> guard)

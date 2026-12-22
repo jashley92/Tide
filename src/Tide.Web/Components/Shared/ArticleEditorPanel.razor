@@ -1761,7 +1761,7 @@ else
         {
             Toasts.Error(UserFacingError.For(ex));
             // Presented, or an action raised, while the question was open: the button says why from now on.
-            if (ex is InvalidOperationException && id == Id) await ReadKept();
+            if (ex is InvalidOperationException) await ReadKept();
         }
     }
 

@@ -1,8 +1,8 @@
 /* ---- Toasts, reconnect ---- */
 .tide-toasts { position: fixed; right: 1rem; bottom: 1rem; z-index: var(--tide-z-toast); display: grid; gap: .5rem; max-width: 420px; }
-/* Above a save bar, never over its buttons: its height (editor.js), and the page's foot under it when scrolled to the end. */
-html { --tide-savebar-h: 4rem; }   /* one row; editor.js sets the real height */
-html:has(.tide-sticky-save, .tide-savebar:not([hidden])) .tide-toasts { bottom: calc(var(--tide-savebar-h) + 3.5rem); }
+/* Above the bar at the foot (a save bar, the chosen actions), never over its buttons: its height (editor.js), and the page's foot under it when scrolled to the end. */
+html { --tide-footbar-h: 4rem; }   /* one row; editor.js sets the real height */
+html:has(.tide-sticky-save, .tide-savebar:not([hidden]), .tide-selbar) .tide-toasts { bottom: calc(var(--tide-footbar-h) + 3.5rem); }
 .tide-toasts > div:not(.tide-toast) { display: grid; gap: .5rem; }   /* not a toast's exit copy (flip.js) */
 /* A toast: a light card with a coloured edge and glyph, sliding in (still, with reduced motion). */
 /* Each toast's keyed slot (ToastHost) takes no box of its own. */

@@ -1,4 +1,3 @@
-using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
@@ -48,13 +47,6 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
     }
 
     private static IReadOnlyList<Change> ByRobin(DateOnly day) => [new Change(ChangeFeed.MetricsDay(day), "dev:robin", "Robin", Guid.NewGuid())];
-
-    // An event drawn as the browser's would be: the harness calls the handler alone.
-    private static Task Redraw(ComponentBase c)
-    {
-        typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, null);
-        return Task.CompletedTask;
-    }
 
     private static string Row(string html, Guid metric)
     {
@@ -189,12 +181,12 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
         await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
 
         await r.Click(c => c.SaveNote(tile, "a campaign"));
-        await r.Click(Redraw);
+        await r.Redraw();
 
         Row(await r.Html(), g.Metrics[0]).Should().Contain("Not saved. Enter a value for Reported to keep its note.").And.Contain("value=\"a campaign\"");
 
         await r.Click(c => c.SaveNote(tile, ""));
-        await r.Click(Redraw);
+        await r.Redraw();
         Row(await r.Html(), g.Metrics[0]).Should().NotContain("Not saved", "there's no note left to save");
 
         await r.Click(c => c.SaveNote(tile, "two campaigns"));
@@ -216,7 +208,7 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
         await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
 
         await r.Click(c => Task.WhenAll(c.SaveValue(tile, ""), c.SaveNote(tile, "gateway was down")));
-        await r.Click(Redraw);
+        await r.Redraw();
 
         (await Tile(g.Metrics[0], day)).Value.Should().BeNull();
         Row(await r.Html(), g.Metrics[0]).Should().Contain("Not saved. ").And.Contain("value=\"gateway was down\"").And.NotContain("value=\"3\"");

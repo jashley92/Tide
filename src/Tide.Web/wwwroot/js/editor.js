@@ -142,9 +142,9 @@ window.tideEditor = (function () {
 
 // Heights the styles need, each kept in a custom property while its element is on the page:
 // --tide-pills-h, the section index's (one row of pills, or two on a narrower window), for the page's scroll-padding-top,
-// so a section jumped to stops below the pills (20-editor.css); and --tide-savebar-h, the save bar's (an article's or a
-// page's), which wraps to several rows on a narrow window, so toasts sit above its buttons (25-feedback.css).
-[['.tide-section-pills', '--tide-pills-h'], ['.tide-sticky-save, .tide-savebar', '--tide-savebar-h']].forEach(function ([selector, property]) {
+// so a section jumped to stops below the pills (20-editor.css); and --tide-footbar-h, that of the bar at the window's foot
+// (an article's or a page's save bar, or the chosen actions'), so toasts sit above its buttons however it wraps (25-feedback.css).
+[['.tide-section-pills', '--tide-pills-h'], ['.tide-sticky-save, .tide-savebar, .tide-selbar', '--tide-footbar-h']].forEach(function ([selector, property]) {
     if (!window.ResizeObserver || !window.MutationObserver) return;
     let seen = null;
     const sized = new ResizeObserver(function (es) {

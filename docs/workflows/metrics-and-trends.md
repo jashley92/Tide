@@ -73,8 +73,8 @@ Before a value is typed the box shows the one it will be compared with.
 
 - A number and its note save separately (`MetricsService.SaveNumberAsync`, `SaveNoteAsync`), so a colleague's change to
   the other a moment earlier stands. They're written together (`SaveValueAsync`) only when both were typed here and
-  neither has saved yet. A note with no number (none typed yet, or
-  it was cleared) is refused: it stays in its box, marked as not saved, and is saved with the next number.
+  neither has saved yet. A note with no number (none typed yet, or it was cleared) is refused: it stays in
+  its box, marked as not saved, and is saved with the next number.
 - Values are kept for business days only: a weekend is refused. A holiday's value is kept if someone enters it, just not
   expected.
 - Two people saving the day's first value at the same moment both find no row; the second insert hits the unique

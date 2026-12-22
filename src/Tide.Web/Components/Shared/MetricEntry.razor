@@ -559,6 +559,11 @@
                 {
                     await MetricsSvc.SaveNumberAsync(metric, key.Date, null);
                     left = write with { Number = false };
+                    if (key.Date == Date)
+                    {
+                        await Reread(null, metric);
+                        await Report();
+                    }
                 }
                 await Write(metric, key.Date, left);
                 if (key.Date == Date)
@@ -581,15 +586,7 @@
                     // Otherwise the box would go on showing what was typed as though it were kept, with only a toast to
                     // say it wasn't: it's marked as not saved, with why, until a save of it works.
                     var why = UserFacingError.For(ex);
-                    if (key.Date == Date)
-                    {
-                        _failed[metric] = (left, why);
-                        if (left != write)   // the number did go
-                        {
-                            await Reread(null, metric);
-                            await Report();
-                        }
-                    }
+                    if (key.Date == Date) _failed[metric] = (left, why);
                     Toasts.Error(why);
                 }
             }

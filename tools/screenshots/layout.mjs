@@ -3927,11 +3927,10 @@ const wideScreenshot = async page => {
   });
 };
 
-/** Setup: wider letters, and an excerpt that is one unbroken run (a hash list, a token) on each triage row. */
+/** Setup: wider letters, and a triage excerpt that is one unbroken run (a hash list, a token). */
 const unbrokenExcerpt = async page => {
   await wideFont(page);
-  await page.locator('.tide-triage-excerpt').first().waitFor();
-  await page.evaluate(() => { for (const e of document.querySelectorAll('.tide-triage-excerpt')) e.textContent = 'a1b2c3d4'.repeat(60); });
+  await longWord('.tide-triage-excerpt')(page);
 };
 
 /** Setup: wider letters, then the review line's button pressed: its panel (asking, the comments) opens under the byline. */
