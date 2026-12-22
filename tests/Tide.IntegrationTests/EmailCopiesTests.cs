@@ -3,9 +3,13 @@ using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Tide.Application.Actions;
 using Tide.Application.Distribution;
+using Tide.Application.Org;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Notifications;
+using Tide.TestSupport;
 using Tide.Web.Components.Pages.Admin;
 
 namespace Tide.IntegrationTests;
@@ -151,6 +155,38 @@ public class EmailCopiesTests : IDisposable
             result.Status.Should().Be(EmailSendStatus.Failed, "its one recipient was refused: only the copy got it");
             result.RefusedCopies.Should().Be(0);
         }
+    }
+
+    [Fact]
+    public async Task AReminderWhoseRecipientIsRefused_ReachesItsCopiesOnce_AndIsStillTriedAgainForItsRecipient()
+    {
+        var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 20, 14, 0, 0, TimeSpan.Zero)));
+        var team = await _db.Teams().AddAsync("Vulnerability Management", null, "vm@example.org");
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Patch it", TeamId = team, DueDate = clock.Today.AddDays(-3) });
+        var admin = _db.EmailTemplateAdmin();
+        await admin.SaveCopiesAsync(EmailTemplateCatalog.Overdue.Id, "lead@example.org", null);
+        await admin.SaveArchiveAsync("archive@example.org", loaded: null);
+        using var relay = new MisbehavingSmtpServer(MisbehavingSmtpServer.Fault.RefuseOneRecipient) { Refuse = "vm@example.org" };
+        var sender = new CopyingEmailSender(Sender(relay.Port), _db.EmailCopies);
+        var options = new ReminderOptions { Overdue = { Enabled = true } };
+        int Took(string address) => relay.Taken.Count(t => t.Contains(address, StringComparison.OrdinalIgnoreCase));
+
+        for (var poll = 0; poll < 3; poll++)
+            (await _db.Reminders(options, clock, sender: sender).RunDueAsync()).Failed.Should().ContainSingle("Diagnostics shows the refusal at every poll");
+
+        Took("archive@example.org").Should().Be(1, "it has the email: a retry goes without it");
+        Took("lead@example.org").Should().Be(1);
+
+        // A changed email is another one: its copies get it.
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Rotate the keys", TeamId = team, DueDate = clock.Today.AddDays(-2) });
+        await _db.Reminders(options, clock, sender: sender).RunDueAsync();
+        Took("archive@example.org").Should().Be(2);
+
+        // The mailbox is back: the next poll reaches it.
+        relay.Refuse = null;
+        (await _db.Reminders(options, clock, sender: sender).RunDueAsync()).Sent.Should().Be(1);
+        Took("vm@example.org").Should().Be(1);
+        Took("archive@example.org").Should().Be(2);
     }
 
     private static EmailSender Sender(int port) =>

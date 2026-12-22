@@ -354,7 +354,10 @@ so each is checked as it's saved:
   says *Also sent to*, and the list marks a template with copies.
 - **A refused copy never costs the email.** When the relay refuses a copy address, the email still went to its
   recipients (`EmailSendResult.RefusedCopies`): it's logged, and a reminder run's note says to check the copy
-  addresses. Only when every recipient is refused is the email Failed.
+  addresses. Only when every recipient is refused is the email Failed. Its copies got it all the same
+  (`EmailSendResult.CopiesReached`), so when the same email is tried again it goes without them: a dead address
+  doesn't fill the archive at every poll. An email that says something new (another action, another day) is copied
+  again. This is kept in memory, so a restart may copy it once more.
 
 ```mermaid
 sequenceDiagram

@@ -146,7 +146,11 @@ public sealed class EmailSender(IOptionsMonitor<EmailOptions> options, ILogger<E
         if (toRefused > 0 && toRefused == recipients.Count)
         {
             log.LogError("Every recipient of an email was refused ({Failure}).", Failure(ex));
-            return new EmailSendResult(EmailSendStatus.Failed, Explain(ex)) { RefusedCopies = copiesRefused };
+            return new EmailSendResult(EmailSendStatus.Failed, Explain(ex))
+            {
+                RefusedCopies = copiesRefused,
+                CopiesReached = [.. message.CC.Concat(message.Bcc).Select(a => a.Address).Except(refused, StringComparer.OrdinalIgnoreCase)],
+            };
         }
         if (toRefused > 0)
             log.LogWarning("An email reached {Delivered} of {RecipientCount} recipient(s); {Refused} were refused ({Failure}).",
