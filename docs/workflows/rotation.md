@@ -52,6 +52,7 @@ given, for a swap the days taken in return, and an optional note (500 characters
 `RotationService.RequestAsync`, which checks:
 
 - the requester and the partner are both in the rotation, the partner is in the cycle every week of the days given ("… isn't in the rotation for all of those days"), and they're different people;
+- for a swap, the requester is in the cycle every week of the days taken ("… isn't in the rotation for all of the days taken");
 - each range is in the future, has at least one business day and at most 20;
 - for a swap, the days given and taken don't overlap;
 - the requester presents every day they give, and for a swap the partner presents every day they give back
@@ -83,7 +84,7 @@ the audit log) says which.
 
 | Step | Who | Service | What it changes | Email |
 |---|---|---|---|---|
-| Approve | the partner only | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
+| Approve | the partner only | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
 | Decline | the partner only | `DeclineAsync` | status Declined, with the optional note | "declined" to the requester and whoever made it |
 | Withdraw | the requester, whoever made it, or an administrator | `CancelAsync` on a Pending change | status Cancelled | none |
 | Undo | an administrator | `CancelAsync` on an Approved change | days still to come go back (below), status Cancelled | none |
@@ -120,7 +121,7 @@ sequenceDiagram
     P->>RS: ApproveAsync(change, note)
     RS->>RS: wait on Deciding
     RS->>RS: keep days still to come, refuse if a swap side has passed
-    RS->>RS: CheckHolds again
+    RS->>RS: CheckHolds again, and that each is in the cycle for the days they take
     RS->>DB: RotationOverride per day, follow briefs started, status Approved
     DB-->>CF: rotation topic
     CF-->>R: "answered" shown without a reload
@@ -232,7 +233,7 @@ templates ([administration.md](administration.md#email-templates)).
 |---|---|
 | Two changes approved at once over the same days | `Deciding` serializes them; the second rechecks who holds the days and is refused if the first moved them. |
 | A holiday added inside a pending request | The day drops out (holidays have no presenter); a request left with no days is refused on approval. |
-| The partner leaves the rotation before deciding | They can still decide; a new request can't name a partner out of the cycle that week. |
+| The partner leaves the rotation before deciding | They can still decline, or approve if the days they'd take are before they leave; otherwise approval is refused ("… isn't in the rotation for all of the days they'd take"). The same goes for a swap's requester. A new request can't give anyone days in a week they're out of the cycle. |
 | A swap partly in the past | Approval refuses it; decline and ask again. |
 | The requester's days moved by another change meanwhile | Approval's `CheckHolds` refuses it, naming the days. |
 | An email fails to send | The change stands; sending is after the save. |
