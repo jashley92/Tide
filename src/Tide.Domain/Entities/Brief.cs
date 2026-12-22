@@ -151,8 +151,9 @@ public class MeetingNote : Entity
 
 /// <summary>
 /// A brief day a manager or administrator marked as one the analyst warned of in advance ("proactively notified of
-/// late"), with why: a day late or not sent that the Brief timeliness report then doesn't count against them. One per
-/// day. Undoing it deletes the row; the audit trail keeps both, and the analyst sees it on their own days.
+/// late"), with why: a day late or not sent that the Brief timeliness report then doesn't count against them. It's that
+/// analyst's (<see cref="AnalystId"/>): if the day changes hands it no longer applies, and excusing the new owner takes
+/// its place. One per day. Undoing it deletes the row; the audit trail keeps both, and the analyst sees it on their own days.
 /// </summary>
 public class BriefExcuse : AuditableEntity
 {
@@ -161,7 +162,7 @@ public class BriefExcuse : AuditableEntity
     /// <summary>The brief day it excuses, in the organization's time zone.</summary>
     public DateOnly BriefDate { get; set; }
 
-    /// <summary>Whose day it was when it was excused (the day's brief owner then).</summary>
+    /// <summary>Whose day it was when it was excused (the day's brief owner then), and the only one it excuses.</summary>
     public string AnalystId { get; set; } = string.Empty;
     public string AnalystName { get; set; } = string.Empty;
 
