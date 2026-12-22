@@ -176,22 +176,24 @@ public sealed class MeetingService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         RequireNote();
         var clean = Text(text);
-        await using var db = await dbs.CreateAsync(ct);
-        // An article on the brief says the brief is there too.
-        if (articleId is not { } aid) await RequireBrief(db, briefId, ct);
-        else if (!await db.BriefItems.AnyAsync(i => i.BriefId == briefId && i.ArticleId == aid, ct))
+        // Serialized, so an article being deleted either has this note, and is kept, or is gone from the brief here.
+        return await dbs.SerializedAsync(async db =>
         {
-            await RequireBrief(db, briefId, ct);
-            throw new ArgumentException("That article isn't on this brief.");
-        }
-        var note = new MeetingNote
-        {
-            BriefId = briefId, ArticleId = articleId, AuthorId = user.UserId, AuthorName = ArticleService.Clean(user.DisplayName, 256),
-            AtUtc = time.GetUtcNow(), Text = clean,
-        };
-        db.MeetingNotes.Add(note);
-        await db.SaveChangesAsync(ct);
-        return note.Id;
+            // An article on the brief says the brief is there too.
+            if (articleId is not { } aid) await RequireBrief(db, briefId, ct);
+            else if (!await db.BriefItems.AnyAsync(i => i.BriefId == briefId && i.ArticleId == aid, ct))
+            {
+                await RequireBrief(db, briefId, ct);
+                throw new ArgumentException("That article isn't on this brief.");
+            }
+            var note = new MeetingNote
+            {
+                BriefId = briefId, ArticleId = articleId, AuthorId = user.UserId, AuthorName = ArticleService.Clean(user.DisplayName, 256),
+                AtUtc = time.GetUtcNow(), Text = clean,
+            };
+            db.MeetingNotes.Add(note);
+            return note.Id;
+        }, ct);
     }
 
     public async Task EditNoteAsync(Guid noteId, string text, CancellationToken ct = default)

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Briefs;
 using Tide.Application.Content;
+using Tide.Application.Distribution;
 using Tide.Application.Files;
 using Tide.Application.Indicators;
 using Tide.Application.Mitre;
@@ -675,8 +676,9 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         var a = await db.Articles.IgnoreQueryFilters([ActionItem.DeletedFilter]).AsNoTracking().Where(x => x.Id == id).Select(x => new
         {
             x.Status,
-            Briefed = db.BriefItems.Any(i => i.ArticleId == x.Id && (i.Discussed || went.Any(s => s.BriefId == i.BriefId)
+            Briefed = db.BriefItems.Any(i => i.ArticleId == x.Id && (went.Any(s => s.BriefId == i.BriefId)
                 || db.Briefs.Any(b => b.Id == i.BriefId && (b.Status == BriefStatus.Presented || b.Status == BriefStatus.Sent)))),
+            Discussed = db.BriefItems.Any(i => i.ArticleId == x.Id && i.Discussed),
             Flashed = went.Any(s => s.FlashArticleId == x.Id),
             Noted = db.MeetingNotes.Any(n => n.ArticleId == x.Id),
             Raised = db.Actions.Any(t => t.ArticleId == x.Id),
@@ -684,6 +686,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         return a is null ? null
             : a.Status == ArticleStatus.Presented ? "It was presented, so it's kept."
             : a.Briefed ? "It was on a brief that was presented or sent, so it's kept."
+            : a.Discussed ? "It was discussed at a meeting, so it's kept."
             : a.Flashed ? "It was sent as a flash, so it's kept."
             : a.Noted ? "It has meeting notes, so it's kept."
             : a.Raised ? "Actions were raised from it, so it's kept."
@@ -698,34 +701,33 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     public async Task DeleteAsync(Guid id, IReadOnlyCollection<DateOnly>? offBriefs = null, CancellationToken ct = default)
     {
         RequireWrite();
-        await using var db = await dbs.CreateAsync(ct);
-        var a = await db.Articles.Include(x => x.Screenshots).FirstOrDefaultAsync(x => x.Id == id, ct);
-        if (a is null) return;
-        // Read before the check: a brief presented, or a send of it begun, after this moves its edit version, and the save fails.
-        var briefs = await db.Briefs.Include(b => b.Items).Where(b => b.Items.Any(i => i.ArticleId == id)).OrderBy(b => b.BriefDate).ToListAsync(ct);
-        await RefuseDeleteAsync(db, id, offBriefs, ct);
-        foreach (var brief in briefs) BriefService.TakeOff(db, brief, brief.Items.First(i => i.ArticleId == id));
-        var fileIds = a.Screenshots.Select(s => s.FileId).ToList();
-        // A triage item promoted into this article goes back to the inbox, rather than staying "promoted" with no article.
-        foreach (var item in await db.FeedItems.Where(i => i.ArticleId == id).ToListAsync(ct))
+        List<Guid> fileIds;
+        // A flash has no foreign key to its article: one freezing now is waited for and then keeps the article, or finds it gone.
+        await DistributionService.Flashing.WaitAsync(ct);
+        try
         {
-            item.Status = FeedItemStatus.New;
-            item.ArticleId = null;
-            item.StatusByName = null;
-            item.StatusAtUtc = DateTimeOffset.UtcNow;   // as RemoveLinkAsync
+            // The checks and the delete in one serializable transaction: a brief taking it, a tick, a note, a send or an
+            // action saved meanwhile is either seen here, or waits and finds the article gone.
+            fileIds = await dbs.SerializedAsync<List<Guid>>(async db =>
+            {
+                var a = await db.Articles.Include(x => x.Screenshots).FirstOrDefaultAsync(x => x.Id == id, ct);
+                if (a is null) return [];
+                await RefuseDeleteAsync(db, id, offBriefs, ct);
+                foreach (var brief in await db.Briefs.Include(b => b.Items).Where(b => b.Items.Any(i => i.ArticleId == id)).ToListAsync(ct))
+                    BriefService.TakeOff(db, brief, brief.Items.First(i => i.ArticleId == id));
+                // A triage item promoted into this article goes back to the inbox, rather than staying "promoted" with no article.
+                foreach (var item in await db.FeedItems.Where(i => i.ArticleId == id).ToListAsync(ct))
+                {
+                    item.Status = FeedItemStatus.New;
+                    item.ArticleId = null;
+                    item.StatusByName = null;
+                    item.StatusAtUtc = DateTimeOffset.UtcNow;   // as RemoveLinkAsync
+                }
+                db.Articles.Remove(a);
+                return a.Screenshots.Select(x => x.FileId).ToList();
+            }, ct);
         }
-        db.Articles.Remove(a);
-        try { await db.SaveChangesAsync(ct); }
-        catch (DbUpdateException ex)
-        {
-            // A brief took it, or an action was raised from it, between the checks above and the delete (their foreign keys
-            // refused it), or someone changed it or its brief: nothing was removed. Say which.
-            await using var now = await dbs.CreateAsync(ct);
-            await RefuseDeleteAsync(now, id, offBriefs, ct);
-            if (ex is DbUpdateConcurrencyException)
-                throw new StaleEditException("Someone changed this article or its brief just now, so it wasn't deleted. Try again.");
-            throw;
-        }
+        finally { DistributionService.Flashing.Release(); }
         await screenshots.DeleteFilesAsync(fileIds, ct);
     }
 

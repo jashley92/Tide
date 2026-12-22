@@ -939,7 +939,7 @@ An article's place on a brief. An article can be carried onto a later brief. Wri
 |---|---|---|---|
 | `Id` | uniqueidentifier | no | |
 | `BriefId` | uniqueidentifier | no | FK → `Briefs`, **cascade**. Unique with `ArticleId`, so an article appears on a brief only once. |
-| `ArticleId` | uniqueidentifier | no | FK → `Articles`, **restrict**. Indexed. This is what stops a briefed article from being deleted. |
+| `ArticleId` | uniqueidentifier | no | FK → `Articles`, **restrict**. Indexed. Deleting an article takes it off its briefs first, and only when none was presented or sent. |
 | `SortOrder` | int | no | |
 | `Discussed` | bit | no | Ticked off during the meeting. |
 | `CarriedFromBriefId` | uniqueidentifier | yes | The brief whose meeting carried this article here because it wasn't discussed there. **No FK**. Indexed. Reopening that meeting takes back only these. |
@@ -1690,7 +1690,7 @@ errors, because an orphaned file is harmless but a failed request isn't.
 
 **What deletes bytes:** removing an article screenshot (`ScreenshotService.RemoveAsync`), discarding unused evidence
 (`ScreenshotService.DiscardEvidenceAsync`, which first checks nothing holds it), and `ScreenshotService.DeleteFilesAsync`
-when a draft article is deleted. Removing a file from an action or a comment **keeps** its bytes.
+when an article is deleted. Removing a file from an action or a comment **keeps** its bytes.
 
 **Backups** need both the database and the files folder. `Test-TideRestore.ps1` checks that every file the database
 lists, but for purged ones, is in the backup set. See [../operations/backup-and-recovery.md](../operations/backup-and-recovery.md).

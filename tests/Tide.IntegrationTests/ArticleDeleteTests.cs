@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Application.Briefs;
@@ -135,31 +136,79 @@ public class ArticleDeleteTests : IDisposable
             c.Actions.Add(new ActionItem { Title = "Sweep", TeamId = team, ArticleId = acted, Number = 9001, DeletedAtUtc = DateTimeOffset.UtcNow });
         });
 
-        await Kept(discussed, "It was on a brief that was presented or sent, so it's kept.");
+        await Kept(discussed, "It was discussed at a meeting, so it's kept.");
         await Kept(noted, "It has meeting notes, so it's kept.");
         await Kept(acted, "Actions were raised from it, so it's kept.");
     }
 
-    [Fact]
-    public async Task PresentedAsItsDeleted_ItsKept_AndSaysSo()
+    public static TheoryData<string, string> Races()
     {
-        var id = await New("Shown just now");
-        var brief = await OnBrief(Day, id);
-        // The delete checked nothing was presented; the meeting ends before it's saved.
-        _db.BeforeSave = _ =>
+        var races = new TheoryData<string, string>();
+        foreach (var provider in TestDb.Providers)
+            foreach (var what in new[] { "brief", "present", "tick", "note", "action", "flash" }) races.Add(provider, what);
+        return races;
+    }
+
+    // A colleague's change arrives as the delete is about to save: it goes in now, or waits for the delete to finish. One
+    // of the two stands, never both: no flash, note, tick or action is left without its article.
+    [Theory]
+    [MemberData(nameof(Races))]
+    public async Task ChangedAsItsDeleted_ItsKeptOrTheChangeIsRefused_NeverBoth(string provider, string what)
+    {
+        using var db = new TestDb(connectionPerContext: true).On(provider);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var articles = db.Articles();
+        var id = await articles.CreateAsync("Contested", "Vendor", null, TlpLevel.Clear);
+        var form = ArticleForm.From((await articles.GetAsync(id))!);
+        form.Bluf = "Patch now.";
+        form.Bullets = [new() { Text = "Exploited in the wild" }];
+        await articles.SaveAsync(form);
+        await articles.SetStatusAsync(id, ArticleStatus.Ready);
+        await db.Settings().SaveRecipientsAsync(Edition.Team, "cti@example.org");
+        var team = await db.Teams().AddAsync("Cyber Defense", null, null);
+        var brief = await db.Briefs().GetOrStartAsync(Day);
+        var later = await db.Briefs().GetOrStartAsync(Day.AddDays(1));
+        await db.Briefs().AddArticleAsync(brief.Id, id);
+        var item = (await db.Briefs().GetAsync(Day))!.Items.Single().Id;
+        var flash = await db.Distribution().FlashPlanAsync(id, Edition.Team);
+
+        Task Theirs() => what switch
         {
-            _db.BeforeSave = null;
-            Change(c =>
-            {
-                var b = c.Briefs.Single(x => x.Id == brief.Id);
-                (b.Status, b.EditVersion) = (BriefStatus.Presented, Guid.NewGuid());
-            });
+            "brief" => db.Briefs().AddArticleAsync(later.Id, id),
+            "present" => db.Briefs().MarkPresentedAsync(brief.Id),
+            "tick" => db.Briefs().SetDiscussedAsync(item, true),
+            "note" => db.Meetings().AddNoteAsync(brief.Id, id, "Check the gateways"),
+            "action" => AddAction(),
+            _ => db.Distribution().SendFlashAsync(flash, "Exploited this morning."),
         };
+        async Task AddAction()
+        {
+            await using var c = db.PlainContext();
+            c.Actions.Add(new ActionItem { Title = "Sweep for it", TeamId = team, ArticleId = id, Number = 9001 });
+            await c.SaveChangesAsync();
+        }
 
-        var delete = () => _db.Articles().DeleteAsync(id, [Day]);
+        Task? theirs = null;
+        db.BeforeSave = ctx =>
+        {
+            if (!ctx.ChangeTracker.Entries<Article>().Any(e => e.State == EntityState.Deleted)) return;
+            db.BeforeSave = null;
+            using (ExecutionContext.SuppressFlow()) theirs = Task.Run(Theirs);
+            Task.WhenAny(theirs, Task.Delay(500)).Wait();
+        };
+        try { await articles.DeleteAsync(id, [Day]); }
+        catch (InvalidOperationException) { /* kept: theirs was first */ }
+        theirs.Should().NotBeNull("the delete got as far as saving");
+        try { await theirs!; }
+        catch (Exception ex) when (ex is DbUpdateException or KeyNotFoundException or ArgumentException or InvalidOperationException) { /* refused: the delete was first */ }
 
-        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("It was on a brief that was presented or sent, so it's kept.");
-        (await _db.Briefs().GetAsync(Day))!.Items.Should().ContainSingle(i => i.ArticleId == id);
+        await using var now = db.PlainContext();
+        if (await now.Articles.AnyAsync(a => a.Id == id)) return;
+        (await now.BriefItems.CountAsync(i => i.ArticleId == id)).Should().Be(0);
+        (await now.MeetingNotes.CountAsync(n => n.ArticleId == id)).Should().Be(0);
+        (await now.Actions.CountAsync(a => a.ArticleId == id)).Should().Be(0);
+        (await now.BriefSends.CountAsync(x => x.FlashArticleId == id)).Should().Be(0);
+        db.Email.Sent.Should().BeEmpty();
     }
 }
 

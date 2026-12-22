@@ -258,7 +258,8 @@ stateDiagram-v2
     Ready --> Presented: brief sent or finished without a meeting
     Presented --> Draft: meeting reopened, was Draft
     Presented --> Ready: meeting reopened, was Ready
-    Draft --> [*]: deleted, on no brief and no actions
+    Draft --> [*]: deleted, if not part of the record
+    Ready --> [*]: deleted, if not part of the record
 ```
 
 | Transition | Code | Rule |
@@ -575,15 +576,16 @@ record. When it is, the button is disabled and says why beside it (`ArticleServi
 
 - it was presented;
 - it was on a brief that was presented or sent (one edition is enough, and so is a send under way or whose outcome isn't
-  known), or was ticked off as discussed;
+  known);
+- it was ticked off as discussed at a meeting;
 - it was sent as a flash (a test copy doesn't count);
 - a meeting note was taken on it;
 - an action was raised from it, a deleted one included.
 
 An article on other briefs comes off them in the same save (each running order closes up), and the confirmation names their
 days. If it was put on another brief meanwhile, `ArticleService.DeleteAsync` refuses and names that day. A triage item
-promoted into it goes back to New. If a brief took it, an action was raised from it, or it or its brief changed between the
-check and the delete, nothing is deleted and the message says why. Its screenshot files are deleted after the save.
+promoted into it goes back to New. The checks and the delete are one serializable transaction, and hold the lock a flash is
+frozen under, so a send, a note, a tick or an action saved at the same moment either keeps the article or finds it gone. Its screenshot files are deleted after the save.
 
 ## Permissions
 
@@ -616,8 +618,8 @@ A Viewer and an Action owner read articles at every marking inside TIDE, as anal
 | AI input above the limit | `AssistService.Status` blocks; nothing is sent. |
 | A draft citing a source that doesn't say it | `DraftChecks` flags the bullet; Add anyway only. |
 | A web page planting a link in the brief | Every Markdown link in a suggestion (inline, by reference, `<https://…>`, an image) is reduced to its text (`MarkdownService.WithoutLinks`); Markdig renders with raw HTML off and no autolinks. |
-| Deleting an article that a brief just took | The foreign key refuses; the message names the brief's day. |
-| Deleting an article as its brief is presented or sent | The brief's edit version has moved, so the delete is refused and the article kept. |
+| Deleting an article that a brief just took | The delete sees it and refuses, naming the brief's day. |
+| Deleting an article as its brief is presented or sent, or as it's flashed | Whichever is saved first stands: the article is kept, or the other finds it gone (`SerializedAsync`, `DistributionService.Flashing`). |
 
 ## Where it lives in code
 
