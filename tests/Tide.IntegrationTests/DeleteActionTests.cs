@@ -188,6 +188,30 @@ public class DeleteActionTests : IDisposable
     }
 
     [Fact]
+    public async Task ADeletedAction_WhoseHolderLeavesTheTeamMeanwhile_IsRestoredUnassigned()
+    {
+        var team = await _db.Teams().AddAsync("Identity", null, null);
+        await _db.Teams().AddMemberAsync(team, "S-SAM", "Sam");
+        async Task<int> ForSam(string title) => await Svc.CreateAsync(new ActionForm { Title = title, TeamId = team, AssigneeId = "S-SAM", AssigneeName = "Sam" });
+        var (kept, open, done) = (await ForSam("Kept"), await ForSam("Deleted while open"), await ForSam("Deleted once cancelled"));
+        var openId = (await Svc.GetAsync(open))!.Action.Id;
+        var doneId = (await Svc.GetAsync(done))!.Action.Id;
+        await Svc.SetStatusAsync(doneId, ActionStatus.Cancelled, ActionOutcome.None, null);
+        await Svc.DeleteAsync(openId, "A mistake");
+        await Svc.DeleteAsync(doneId, "A mistake");
+
+        (await _db.Teams().RemoveMemberAsync(team, "S-SAM")).Should().Be(1, "a deleted one isn't counted among those handed back");
+        await Svc.RestoreAsync(openId);
+        await Svc.RestoreAsync(doneId);
+
+        (await Svc.GetAsync(kept))!.Action.AssigneeId.Should().BeNull();
+        var back = (await Svc.GetAsync(open))!.Action;
+        (back.AssigneeId, back.AssigneeName).Should().Be(((string?)null, (string?)null));
+        back.Events.Select(e => e.Text).Should().Contain("Back to Identity, unassigned: Sam left the team.");
+        (await Svc.GetAsync(done))!.Action.AssigneeId.Should().Be("S-SAM", "a closed action keeps who had it");
+    }
+
+    [Fact]
     public async Task DeletingAndRestoring_AreAudited_AndHeardOnTheActionsFeed()
     {
         var team = await _db.Teams().AddAsync("Cyber Defense", null, null);

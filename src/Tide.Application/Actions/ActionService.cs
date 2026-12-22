@@ -1550,8 +1550,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     /// <summary>
-    /// Brings a deleted action back, as it was, its number and history included. Administrators only; audited, with a
-    /// line in its history. A part whose parent is deleted waits for the parent.
+    /// Brings a deleted action back, as it was, its number and history included, but without its recommended line when
+    /// another action holds that now. Administrators only; audited, with a line in its history. A part whose parent is
+    /// deleted waits for the parent.
     /// </summary>
     public async Task<RestoredAction> RestoreAsync(Guid id, CancellationToken ct = default)
     {
@@ -1570,6 +1571,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         foreach (var f in purged)
             (f.RemovedAtUtc, f.RemovedById, f.RemovedByName, f.RemovedReason) = (deleted, a.DeletedById, a.DeletedByName, ActionFile.PurgedWhileDeletedReason);
         if (purged.Count > 0) line += " " + PurgedOnRestore(purged.Count);
+        line += await LetHeldLineGoAsync(db, a, ct);
         // One that fell due while it was deleted (that day included) was never announced as overdue: it's newly overdue now
         // (see DueAfreshAtUtc). One already overdue when it was deleted was, so it isn't announced again.
         if (a.IsOpen && a.DueDate < clock.Today && a.DueDate >= clock.DayOf(deleted)) a.DueAfreshAtUtc = clock.Now.ToUniversalTime();
@@ -2000,14 +2002,21 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     }
 
     /// <summary>
-    /// An action brought back from Cancelled whose recommended line another standing action now holds lets the line go:
-    /// it keeps its title, and the slide lists it among the article's other actions (one standing action per line, as
-    /// <see cref="RecommendationLineAsync"/> keeps it as they're raised). Returns what its history line says of it. Only a
-    /// move from Cancelled (<paramref name="was"/>) is looked at: an action standing all along keeps its line.
+    /// <see cref="LetHeldLineGoAsync"/> on a change of status. Only a move from Cancelled (<paramref name="was"/>) is
+    /// looked at: an action standing all along keeps its line.
     /// </summary>
-    private static async Task<string> KeepLineOrLetGoAsync(IAppDbContext db, ActionItem a, ActionStatus was, CancellationToken ct)
+    private static async Task<string> KeepLineOrLetGoAsync(IAppDbContext db, ActionItem a, ActionStatus was, CancellationToken ct) =>
+        was == ActionStatus.Cancelled ? await LetHeldLineGoAsync(db, a, ct) : "";
+
+    /// <summary>
+    /// An action that stands again (reopened from Cancelled, or restored) whose recommended line another standing action
+    /// now holds lets the line go: it keeps its title, and the slide lists it among the article's other actions (one
+    /// standing action per line, as <see cref="RecommendationLineAsync"/> keeps it as they're raised). Returns what its
+    /// history line says of it. One that's cancelled doesn't hold its line, so it keeps it.
+    /// </summary>
+    private static async Task<string> LetHeldLineGoAsync(IAppDbContext db, ActionItem a, CancellationToken ct)
     {
-        if (was != ActionStatus.Cancelled || a.Status == ActionStatus.Cancelled || a.RecommendationLine is not { } line || a.ArticleId is not { } article) return "";
+        if (a.Status == ActionStatus.Cancelled || a.RecommendationLine is not { } line || a.ArticleId is not { } article) return "";
         if (await LineHolderAsync(db, article, line, a.Id, ct) is not { } holder) return "";
         a.RecommendationLine = null;
         return $" A-{holder} holds its recommended line now, so it's listed among the article's other actions.";

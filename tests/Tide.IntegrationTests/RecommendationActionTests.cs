@@ -111,6 +111,30 @@ public class RecommendationLinkServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ARestoredAction_WhoseLineAnotherNowHolds_LetsTheLineGo_AndItsHistorySaysSo()
+    {
+        var (article, team) = await Article();
+        var actions = _db.Actions();
+        const string line = "Hunt for the indicators in VPN logs";
+        var first = (await actions.QuickAddAsync(article, "Hunt", ActionKind.ThreatHunt, team, null, recommendation: line)).Number;
+        var id = (await actions.GetAsync(first))!.Action.Id;
+
+        // Restored while no other action holds its line, it keeps it.
+        await actions.DeleteAsync(id, "A mistake");
+        await actions.RestoreAsync(id);
+        (await actions.GetAsync(first))!.Action.RecommendationLine.Should().Be(line);
+
+        await actions.DeleteAsync(id, "A mistake");
+        var second = (await actions.QuickAddAsync(article, "Hunt again", ActionKind.ThreatHunt, team, null, recommendation: line)).Number;
+        await actions.RestoreAsync(id);
+
+        var restored = (await actions.GetAsync(first))!.Action;
+        (restored.RecommendationLine, restored.Title).Should().Be(((string?)null, "Hunt"));
+        restored.Events.Select(e => e.Text).Should().Contain(t => t.StartsWith("Restored it (deleted ") && t.Contains($"A-{second} holds its recommended line now"));
+        (await actions.GetAsync(second))!.Action.RecommendationLine.Should().Be(line);
+    }
+
+    [Fact]
     public async Task AnActionMovedBetweenStandingStatuses_KeepsItsLine_ThoughAnotherHoldsItToo()
     {
         var (article, team) = await Article();
