@@ -106,6 +106,73 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
     }
 
     [Fact]
+    public async Task ANoteSaved_AfterAColleagueCorrectedTheNumber_KeepsTheirNumber()
+    {
+        var day = new DateOnly(2027, 6, 23);
+        var g = await Group("Sandbox", "Detonated", "Queued");
+        await Colleague(g.Metrics[0], day, 3);
+        var tile = await Tile(g.Metrics[0], day);
+        await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
+
+        await Colleague(g.Metrics[0], day, 5);   // not heard here yet
+        await r.Click(async c =>
+        {
+            await c.SaveNote(tile, "new rule");
+            await c.OnChangedElsewhere([]);   // the browser's change event renders the form; here, a re-read does
+        });
+
+        var saved = await Tile(g.Metrics[0], day);
+        saved.Value.Should().Be(5, "only the note was typed here");
+        saved.Note.Should().Be("new rule");
+        Row(await r.Html(), g.Metrics[0]).Should().Contain("value=\"5\"");
+    }
+
+    [Fact]
+    public async Task ANumberSaved_AfterAColleagueAddedANote_KeepsTheirNote()
+    {
+        var day = new DateOnly(2027, 6, 24);
+        var g = await Group("Honeypots", "Touched");
+        await Colleague(g.Metrics[0], day, 3);
+        var tile = await Tile(g.Metrics[0], day);
+        await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
+
+        await Colleague(g.Metrics[0], day, 3, "one was a scanner");   // not heard here yet
+        await r.Click(c => c.SaveValue(tile, "4"));
+
+        var saved = await Tile(g.Metrics[0], day);
+        saved.Value.Should().Be(4);
+        saved.Note.Should().Be("one was a scanner", "only the number was typed here");
+    }
+
+    [Fact]
+    public async Task ANoteSaved_AfterAColleagueClearedTheNumber_IsRefused_AndSavedWithTheNextNumber()
+    {
+        var day = new DateOnly(2027, 6, 25);
+        var g = await Group("Takedowns", "Requested", "Done");
+        await Colleague(g.Metrics[0], day, 3);
+        var tile = await Tile(g.Metrics[0], day);
+        await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
+
+        await Colleague(g.Metrics[0], day, null);
+        await r.Click(async c =>
+        {
+            await c.SaveNote(tile, "two registrars");
+            await c.OnChangedElsewhere(ByRobin(day));
+        });
+
+        (await Tile(g.Metrics[0], day)).Value.Should().BeNull("the number they cleared isn't put back");
+        Row(await r.Html(), g.Metrics[0]).Should().Contain("Not saved. ").And.Contain("value=\"two registrars\"");
+
+        await r.Click(c => c.SaveNote(tile, "three registrars"));   // still no number to go with it
+        await r.Click(c => c.SaveValue(tile, "2"));
+
+        var saved = await Tile(g.Metrics[0], day);
+        saved.Value.Should().Be(2);
+        saved.Note.Should().Be("three registrars");
+        Row(await r.Html(), g.Metrics[0]).Should().NotContain("Not saved");
+    }
+
+    [Fact]
     public async Task AColleaguesChange_HeardWhileASaveIsGoing_NeitherHidesTheSave_NorBlamesThemForIt()
     {
         var day = new DateOnly(2027, 6, 9);

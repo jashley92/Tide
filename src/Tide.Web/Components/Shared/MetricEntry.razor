@@ -1,6 +1,7 @@
 @* The day's numbers: the opening metrics as one fast form, grouped, tabbing through the boxes. Each box saves when
-   it changes; the value it's compared with (the previous business day that has one, named by its date when that isn't
-   the day before) is beside it before today's is typed, and the change once it is. A blank box clears the value (a
+   it changes, and only what was typed in it, so a colleague's change to the number stands when its note is saved (and the
+   other way round); the value it's compared with (the previous business day that has one, named by its date when that
+   isn't the day before) is beside it before today's is typed, and the change once it is. A blank box clears the value (a
    missing value is shown as a dash, never as 0); one that isn't a number is marked on the box, with why under it.
    Once the day's brief is sent the numbers are fixed (an administrator can still correct them), and a box whose typing
    hadn't saved yet says so in a toast, with what was typed.
@@ -127,8 +128,9 @@
                     {
                         var id = "metric-" + t.Metric.Id.ToString("N");
                         var bad = _invalid.GetValueOrDefault(t.Metric.Id);
-                        var failed = _failed.TryGetValue(t.Metric.Id, out var unsaved);
-                        var error = bad is not null ? "Not a number." : failed ? "Not saved. " + unsaved.Why : null;
+                        var failed = _failed.TryGetValue(t.Metric.Id, out var failure);
+                        var unsaved = failure.Asked;
+                        var error = bad is not null ? "Not a number." : failed ? "Not saved. " + failure.Why : null;
                         <div class="tide-metric-row" @key="t.Metric.Id">
                             <label for="@id">@t.Metric.Name@(Unit(t.Metric.Format))</label>
                             @if (_canEdit)
@@ -136,7 +138,7 @@
                                 <div>
                                     <div class="d-flex align-items-center">
                                         <input id="@id" @ref="_boxes[t.Metric.Id]" class="form-control form-control-sm tide-metric-value @LevelClass(t) @(error is null ? "" : "is-invalid")" maxlength="32" inputmode="decimal" autocomplete="off"
-                                               value="@(bad ?? (failed ? Raw(unsaved.Value) : Shown(t.Metric.Id, false, Raw(t.Value))))" aria-invalid="@(error is null ? null : "true")" aria-describedby="@(error is null ? null : id + "-error")"
+                                               value="@(bad ?? (unsaved.Number ? Raw(unsaved.Value) : Shown(t.Metric.Id, false, Raw(t.Value))))" aria-invalid="@(error is null ? null : "true")" aria-describedby="@(error is null ? null : id + "-error")"
                                                @onchange="e => SaveValue(t, e.Value?.ToString())" @onfocus="() => Entering(t.Metric.Id, false)" @onblur="() => Left(t.Metric.Id, false)" />
                                         <LevelMark Level="t.Level" />
                                         @if (t.ImportedFrom is { } from)
@@ -172,7 +174,7 @@
                             @if (_canEdit)
                             {
                                 <input class="form-control form-control-sm tide-metric-note" placeholder="Note (optional)" maxlength="300" aria-label="Note for @t.Metric.Name"
-                                       value="@(failed ? unsaved.Note : Shown(t.Metric.Id, true, t.Note))" @onchange="e => SaveNote(t, e.Value?.ToString())"
+                                       value="@(unsaved.Noted ? unsaved.Note : Shown(t.Metric.Id, true, t.Note))" @onchange="e => SaveNote(t, e.Value?.ToString())"
                                        @onfocus="() => Entering(t.Metric.Id, true)" @onblur="() => Left(t.Metric.Id, true)" />
                             }
                             else
@@ -214,8 +216,8 @@
 
     // A metric whose save failed for a reason other than the form locking (a refusal, the database down): what was asked
     // for and why it failed. Its boxes go on showing what was typed, marked as not saved with why under them, until a
-    // save of it works (the next change to either box tries again with both).
-    private readonly Dictionary<Guid, (decimal? Value, string? Note, string Why)> _failed = [];
+    // save of it works (the next change to either box tries again with what's unsaved in both).
+    private readonly Dictionary<Guid, (Asked Asked, string Why)> _failed = [];
 
     // The box being typed in (a metric's value, or its note), as the browser's focus says.
     private (Guid Metric, bool Note)? _focus;
@@ -232,9 +234,13 @@
     // once their change arrives.
     private readonly HashSet<Guid> _unnamed = [];
 
-    // What this form has asked to be saved for a metric on a day and not yet heard back from: its value and note together,
-    // so a note typed while the value is still saving (or a value while its note is) keeps the other.
-    private readonly Dictionary<(DateOnly Day, Guid Metric), (decimal? Value, string? Note)> _pending = [];
+    // What was typed here for a metric and isn't saved yet: its value (Number), its note (Noted) or both. A box that wasn't
+    // typed in is left out, so saving the other doesn't write over what a colleague has saved in it meanwhile.
+    private readonly record struct Asked(bool Number, decimal? Value, bool Noted, string? Note);
+
+    // What this form has asked to be saved for a metric on a day and not yet heard back from: a note typed while the value
+    // is still saving (or a value while its note is) joins it, and keeps the other.
+    private readonly Dictionary<(DateOnly Day, Guid Metric), Asked> _pending = [];
 
     // One save or re-read at a time, in the order they came (InTurn): on a slower database a re-read that started before
     // a save could otherwise land after it, and two saves of one metric could land out of order.
@@ -374,10 +380,10 @@
         {
             _pending.Remove(key);
             var saved = now.GetValueOrDefault(key.Metric);
-            if (asked.Value != saved?.Value) lost.TryAdd(key.Metric, Raw(asked.Value));
-            else if (asked.Note != saved?.Note) lost.TryAdd(key.Metric, asked.Note ?? "");
+            if (asked.Number && asked.Value != saved?.Value) lost.TryAdd(key.Metric, Raw(asked.Value));
+            else if (asked.Noted && asked.Note != saved?.Note) lost.TryAdd(key.Metric, asked.Note ?? "");
         }
-        foreach (var (metric, failed) in _failed) lost.TryAdd(metric, Raw(failed.Value));
+        foreach (var (metric, failed) in _failed) lost.TryAdd(metric, failed.Asked.Number ? Raw(failed.Asked.Value) : failed.Asked.Note ?? "");
         _invalid.Clear();
         foreach (var (metric, typed) in lost)
             Toasts.Error(LostMessage((now.GetValueOrDefault(metric) ?? before.GetValueOrDefault(metric))?.Metric.Name ?? "A number", typed, _notSent));
@@ -503,7 +509,7 @@
         Settled(t.Metric.Id, false);
         var group = _progress.GroupOf(t.Metric.Id);
         var wasIn = _lastGroup;
-        await Save(t.Metric.Id, value, Wanted(t.Metric.Id).Note);
+        await Save(t.Metric.Id, Unsaved(t.Metric.Id) with { Number = true, Value = value });
         // Focus moved on to another group while this saved (a click there from the group's last box): leaving was heard
         // before the group was finished, so it folds now that it is.
         if (group is { } g && wasIn == g && _lastGroup is { } now && now != g) _progress.Left(g, now);
@@ -512,22 +518,20 @@
 
     internal Task SaveNote(MetricTile t, string? note)
     {
-        // The value as it is now: it may have been saved a moment ago on the way into this box, or still be saving.
+        // The value as it is now: it may have been saved a moment ago on the way into this box, or still be saving. A note
+        // already refused for want of one is asked for again, so its box keeps the newest text.
         Settled(t.Metric.Id, true);
-        if (Wanted(t.Metric.Id).Value is { } v) return Save(t.Metric.Id, v, note);
+        var unsaved = Unsaved(t.Metric.Id);
+        var value = unsaved.Number ? unsaved.Value : Tiles(_day).GetValueOrDefault(t.Metric.Id)?.Value;
+        if (value is not null || unsaved is { Number: false, Noted: true }) return Save(t.Metric.Id, unsaved with { Noted = true, Note = note });
         if (!string.IsNullOrWhiteSpace(note)) Toasts.Error($"Enter a value for {t.Metric.Name} before its note.");
         Recount();
         return Task.CompletedTask;
     }
 
-    // A metric's value and note as this form last asked for them: still saving, or as read.
-    private (decimal? Value, string? Note) Wanted(Guid metric)
-    {
-        if (_pending.TryGetValue((Date, metric), out var asked)) return asked;
-        if (_failed.TryGetValue(metric, out var failed)) return (failed.Value, failed.Note);
-        var t = Tiles(_day).GetValueOrDefault(metric);
-        return (t?.Value, t?.Note);
-    }
+    // What was typed here for a metric and isn't saved: still saving, or its save failed.
+    private Asked Unsaved(Guid metric) =>
+        _pending.TryGetValue((Date, metric), out var asked) ? asked : _failed.GetValueOrDefault(metric).Asked;
 
     // A box's own text was saved (or found wanting): what it kept through a colleague's save, and the note, go.
     private void Settled(Guid metric, bool note)
@@ -544,16 +548,16 @@
 
     // Saves in turn, for the day it was asked on. What's written is the latest asked for the metric by then, so a save
     // waiting behind one that already wrote the same has nothing left to do.
-    private Task Save(Guid metric, decimal? value, string? note)
+    private Task Save(Guid metric, Asked asked)
     {
         var key = (Date, metric);
-        _pending[key] = (value, note);
+        _pending[key] = asked;
         return InTurn(async () =>
         {
             if (!_pending.TryGetValue(key, out var write)) return;
             try
             {
-                await MetricsSvc.SaveValueAsync(metric, key.Date, write.Value, write.Note);
+                await Write(metric, key.Date, write);
                 if (key.Date == Date)
                 {
                     _failed.Remove(metric);
@@ -574,7 +578,7 @@
                     // Otherwise the box would go on showing what was typed as though it were kept, with only a toast to
                     // say it wasn't: it's marked as not saved, with why, until a save of it works.
                     var why = UserFacingError.For(ex);
-                    if (key.Date == Date) _failed[metric] = (write.Value, write.Note, why);
+                    if (key.Date == Date) _failed[metric] = (write, why);
                     Toasts.Error(why);
                 }
             }
@@ -585,4 +589,12 @@
             }
         });
     }
+
+    // Only what was typed here is written: the box that wasn't may hold a colleague's change this page hasn't heard of yet.
+    private Task Write(Guid metric, DateOnly day, Asked asked) => asked switch
+    {
+        { Number: false } => MetricsSvc.SaveNoteAsync(metric, day, asked.Note),
+        { Noted: false } => MetricsSvc.SaveNumberAsync(metric, day, asked.Value),
+        _ => MetricsSvc.SaveValueAsync(metric, day, asked.Value, asked.Note),
+    };
 }
