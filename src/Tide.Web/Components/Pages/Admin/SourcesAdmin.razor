@@ -839,7 +839,9 @@
             if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(saved.Value);
             else Toasts.Show(form.Id is null ? "Source added." : $"{form.Name.Trim()} saved.");
         });
+#pragma warning disable S2583 // set by the change above as it runs, which the analyzer doesn't follow
         if (saved is not { } id) return false;
+#pragma warning restore S2583
         if (form.Id is not null) Refreshed(id);
         else if (go && Nav.Uri == from && !SourceDirty) Nav.NavigateTo(_chosen.Href(id));
         return true;

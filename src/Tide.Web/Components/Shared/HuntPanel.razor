@@ -729,7 +729,9 @@
             }
             Toasts.Show("Result recorded.");
         });
+#pragma warning disable S2583 // set by the change above when it's refused, which the analyzer doesn't follow
         if (stale) _recording = Action.Hunts.FirstOrDefault(h => h.Id == _recording?.Id) ?? _recording;
+#pragma warning restore S2583
         return recorded;
     }
 
