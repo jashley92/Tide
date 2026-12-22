@@ -434,7 +434,8 @@ the meeting ends or they leave, their reads are refused. See [architecture/secur
 *The wrap-up: not raised, who is doing what, and not discussed; in the presenter's rail, Before you end.*
 
 **End the meeting** (`Present.EndMeeting`, after an "End the meeting now?" confirmation in a `ConfirmDialog`) calls `BriefService.MarkPresentedAsync(briefId, heldAtUtc, carry)`. The brief page's Send step also has an End
-the meeting for a meeting held outside present mode (`DistributePanel.EndMeeting`, with the time it was held).
+the meeting for a meeting held outside present mode (`DistributePanel.EndMeeting`, with the time it was
+held: the meeting time unless it's typed, or now for today's meeting ended before that time).
 
 The rail's *Not discussed* list, and what End carries, are the team edition's articles not ticked discussed, whichever
 edition is on screen (`Present.Carryable`). With the company-wide edition shown, an AMBER article that edition leaves
