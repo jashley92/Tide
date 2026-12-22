@@ -448,6 +448,7 @@ else
     // The Files panel, and how many files wait there to be added.
     private ActionFilesPanel? _filesPanel;
     private int _staged;
+
     private Task DiscardStaged() => _filesPanel?.DiscardPending() ?? Task.CompletedTask;
     [Parameter] public int? Number { get; set; }
     // Text, parsed (FilterValues), so an id cut short ("?article=12ab") is ignored rather than failing the page.
@@ -669,9 +670,11 @@ else
             DeleteError = UserFacingError.For(ex);
             return false;
         }
-        // An edit left open, a comment being typed and files not added yet went with it: nothing to ask about on the way out.
+        // What was being written on it went with it (an edit, a comment, an outreach email, files not added yet): nothing
+        // to ask about on the way out.
         _editing = null;
         DiscardComments();
+        _drawer?.Outreach?.DiscardDraft();
         await DiscardStaged();
         Toasts.Show($"Deleted {Ui.ActionLabel(a.Number)}.");
         Nav.NavigateTo("actions");

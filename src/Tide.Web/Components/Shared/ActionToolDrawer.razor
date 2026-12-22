@@ -85,6 +85,9 @@
     /// <summary>The hunt panel, once its tab has shown.</summary>
     internal HuntPanel? Hunt => _hunt;
 
+    /// <summary>The outreach panel, once its tab has shown.</summary>
+    internal OutreachPanel? Outreach => _outreach;
+
     // What to do with the outreach panel once it's drawn (the page's Write the email or Record the reply).
     private Func<OutreachPanel, Task>? _onOutreach;
 

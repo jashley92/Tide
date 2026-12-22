@@ -11,7 +11,7 @@
 @inject OrgClock Clock
 @inject ToastService Toasts
 
-<UnsavedGuard Dirty="DraftEdited" Message="You've changed the outreach email, and it isn't marked sent. Copy it into your mail first, or it's lost."
+<UnsavedGuard IsDirty="() => DraftEdited" Message="You've changed the outreach email, and it isn't marked sent. Copy it into your mail first, or it's lost."
               Discard="DiscardDraft" />
 <section class="tide-card" aria-labelledby="outreach-h">
     <h2 id="outreach-h">Outreach <span class="tide-count tide-muted fw-normal">(@_state.Messages.Count)</span></h2>
@@ -251,7 +251,8 @@
     internal bool DraftEdited => _writing && _written is { } w
         && ((_to ?? "") != (w.To ?? "") || (_subject ?? "") != w.Draft.Subject || (_body ?? "") != w.Draft.Body);
 
-    private void DiscardDraft() => (_writing, _written) = (false, null);
+    /// <summary>Drops the email being written (Discard and leave, or its action deleted).</summary>
+    internal void DiscardDraft() => (_writing, _written) = (false, null);
 
     private string TemplateValue
     {

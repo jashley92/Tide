@@ -723,9 +723,6 @@ else
     /// <summary>The unsaved-changes question, for a test to answer as a click would.</summary>
     internal LeaveDialog Leave => _guard.Leave;
 
-    /// <summary>The guard itself, for a test to leave the page as a link would.</summary>
-    internal UnsavedGuard Guard => _guard;
-
     /// <summary>The confirmation (Discard's, for one), for a test to answer as a click would.</summary>
     internal ConfirmDialog Confirm => _confirm;
     private readonly Dictionary<ArticlePart, ElementReference> _heads = [];

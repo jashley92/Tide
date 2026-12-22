@@ -265,10 +265,7 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await r.Until(p => !db.Articles.Any(a => a.Id == id) && !p.Dirty)).Should().BeTrue("it's deleted, with what was typed");
 
-        Task<bool>? leaving = null;
-        await r.Renderer.Dispatcher.InvokeAsync(() => { leaving = r.Component.Guard.MayLeave(); });
-        leaving!.IsCompletedSuccessfully.Should().BeTrue("there's nothing left to ask about");
-        (await leaving).Should().BeTrue();
+        (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.MayLeave().IsCompletedSuccessfully)).Should().BeTrue("there's nothing left to ask about");
     }
 
     [Fact]
