@@ -595,7 +595,9 @@ item.
 | `summary` | No | Cut to 2,000 characters. CVE ids in the title or summary are picked up as for a feed item. |
 
 The item comes in under a source named after the caller ("Sentinel automation (API)"; the name is cut to 90
-characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled.
+characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled. An
+administrator can rename it: the caller's proposals keep coming in under it, at its TLP. A token with another name is
+another caller, with its own source.
 
 **Response 201 Created:** the item is new. `Location` is the item's place in the triage inbox
 (`<path base>/triage?at=<id>`), a page for a person, not an API address.
