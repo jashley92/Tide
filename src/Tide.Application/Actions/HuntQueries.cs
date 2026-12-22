@@ -503,16 +503,20 @@ public sealed partial class HuntQueryBuilder(IAppDbContextFactory dbs, ICurrentU
         }, ct);
     }
 
-    /// <summary>Goes back to the built-in template (or, for a kind with none, to leaving it out).</summary>
-    public async Task ResetTemplateAsync(string dialect, HuntValueKind kind, CancellationToken ct = default)
+    /// <summary>Goes back to the built-in template (or, for a kind with none, to leaving it out); nothing happens when none
+    /// is saved. As with a save, <paramref name="opened"/> is the saved template the page showed: one someone has saved
+    /// since, or their turning the kind off, is kept, and the reset refused.</summary>
+    public async Task ResetTemplateAsync(string dialect, HuntValueKind kind, string? opened, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        if (await db.QueryTemplates.FirstOrDefaultAsync(t => t.Dialect == dialect && t.Kind == kind, ct) is { } row)
+        await dbs.SerializedAsync(async db =>
         {
+            var row = await db.QueryTemplates.FirstOrDefaultAsync(t => t.Dialect == dialect && t.Kind == kind, ct);
+            if (row is null) return;   // someone else reset it first: it's as asked
+            if (row.Template != opened)
+                throw new StaleEditException("Someone else changed this template since you opened it, so theirs was kept. Reload the page to see it first.");
             db.QueryTemplates.Remove(row);
-            await db.SaveChangesAsync(ct);
-        }
+        }, ct);
     }
 
     private void RequireAdmin()

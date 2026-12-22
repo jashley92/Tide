@@ -65,8 +65,7 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
         }
         finally
         {
-            await using var scope = SignedIn(app, SignIn.Analyst);
-            await scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>().ResetTemplateAsync(row.Dialect.Key, row.Kind);
+            await PutBack(row);
         }
     }
 
@@ -86,7 +85,7 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
 
             page.Component.Chosen!.IsOff.Should().BeTrue("the start the box offers was never typed, so it isn't saved as the kind's query");
         }
-        finally { await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind)); }
+        finally { await PutBack(row); }
     }
 
     [Fact]
@@ -108,10 +107,42 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
 
             await page.Click(async p => saved = await p.Save());
             saved.Should().BeFalse("saving again from the same page is still refused");
-            await AsAColleague(async q => (await q.TemplatesAsync())
-                .Single(r => r.Dialect.Key == row.Dialect.Key && r.Kind == row.Kind).IsOff.Should().BeTrue("their change stands"));
+            (await Now(row)).IsOff.Should().BeTrue("their change stands");
         }
-        finally { await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind)); }
+        finally { await PutBack(row); }
+    }
+
+    [Fact]
+    public async Task ATemplateAColleagueRewroteSinceThePageOpened_IsntDroppedByGoingBackToTheBuiltInOne()
+    {
+        var row = await BuiltIn(skipLanguages: 2);
+        var first = row.Default + "\n" + row.Dialect.Comment("first");
+        var theirs = row.Default + "\n" + row.Dialect.Comment("theirs");
+        try
+        {
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, first, row.Saved));
+            await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, theirs, first));
+
+            await page.Click(p => p.Reset(p.Chosen!));
+
+            (await Now(row)).Saved.Should().Be(theirs, "it changed since the page opened");
+        }
+        finally { await PutBack(row); }
+    }
+
+    private async Task<QueryTemplateRow> Now(QueryTemplateRow row)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return (await scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>().TemplatesAsync())
+            .Single(r => r.Dialect.Key == row.Dialect.Key && r.Kind == row.Kind);
+    }
+
+    // Whatever a test left saved, the kind is built in again for the next.
+    private async Task PutBack(QueryTemplateRow row)
+    {
+        var now = await Now(row);
+        await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind, now.Saved));
     }
 
     private async Task AsAColleague(Func<HuntQueryBuilder, Task> change)

@@ -866,6 +866,7 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             if (b.AnalystId == m.ToId || (m.From is not null && b.AnalystId != m.From)) continue;
             b.AnalystId = m.ToId;
             b.AnalystName = m.ToName;
+            b.PresentedByName = null;   // a meeting started by mistake and left kept its starter, as SetDetailsAsync clears too
             b.EditVersion = Guid.NewGuid();
         }
     }

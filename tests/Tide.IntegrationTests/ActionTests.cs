@@ -802,7 +802,7 @@ public class ActionServiceTests : IDisposable
         var text = await q.BuildAsync("kql", [new ArticleIndicator { Type = IndicatorType.Domain, Value = "bad.example.net" }]);
         text.Should().Contain("DnsEvents | where Name in~ (\"bad.example.net\")");
 
-        await q.ResetTemplateAsync("kql", HuntValueKind.Domain);
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "DnsEvents | where Name in~ ({{values}})");
         (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved.Should().BeNull();
 
         // A kind with no built-in template can be given one, and any kind can be turned off.
@@ -836,10 +836,32 @@ public class ActionServiceTests : IDisposable
         await overOff.Should().ThrowAsync<StaleEditException>("a colleague turned the kind off");
         (await Saved()).Should().BeEmpty();
 
-        await q.ResetTemplateAsync("kql", HuntValueKind.Domain);
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "");
         var overReset = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: "");
         await overReset.Should().ThrowAsync<StaleEditException>("a colleague went back to the built-in one");
         (await Saved()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GoingBackToTheBuiltInQueryTemplate_FromAnOlderCopy_IsRefused_AndTheColleaguesKept()
+    {
+        const string First = "DnsEvents | where Name in~ ({{values}})", Theirs = "OurDns | where Name in~ ({{values}})";
+        var q = _db.Queries();
+        async Task<string?> Saved() => (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved;
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, First, opened: null);
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, Theirs, opened: First);
+
+        var stale = () => q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: First);
+        await stale.Should().ThrowAsync<StaleEditException>("a colleague rewrote it");
+        (await Saved()).Should().Be(Theirs);
+
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "", opened: Theirs);
+        await stale.Should().ThrowAsync<StaleEditException>("a colleague turned the kind off");
+        (await Saved()).Should().BeEmpty();
+
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "");
+        (await Saved()).Should().BeNull();
+        await stale.Should().NotThrowAsync("a colleague's reset left it as asked");
     }
 
     // An article at a priority: a threat at P1, say, or an informational one (no priority).
