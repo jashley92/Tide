@@ -329,7 +329,7 @@ else
                         {
                             <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="StartUpdate">Record a team's update</button>
                             <label for="comment-files" class="btn btn-link btn-sm p-0"><span class="bi bi-paperclip" aria-hidden="true"></span> Attach screenshots or evidence</label>
-                            <span class="small tide-muted" id="comment-new-help">Ctrl+Enter posts. Paste a screenshot, or drop files here. @FileSvc.LimitsText@(_reading ? " Reading…" : "")</span>
+                            <span class="small tide-muted" id="comment-new-help">Ctrl+Enter posts. Paste a screenshot, or drop files here. @FileSvc.LimitsText@(_reading > 0 ? " Reading…" : "")</span>
                             <InputFile id="comment-files" class="d-none" multiple OnChange="OnAttach" />
                         }
                         else
@@ -1190,25 +1190,30 @@ else
         _shot = _shotSet.First(s => s.FileId == f.FileId);
     }
     private readonly List<PendingFile> _attachments = [];
-    private bool _reading, _pasteRegistered;
+    private bool _pasteRegistered;
+    private int _reading;   // picks still being read: another can be made meanwhile
 
     private async Task OnAttach(InputFileChangeEventArgs e)
     {
-        _reading = true;
+        _reading++;
         try
         {
-            var room = ActionCommentFile.MaxPerComment - _attachments.Count;
             var files = e.GetMultipleFiles(ActionCommentFile.MaxPerComment);
-            if (files.Count > room) throw new ArgumentException($"A comment can have at most {ActionCommentFile.MaxPerComment} files.");
-            foreach (var f in files)
+            void MustFit()
             {
-                if (f.Size > Shots.MaxAttachmentBytes) throw new ArgumentException($"'{f.Name}' is over the {Shots.MaxAttachmentBytes / 1024 / 1024} MB limit.");
-                var (bytes, declared) = await BrowserFiles.ReadAsync(f, Shots.MaxAttachmentBytes);
-                _attachments.Add(new PendingFile(new ScreenshotUpload(f.Name, bytes, declared), ImageSniffer.RasterContentType(bytes) is not null));
+                if (_attachments.Count + files.Count > ActionCommentFile.MaxPerComment)
+                    throw new ArgumentException($"A comment can have at most {ActionCommentFile.MaxPerComment} files.");
             }
+            MustFit();
+            if (files.FirstOrDefault(f => f.Size > Shots.MaxAttachmentBytes) is { } big)
+                throw new ArgumentException($"'{big.Name}' is over the {Shots.MaxAttachmentBytes / 1024 / 1024} MB limit.");
+            var read = await BrowserFiles.ReadAllAsync(files, Shots.MaxAttachmentBytes);
+            MustFit();   // another pick may have been read meanwhile
+            _attachments.AddRange(files.Zip(read, (f, r) =>
+                new PendingFile(new ScreenshotUpload(f.Name, r.Bytes, r.DeclaredType), ImageSniffer.RasterContentType(r.Bytes) is not null)));
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _reading = false; }
+        finally { _reading--; }
     }
 
     // Drop files on the comment box, or paste a screenshot (or a copied file) while it has focus. Elsewhere on the page

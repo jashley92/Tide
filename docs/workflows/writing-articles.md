@@ -336,7 +336,8 @@ Low, Moderate and High for the defaults.
 Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` hands them to a hidden `InputFile`).
 `ScreenshotService.AddAsync`:
 
-1. refuses more than 10 on the article, and anything that isn't a PNG, JPEG, GIF or WebP by its bytes
+1. refuses more than 10 on the article (counted again in the transaction that adds them, so two uploads at once can't
+   pass it), and anything that isn't a PNG, JPEG, GIF or WebP by its bytes
    (`ImageSniffer.RasterContentType`), or over `Files:MaxImageMB`;
 2. writes each file to the on-disk store (`DiskFileStore`, under `Files:RootPath`, outside the web root) with its SHA-256
    in `StoredFile`;
@@ -347,7 +348,9 @@ Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` ha
    than one standing that shouldn't.
 
 Stepping to another article doesn't wait for an upload or stop it: the images are saved on the article they were pasted
-into, marked from its TLP, and the toast names it with a link back.
+into, marked from its TLP, and the toast names it with a link back. Several uploads can run at once, on one article or
+more: every file of a paste is started together (`BrowserFiles.ReadAllAsync`), because the browser's input forgets a
+file not yet started when others are picked. *Uploading…* stays until the article's last one ends.
 
 A failure deletes the files already written. Captions and per-screenshot TLP are saved with the form. Removing a
 screenshot deletes its row, its `StoredFile` and the file. A frozen send keeps its own copy, so the archive is

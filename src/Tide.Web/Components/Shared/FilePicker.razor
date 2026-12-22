@@ -34,7 +34,7 @@
         {
             <label for="@InputId" class="btn btn-outline-secondary btn-sm"><span class="bi bi-paperclip" aria-hidden="true"></span> @PickLabel</label>
         }
-        <span class="small tide-muted">@(TakesThePage ? "Drop them anywhere on the page, or paste." : "or drop them here, or paste while this box has focus.") @FileSvc.LimitsText@(_reading ? " Reading…" : "")</span>
+        <span class="small tide-muted">@(TakesThePage ? "Drop them anywhere on the page, or paste." : "or drop them here, or paste while this box has focus.") @FileSvc.LimitsText@(Reading ? " Reading…" : "")</span>
         <InputFile id="@InputId" class="d-none" multiple OnChange="OnPick" />
     </div>
     @ChildContent
@@ -74,25 +74,30 @@
     /// <summary>The zone takes files dropped anywhere on the page, and pasted with nothing focused (an action's Files).</summary>
     [Parameter] public bool TakesThePage { get; set; }
 
-    private bool _reading, _registered;
+    private bool _registered;
+    private int _reading;   // picks still being read: another can be made meanwhile
+
+    /// <summary>For tests: whether files are still being read.</summary>
+    internal bool Reading => _reading > 0;
 
     internal async Task OnPick(InputFileChangeEventArgs e)
     {
-        _reading = true;
+        _reading++;
         try
         {
-            var room = ActionFile.MaxPerUpload - Files.Count;
             var files = e.GetMultipleFiles(ActionFile.MaxPerUpload);
-            if (files.Count > room) throw new ArgumentException($"Add at most {ActionFile.MaxPerUpload} files at once.");
-            foreach (var f in files)
+            void MustFit()
             {
-                if (f.Size > FileSvc.MaxReadBytes) throw new ArgumentException($"'{f.Name}' is over the {FileSvc.MaxFileMB} MB limit.");
-                var (bytes, declared) = await BrowserFiles.ReadAsync(f, FileSvc.MaxReadBytes);
-                Files.Add(PendingFile.From(f.Name, bytes, declared));
+                if (Files.Count + files.Count > ActionFile.MaxPerUpload) throw new ArgumentException($"Add at most {ActionFile.MaxPerUpload} files at once.");
             }
+            MustFit();
+            if (files.FirstOrDefault(f => f.Size > FileSvc.MaxReadBytes) is { } big) throw new ArgumentException($"'{big.Name}' is over the {FileSvc.MaxFileMB} MB limit.");
+            var read = await BrowserFiles.ReadAllAsync(files, FileSvc.MaxReadBytes);
+            MustFit();   // another pick may have been read meanwhile
+            Files.AddRange(files.Zip(read, (f, r) => PendingFile.From(f.Name, r.Bytes, r.DeclaredType)));
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _reading = false; }
+        finally { _reading--; }
         await Changed.InvokeAsync();
     }
 

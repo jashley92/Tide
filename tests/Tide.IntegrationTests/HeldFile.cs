@@ -10,12 +10,19 @@ internal sealed class HeldFile(string name, byte[] bytes) : IBrowserFile
 
     public void Arrive() => _arrived.TrySetResult();
 
+    /// <summary>Whether its reading has started. The browser forgets a file whose reading hasn't when others are picked.</summary>
+    public bool Opened { get; private set; }
+
     public string Name => name;
     public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
     public long Size => bytes.Length;
     public string ContentType => "image/png";
 
-    public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) => new Held(bytes, _arrived.Task);
+    public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default)
+    {
+        Opened = true;
+        return new Held(bytes, _arrived.Task);
+    }
 
     private sealed class Held(byte[] bytes, Task arrived) : MemoryStream(bytes)
     {

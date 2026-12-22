@@ -157,6 +157,61 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
         (await r.Html()).Should().Contain("f-caption-0");
     }
 
+    // The browser drops the files it was asked for before, once others are picked, unless their reading has started: each
+    // file of a paste is started at once, so another paste loses none of them.
+    [Fact]
+    public async Task SeveralScreenshotsPastedAtOnce_AreAllStarted_SoAnotherPasteLosesNone()
+    {
+        var id = await NewArticle("Upload several article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{id}", new() { ["Id"] = id });
+        SignInTheCircuit(r);
+        HeldFile[] files = [new("one.png", Samples.Png), new("two.png", Samples.Png), new("three.png", Samples.Png)];
+        var upload = Task.CompletedTask;
+        await r.Press(p => upload = p.OnFiles(new InputFileChangeEventArgs(files)));
+        files.Should().OnlyContain(f => f.Opened, "none has arrived yet, and each has been asked for");
+
+        foreach (var f in files.Reverse()) f.Arrive();
+        await upload.WaitAsync(TimeSpan.FromSeconds(30));
+        await using var s = SignedIn(app, SignIn.Analyst);
+        var saved = (await s.ServiceProvider.GetRequiredService<ArticleService>().GetAsync(id))!.Screenshots.OrderBy(x => x.SortOrder);
+        saved.Select(x => x.File!.FileName).Should().Equal(["one.png", "two.png", "three.png"], "they keep the order they were pasted in");
+    }
+
+    // Two pastes on one article, both still uploading: the first to finish doesn't end the other's.
+    [Fact]
+    public async Task TwoUploadsToOneArticle_BothFinish_AndItSaysUploadingUntilTheLastDoes()
+    {
+        Guid id = await NewArticle("Upload twice article"), next = await NewArticle("Upload twice next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{id}", new() { ["Id"] = id });
+        SignInTheCircuit(r);
+        HeldFile first = new("first.png", Samples.Png), second = new("second.png", Samples.Png), other = new("other.png", Samples.Png);
+        Task one = Task.CompletedTask, two = Task.CompletedTask, three = Task.CompletedTask;
+        await r.Press(p => one = p.OnFiles(new InputFileChangeEventArgs([first])));
+        await r.Press(p => two = p.OnFiles(new InputFileChangeEventArgs([second])));
+
+        // One more on the next article, which finishes first: the uploads left behind are still running.
+        await r.Click(To(next));
+        await r.Press(p => three = p.OnFiles(new InputFileChangeEventArgs([other])));
+        r.Component.Uploading.Should().BeTrue();
+        other.Arrive();
+        await three.WaitAsync(TimeSpan.FromSeconds(30));
+        r.Component.Uploading.Should().BeFalse("the next article's own upload is done");
+        await r.Click(To(id));
+        r.Component.Uploading.Should().BeTrue("both of this one's are still running");
+
+        first.Arrive();
+        await one.WaitAsync(TimeSpan.FromSeconds(30));
+        r.Component.Uploading.Should().BeTrue("the second is still running");
+        second.Arrive();
+        await two.WaitAsync(TimeSpan.FromSeconds(30));
+        r.Component.Uploading.Should().BeFalse();
+
+        (await ScreenshotsOn(id)).Should().Be(2);
+        (await ScreenshotsOn(next)).Should().Be(1);
+        await r.Click(p => p.FocusAsync(ArticlePart.Assessment));   // drawn again
+        (await r.Html()).Should().Contain("f-caption-0").And.Contain("f-caption-1").And.NotContain("f-caption-2");
+    }
+
     private async Task<int> ScreenshotsOn(Guid id)
     {
         await using var s = SignedIn(app, SignIn.Analyst);
