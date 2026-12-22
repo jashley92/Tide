@@ -366,7 +366,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
             await SaveAsync(db, hook, read, ct);
             if (!ok)
             {
-                failed.Add($"{hook.Url}: {hook.LastError}");
+                failed.Add($"{Operations.SecretMask.HostOnly(hook.Url)}: {hook.LastError}");   // shown on Diagnostics and logged; the address is a secret
                 Operations.TideMeters.WebhookFailures.Add(1);
             }
             if (outOfTime)

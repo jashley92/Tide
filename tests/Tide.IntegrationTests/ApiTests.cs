@@ -238,7 +238,8 @@ public class ApiServiceTests : IDisposable
         var later = new ShiftedClock(WebhookService.SettleDelay);
         var failing = await _db.Webhooks(later).DeliverDueAsync();
         failing.Sent.Should().Be(0, "the receiver didn't take it");
-        failing.Failed.Should().ContainSingle().Which.Should().StartWith("https://xsoar.example.org/hooks/tide: ").And.Contain("503");
+        failing.Failed.Should().ContainSingle().Which.Should().StartWith("https://xsoar.example.org/").And.Contain("503")
+            .And.NotContain("hooks/tide", "the address is a secret, and this is shown on Diagnostics and logged");
         (await _db.Webhooks().ListAsync()).Single().LastError.Should().Contain("503");
 
         _db.Posts.Status = 200;

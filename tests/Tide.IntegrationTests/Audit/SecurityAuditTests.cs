@@ -694,6 +694,18 @@ public sealed class LoggingReaderApp : TideApp
 
 public class EndpointAuditTests(LoggingReaderApp app) : IClassFixture<LoggingReaderApp>
 {
+    /// <summary>A Slack or Teams webhook's address is itself the secret, and .NET's HTTP client logs each request's.</summary>
+    [Fact]
+    public async Task AWebhooksPost_NeverLogsItsAddress()
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var (_, error) = await scope.ServiceProvider.GetRequiredService<Tide.Application.Api.IWebhookPoster>()
+            .PostAsync("https://127.0.0.1/services/T0/B0/hook-secret", "{}", new Dictionary<string, string>());
+
+        error.Should().StartWith("Refused:", "the post got as far as connecting");
+        app.Log.Messages.Should().NotContain(m => m.Contains("hook-secret"));
+    }
+
     [Fact]
     public async Task ARefusedEndpoint_IsLogged()
     {
