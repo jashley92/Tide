@@ -316,7 +316,8 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
 `GET /reports/export.csv?p=` downloads it as one CSV: a row per number, and after each section's numbers its assessment
 (the text in `text`, who edited it last in `name`). Every row has a `tlp` column, and the file's name carries the highest
 marking it holds ([ADR 0012](../decisions/0012-exports-carry-tlp-and-stable-ids.md)): `tide-report-2026-10-amber.csv`,
-or `-red.csv` once a TLP:RED assessment is in it.
+or `-red.csv`, say, once an assessment marked above the numbers is in it. Each download is in the audit log, with that
+marking.
 
 ### Confidence in the report
 

@@ -10,7 +10,9 @@ using Tide.Application.Articles;
 using Tide.Application.History;
 using Tide.Application.Operations;
 using Tide.Application.Preferences;
+using Tide.Application.Security;
 using Tide.Application.Settings;
+using Tide.Application.Trends;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Security;
@@ -18,8 +20,8 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
-/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, a period's articles, every file, the configuration
-/// bundle and the audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
+/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, a period's report or articles, every file, the
+/// configuration bundle and the audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
 [Trait(Areas.Trait, Areas.Administration)]
 public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
 {
@@ -95,12 +97,27 @@ public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
         // A month with nothing in it is still a download, with no marking to give.
         (await app.CreateClient().GetAsync($"{route}?p=2001-01")).StatusCode.Should().Be(HttpStatusCode.OK);
 
-        var rows = await Downloads(route);
-        rows.Should().HaveCount(2, "each file sent is recorded, a line that isn't there isn't");
-        var full = rows.Single(r => r.Record == $"tide-articles-{month}.csv");
+        var full = (await Downloads($"articles/{month}")).Should().ContainSingle("a line that isn't there sends nothing").Which;
+        full.Record.Should().Be($"tide-articles-{month}.csv");
         full.What.Should().Be("downloaded");
         full.Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
-        rows.Single(r => r != full).Changes.Should().NotContain(c => c.Field == "TLP ceiling");
+        (await Downloads("articles/2001-01")).Should().ContainSingle().Which.Changes.Should().NotContain(c => c.Field == "TLP ceiling");
+    }
+
+    [Fact]
+    public async Task ThePeriodsReportCsv_IsAudited_WithTheHighestTlpInIt()
+    {
+        const string route = "/reports/export.csv";
+        (await app.CreateClient().GetAsync($"{route}?p=2025-06")).StatusCode.Should().Be(HttpStatusCode.OK);
+        await As(sp => sp.GetRequiredService<ReportService>()
+            .SaveAssessmentAsync(new Period(PeriodKind.Month, 2025, 6), "teams", "Patching lagged", TlpLevel.Red, null));
+        (await app.CreateClient().GetAsync($"{route}?p=2025-06")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rows = await Downloads("report/2025-06");
+        rows.Should().HaveCount(2).And.OnlyContain(r => r.What == "downloaded");
+        rows.Single(r => r.Record == "tide-report-2025-06-amber.csv").Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:AMBER");
+        rows.Single(r => r.Record == "tide-report-2025-06-red.csv").Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
+        app.SecurityEvents.Of(SecurityEventKind.ExportAboveGreen).Should().ContainSingle(e => e.What.Contains("report/2025-06") && e.What.Contains("TLP:RED"), "the event says which period's report went");
     }
 
     [Fact]

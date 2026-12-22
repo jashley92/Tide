@@ -487,14 +487,18 @@ app.MapGet("/trends/export.csv", async (string? p, bool? subs, int? n, TrendsSer
 }).AsExport();
 
 // The report for period ?p= (Reports), one row per number and one per saved assessment, as CSV. Each row carries its TLP,
-// and the file's name the highest of them (ADR 0012): an assessment marked above the numbers raises the whole file.
-app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, OrgClock clock, CancellationToken ct) =>
+// and the file's name the highest of them (ADR 0012): an assessment marked above the numbers raises the whole file. Each
+// download is in the audit log, with that marking as its ceiling.
+app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, OrgClock clock, HttpContext http, CancellationToken ct) =>
 {
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var assessments = await reports.AssessmentsAsync(period, ct);
+    var marking = ReportService.Marking(assessments);
+    NoteRecord(http, $"report/{period.Key}");
+    NoteCeiling(http, marking);
     return CsvFile(ReportService.ToCsv(await reports.BuildAsync(period, ct), assessments, clock),
-        $"tide-report-{period.Key}-{Tlp.Key(ReportService.Marking(assessments))}.csv");
-}).AsExport();
+        $"tide-report-{period.Key}-{Tlp.Key(marking)}.csv");
+}).AsExport(audited: AuditedWhen.Always);
 
 // The team commitments scorecard (Reports > Team commitments) over the last ?days= (30, 90, 180 or 365; 90 otherwise),
 // ?parts=true for the parts of split actions only, ?external=true for external teams only, as CSV.
@@ -524,6 +528,7 @@ app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, T
     var row = report.Find(line ?? "articles:all");
     if (row is null || report.IsActionRow(row)) return Results.NotFound();
     var articles = await trends.ArticlesAsync(row.Ids[^1], report.CountedOn, ct);
+    NoteRecord(http, $"articles/{period.Key}");
     if (articles.Count > 0) NoteCeiling(http, articles.Max(a => a.Tlp));
     var stem = row.Key == "articles:all" ? "" : "-" + ExportService.Slug(row.Name);
     return CsvFile(TrendsService.ArticlesCsv(articles, appOptions.Value.BaseUrl), $"tide-articles-{period.Key}{stem}.csv");
