@@ -91,6 +91,31 @@ public class DetectionParserTests
         problems.Should().Contain("empty.yml: no Sigma rule (a title) found.");
     }
 
+    [Theory]
+    [InlineData("tags:\n- attack.execution\n- attack.t1059.001\n- attack.t1027\nlevel: high")]
+    [InlineData("tags: # ATT&CK\n  - attack.t1059.001 # PowerShell\n  - 'attack.t1027' # it's obfuscated")]
+    [InlineData("tags: [attack.t1059.001, \"attack.t1027\"] # both")]
+    public void Sigma_ReadsTags_InAListThatIsNotIndented_OrHasComments(string tags)
+    {
+        var problems = new List<string>();
+
+        var rules = DetectionParsers.Sigma("r.yml", $"title: 'C# download # 1' # a comment\nid: r1\n{tags}\nstatus: deprecated # replaced\n", problems);
+
+        rules.Should().BeEquivalentTo(new[] { new ParsedRule("r1", "C# download # 1", ["T1059.001", "T1027"], "Sigma", false) }, o => o.WithStrictOrdering());
+        problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sigma_ReportsATechniqueTag_ThatIsNotATechniqueId_ButNotATacticOrGroup()
+    {
+        var problems = new List<string>();
+
+        var rules = DetectionParsers.Sigma("r.yml", "title: Typo\ntags:\n  - attack.t1059.01\n  - attack.ta0002\n  - attack.g0016\n  - attack.t1027\n", problems);
+
+        rules.Single().Techniques.Should().Equal("T1027");
+        problems.Should().Equal("Typo: “t1059.01” isn't a technique id.");
+    }
+
     [Fact]
     public void Csv_ReadsNamesTechniquesAndEnabled()
     {
