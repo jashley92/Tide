@@ -316,6 +316,38 @@ public class BriefTimelinessTests : IDisposable
     }
 
     [Fact]
+    public async Task ADayTakenOver_IsntExcusedByThePreviousAnalystsExcuse_AndCanBeExcusedItself()
+    {
+        await Week(Robin, "Robin");
+        await Brief(Mon, Robin, "Robin", sends: [Sent(Edition.Team, At(Mon, 11, 0)), Sent(Edition.Public, At(Mon, 11, 0))]);
+        As("lead", "Lee", AppRole.Manager);
+        var robins = await _db.Timeliness().ExcuseAsync(Tue, "At the dentist until noon");
+        // Sam covers Tuesday after all, and no brief was made.
+        await using (var c = _db.Context())
+        {
+            c.RotationOverrides.Add(new RotationOverride { Date = Tue, AnalystId = Sam, AnalystName = "Sam" });
+            await c.SaveChangesAsync();
+        }
+
+        As(Sam, "Sam", AppRole.Analyst);
+        var day = (await Report()).Days.Single(d => d.Date == Tue);
+        day.Excuse.Should().BeNull("Robin's reason isn't Sam's to read");
+        day.Counts.Should().BeTrue("nobody excused Sam");
+
+        As("lead", "Lee", AppRole.Manager);
+        var sams = await _db.Timeliness().ExcuseAsync(Tue, "Called in sick");
+        sams.EditVersion.Should().NotBe(robins.EditVersion, "a page showing Robin's excuse can't undo Sam's");
+        day = (await Report()).Days.Single(d => d.Date == Tue);
+        day.Excused.Should().BeTrue();
+        day.Excuse.Should().BeEquivalentTo(new { AnalystId = Sam, AnalystName = "Sam", Reason = "Called in sick", ExcusedByName = "Lee", sams.EditVersion });
+
+        // The day goes back to Robin: Sam's excuse doesn't go with it.
+        await using (var c = _db.Context())
+            await c.RotationOverrides.Where(o => o.Date == Tue).ExecuteDeleteAsync();
+        (await Report()).Days.Single(d => d.Date == Tue).Excuse.Should().BeNull();
+    }
+
+    [Fact]
     public async Task AnExcuse_CanBeUndone_AsRead_AndTheUndoIsAudited()
     {
         await Brief(Tue, Me, "Test Analyst", sends: [Sent(Edition.Team, At(Tue, 12, 0)), Sent(Edition.Public, At(Tue, 12, 0))]);
