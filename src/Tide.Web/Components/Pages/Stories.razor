@@ -185,7 +185,7 @@ else
 }
 
 <ConfirmDialog @ref="_confirm" />
-<UnsavedGuard @ref="_guard" Dirty="EditUnsaved" Message="You've changed this story and not saved it." Save="SaveUnsaved" Discard="CloseEdit" />
+<UnsavedGuard @ref="_guard" IsDirty="() => EditUnsaved" Message="You've changed this story and not saved it." Save="SaveUnsaved" Discard="CloseEdit" />
 
 @code {
     [Parameter] public Guid? Id { get; set; }
@@ -341,6 +341,9 @@ else
     /// <summary>The question asked on leaving with the Edit form changed, for a test to answer as a click would.</summary>
     internal UnsavedGuard Guard => _guard;
 
+    /// <summary>The confirmation (Delete's), for a test to answer as a click would.</summary>
+    internal ConfirmDialog Confirm => _confirm;
+
     /// <summary>Whether leaving would lose what's typed in the Edit form.</summary>
     internal bool EditUnsaved => _editing && _detail is not null
         && ((_name ?? "").Trim() != (_editedFrom.Name ?? "").Trim() || (_summary ?? "").Trim() != (_editedFrom.Summary ?? "").Trim() || _status != _editedFrom.Status);
@@ -398,7 +401,7 @@ else
     });
 
     // Deleting can't be taken back, so it asks first.
-    private async Task Delete()
+    internal async Task Delete()
     {
         // The story the question was asked about: one left open while the address moved to another deletes nothing.
         var id = Id;

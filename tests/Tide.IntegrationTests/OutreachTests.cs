@@ -880,6 +880,28 @@ public class OutreachPageTests(TideApp app) : IClassFixture<TideApp>
         (await r.Html()).Should().Contain($"Any news on A-{number}?").And.Contain("Mark sent</button>");
     }
 
+    // The delete goes back to the actions before the panel draws again, and the email can't be sent for an action that's gone.
+    [Fact]
+    public async Task AnActionDeletedWithItsEmailChanged_DropsTheEmail()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var template = await Saved("Ask the vendor " + tag, to: "psirt@vendor.example");
+        var number = await OutreachAction("Ask the vendor, raised twice " + tag);
+        await using var page = await RenderAsync<ActionPage>(app, $"/actions/{number}?tool=outreach", new() { ["Number"] = (int?)number });
+        var email = page.Component.Drawer!.Outreach!;
+        await page.Click(_ => email.ToggleWriter());
+        await page.Click(_ => email.Choose(template));
+        email.Edit(body: "Hello,\n\nIs this fixed?");
+        email.DraftEdited.Should().BeTrue();
+
+        await page.Click(async p =>
+        {
+            p.DeleteWhy = "A duplicate";
+            await p.Invoking(x => x.Delete()).Should().ThrowAsync<Microsoft.AspNetCore.Components.NavigationException>("it goes back to the actions");
+        });
+        email.DraftEdited.Should().BeFalse("it went with the action, so leaving doesn't ask");
+    }
+
     [Fact]
     public async Task TheActionPage_ShowsTheCard_OnAnOutreachAction()
     {

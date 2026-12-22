@@ -249,6 +249,25 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         db.BriefItems.Any(i => i.ArticleId == id).Should().BeFalse();
     }
 
+    // The delete goes to the list before the editor draws again, so the guard still has the last drawing's word for it.
+    [Fact]
+    public async Task DeletedWithUnsavedText_ItLeavesWithoutAsking()
+    {
+        var id = await NewArticle("Typed into, not wanted", ArticleStatus.Draft);
+        await using var r = await Editor(id);
+        await r.Click(p => p.MentionAsync("Typed, not saved."));
+        r.Component.Dirty.Should().BeTrue();
+
+        await r.Press(p => p.Delete());
+        (await r.Until(p => p.Confirm.IsOpen)).Should().BeTrue("it asks whether to delete");
+        await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await r.Until(p => !db.Articles.Any(a => a.Id == id) && !p.Dirty)).Should().BeTrue("it's deleted, with what was typed");
+
+        (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.MayLeave().IsCompletedSuccessfully)).Should().BeTrue("there's nothing left to ask about");
+    }
+
     [Fact]
     public async Task APresentedArticle_SaysWhyItsKept_BesideTheDisabledButton()
     {

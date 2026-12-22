@@ -6,6 +6,7 @@ using Tide.Application.Briefs;
 using Tide.Application.Intake;
 using Tide.Application.Org;
 using Tide.Domain.Enums;
+using Tide.Infrastructure.Persistence;
 using Tide.TestSupport;
 using Tide.Web.Components.Pages;
 using Tide.Web.Components.Shared;
@@ -42,6 +43,23 @@ public class StoryEditGuardTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await Editing();
         (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Guard.MayLeave())).Should().BeTrue();
         (await r.Html()).Should().NotContain("Leave with unsaved changes?");
+    }
+
+    // The delete goes to the list before the page draws again, so the guard still has the last drawing's word for it.
+    [Fact]
+    public async Task DeletedWithTheEditFormChanged_ItLeavesWithoutAsking()
+    {
+        await using var r = await Editing();
+        await Type(r, "A name being typed");
+        await r.Press(c => c.Delete());
+        (await r.Until(c => c.Confirm.IsOpen)).Should().BeTrue("it asks whether to delete");
+        // Not r.Click, which signs in again and drops the sign-in the delete waiting on the answer has.
+        await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await r.Until(c => !db.Stories.Any(s => s.Id == c.Id) && !c.EditUnsaved)).Should().BeTrue("it's deleted, with what was typed");
+
+        (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Guard.MayLeave().IsCompletedSuccessfully)).Should().BeTrue("there's nothing left to ask about");
     }
 
     [Fact]

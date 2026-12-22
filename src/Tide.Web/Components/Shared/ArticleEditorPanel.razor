@@ -52,7 +52,7 @@ else if (_form is null || _article is null)
 }
 else
 {
-    <UnsavedGuard @ref="_guard" Dirty="_dirty" Message="You've changed this article since it was last saved." Save="Save" Discard="DiscardChanges" Asking="HoldAutosaveWhile" />
+    <UnsavedGuard @ref="_guard" IsDirty="() => _dirty" Message="You've changed this article since it was last saved." Save="Save" Discard="DiscardChanges" Asking="HoldAutosaveWhile" />
     <ChangedElsewhere By="@_changedBy" What="article" OnReload="ReloadTheirs" />
 
     <div class="tide-page-head">
@@ -1775,8 +1775,7 @@ else
     /// chooses. Save and leave goes only if the save works (a stale copy is refused, and stays here to sort out); Discard
     /// and leave drops the changes (the next article, or the page, loads afresh); Stay keeps everything as it is.
     /// </summary>
-    // Reads _dirty as it is now, not as the guard's last render had it.
-    internal Task<bool> MayLeave() => _dirty ? _guard.Ask() : Task.FromResult(true);
+    internal Task<bool> MayLeave() => _guard.MayLeave();
 
     // Loaded again even when the way out leads back to this article, so what was discarded isn't left showing.
     private void DiscardChanges() => (_dirty, _loadedId) = (false, null);

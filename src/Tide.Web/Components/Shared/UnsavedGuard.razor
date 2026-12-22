@@ -2,7 +2,7 @@
    leave, Discard and leave, or Stay), and closing the tab or going to another site gets the browser's own question.
    Place it in the component that holds the unsaved state, so its Dirty follows each keystroke's render:
        <UnsavedGuard Dirty="NoteDirty" Message="Your note isn't saved." Save="SaveNote" Discard="DropNote" />
-   Where what's unsaved can change and the page move on in one handler (a save that then goes to what it made), give
+   Where what's unsaved can change and the page move on in one handler (a save that goes to what it made, a delete), give
    IsDirty instead, read as the navigation starts rather than at the last render.
    Without Save there's no Save and leave (a draft that can't be saved in one step, a comment that would be posted).
    Several guards on one page (a comment box, a dialog and a panel) ask one at a time, and once one is told Stay the
