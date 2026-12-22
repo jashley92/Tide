@@ -231,8 +231,8 @@ Markdown kept internal, watched, retired, merged into).
 
 **The context rail.** On the list (`/adversaries`) a row is selected as on Our stack (a click, `J` and `K` or the
 arrows, `?row=`, `Enter` to open the profile; `DataTable.OnView` keeps the selection on what the table draws as it
-filters, sorts and pages). The rail is "About {name}": its badges (Watched, Retired or Merged, the MITRE id); *Open
-profile*, and *Watch* or *Stop watching* for analysts on a profile that isn't retired; kind, motivation and sectors;
+filters, sorts and pages). Back from a profile, the list has the filter and sort it had, with that profile selected.
+The rail is "About {name}": its badges (Watched, Retired or Merged, the MITRE id); *Open profile*, and *Watch* or *Stop watching* for analysts on a profile that isn't retired; kind, motivation and sectors;
 *Lately*, the three newest articles with their dates, then "+N more" and "N named but not tagged"; *Open actions*, up
 to three; *Top techniques*, up to five ("T1190 ×3"); and *We run*. On a profile's page the header's facts and buttons
 move to the rail: *Facts* (kind, MITRE id, motivation, sectors, "N briefs this quarter · last reported …", merged

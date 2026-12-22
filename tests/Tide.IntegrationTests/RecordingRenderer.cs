@@ -48,6 +48,9 @@ internal sealed partial class RecordingRenderer(IServiceProvider services) : Ren
     /// <summary>Each value a render would set on a box in the browser, in order.</summary>
     public List<string?> ValuesSent { get; } = [];
 
+    /// <summary>The name of each attribute a render would set on an element already in the browser, in order.</summary>
+    public List<string> AttributesSet { get; } = [];
+
     /// <summary>How many component redraws have been sent.</summary>
     public int Redraws { get; private set; }
 
@@ -66,6 +69,7 @@ internal sealed partial class RecordingRenderer(IServiceProvider services) : Ren
                 var edit = diff.Edits.Array[diff.Edits.Offset + j];
                 if (edit.Type != RenderTreeEditType.SetAttribute) continue;
                 var frame = batch.ReferenceFrames.Array[edit.ReferenceFrameIndex];
+                AttributesSet.Add(frame.AttributeName);
                 if (frame.AttributeName == "value") ValuesSent.Add(frame.AttributeValue?.ToString());
             }
         }

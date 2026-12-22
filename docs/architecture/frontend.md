@@ -542,7 +542,7 @@ whose selected row the context rail shows:
 | Actions list | The action's place on the page | `T` takes the selected action, where it's the person's to take |
 | Actions board | `?card=<number>`, the action's number | `←` `→` to the card beside it in the next lane with cards; `T` |
 | Our stack | The product's place in the list | |
-| Adversaries | The profile's place in the table as drawn (`DataTable.OnView`) | |
+| Adversaries | The profile's place in the table as drawn (`DataTable.OnView`). The page keeps the table's filter and sort (`OnQuery`) while a profile is shown, and selects the profile come back from | |
 | Library tabs | The entry's id, so old links keep working | |
 
 The pieces are shared so that each list behaves the same: `RowSelection` (`RowSelection.cs`: how the place is read,
@@ -581,7 +581,8 @@ The page styles `.tide-thing-row.selected` itself, and lists the keys for its ad
 - **`?row=` out.** `RowSelection.Query(row)` is the parameter for an address the page builds (`row=3`; nothing for the
   first row). Given `Address` (the page's address at a row), `RowKeys` keeps this history entry's address in step with
   the selection through `tideRows.remember` (`history.replaceState`: no navigation, no new entry), however the
-  selection moved. Triage instead writes its address as it leaves for the editor, so Back returns to the row.
+  selection moved. It writes only while the browser is still on that page: a link followed before the server's call
+  arrives keeps its own address. Triage instead writes its address as it leaves for the editor, so Back returns to the row.
 - **Keys.** `J` or `↓` is next, `K` or `↑` previous, and `Enter` with focus on a row opens it (`OnOpen`). None of them
   fires while typing in a field, with focus in a menu or dialog, under an open confirmation (`.tide-modal`), or with
   `Ctrl`, `Alt` or `⌘` held. `J` and `K` obey the letter-shortcut switch; the arrows and `Enter` don't. Letters match

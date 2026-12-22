@@ -2,6 +2,7 @@ using System.Net;
 using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Abstractions;
@@ -276,5 +277,63 @@ public class AdversaryRailTests(TideApp app) : IClassFixture<TideApp>
         (await As(sp => sp.GetRequiredService<StackService>().RunByArticlesAsync([]))).Should().BeEmpty();
         (await As(sp => sp.GetRequiredService<StackService>().RunByArticlesAsync([articles[2], articles[2]]))).Should().ContainSingle()
             .Which.Product.Id.Should().Be(tagged);
+    }
+}
+
+/// <summary>Adversaries as a browser is sent it, its scripts recorded: the list left for a profile, and come back to.</summary>
+[Trait(Areas.Trait, Areas.Adversaries)]
+public class AdversariesBackToTheListTests(ScriptedTideApp app) : IClassFixture<ScriptedTideApp>
+{
+    private static Dictionary<string, object?> At(Guid? id) => new() { ["Id"] = id };
+
+    // The page at ?row=<row>, the list filtered to the tag's three profiles, last name first.
+    private static async Task<(RecordingRenderer Page, AdversariesPage List)> Filtered(IServiceProvider sp, string tag, int row)
+    {
+        var adversaries = sp.GetRequiredService<AdversaryService>();
+        foreach (var name in new[] { $"{tag} Alpha", $"{tag} Bravo", $"{tag} Charlie", $"Aardvark {Guid.NewGuid():N}" })
+            await adversaries.SaveAsync(new AdversaryForm { Name = name, Kind = AdversaryKind.Actor, Watched = true });
+        ((IHostEnvironmentNavigationManager)sp.GetRequiredService<NavigationManager>()).Initialize("http://localhost/", $"http://localhost/adversaries?row={row}");
+        var page = new RecordingRenderer(sp);
+        var list = await page.Mount<AdversariesPage>(At(null));
+        await page.Type(tag);
+        await page.Key("Enter");
+        await page.Click("Name");
+        await page.Click("Name");
+        list.View.Select(r => r.Adversary.Name).Should().Equal($"{tag} Charlie", $"{tag} Bravo", $"{tag} Alpha");
+        return (page, list);
+    }
+
+    [Fact]
+    public async Task BackFromAProfile_TheListKeepsItsFilterAndSort_WithThatProfileSelected()
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var tag = $"Panda{Guid.NewGuid():N}"[..12];
+        var (page, list) = await Filtered(scope.ServiceProvider, tag, 2);
+        using var _ = page;
+        var opened = list.View[2].Adversary;
+
+        await page.SetParameters(At(opened.Id));
+        page.Shows("Timeline").Should().BeTrue("the profile's page is shown");
+        await page.SetParameters(At(null));
+
+        page.Drawn.Should().Be(tag, "the filter box says what the list is filtered by");
+        list.View.Select(r => r.Adversary.Name).Should().Equal($"{tag} Charlie", $"{tag} Bravo", $"{tag} Alpha");
+        list.SelectedRow!.Adversary.Id.Should().Be(opened.Id);
+    }
+
+    // Another profile came onto the list meanwhile, or the address hadn't been given the row before its link was followed.
+    [Fact]
+    public async Task BackFromAProfile_ThatIsNotAtThePlaceTheAddressNames_StillSelectsThatProfile()
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var tag = $"Panda{Guid.NewGuid():N}"[..12];
+        var (page, list) = await Filtered(scope.ServiceProvider, tag, 0);
+        using var _ = page;
+        var opened = list.View[1].Adversary;
+
+        await page.SetParameters(At(opened.Id));
+        await page.SetParameters(At(null));
+
+        list.SelectedRow!.Adversary.Id.Should().Be(opened.Id);
     }
 }

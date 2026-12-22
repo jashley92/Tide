@@ -53,8 +53,9 @@ else
         {
             <div class="tide-etpl-main tide-admin-flat">
                 @* Its boxes take a value as an outreach template's do (js/placeholder-editor.js): a button puts it where the cursor
-                   was, flashing so the eye finds it, and typing {{ lists the names that fit. *@
-                <section class="tide-card" aria-labelledby="etpl-title" data-submit-scope data-oi data-oi-names="@NamesOf(sel.Template)">
+                   was, flashing so the eye finds it, and typing {{ lists the names that fit. Keyed by its template: the script
+                   keeps the names and each box's cursor on the elements, and another template's aren't its own. *@
+                <section @key="sel.Template.Id" class="tide-card" aria-labelledby="etpl-title" data-submit-scope data-oi data-oi-names="@NamesOf(sel.Template)">
                     <h2 id="etpl-title">@sel.Template.Title @if (sel.IsCustomized) { <Badge Tone="BadgeTone.Ok">Customized</Badge> }</h2>
                     <p class="small tide-muted">@sel.Template.Description</p>
 
