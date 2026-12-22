@@ -30,6 +30,35 @@ public class RotaLockTests : IDisposable
 
     public void Dispose() => _db.Dispose();
 
+    [Fact]
+    public async Task AWeekGivenByHand_WhileTheCycleIsBeingRefilled_IsKept_AsAnException()
+    {
+        using var db = new TestDb(connectionPerContext: true);
+        db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var r = db.Rotation();
+        await r.AddMemberAsync(Robin, "Robin");
+        await r.AddMemberAsync(Sam, "Sam");
+        await r.AddMemberAsync("dev:alex", "Alex");
+        await r.AddMemberAsync("dev:kim", "Kim");
+        // The tenth week on is Alex's, and Kim's once Kim is moved before Alex: never Sam's by the cycle.
+        var week = RotationService.WeekStart(db.Clock.Today).AddDays(7 * 10);
+        Task<WeekSet>? byHand = null;
+        // As the refill sets its first week, another administrator gives a later one to Sam. Waited for a moment only: it
+        // may have to wait for the refill.
+        db.Commands.Before(sql => sql.Contains("FROM \"RotationOverrides\"", StringComparison.Ordinal), () =>
+        {
+            byHand = Task.Run(() => db.Rotation().SetWeekAsync(week, Sam));
+            Task.WaitAny([byHand], TimeSpan.FromSeconds(2));
+        });
+
+        await r.MoveMemberAsync("dev:kim", -1);
+        byHand.Should().NotBeNull("the refill moved a week");
+        await byHand!;
+
+        var row = (await r.RotaAsync(week, 1)).Single();
+        (row.AnalystId, row.IsException, row.CycleId).Should().Be((Sam, true, "dev:kim"));
+    }
+
     // Sam's week: Monday presented, Tuesday sent, Wednesday held and put back to ready, Thursday a draft.
     private async Task<List<DateOnly>> SamsWeekPartlyPresented()
     {
