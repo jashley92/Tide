@@ -93,6 +93,29 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AFlashThatWent_IsntToldAsNotSent_WhenOnlyTheReadingAfterItFailed()
+    {
+        var id = await ReadyAmber("Flash that went");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new()
+        {
+            ["ArticleId"] = id, ["Title"] = "Flash that went",
+            ["Sent"] = EventCallback.Factory.Create<FlashSent>(new object(), _ => throw new InvalidOperationException("The article is gone.")),
+        });
+        await r.Click(d => d.Open());
+        await r.HtmlOnce("flash-team-checked");
+        await r.Click(async d =>
+        {
+            d.ReasonTyped("Exploited this morning.");
+            var plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(id, Edition.Team);
+            d.Dispose();   // the page went on to another article
+            await d.Send(plan);
+        });
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Select(t => t.Message).Should()
+            .Contain(m => m.StartsWith("Flashed to")).And.NotContain(m => m.Contains("wasn't flashed"));
+    }
+
+    [Fact]
     public async Task AnEditionWithNoRecipients_LinksToTheRecipients()
     {
         var id = await ReadyAmber("Flash to nobody yet");

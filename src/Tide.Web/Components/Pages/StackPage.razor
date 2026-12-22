@@ -371,12 +371,12 @@ else
                 else if (now.EditVersion != _form.EditVersion) _changedBy = who;
                 // The topic is every product's: only a change to this one is told.
                 if (before is not null && (now is null || now.ModifiedAtUtc != before.ModifiedAtUtc || now.IsRetired != before.IsRetired))
-                    Toasts.Show($"{who} updated this product.");
+                    Toasts.Tell($"{who} updated this product.");
             }
             else
             {
                 await ReadList();
-                Toasts.Show($"{who} updated Our stack.");
+                Toasts.Tell($"{who} updated Our stack.");
             }
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }

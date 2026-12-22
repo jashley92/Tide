@@ -242,6 +242,9 @@ else
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
         if (!_loaded) return;   // the first read is under way, and it will show theirs
+        // Heard on the list (or another story), and waited for a step that moved the page here: only what's about this one counts.
+        heard = [.. heard.Where(Wanted)];
+        if (heard.Count == 0) return;
         // Only another article changed: the picker's list is read again, and the story, which it doesn't touch, isn't.
         if (Id is not null && heard.All(c => c.Topic == ChangeFeed.Articles))
         {
@@ -265,7 +268,7 @@ else
             }
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        Toasts.Show($"{LiveChanges.Who(heard)} updated {(Id is null ? "the stories" : "this story")}.");
+        Toasts.Tell($"{LiveChanges.Who(heard)} updated {(Id is null ? "the stories" : "this story")}.");
         StateHasChanged();
     }
 

@@ -294,7 +294,7 @@ public abstract class LibraryPage<TRow> : ComponentBase, IDisposable where TRow 
         var shown = EditingId is { } editing && !EditingAway ? editing : (Guid?)null;
         await Load();
         if (shown is { } id && EditingAway) Show(id);
-        Toasts.Show($"{LiveChanges.Who(heard)} updated the {Names.Library}.");
+        Toasts.Tell($"{LiveChanges.Who(heard)} updated the {Names.Library}.");
         StateHasChanged();
     }
 

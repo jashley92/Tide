@@ -1572,13 +1572,6 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
             (f.RemovedAtUtc, f.RemovedById, f.RemovedByName, f.RemovedReason) = (deleted, a.DeletedById, a.DeletedByName, ActionFile.PurgedWhileDeletedReason);
         if (purged.Count > 0) line += " " + PurgedOnRestore(purged.Count);
         line += await LetHeldLineGoAsync(db, a, ct);
-        // Removing a member hands back their open actions, deleted ones too (TeamService.RemoveMemberAsync), but one deleted
-        // and left behind before it did so still names someone who isn't on the team.
-        if (a.IsOpen && a.AssigneeId is { } held && !await db.TeamMembers.AnyAsync(m => m.TeamId == a.TeamId && m.UserId == held, ct))
-        {
-            line += $" It's unassigned: {a.AssigneeName ?? "its holder"} isn't on the team now.";
-            (a.AssigneeId, a.AssigneeName) = (null, null);
-        }
         // One that fell due while it was deleted (that day included) was never announced as overdue: it's newly overdue now
         // (see DueAfreshAtUtc). One already overdue when it was deleted was, so it isn't announced again.
         if (a.IsOpen && a.DueDate < clock.Today && a.DueDate >= clock.DayOf(deleted)) a.DueAfreshAtUtc = clock.Now.ToUniversalTime();

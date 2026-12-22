@@ -191,9 +191,11 @@
     {
         if (_busy) return;
         _busy = true;
+        var went = false;
         try
         {
             var sent = await Distribution.SendFlashAsync(plan, _reason);
+            went = true;
             _checked.Remove(plan.Edition);
             // As the brief's send says it: a partly refused flash never reads as wholly delivered.
             var (text, clean) = DistributePanel.Outcome("Flashed to", sent.Send.Status, sent.Send.RecipientCount, sent.Send.Error);
@@ -209,7 +211,8 @@
             _notes[plan.Edition] = UserFacingError.For(ex);
             if (_gone)
             {
-                Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
+                // One that went, and only the reading after it failed, has been told as sent: said to have failed, it'd go twice.
+                if (!went) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
                 return;
             }
             _checked.Remove(plan.Edition);

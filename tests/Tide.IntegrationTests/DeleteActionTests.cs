@@ -212,23 +212,6 @@ public class DeleteActionTests : IDisposable
     }
 
     [Fact]
-    public async Task AnActionDeletedBeforeLeaversHandedTheirsBack_IsRestoredUnassigned()
-    {
-        var team = await _db.Teams().AddAsync("Forensics", null, null);
-        await _db.Teams().AddMemberAsync(team, "S-SAM", "Sam");
-        var number = await Svc.CreateAsync(new ActionForm { Title = "Left behind", TeamId = team, AssigneeId = "S-SAM", AssigneeName = "Sam" });
-        var id = (await Svc.GetAsync(number))!.Action.Id;
-        await Svc.DeleteAsync(id, "A mistake");
-        await using (var c = _db.Context()) await c.TeamMembers.Where(m => m.TeamId == team).ExecuteDeleteAsync();   // as an earlier version removed them
-
-        await Svc.RestoreAsync(id);
-
-        var back = (await Svc.GetAsync(number))!.Action;
-        (back.AssigneeId, back.AssigneeName).Should().Be(((string?)null, (string?)null));
-        back.Events.Select(e => e.Text).Should().Contain(t => t.EndsWith("It's unassigned: Sam isn't on the team now."));
-    }
-
-    [Fact]
     public async Task DeletingAndRestoring_AreAudited_AndHeardOnTheActionsFeed()
     {
         var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
