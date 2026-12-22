@@ -107,6 +107,7 @@ public sealed partial class DistributionService
         return sent;
     }
 
+    // Also held while an article is deleted, so one being flashed is kept.
     // A flash, or a correction of one, checks what's with the relay and what went since the confirmation, then freezes;
     // run one at a time, two confirmations of the same flash can't both pass the check. A flash has no brief whose edit
     // version could serialize them, and the article's isn't moved (its editor would take that as an edit). (TIDE runs as
@@ -158,6 +159,8 @@ public sealed partial class DistributionService
         try
         {
             await using var db = await dbs.CreateAsync(ct);
+            // Deleted since the checks above (ArticleService.DeleteAsync takes this lock too).
+            if (!await db.Articles.AnyAsync(a => a.Id == confirmed.ArticleId, ct)) throw new KeyNotFoundException("That article no longer exists.");
             var flashes = await FlashesOfAsync(db, confirmed.ArticleId, confirmed.Edition, ct);
             if (flashes.FirstOrDefault(s => s.Status == SendStatus.Sending) is { } other)
                 throw new InvalidOperationException($"{other.SentByName} is flashing this article to this edition now. Wait for it to finish, then check the log.");

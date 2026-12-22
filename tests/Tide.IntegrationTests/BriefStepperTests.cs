@@ -276,7 +276,7 @@ public class BriefStepperTests(TideApp app) : IClassFixture<TideApp>
         await r.Click(p => p.AddToTodaysBrief());
         var after = await Redrawn(r);
 
-        Bar(after).Should().Contain("On today's brief").And.NotContain("Add to today").And.NotContain("Delete draft", "it's on a brief");
+        Bar(after).Should().Contain("On today's brief").And.NotContain("Add to today").And.Contain("Delete draft", "it hasn't been presented");
         after.Should().Contain("The stepper");
         r.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Should().Contain(t => t.Message.StartsWith("On the brief for"));
     }

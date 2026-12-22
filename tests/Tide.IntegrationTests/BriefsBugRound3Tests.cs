@@ -6,7 +6,7 @@ using Tide.Domain.Enums;
 namespace Tide.IntegrationTests;
 
 /// <summary>
-/// Bug round 3, the briefs slice: a draft deleted as a brief takes it (either way round), and an article added to a
+/// Bug round 3, the briefs slice: an article deleted as a brief takes it (the other way round, and the rest, are in ArticleDeleteTests), and an article added to a
 /// brief after its meeting ended, then sent with it.
 /// </summary>
 [Trait(Areas.Trait, Areas.Briefs)]
@@ -28,26 +28,6 @@ public class BriefsBugRound3Tests : IDisposable
     };
 
     [Fact]
-    public async Task ADraftDeletedAsABriefTakesIt_IsKeptAndSaysWhy()
-    {
-        var articles = _db.Articles();
-        var id = await articles.CreateAsync("Late draft", "Vendor", null, TlpLevel.Clear);
-        var brief = await _db.Briefs().GetOrStartAsync(Day);
-
-        // The delete checked it's on no brief; a colleague adds it to today's before the delete is saved.
-        Meanwhile(c =>
-        {
-            c.BriefItems.Add(new BriefItem { BriefId = brief.Id, ArticleId = id });
-            c.SaveChanges();
-        });
-        var delete = () => articles.DeleteAsync(id);
-
-        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Only a draft that isn't on a brief can be deleted.");
-        (await articles.GetAsync(id)).Should().NotBeNull("the brief keeps its article");
-        (await _db.Briefs().GetAsync(Day))!.Items.Should().ContainSingle(i => i.ArticleId == id);
-    }
-
-    [Fact]
     public async Task AnArticleDeletedAsItsAddedToABrief_SaysItsGone()
     {
         var id = await _db.Articles().CreateAsync("Draft about to go", "Vendor", null, TlpLevel.Clear);
@@ -60,25 +40,6 @@ public class BriefsBugRound3Tests : IDisposable
 
         (await add.Should().ThrowAsync<KeyNotFoundException>()).WithMessage("That article no longer exists.");
         (await briefs.GetAsync(Day))!.Items.Should().BeEmpty();
-    }
-
-    [Fact]
-    public async Task ADraftDeletedAsAnActionIsRaisedFromIt_IsKeptForTheAction()
-    {
-        var articles = _db.Articles();
-        var id = await articles.CreateAsync("Draft with an action coming", "Vendor", null, TlpLevel.Clear);
-        var team = await _db.Teams().AddAsync("Cyber Defense", null, null);
-
-        // The delete checked no action was raised from it; a colleague raises one before the delete is saved.
-        Meanwhile(c =>
-        {
-            c.Actions.Add(new ActionItem { Title = "Sweep for it", TeamId = team, ArticleId = id, Number = 9001 });
-            c.SaveChanges();
-        });
-        var delete = () => articles.DeleteAsync(id);
-
-        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Actions were raised from this article, so it's kept for their record.");
-        (await articles.GetAsync(id)).Should().NotBeNull();
     }
 
     [Fact]

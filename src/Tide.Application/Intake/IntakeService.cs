@@ -1709,19 +1709,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             // Started by this step, and still just that: nobody has changed it, and nothing but this article points at it.
             var untouched = undo.StartedBriefVersion is { } started && brief.EditVersion == started && brief.Status == BriefStatus.Draft
                 && (await Referrers.CountAsync<Brief>(db, brief.Id, ct)).All(c => c.Value == (c.Key == BriefItemsKey ? onBriefs.Count : 0));
-            foreach (var item in onBriefs)
-            {
-                db.BriefItems.Remove(item);
-                brief.Items.RemoveAll(i => i.Id == item.Id);
-            }
+            foreach (var item in onBriefs) BriefService.TakeOff(db, brief, item);
             if (untouched) db.Briefs.Remove(brief);
-            else
-            {
-                // The running order closes up, as taking an article off the brief closes it (BriefService.RemoveItemAsync).
-                var n = 0;
-                foreach (var item in brief.Items.OrderBy(i => i.SortOrder)) item.SortOrder = n++;
-                brief.EditVersion = Guid.NewGuid();
-            }
         }
         _learned = null;   // a decision undone changes what's learned
         foreach (var row in reports)

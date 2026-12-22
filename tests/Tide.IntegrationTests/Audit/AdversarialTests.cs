@@ -2047,13 +2047,15 @@ public class DataIntegrityChallengeTests : IAsyncLifetime
         var withAction = await db.Articles().CreateAsync("With action");
         await db.Actions().QuickAddAsync(withAction, "Sweep", ActionKind.IocSweep, _w.TeamA, null);
         await FluentActions.Invoking(() => db.Articles().DeleteAsync(withAction)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*Actions were raised*");
-        await FluentActions.Invoking(() => db.Articles().DeleteAsync(_w.Article)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*brief*");
+        var onBrief = await db.Articles().CreateAsync("On a brief they weren't told of");
+        await db.Briefs().AddArticleAsync((await db.Briefs().GetOrStartAsync(db.Briefs().CurrentDate)).Id, onBrief);
+        await FluentActions.Invoking(() => db.Articles().DeleteAsync(onBrief)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*brief*");
         var promoted = await db.Intake().PromoteAsync(_w.FeedItem, new PromoteForm { Title = "Promoted, then actioned" });
         await db.Actions().QuickAddAsync(promoted, "Sweep", ActionKind.IocSweep, _w.TeamA, null);
         await FluentActions.Invoking(() => db.Articles().DeleteAsync(promoted)).Should().ThrowAsync<InvalidOperationException>();
         await using var ctx = db.Context();
         ctx.FeedItems.Single(i => i.Id == _w.FeedItem).Status.Should().Be(FeedItemStatus.Promoted, "a refused delete frees nothing");
-        ctx.Articles.Count(a => a.Id == withAction || a.Id == promoted || a.Id == _w.Article).Should().Be(3);
+        ctx.Articles.Count(a => a.Id == withAction || a.Id == promoted || a.Id == onBrief).Should().Be(3);
     }
 
     [Fact]

@@ -106,7 +106,7 @@ raises, never touches one already written, and isn't a column default, so saved 
    each carries it.
 5. Readiness checks: what's missing before the article can be marked ready.
 6. The sticky save bar: save state ("Saving…", "Saved at 10:12", or why it didn't save), *Save*, *Back to draft*,
-   and whether the article is on today's brief.
+   whether the article is on today's brief, and *Delete draft* or *Delete article*.
 
 The article page (`/articles/{id}`, `Components/Pages/ArticleEdit.razor`) has two halves:
 
@@ -114,7 +114,8 @@ The article page (`/articles/{id}`, `Components/Pages/ArticleEdit.razor`) has tw
   *Draft from the sources* above it), Bullets, Why it matters, Recommended actions, Screenshots, Indicators & CVEs, and
   last Tags & ATT&CK. Its text boxes keep a readable width on a wide screen. Section pills jump to each of these but
   Screenshots. A sticky save bar along the bottom holds Save, Discard, Save and mark
-  ready (on a draft) or Back to draft (on a ready article), and Add to today's brief.
+  ready (on a draft) or Back to draft (on a ready article), Add to today's brief, and
+  [Delete](#deleting-an-article).
 - **`ReaderPreview`**: in the context rail ("Context · what readers get", docked from 1500px wide; below that
   **Context** or `]` opens it over the page, and on a phone an Edit / Preview switch shows it), whether it's ready ("Ready to brief", or how many things are missing in the
   edition previewed and in the other, with Show, which goes to the first gap in the preview, focused), then three tabs (`?side=actions` or `?side=details`
@@ -257,7 +258,8 @@ stateDiagram-v2
     Ready --> Presented: brief sent or finished without a meeting
     Presented --> Draft: meeting reopened, was Draft
     Presented --> Ready: meeting reopened, was Ready
-    Draft --> [*]: deleted, on no brief and no actions
+    Draft --> [*]: deleted, if not part of the record
+    Ready --> [*]: deleted, if not part of the record
 ```
 
 | Transition | Code | Rule |
@@ -569,9 +571,21 @@ and CVE link rows, 50 rows at a time. Edit versions, stamps and user ids are lef
 
 ## Deleting an article
 
-`ArticleService.DeleteAsync` deletes only a Draft that's on no brief and from which no action was raised. A triage item
-promoted into it goes back to New. If a brief took it or an action was raised from it between the check and the delete,
-the foreign keys refuse the delete and the same message is shown. Its screenshot files are deleted after the save.
+The save bar's *Delete draft* (*Delete article* on a ready one) deletes a Draft or Ready article that isn't part of the
+record. When it is, the button is disabled and says why beside it (`ArticleService.KeptAsync`). An article is kept when:
+
+- it was presented;
+- it was on a brief that was presented or sent (one edition is enough, and so is a send under way or whose outcome isn't
+  known);
+- it was ticked off as discussed at a meeting;
+- it was sent as a flash (a test copy doesn't count);
+- a meeting note was taken on it;
+- an action was raised from it, a deleted one included.
+
+An article on other briefs comes off them in the same save (each running order closes up), and the confirmation names their
+days. If it was put on another brief meanwhile, `ArticleService.DeleteAsync` refuses and names that day. A triage item
+promoted into it goes back to New. The checks and the delete are one serializable transaction, and hold the lock a flash is
+frozen under, so a send, a note, a tick or an action saved at the same moment either keeps the article or finds it gone. Its screenshot files are deleted after the save.
 
 ## Permissions
 
@@ -604,7 +618,8 @@ A Viewer and an Action owner read articles at every marking inside TIDE, as anal
 | AI input above the limit | `AssistService.Status` blocks; nothing is sent. |
 | A draft citing a source that doesn't say it | `DraftChecks` flags the bullet; Add anyway only. |
 | A web page planting a link in the brief | Every Markdown link in a suggestion (inline, by reference, `<https://…>`, an image) is reduced to its text (`MarkdownService.WithoutLinks`); Markdig renders with raw HTML off and no autolinks. |
-| Deleting a draft that a brief just took | The foreign key refuses; the message says it's on a brief. |
+| Deleting an article that a brief just took | The delete sees it and refuses, naming the brief's day. |
+| Deleting an article as its brief is presented or sent, or as it's flashed | Whichever is saved first stands: the article is kept, or the other finds it gone (`SerializedAsync`, `DistributionService.Flashing`). |
 
 ## Where it lives in code
 

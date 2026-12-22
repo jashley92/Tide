@@ -244,12 +244,18 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         await using var db = await dbs.CreateAsync(ct);
         var brief = await Editable(db, briefId, ct);
         if (brief.Items.FirstOrDefault(i => i.Id == itemId) is not { } item) return null;
+        TakeOff(db, brief, item);
+        await db.SaveChangesAsync(ct);
+        return item;
+    }
+
+    /// <summary>Takes an item off a brief read with its items, in the caller's save: the running order closes up.</summary>
+    internal static void TakeOff(IAppDbContext db, Brief brief, BriefItem item)
+    {
         db.BriefItems.Remove(item);
         brief.Items.Remove(item);
         Number(brief.Items.OrderBy(i => i.SortOrder));
         Touch(brief);
-        await db.SaveChangesAsync(ct);
-        return item;
     }
 
     /// <summary>Moves an article up (negative) or down (positive) the running order.</summary>

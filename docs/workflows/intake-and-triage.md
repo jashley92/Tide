@@ -458,7 +458,7 @@ stateDiagram-v2
     Shortlisted --> Promoted: Promote, Promote as one, Attach
     Dismissed --> Promoted: Promote, Attach
     Duplicate --> Promoted: Promote, Attach
-    Promoted --> New: its draft article is deleted, or Undo
+    Promoted --> New: its article is deleted, or Undo
     Promoted --> Shortlisted: Undo, when it was shortlisted
     New --> [*]: pruned after RetentionDays
     Dismissed --> [*]: pruned after RetentionDays
@@ -469,7 +469,7 @@ Notes on the diagram:
 
 - Any decision except promotion can be made from any state but Promoted (`IntakeService.SetAsync` excludes Promoted).
   A decision on a promoted item is refused: "That item is already an article."
-- **Promoted is final** except in two cases: deleting the draft article it made (`ArticleService.DeleteAsync`) puts
+- **Promoted is final** except in two cases: deleting the article it made (`ArticleService.DeleteAsync`) puts
   each item back in New with no article; and the toast's Undo after *Promote and keep triaging*
   (`IntakeService.UndoPromoteAsync`) puts each item back exactly as it was before the promote (see below).
 - **Shortlisted and Promoted items are never pruned.**
