@@ -494,6 +494,7 @@ app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, Report
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var assessments = await reports.AssessmentsAsync(period, ct);
     var marking = ReportService.Marking(assessments);
+    NoteRecord(http, $"report/{period.Key}");
     NoteCeiling(http, marking);
     return CsvFile(ReportService.ToCsv(await reports.BuildAsync(period, ct), assessments, clock),
         $"tide-report-{period.Key}-{Tlp.Key(marking)}.csv");
@@ -527,6 +528,7 @@ app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, T
     var row = report.Find(line ?? "articles:all");
     if (row is null || report.IsActionRow(row)) return Results.NotFound();
     var articles = await trends.ArticlesAsync(row.Ids[^1], report.CountedOn, ct);
+    NoteRecord(http, $"articles/{period.Key}");
     if (articles.Count > 0) NoteCeiling(http, articles.Max(a => a.Tlp));
     var stem = row.Key == "articles:all" ? "" : "-" + ExportService.Slug(row.Name);
     return CsvFile(TrendsService.ArticlesCsv(articles, appOptions.Value.BaseUrl), $"tide-articles-{period.Key}{stem}.csv");
