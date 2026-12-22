@@ -206,12 +206,12 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         IndicatorLookup? indicator = null;
         CveLookup? cve = null;
-        if (terms.Count == 1)
+        if (SearchText.OnlyTerm(q) is { } only)
         {
             // Triage's inbox is only for those who triage (who write articles); anyone else is told nothing of it.
             var triages = user.Has(Permission.WriteArticles);
-            if (IocExtractor.NormalizeCve(terms[0]) is { } cveId) cve = await CveAsync(db, cveId, triages, ct);
-            else indicator = await IndicatorAsync(db, terms[0], triages, ct);
+            if (IocExtractor.NormalizeCve(only) is { } cveId) cve = await CveAsync(db, cveId, triages, ct);
+            else indicator = await IndicatorAsync(db, only, triages, ct);
         }
         // A lone digit is an action's number; as text it would match nearly everything, so only actions are looked in.
         var numberOnly = terms is [{ Length: 1 }];
