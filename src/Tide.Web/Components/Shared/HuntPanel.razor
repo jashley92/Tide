@@ -3,7 +3,7 @@
    The language last used is remembered in the browser. A sweep or hunt whose query came back clean closes in one step,
    "No hits, close": only once the query was copied here (or written by hand), saying how many days it searched, and
    with the values it left out acknowledged. A query can also come from the team's saved ones (in the chosen language,
-   or any), its window and indicators filled in; and any query here can be saved for the team (one added from a saved
+   or any), the card's window and indicators filled in; and any query here can be saved for the team (one added from a saved
    query offers that query's own text, its placeholders kept). Indicators
    can be added here too: to the article the action was raised from (for an analyst), or, with no article, to the action.
    An open sweep or hunt with indicators and no query yet shows the generated one straight away, as a preview, to whoever
@@ -799,9 +799,10 @@
         StateHasChanged();
     }
 
+    // Filled over the window and with the indicators the card shows, as Copy and Keep save the preview.
     internal Task AddSaved(SavedQuery q) => Run(async () =>
     {
-        await ActionSvc.AddSavedHuntAsync(Action.Id, q.Id);
+        await ActionSvc.AddSavedHuntAsync(Action.Id, q.Id, fromStory: _fromStory, days: Days);
         _adding = Adder.None;
         Toasts.Show($"{q.Name} added.");
     });

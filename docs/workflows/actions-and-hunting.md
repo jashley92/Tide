@@ -536,8 +536,9 @@ page is headed there too, its heading counting every match; a page that a delete
 - **Saving.** On the page, or *Save for the team* on any hunt. For a hunt added from a saved query that still exists,
   that offers the saved query's own text with its placeholders (`DraftTextAsync`); for any other, the hunt's text
   without the first line TIDE wrote (`HuntQueryBuilder.WithoutHeader`).
-- **Placeholders.** `{{days}}` becomes the window a generated query would use. `{{values}}` becomes every indicator on
-  the article and the action, as the dialect writes a list. `{{values:domain}}`, `{{values:sha256}}` and so on (a
+- **Placeholders.** `{{days}}` becomes the window a generated query would use, and `{{values}}` every indicator on the
+  article and the action, as the dialect writes a list. Added from the action's Hunt queries card, they're the card's:
+  the *Last N days* set there and, with *Use the whole story's* on, every article's in the story. `{{values:domain}}`, `{{values:sha256}}` and so on (a
   `HuntValueKind` by name) take that kind only; the action's other kinds are then named in a "not included" comment,
   which `LeftOut` counts, so *No hits, close* asks about them. A kind TIDE doesn't know is refused when the query is
   saved.

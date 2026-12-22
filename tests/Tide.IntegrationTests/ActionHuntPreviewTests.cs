@@ -400,25 +400,28 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
             .And.NotContain("this query sets no time range of its own");
     }
 
+    /// <summary>Puts the action's article in a story with a later report, which carries one more indicator.</summary>
+    private Task InAStoryWithALaterReport(int number, string title) => As(async sp =>
+    {
+        var articles = sp.GetRequiredService<ArticleService>();
+        var action = (await sp.GetRequiredService<ActionService>().GetAsync(number))!.Action;
+        var later = await articles.CreateAsync(title + ", a later report", "Vendor", null, TlpLevel.Clear);
+        var form = ArticleForm.From((await articles.GetAsync(later))!);
+        form.Bluf = "More indicators.";
+        form.Indicators = [new() { Type = IndicatorType.Domain, Value = "later-report.example.net" }];
+        await articles.SaveAsync(form);
+        var stories = sp.GetRequiredService<Tide.Application.Intake.StoryService>();
+        var story = await stories.CreateAsync(title + " story", null);
+        await stories.LinkAsync(action.ArticleId!.Value, story);
+        await stories.LinkAsync(later, story);
+        return true;
+    });
+
     [Fact]
     public async Task UseTheWholeStorys_WidensThePreview_AndSavesNothingUntilCopied()
     {
         var (number, id) = await Raise("Hunt story sweep");
-        await As(async sp =>
-        {
-            var articles = sp.GetRequiredService<ArticleService>();
-            var action = (await sp.GetRequiredService<ActionService>().GetAsync(number))!.Action;
-            var later = await articles.CreateAsync("Hunt story sweep, a later report", "Vendor", null, TlpLevel.Clear);
-            var form = ArticleForm.From((await articles.GetAsync(later))!);
-            form.Bluf = "More indicators.";
-            form.Indicators = [new() { Type = IndicatorType.Domain, Value = "later-report.example.net" }];
-            await articles.SaveAsync(form);
-            var stories = sp.GetRequiredService<Tide.Application.Intake.StoryService>();
-            var story = await stories.CreateAsync("Hunt story sweep story", null);
-            await stories.LinkAsync(action.ArticleId!.Value, story);
-            await stories.LinkAsync(later, story);
-            return true;
-        });
+        await InAStoryWithALaterReport(number, "Hunt story sweep");
         var before = await Trace(id);
         await using var page = await Open(number);
         var hunt = page.Component.Drawer!.Hunt!;
@@ -437,6 +440,33 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
 
         await page.Click(_ => hunt.CopyPreview());
         (await Read(number)).Hunts.Single().Text.Should().Contain("later-report.example.net", "what was copied is what's kept");
+    }
+
+    [Fact]
+    public async Task ASavedQueryAddedFromTheCard_IsFilledOverTheWindowAndIndicatorsTheCardShows()
+    {
+        var (number, _) = await Raise("Hunt saved over a window");
+        await InAStoryWithALaterReport(number, "Hunt saved over a window");
+        var saved = await As(async sp =>
+        {
+            var library = sp.GetRequiredService<SavedQueryService>();
+            return await library.GetAsync(await library.SaveAsync(new SavedQueryForm
+            {
+                Name = "Hunt saved over a window, every value", Dialect = "kql", Text = "Events\n| where Timestamp > ago({{days}}d) and Value in ({{values}})",
+            }));
+        });
+        await using var page = await Open(number);
+        var hunt = page.Component.Drawer!.Hunt!;
+
+        await page.Click(_ => hunt.AddSaved(saved!));
+        await page.Click(_ => hunt.SetDays(90));
+        await page.Click(_ => hunt.UseStory(true));
+        await page.Click(_ => hunt.AddSaved(saved!));
+
+        var added = (await Read(number)).Hunts.OrderBy(h => h.CreatedAtUtc).Select(h => h.Text).ToList();
+        added.Should().HaveCount(2);
+        added[0].Should().Contain("ago(30d)").And.Contain("203.0.113.45").And.NotContain("later-report", "the card's own window and indicators, until they're changed");
+        added[1].Should().Contain("ago(90d)", "the window set on the card").And.Contain("203.0.113.45").And.Contain("later-report.example.net", "the whole story's, as chosen");
     }
 
     [Fact]
