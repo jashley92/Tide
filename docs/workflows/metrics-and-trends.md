@@ -126,7 +126,7 @@ and date, so reading a file twice changes nothing.
 
 - the date isn't `yyyy-MM-dd`, is a weekend, or is after the current brief day (on a weekend or holiday, the next
   working day's numbers are taken, as on the Metrics page);
-- no metric has the key, or it's retired;
+- no metric has the key, or it or its group is retired;
 - the value is blank or isn't a number TIDE can keep, or the note is longer than 300 characters;
 - the day's brief has been sent;
 - an earlier row already set that metric on that day;
@@ -181,7 +181,7 @@ semaphore), and one that loses a race with a typed value on the unique index ret
 |---|---|---|
 | Present mode | A slide per group, keyed `metrics:{group key}` so a follower lands on the same group: its numbers as tiles, the day's note, over the group's chart. A group whose every metric has a value of 0 gets no slide; the first metrics slide lists it in a line. | `MetricSlides`, `MetricCharts` |
 | The team email | A block at the top: each value, its change from the previous business day, and a sparkline of the last 20 business days. The web copy lists the same, and the send dialog's and the brief page's previews show that copy. A day's note isn't in any copy: the slides and the history show it. Never in the company-wide edition. | `MetricsService.GetDayAsync` (`SparkDays`) |
-| Metrics history (`/metrics`) | A table and chart over a range (up to three years; *30 days*, *90 days* and *1 year* count both ends, and the range is kept in the address as `?from=&to=`, ignored when not a date, put in order, and cut at today and at three years; none is the last 30 days), retired metrics included, across the whole window (it isn't held to the usual page width, so a wide table scrolls only when it's wider than the screen). **Chart:** *Chart: …* opens a list of every metric under its group, each a box to tick, a box per group that ticks or clears its current metrics (mixed when some are charted), a find box, and retired metrics on request. The pick is kept in the address (`?chart=group:alert-queue,mttr`: a whole group is written as the group, so a metric added to it later is charted too). A few metrics in one unit (up to 6) share **one chart**; *A chart each* (`?view=grid`), forced for more or for mixed units, draws a small chart per metric on its own axis over the same days. Each line's key entry, or small chart's heading, shows its latest value and change, coloured by the metric's direction; a single metric's chart shades where its warning and critical thresholds trip. A filtered table offers *Chart the groups shown*. **Table:** the group filter (a pill per group in the filter bar, Clear for every group) is kept in the address (`?groups=`) and hides the days only hidden groups have. CSV at `/metrics/export.csv?from=&to=`, formulas neutralised. | `MetricsService.HistoryAsync`, `ToCsv`, `MetricHistoryColumns`, `MetricChartPicks`, `MetricBands` |
+| Metrics history (`/metrics`) | A table and chart over a range (up to three years; *30 days*, *90 days* and *1 year* count both ends, and the range is kept in the address as `?from=&to=`, ignored when not a date, put in order, and cut at today and at three years; none is the last 30 days), retired metrics (and a retired group's) included and marked so, across the whole window (it isn't held to the usual page width, so a wide table scrolls only when it's wider than the screen). **Chart:** *Chart: …* opens a list of every metric under its group, each a box to tick, a box per group that ticks or clears its current metrics (mixed when some are charted), a find box, and retired metrics on request. The pick is kept in the address (`?chart=group:alert-queue,mttr`: a whole group is written as the group, so a metric added to it later is charted too). A few metrics in one unit (up to 6) share **one chart**; *A chart each* (`?view=grid`), forced for more or for mixed units, draws a small chart per metric on its own axis over the same days. Each line's key entry, or small chart's heading, shows its latest value and change, coloured by the metric's direction; a single metric's chart shades where its warning and critical thresholds trip. A filtered table offers *Chart the groups shown*. **Table:** the group filter (a pill per group in the filter bar, Clear for every group) is kept in the address (`?groups=`) and hides the days only hidden groups have. CSV at `/metrics/export.csv?from=&to=`, formulas neutralised. | `MetricsService.HistoryAsync`, `ToCsv`, `MetricHistoryColumns`, `MetricChartPicks`, `MetricBands` |
 | The API | `GET /api/v1/metrics` | [API.md](../API.md) |
 
 Missing days are gaps, never zeros. A group's trend chart plots its working days in the 30 days to the brief date, the
@@ -232,7 +232,8 @@ retired, never deleted, so past articles keep their tags and the history holds; 
 category none of whose tags one has used, is deleted instead (a category with its tags).
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
-view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a
+view can be bookmarked or sent. A period that can't be read says *Failed to load the trends*, never the last one's numbers
+under its name. Chart any lines. Click a number to see what's behind it, or open the articles as a
 pre-filtered Articles list (`ArticleFilter` via `TrendReport.ArticlesFilter`); opened from a tactic or technique, each row
 shows the techniques it was counted for.
 
@@ -293,7 +294,8 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
   saved or cleared it meanwhile, theirs stands, the save is refused, and the page keeps what was typed and says who
   saved (`ChangedElsewhere`).
 - **Live.** Every save is published on the period's topic (`ChangeFeed.Report`, `report:2026-10`), so an open Reports
-  page shows a colleague's assessment without a reload; a box with unsaved changes keeps them.
+  page shows a colleague's assessment without a reload (one heard while this page is saving its own shows once that's
+  done); a box with unsaved changes keeps them.
 - **Marking.** The report's title shows the highest marking it holds: AMBER for the numbers, raised by any assessment
   marked above that (`ReportService.Marking`).
 - **Drafting one** ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). *Draft an assessment* under each box

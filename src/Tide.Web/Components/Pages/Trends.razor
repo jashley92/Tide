@@ -39,7 +39,13 @@
     </div>
 </div>
 
-@if (_report is null)
+@if (_failed)
+{
+    @* The error toast says what happened; this says there's nothing to show, rather than loading for ever or showing the
+       last period's numbers under this one's name. *@
+    <div class="tide-card"><EmptyState Icon="bi-exclamation-triangle" Title="Failed to load the trends" /></div>
+}
+else if (_report is null)
 {
     <LoadingBlock />
 }
@@ -279,6 +285,7 @@ else
     [SupplyParameterFromQuery(Name = "tactic")] public string? TacticParam { get; set; }
 
     private TrendReport? _report;
+    private bool _failed;
     private IReadOnlyList<TrendHighlight> _highlights = [];
     private (Period End, bool Subs, int Span)? _loaded;
     private Period _end;
@@ -345,6 +352,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         var reading = ++_reading;
+        _failed = false;
         _end = Period.Parse(PeriodParam) ?? TrendsSvc.DefaultEnd(PeriodKind.Month);
         _span = TrendsService.SpanOrDefault(_end.Kind, FilterValues.Number(SpanParam));
         _view = Views.Any(v => v.View == ViewParam) ? ViewParam! : "tags";
@@ -373,7 +381,13 @@ else
             _tactic = _view == "attack" && TacticParam?.StartsWith("tactic:", StringComparison.Ordinal) == true ? _report?.Find(TacticParam) : null;
             await LoadDrill(reading);
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception) when (reading != _reading) { }   // overtaken: the later read says how it went
+        catch (Exception ex)
+        {
+            // The report asked for wasn't read, so the one held is another period's. One that only its drill-down failed stays.
+            if (_loaded != (_end, Subs, _span)) (_failed, _report, _loaded) = (true, null, null);
+            Toasts.Error(UserFacingError.For(ex));
+        }
     }
 
     private async Task LoadDrill(int reading)

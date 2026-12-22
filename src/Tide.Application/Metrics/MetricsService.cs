@@ -209,7 +209,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
                 v.BriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Csv.Cell(m.Group?.Name), Csv.Cell(m.Key), Csv.Cell(m.Name),
                 v.Value.ToString("0.####", CultureInfo.InvariantCulture),
-                m.Format, m.Direction, m.IsRetired ? "yes" : "no",
+                m.Format, m.Direction, m.OutOfUse ? "yes" : "no",
                 Csv.Cell(v.Note), Csv.Cell(v.EnteredByName));
             sb.Append("\r\n");
         }
