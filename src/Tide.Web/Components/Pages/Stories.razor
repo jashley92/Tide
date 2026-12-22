@@ -185,7 +185,7 @@ else
 }
 
 <ConfirmDialog @ref="_confirm" />
-<UnsavedGuard @ref="_guard" Dirty="EditUnsaved" Message="You've changed this story and not saved it." Save="SaveUnsaved" Discard="CloseEdit" />
+<UnsavedGuard @ref="_guard" IsDirty="() => EditUnsaved" Message="You've changed this story and not saved it." Save="SaveUnsaved" Discard="CloseEdit" />
 
 @code {
     [Parameter] public Guid? Id { get; set; }

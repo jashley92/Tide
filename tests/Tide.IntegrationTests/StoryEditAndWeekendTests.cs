@@ -44,6 +44,22 @@ public class StoryEditGuardTests(TideApp app) : IClassFixture<TideApp>
         (await r.Html()).Should().NotContain("Leave with unsaved changes?");
     }
 
+    // Deleting the story closes the form and goes to the list before the page draws again.
+    [Fact]
+    public async Task TheEditForm_ChangedThenClosed_LeavesWithoutAsking_BeforeThePageIsDrawnAgain()
+    {
+        await using var r = await Editing();
+        await Type(r, "A name being typed");
+        Task<bool>? leaving = null;
+        await r.Renderer.Dispatcher.InvokeAsync(() =>
+        {
+            r.Component.CancelEdit();
+            leaving = r.Component.Guard.MayLeave();
+        });
+        leaving!.IsCompletedSuccessfully.Should().BeTrue("there's nothing left to ask about");
+        (await leaving).Should().BeTrue();
+    }
+
     [Fact]
     public async Task TheEditForm_Changed_AsksBeforeLeaving_AndDiscardClosesIt()
     {
