@@ -279,8 +279,13 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         await db.SaveChangesAsync(ct);
     }
 
+    /// <summary>
+    /// Saves the presenter and the title slide line with its marking. A page passes the details its form started from as
+    /// <paramref name="loaded"/>: then what it didn't change keeps what's saved now, and what it changed is refused
+    /// (<see cref="StaleEditException"/>) when someone else changed it too since. Null saves them all as given.
+    /// </summary>
     public async Task SetDetailsAsync(Guid briefId, string analystId, string analystName, string? intro, TlpLevel introTlp = TlpLevel.Clear,
-        CancellationToken ct = default)
+        BriefDetails? loaded = null, CancellationToken ct = default)
     {
         RequireWrite();
         await using var db = await dbs.CreateAsync(ct);
@@ -288,10 +293,17 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         // The presenter and title slide line went out with the send, as the running order did; the page hides the form too.
         if (brief.Status == BriefStatus.Sent) throw new InvalidOperationException("This brief has been sent; its details are fixed.");
         if (await SendPendingAsync(db, briefId, ct)) throw new InvalidOperationException(DetailsHeldForSend);
-        brief.AnalystId = analystId.Trim();
-        brief.AnalystName = ArticleService.Clean(analystName, 200);
-        brief.Intro = ArticleService.CleanOrNull(intro, 2000, multiline: true);
-        brief.IntroTlp = Tlp.Checked(introTlp);
+        var details = new BriefDetails(analystId.Trim(), ArticleService.CleanOrNull(intro, 2000, multiline: true), Tlp.Checked(introTlp));
+        if (loaded is not null)
+        {
+            var stale = false;
+            details = details.Merge(loaded, BriefDetails.Of(brief), ref stale);
+            if (stale) throw new StaleEditException(DetailsSavedMeanwhile);
+        }
+        // A presenter left as it is keeps the name it was saved with.
+        if (loaded is null || details.AnalystId != brief.AnalystId)
+            (brief.AnalystId, brief.AnalystName) = (details.AnalystId, ArticleService.Clean(analystName, 200));
+        (brief.Intro, brief.IntroTlp) = (details.Intro, details.IntroTlp);
         Touch(brief);
         await db.SaveChangesAsync(ct);
     }
@@ -324,6 +336,9 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
     // freezing after the check moves the brief's edit version, so the save fails.
     private const string DetailsHeldForSend =
         "An edition of this brief is being sent, or whether it went isn't known yet, so its details can't change. Check the send log first.";
+
+    private const string DetailsSavedMeanwhile =
+        "Someone else changed this brief's presenter or title slide line since you opened it. Reload to see theirs, then save yours again.";
 
     private const string NoteSavedMeanwhile = "Someone else saved this brief since you opened the note. Reload to see theirs, then save yours again.";
 

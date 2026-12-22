@@ -86,7 +86,10 @@ and the brief's **history**. From 1500px wide the rail is docked beside the brie
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
 elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
-ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does.
+ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does. In the meeting form, the
+presenter or the title slide line (with its marking) you haven't changed follows what's saved, so saving the line never
+puts back a presenter a colleague or an approved swap changed. One you both changed stays flagged, and its save is
+refused, until you reload or cancel.
 
 ## Starting a brief
 
@@ -160,6 +163,9 @@ Two different notes, often confused:
 | Rolls forward | No | Yes: a new brief starts with the latest earlier brief's note |
 | Where it shows | Title slide, both editions within their ceilings | Its own slide straight after the title (key `note`), and a short section before the numbers in the team email |
 | Never in | An edition below its TLP | The company-wide edition, its email, the SharePoint copy, the archive, the API |
+
+The meeting form's save passes the details it started from (`BriefDetails`): what wasn't changed there keeps what's saved
+now, and what someone else changed too is refused (`StaleEditException`).
 
 Both are refused once the brief is Sent: the note went out in the team email as it was then. Every rendering asks the
 edition whether to show the note (`BriefEdition.ShowTeamNote`), so there's one place that decides.
