@@ -293,16 +293,18 @@ public sealed class BriefService(IAppDbContextFactory dbs, ICurrentUser user, Or
         // The presenter and title slide line went out with the send, as the running order did; the page hides the form too.
         if (brief.Status == BriefStatus.Sent) throw new InvalidOperationException("This brief has been sent; its details are fixed.");
         if (await SendPendingAsync(db, briefId, ct)) throw new InvalidOperationException(DetailsHeldForSend);
+        var now = BriefDetails.Of(brief);
         var details = new BriefDetails(analystId.Trim(), ArticleService.CleanOrNull(intro, 2000, multiline: true), Tlp.Checked(introTlp));
         if (loaded is not null)
         {
             var stale = false;
-            details = details.Merge(loaded, BriefDetails.Of(brief), ref stale);
+            details = details.Merge(loaded, now, ref stale);
             if (stale) throw new StaleEditException(DetailsSavedMeanwhile);
         }
-        // A presenter left as it is keeps the name it was saved with.
-        if (loaded is null || details.AnalystId != brief.AnalystId)
-            (brief.AnalystId, brief.AnalystName) = (details.AnalystId, ArticleService.Clean(analystName, 200));
+        // A presenter left as it is keeps the name it was saved with, and whoever ran the meeting. One chosen replaces both:
+        // the meeting may have been started by mistake. One still live writes who presented it as it ends.
+        if (loaded is null || details.AnalystId != now.AnalystId)
+            (brief.AnalystId, brief.AnalystName, brief.PresentedByName) = (details.AnalystId, ArticleService.Clean(analystName, 200), null);
         (brief.Intro, brief.IntroTlp) = (details.Intro, details.IntroTlp);
         Touch(brief);
         await db.SaveChangesAsync(ct);

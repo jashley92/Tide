@@ -5,10 +5,14 @@ using Tide.Domain.Enums;
 
 namespace Tide.Application.Briefs;
 
-/// <summary>What the meeting's form on the brief page edits: the presenter, and the title slide line with its marking.</summary>
+/// <summary>
+/// What the meeting's form on the brief page edits: the presenter, and the title slide line with its marking.
+/// <see cref="AnalystId"/> is empty while the brief says someone other than its analyst presented it (whoever started its
+/// live meeting), so choosing anyone, its analyst included, is a change.
+/// </summary>
 public sealed record BriefDetails(string AnalystId, string? Intro, TlpLevel IntroTlp)
 {
-    public static BriefDetails Of(Brief brief) => new(brief.AnalystId, brief.Intro, brief.IntroTlp);
+    public static BriefDetails Of(Brief brief) => new(BriefService.PresentedBy(brief) == brief.AnalystName ? brief.AnalystId : "", brief.Intro, brief.IntroTlp);
 
     /// <summary>These, over what's saved <paramref name="now"/>, by <see cref="StaleMerge"/>'s rule: what's still as it was
     /// <paramref name="loaded"/> takes what's saved now; <paramref name="stale"/> is set when someone else changed what

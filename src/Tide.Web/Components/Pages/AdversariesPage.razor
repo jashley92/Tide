@@ -601,7 +601,8 @@ else
         if (!await _confirm.Ask($"Merge {from.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge") || Id != from.Id) return;
         await Run(async () =>
         {
-            await Adversaries.MergeAsync(from.Id, into);
+            var left = await Adversaries.MergeAsync(from.Id, into);
+            if (left.Count > 0) Toasts.Warn($"Merged, but {name} can't hold every name. Left out: {string.Join("; ", left)}.");
             Nav.NavigateTo($"adversaries/{into}");
         });
     }
