@@ -159,7 +159,8 @@ The indicators of an article, a day's brief (in running order) or a story downlo
 include.
 
 `GET /exports/{article|brief|story|lookup}/{key}?format=stix|csv&tlp=` (the key is the article's or story's id, the
-brief's `yyyy-MM-dd`, or a lookup's search as base64url; `tlp` is required, and the Export panel starts it at CLEAR;
+brief's `yyyy-MM-dd`, or a lookup's search as base64url, or, for an indicator too long for one segment of an address
+(IIS refuses one over 260 characters), its type and its value's hash, `Url~{ValueKey}`; `tlp` is required, and the Export panel starts it at CLEAR;
 no `format` is STIX, and another than stix or csv is refused):
 
 1. `ExportService.GatherAsync` loads the articles with their indicators, CVEs and techniques and leaves out every article
@@ -256,8 +257,10 @@ picker (`AddByNameAsync`), watch (triage marks items naming a watched profile), 
 another (`MergeAsync`: its tags move, its name and aliases become the other's aliases, and it's retired pointing at
 it). When there are more names than a profile holds (40, or 1,000 characters), the merged profile's own name is kept
 first, then the other's aliases, then the merged one's, and the page says which were left out. A merged profile brought
-back takes its name and aliases off the profile it was merged into (and any that one was merged into since), so two live
-profiles don't go by them; its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
+back takes the names and the MITRE id the merge gave off the profile it was merged into (and any that one was merged into
+since), so two live profiles don't go by them and a MITRE import updates the right one. A name or id that profile had
+before the merge (separate groups can share an alias), or that another profile merged into it has too, stays on it
+(`MergeGaveNames`, `MergeGaveMitreId`; a merge from before they were kept gives back all its names). Its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
 the old profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page
 still showing a merged profile goes there too, and an untag there takes the tag off the profile it was merged into. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged

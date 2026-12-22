@@ -460,7 +460,8 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
     /// <summary>
     /// Retires a profile, or brings one back. One is brought back only while no live profile has its name (a new one
     /// can be made under a retired one's name; two live ones of a name couldn't either be saved again), and one that was
-    /// merged comes back as a profile of its own: no longer "merged into" the other, which gives its names back.
+    /// merged comes back as a profile of its own: no longer "merged into" the other, which gives back the names and MITRE
+    /// id the merge gave it.
     /// </summary>
     public async Task SetRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
     {
@@ -477,29 +478,59 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
             var live = await db.Adversaries.Where(x => x.Id != id && !x.IsRetired).Select(x => x.Name).ToListAsync(ct);
             if (live.Exists(n => string.Equals(n, a.Name, StringComparison.OrdinalIgnoreCase)))
                 throw new InvalidOperationException($"There's already a live profile called {a.Name}. Rename or retire it first.");
-            await TakeNamesBackAsync(db, a, ct);
+            await TakeBackAsync(db, a, ct);
             a.MergedIntoId = null;
+            a.MergeGaveNames = a.MergeGaveMitreId = null;
         }
         a.IsRetired = retired;
     }
 
-    // A merge gave the profile's names to the one it went into, and that one's own merge passed them on: they come off each,
-    // or two live profiles would go by them.
-    private static async Task TakeNamesBackAsync(IAppDbContext db, Adversary a, CancellationToken ct)
+    // A merge gave the profile's names and MITRE id to the one it went into, and that one's own merge passed them on: they
+    // come off each, or two live profiles would go by them. What a profile had before the merge stays.
+    private static async Task TakeBackAsync(IAppDbContext db, Adversary a, CancellationToken ct)
     {
-        var names = NamesOf(a);
-        var next = a.MergedIntoId;
-        for (var hops = 0; hops < 10 && next is { } id; hops++)
+        var same = StringComparer.OrdinalIgnoreCase;
+        var (names, mitre) = Gave(a);
+        var via = a;
+        for (var hops = 0; hops < 10 && via.MergedIntoId is { } id; hops++)
         {
             if (await db.Adversaries.FirstOrDefaultAsync(x => x.Id == id, ct) is not { } into) return;
-            next = into.MergedIntoId;
+            // Another profile merged into it that has one of them too would have given it: it stays, as that one's.
+            var others = await db.Adversaries.Where(x => x.IsRetired && x.MergedIntoId == id && x.Id != via.Id).ToListAsync(ct);
+            foreach (var other in others)
+            {
+                var theirs = names.Intersect(NamesOf(other), same).ToList();
+                var theirId = other.MitreId == mitre ? mitre : null;
+                if (other.MergeGaveNames is { } gave)
+                {
+                    other.MergeGaveNames = Fit([.. StackService.SplitNames(gave), .. theirs]) ?? "";
+                    other.MergeGaveMitreId ??= theirId;
+                }
+                names = [.. names.Except(theirs, same)];
+                if (theirId is not null) mitre = null;
+            }
+
+            var (passedOn, passedOnId) = Gave(into);
             var had = StackService.SplitNames(into.Aliases);
-            var left = had.Except(names, StringComparer.OrdinalIgnoreCase).ToList();
-            if (left.Count == had.Count) continue;
-            into.Aliases = Fit(left);
-            into.EditVersion = Guid.NewGuid();   // a form open on it from before can't put them back
+            var left = had.Except(names, same).ToList();
+            var hasId = mitre is not null && into.MitreId == mitre;
+            if (left.Count < had.Count || hasId)
+            {
+                into.Aliases = Fit(left);
+                if (hasId) into.MitreId = null;
+                into.EditVersion = Guid.NewGuid();   // a form open on it from before can't put them back
+            }
+            if (into.MergeGaveNames is not null) into.MergeGaveNames = Fit([.. passedOn.Except(names, same)]) ?? "";
+            if (into.MergeGaveMitreId == mitre) into.MergeGaveMitreId = null;
+            names = [.. passedOn.Intersect(names, same)];
+            if (passedOnId != mitre) mitre = null;
+            via = into;
         }
     }
+
+    // What a profile's merge gave the one it went into: as recorded, or, merged before that was kept, all it has.
+    private static (IReadOnlyList<string> Names, string? MitreId) Gave(Adversary a) =>
+        a.MergeGaveNames is { } names ? (StackService.SplitNames(names), a.MergeGaveMitreId) : (NamesOf(a), a.MitreId);
 
     // Every name a profile goes by, as a merge adds them to another's: split, as other names are.
     private static IReadOnlyList<string> NamesOf(Adversary a) => StackService.SplitNames($"{a.Name};{a.Aliases}");
@@ -654,7 +685,10 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
         // articles are found by it. The rest keep their order, the other's before the merged one's.
         var kept = StackService.SplitNames(Fit([.. names.Intersect(StackService.SplitNames(from.Name), StringComparer.OrdinalIgnoreCase), .. names]));
         var fitted = names.ToLookup(n => kept.Contains(n, StringComparer.OrdinalIgnoreCase));
+        var had = StackService.SplitNames(into.Aliases);
         into.Aliases = Fit([.. fitted[true]]);
+        from.MergeGaveNames = Fit([.. StackService.SplitNames(into.Aliases).Except(had, StringComparer.OrdinalIgnoreCase)]) ?? "";
+        from.MergeGaveMitreId = into.MitreId is null ? from.MitreId : null;
         into.MitreId ??= from.MitreId;
         into.Watched |= from.Watched;
         // Its names changed: a form open on it from before the merge can't save them away.

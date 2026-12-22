@@ -87,6 +87,93 @@ public class ArticlesBugRound4Tests : IDisposable
     }
 
     [Fact]
+    public async Task AMergedProfileBroughtBack_TakesBackTheMitreIdTheMergeGave_SoAnImportFindsItAndNotTheOther()
+    {
+        // Brought back, its MITRE id stayed on the other too, and the next import could add its names there again.
+        const string bundle = """
+            { "type": "bundle", "objects": [ { "type": "intrusion-set", "name": "APT28", "aliases": ["APT28", "Fancy Bear", "Sofacy"],
+              "external_references": [ { "source_name": "mitre-attack", "external_id": "G0007" } ] } ] }
+            """;
+        var into = await Profile("Sednit cluster");
+        var last = await Profile("Pawn Storm");
+        var from = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "APT28", Aliases = "Fancy Bear", MitreId = "G0007" });
+        await _db.Adversaries().MergeAsync(from, into);
+        await _db.Adversaries().MergeAsync(into, last);
+        (await Read(last)).MitreId.Should().Be("G0007");
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+        await _db.Adversaries().SetRetiredAsync(into, false);
+
+        (await Read(into)).MitreId.Should().BeNull();
+        (await Read(last)).MitreId.Should().BeNull("it came by way of the one between");
+        await _db.Adversaries().ImportMitreAsync(new MemoryStream(System.Text.Encoding.UTF8.GetBytes(bundle)));
+        var back = await Read(from);
+        (back.MitreId, back.Aliases).Should().Be(("G0007", "Fancy Bear; Sofacy"));
+        (await Read(into)).Aliases.Should().BeNull();
+        (await Read(last)).Aliases.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AMergedProfileBroughtBack_LeavesTheOtherItsOwnMitreId()
+    {
+        var into = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "Sofacy", MitreId = "G0007" });
+        var from = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "APT28", MitreId = "G0007" });
+        await _db.Adversaries().MergeAsync(from, into);
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+
+        (await Read(into)).MitreId.Should().Be("G0007", "it had it before the merge");
+    }
+
+    [Fact]
+    public async Task AMergedProfileBroughtBack_LeavesTheOtherTheNamesItHadBeforeTheMerge()
+    {
+        // Separate groups share aliases: undoing the merge took the shared one off the profile it was merged into.
+        var from = await Profile("Ember Bear", "UAC-0056; Bleeding Bear");
+        var into = await Profile("Saint Bear", "uac-0056; Lorec53");
+        var last = await Profile("Storm-0587", "Bleeding Bear");
+        await _db.Adversaries().MergeAsync(from, into);
+        await _db.Adversaries().MergeAsync(into, last);
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+
+        (await Read(into)).Aliases.Should().Be("uac-0056; Lorec53");
+        (await Read(last)).Aliases.Should().Be("Bleeding Bear; Saint Bear; uac-0056; Lorec53", "only what came from it goes");
+        await _db.Adversaries().SetRetiredAsync(into, false);
+        (await Read(last)).Aliases.Should().Be("Bleeding Bear");
+    }
+
+    [Fact]
+    public async Task AMergedProfileBroughtBack_LeavesANameAnotherProfileMergedThereHasToo_UntilThatOneIsBack()
+    {
+        var first = await Profile("Ember Bear", "UAC-0056");
+        var second = await Profile("Lorec Bear", "UAC-0056");
+        var into = await Profile("Saint Bear");
+        await _db.Adversaries().MergeAsync(first, into);
+        await _db.Adversaries().MergeAsync(second, into);
+
+        await _db.Adversaries().SetRetiredAsync(first, false);
+        (await Read(into)).Aliases.Should().Be("UAC-0056; Lorec Bear");
+
+        await _db.Adversaries().SetRetiredAsync(second, false);
+        (await Read(into)).Aliases.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task AProfileMergedBeforeItsNamesWereRecorded_TakesAllOfThemBack()
+    {
+        var from = await Profile("Cozy Bear", "The Dukes");
+        var into = await Profile("APT29", "UNC2452");
+        await _db.Adversaries().MergeAsync(from, into);
+        await using (var ctx = _db.Context())
+            await ctx.Adversaries.Where(a => a.Id == from).ExecuteUpdateAsync(u => u.SetProperty(a => a.MergeGaveNames, (string?)null));
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+
+        (await Read(into)).Aliases.Should().Be("UNC2452");
+    }
+
+    [Fact]
     public async Task AMergeOntoAProfileRetiredMeanwhile_IsRefused()
     {
         // R4-3: the page offers the live profiles; one a colleague retired (or merged) since took the tags and names,

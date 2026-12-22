@@ -39,8 +39,11 @@ internal static class Lookups
         var type = IocObservable.DetectType(live);
         if (type is IndicatorType.Other or IndicatorType.CommandLine) return null;
         var value = IocObservable.Normalize(type, live);
-        return value.Length > MaxValueLength ? null : new LookedUp(type, value, [.. IocObservable.FamilyTypes(type), .. AlsoTypedAs(type)]);
+        return value.Length > MaxValueLength ? null : new LookedUp(type, value, FamilyOf(type));
     }
+
+    // The types an indicator detected as this one may be stored under.
+    private static List<IndicatorType> FamilyOf(IndicatorType detected) => [.. IocObservable.FamilyTypes(detected), .. AlsoTypedAs(detected)];
 
     // A term is never detected as a Host or a Process, though an analyst types indicators so: dc01.corp.local reads as a
     // domain and mimikatz.exe as a file name, so those are looked for under either type.
@@ -57,6 +60,14 @@ internal static class Lookups
     /// before the key was kept.
     /// </summary>
     public static IQueryable<ArticleIndicator> Carrying(IAppDbContext db, LookedUp looked) => Carrying(db.ArticleIndicators, looked);
+
+    /// <summary>The article indicators looked up as <paramref name="detected"/> whose <see cref="ArticleIndicator.ValueKey"/>
+    /// is this, for a lookup known by its value's hash alone: a row not yet keyed isn't found.</summary>
+    public static IQueryable<ArticleIndicator> Carrying(IAppDbContext db, IndicatorType detected, string valueKey)
+    {
+        var family = FamilyOf(detected);
+        return db.ArticleIndicators.AsNoTracking().Where(i => family.Contains(i.Type) && i.ValueKey == valueKey);
+    }
 
     /// <summary>The action indicators that are <paramref name="looked"/> itself, found as an article's are.</summary>
     public static IQueryable<ActionIndicator> ActionsCarrying(IAppDbContext db, LookedUp looked) => Carrying(db.ActionIndicators, looked);
