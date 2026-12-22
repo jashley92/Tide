@@ -331,13 +331,25 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         return group.Id;
     }
 
-    public async Task RenameGroupAsync(Guid id, string name, CancellationToken ct = default)
+    /// <summary>Changes a group's name (its key stays) and the chart its slide draws under its numbers. Returns its name as
+    /// saved. A page passes the name and chart it opened with as <paramref name="loaded"/>: then only one changed on it is
+    /// saved, so another administrator's change to the other stands, and one changed here that someone else has changed
+    /// since is refused (<see cref="StaleEditException"/>) rather than put back.</summary>
+    public async Task<string> UpdateGroupAsync(Guid id, string name, MetricChart chart, (string Name, MetricChart Chart)? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
-        group.Name = AdminLists.Name(name);
-        await db.SaveChangesAsync(ct);
+        var clean = AdminLists.Name(name);
+        if (!Enum.IsDefined(chart)) throw new ArgumentException("Choose a chart.");
+        return await dbs.SerializedAsync(async db =>
+        {
+            var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
+            var was = loaded ?? (group.Name, group.Chart);
+            var stale = false;
+            group.Name = StaleMerge.Pick(clean, was.Name, group.Name, ref stale);
+            group.Chart = StaleMerge.Pick(chart, was.Chart, group.Chart, ref stale);
+            if (stale) throw new StaleEditException("Someone else changed this group since you opened it, so it wasn't saved. Discard your changes to see theirs, then make yours again.");
+            return group.Name;
+        }, ct);
     }
 
     /// <summary>Retires (or brings back) a group. One with no metric that has values is deleted instead, with its metrics.</summary>
@@ -354,17 +366,6 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
             db.MetricGroups.Remove(group);
         }
         else group.IsRetired = retired;
-        await db.SaveChangesAsync(ct);
-    }
-
-    /// <summary>Sets the chart a group's slide draws under its numbers.</summary>
-    public async Task SetGroupChartAsync(Guid id, MetricChart chart, CancellationToken ct = default)
-    {
-        RequireAdmin();
-        if (!Enum.IsDefined(chart)) throw new ArgumentException("Choose a chart.");
-        await using var db = await dbs.CreateAsync(ct);
-        var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
-        group.Chart = chart;
         await db.SaveChangesAsync(ct);
     }
 

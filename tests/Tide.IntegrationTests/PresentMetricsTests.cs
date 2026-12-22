@@ -50,7 +50,7 @@ public class PresentMetricsTests(TideApp app) : IClassFixture<TideApp>
             async Task<Guid[]> Group(string name, MetricChart chart, params string[] metrics)
             {
                 var g = await svc.AddGroupAsync(name);
-                await svc.SetGroupChartAsync(g, chart);
+                await svc.UpdateGroupAsync(g, name, chart);
                 var ids = new List<Guid>();
                 foreach (var m in metrics) ids.Add(await svc.SaveMetricAsync(new MetricForm { GroupId = g, Name = m, Direction = MetricDirection.LowerIsBetter, WarnThreshold = 10 }));
                 return [.. ids];
@@ -152,17 +152,18 @@ public class PresentMetricsTests(TideApp app) : IClassFixture<TideApp>
     {
         await using var scope = SignedIn(app, SignIn.Analyst);
         var svc = scope.ServiceProvider.GetRequiredService<MetricsService>();
-        var g = await svc.AddGroupAsync("Chart setting check");   // no metrics, so it has no slide
+        const string name = "Chart setting check";
+        var g = await svc.AddGroupAsync(name);   // no metrics, so it has no slide
         (await svc.ListAsync()).Single(x => x.Id == g).Chart.Should().Be(MetricChart.Trend, "the default");
 
-        await svc.SetGroupChartAsync(g, MetricChart.Bars);
+        await svc.UpdateGroupAsync(g, name, MetricChart.Bars);
         (await svc.ListAsync()).Single(x => x.Id == g).Chart.Should().Be(MetricChart.Bars);
-        var bad = () => svc.SetGroupChartAsync(g, (MetricChart)42);
+        var bad = () => svc.UpdateGroupAsync(g, name, (MetricChart)42);
         await bad.Should().ThrowAsync<ArgumentException>();
 
         foreach (var kind in new[] { MetricChart.SmallMultiples, MetricChart.Stacked, MetricChart.Bullet })
         {
-            await svc.SetGroupChartAsync(g, kind);
+            await svc.UpdateGroupAsync(g, name, kind);
             (await svc.ListAsync()).Single(x => x.Id == g).Chart.Should().Be(kind);
         }
 
@@ -176,7 +177,7 @@ public class PresentMetricsTests(TideApp app) : IClassFixture<TideApp>
     public async Task OnlyAnAdministrator_SetsTheChart()
     {
         await using var scope = SignedIn(app, new SignIn("dev:metrics-analyst", "Ana Analyst", "Analyst"));
-        var act = () => scope.ServiceProvider.GetRequiredService<MetricsService>().SetGroupChartAsync(Guid.NewGuid(), MetricChart.None);
+        var act = () => scope.ServiceProvider.GetRequiredService<MetricsService>().UpdateGroupAsync(Guid.NewGuid(), "x", MetricChart.None);
         await act.Should().ThrowAsync<Tide.Application.Security.ForbiddenException>();
     }
 
