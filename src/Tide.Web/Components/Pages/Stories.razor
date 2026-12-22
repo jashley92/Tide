@@ -233,7 +233,7 @@ else
     private volatile bool _picking;
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, Wanted, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, Wanted, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     internal bool Wanted(Change c) => _storyTopic is { } story
         ? c.Topic == story || _articleTopics.Contains(c.Topic) || (_picking && c.Topic == ChangeFeed.Articles)
@@ -241,7 +241,7 @@ else
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy || !_loaded) return;   // a read or a step is under way, and it will show theirs
+        if (!_loaded) return;   // the first read is under way, and it will show theirs
         // Only another article changed: the picker's list is read again, and the story, which it doesn't touch, isn't.
         if (Id is not null && heard.All(c => c.Topic == ChangeFeed.Articles))
         {

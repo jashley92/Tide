@@ -777,6 +777,25 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ACoverApprovedWhileTheMeetingRuns_KeepsWhoIsPresentingIt()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Sam);
+        var tuesday = _week1.AddDays(1);
+        var id = (await _db.Briefs().GetOrStartAsync(tuesday)).Id;
+        await using (var ctx = _db.Context())
+            await ctx.Briefs.Where(b => b.Id == id).ExecuteUpdateAsync(u => u.SetProperty(b => b.PresentedByName, "Carol"));
+        _db.Live = new InMeeting(id);
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { RequesterId = Sam, PartnerId = Robin, GiveFrom = tuesday, GiveTo = tuesday });
+
+        As(Robin);
+        await _db.Rotation().ApproveAsync(change.Id);
+
+        var brief = (await _db.Briefs().GetAsync(tuesday))!;
+        (brief.AnalystId, BriefService.PresentedBy(brief)).Should().Be((Robin, "Carol"), "she's running it, though the day is Robin's now");
+    }
+
+    [Fact]
     public async Task ABriefWhoseMeetingWasStartedByMistake_NamesWhoeverTheRotaHandsItsDayTo_NotItsStarter()
     {
         await Roster();

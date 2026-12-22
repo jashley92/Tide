@@ -190,7 +190,7 @@
     // Empty when whoever ran the live meeting is named instead of the brief's analyst.
     private string SavedAnalystId => BriefDetails.Of(Brief).AnalystId;
 
-    private bool Dirty => AnalystId != SavedAnalystId || (Intro ?? "").Trim() != (Brief.Intro ?? "").Trim() || IntroTlp != Brief.IntroTlp;
+    private bool Dirty => BriefDetails.Changed(Brief, AnalystId, Intro, IntroTlp);
 
     private bool FormShown => Open || Dirty;
 

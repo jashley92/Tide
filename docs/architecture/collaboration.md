@@ -144,7 +144,9 @@ sequenceDiagram
 circuit's changes (the page's own save already shows them), collects the rest, and 600 ms after the last one
 (`LiveChanges.Pause`) hands the page everything heard, on the page's circuit, so a burst is one reload. One reload
 runs at a time: a change heard while the page is still reading (a slow query) waits for that read to finish and is
-then handed over, so an older read can't finish last and leave the page behind.
+then handed over, so an older read can't finish last and leave the page behind. A page that gives it `busy` (whether its
+own save or step is under way) has changes heard then kept and tried again after another pause, not dropped: the step may
+be refused, or have read before the change.
 `LiveChanges.Who` turns the actors into "Robin", "Robin and Sam", or "Someone". Dispose it with the page. The pause
 runs on the `time` it's given (`TimeProvider.System` by default). Present mode passes the app's `TimeProvider`, so a
 test can hold its reloads (see [testing.md](../development/testing.md#the-integration-harness)).

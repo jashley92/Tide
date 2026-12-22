@@ -912,9 +912,9 @@ else
         // about that one, and Discard's would otherwise hold this one's autosave until it was answered.
         _confirm?.Cancel();
         // Lines or a report half-entered for the article before, or techniques ticked, were for that one: the boxes are
-        // closed and empty here, and the picker's closed.
+        // closed and empty here, and the picker's closed. So is a screenshot of its.
         (_showPasteBullets, _pasteBullets, _addingLink, _linkUrl, _linkSource, _linkError) = (false, null, false, null, null, null);
-        _techniquesOpen = false;
+        (_techniquesOpen, _shot) = (false, null);
         _topic = ChangeFeed.Article(Id);
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the

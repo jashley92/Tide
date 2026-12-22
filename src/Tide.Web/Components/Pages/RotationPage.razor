@@ -222,14 +222,13 @@
     {
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Rotation, InvokeAsync, async heard =>
         {
-            if (_busy) return;   // this page's own action re-reads when it's done, and reads theirs with it
             var before = _upcoming;
             _members = await Rotation.MembersAsync();
             await Load();
             var who = LiveChanges.Who(heard);
             if (_upcoming is { } after) Toasts.Show(Heard(before, after, _changes, who) ?? $"{who} updated the rotation.");
             StateHasChanged();
-        });
+        }, busy: () => _busy);
         _month = new DateOnly(Rotation.Today.Year, Rotation.Today.Month, 1);
         _members = await Rotation.MembersAsync();
         _canRequest = CurrentUser.Has(Permission.WriteArticles) && (_members.Any(m => m.UserId == CurrentUser.UserId) || CurrentUser.Has(Permission.Administer));

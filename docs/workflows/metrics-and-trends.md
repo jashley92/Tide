@@ -84,7 +84,7 @@ Before a value is typed the box shows the one it will be compared with.
   saying on its row who changed it ([collaboration.md](../architecture/collaboration.md)). The toast naming them is at
   most one every 10 seconds (`ColleagueNews`): saves heard after one are told together as the 10 seconds end
   (*Sam and Robin updated the numbers.*).
-- A save refused for any reason but the brief going out (the metric retired meanwhile, say) keeps what was typed in the
+- A save refused for any reason but the brief going out (the metric or its group retired meanwhile, say) keeps what was typed in the
   box, marked *Not saved* with why under it, until a save of that metric works.
 - Finished groups fold to a summary line once focus leaves them (`MetricEntryProgress`), and the progress counts feed the
   brief's step strip and the Mark ready confirmation (`MetricDay.Missing`).

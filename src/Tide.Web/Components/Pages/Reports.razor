@@ -428,7 +428,7 @@ else
             </div>
             @if (_changedBy.GetValueOrDefault(section) is { } by)
             {
-                <ChangedElsewhere By="@by" What="assessment" Consequence="Saving now would be refused." OnReload="() => ReloadTheirs(section)" />
+                <ChangedElsewhere By="@by" What="assessment" OnReload="() => ReloadTheirs(section)" />
             }
             @if (_canAssess)
             {

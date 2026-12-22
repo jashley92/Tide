@@ -174,6 +174,21 @@ public class ArticlesBugRound4Tests : IDisposable
     }
 
     [Fact]
+    public async Task AProfileMergedBeforeItWasKept_BroughtBack_LeavesTheOtherItsMitreId()
+    {
+        // The other may have had the id all along: the old row can't say.
+        var into = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "Sofacy", MitreId = "G0007" });
+        var from = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "APT28", MitreId = "G0007" });
+        await _db.Adversaries().MergeAsync(from, into);
+        await using (var ctx = _db.Context())
+            await ctx.Adversaries.Where(a => a.Id == from).ExecuteUpdateAsync(u => u.SetProperty(a => a.MergeGaveNames, (string?)null));
+
+        await _db.Adversaries().SetRetiredAsync(from, false);
+
+        (await Read(into)).MitreId.Should().Be("G0007");
+    }
+
+    [Fact]
     public async Task AMergeOntoAProfileRetiredMeanwhile_IsRefused()
     {
         // R4-3: the page offers the live profiles; one a colleague retired (or merged) since took the tags and names,

@@ -349,13 +349,13 @@ else
     internal Guid? MergeInto { get; set; }
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy || !_loaded) return;   // a step is under way, and it reads theirs when it's done
+        if (!_loaded) return;
         var who = LiveChanges.Who(heard);
         try
         {

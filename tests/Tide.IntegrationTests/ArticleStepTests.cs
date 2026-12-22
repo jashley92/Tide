@@ -274,4 +274,33 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
         await r.Press(p => Field<HandToDialog>(p, "_handTo").OpenAsync());
         (await r.HtmlOnce("Hand this article to a colleague")).Should().Contain("Hand it to", "it opens again, for this article");
     }
+
+    // The dialog that would say why is gone with the article it was on.
+    [Fact]
+    public async Task AHandOverRefusedAfterSteppingToAnotherArticle_IsToldInAToast()
+    {
+        Guid left = await NewArticle("Refused hand-over article"), next = await NewArticle("Stepped to article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        HandToDialog dialog = null!;
+        await r.Set(p => (dialog = Field<HandToDialog>(p, "_handTo")).Fill("dev:nobody-here", null));
+        await r.Click(To(next));
+
+        await r.Click(_ => dialog.Save());
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should()
+            .Contain(t => t.IsError && t.Message.StartsWith("“Refused hand-over article” wasn't handed over: "));
+    }
+
+    [Fact]
+    public async Task SteppingToAnotherArticle_ClosesTheScreenshotOpenOnTheOneLeft()
+    {
+        Guid left = await NewArticle("Screenshot open article"), next = await NewArticle("No screenshot article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        await r.Set(p => Type(p, "_shot", new ScreenshotDialog.Shot(Guid.NewGuid(), "Of the article left")));
+
+        await r.Click(To(next));
+
+        (await r.Html()).Should().NotContain("Of the article left");
+        await r.Set(p => typeof(ArticleEditorPanel).GetField("_shot", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p).Should().BeNull());
+    }
 }

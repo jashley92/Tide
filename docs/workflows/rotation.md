@@ -134,8 +134,8 @@ sequenceDiagram
 Carry-over can start the next day's brief early, so a brief may exist for a day whose presenter changes.
 `RotationService.FollowAsync` runs inside the approve, undo and record steps: a Draft or Ready brief for a day still to
 come whose presenter is still whoever held the day takes the new presenter, and its `EditVersion` moves. Its
-`PresentedByName` is cleared, so a meeting started by mistake and left doesn't keep naming its starter. It's left alone
-when:
+`PresentedByName` is cleared, so a meeting started by mistake and left doesn't keep naming its starter (one running now
+keeps it: that's who is presenting). It's left alone when:
 
 - its presenter was set by hand to someone else;
 - the day has passed;

@@ -128,13 +128,12 @@
     private LiveChanges? _live;
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Teams, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Teams, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy) return;   // a step is under way, and it reads theirs when it's done
         var who = LiveChanges.Who(heard);
         try
         {
