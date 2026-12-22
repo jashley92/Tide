@@ -45,7 +45,8 @@
     else if (_loaded)
     {
         <div class="tide-card-form tide-card">
-            <ActionEditor @key="_form" Form="_form" Teams="_teams" IsNew="true" ParentDue="_parent?.DueDate" />
+            <ActionEditor @key="_form" @ref="_editor" Form="_form" Opened="_formBase" Teams="_teams" IsNew="true" ParentDue="_parent?.DueDate"
+                          Unsaved="() => FormUnsaved" Discard="DiscardForm" />
             <div class="mt-3">
                 <span class="tide-field-label">Files <span class="fw-normal">(optional)</span></span>
                 <FilePicker Files="_newFiles" ZoneId="new-files-zone" InputId="new-files-input" Label="Files for the new action" PickLabel="Attach files" Changed="StateHasChanged" />
@@ -147,7 +148,7 @@ else
         {
             <div class="tide-card">
                 <h2>Edit</h2>
-                <ActionEditor Form="_editing" Teams="_teams" RemindersOff="a.NoReminders" />
+                <ActionEditor @ref="_editor" Form="_editing" Teams="_teams" RemindersOff="a.NoReminders" Unsaved="() => FormUnsaved" Discard="DiscardForm" />
                 <div class="d-flex gap-2 mt-3">
                     <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveEdit">Save</button>
                     <button class="btn btn-outline-secondary btn-sm" @onclick="() => _editing = null">Cancel</button>
@@ -386,7 +387,7 @@ else
 
 <ConfirmDialog @ref="_confirm" />
 @* A comment typed (or files attached) and not posted, or a comment's edit not saved: leaving asks first. Record an
-   update and the outreach email guard their own. *@
+   update, the outreach email and the action's form (ActionEditor) guard their own. *@
 <UnsavedGuard Dirty="CommentUnsaved" Message="@CommentUnsavedMessage" Discard="DiscardComments" />
 @* Files dropped or picked and not yet added to the action. *@
 <UnsavedGuard Dirty="_staged > 0" Message="@($"{Ui.Plural(_staged, "file")} waiting in Files {(_staged == 1 ? "isn't" : "aren't")} added to the action yet.")"
@@ -467,6 +468,8 @@ else
     private ActionDetail? _detail;
     private IReadOnlyList<Team> _teams = [];
     private ActionForm _form = new();
+    // The new action's form as it opened (what its article, parent or product filled in, and the date the SLA suggests).
+    private ActionForm _formBase = new();
     private ActionForm? _editing;
     private ActionRow? _parent;
     private string? _articleTitle, _comment;
@@ -550,7 +553,7 @@ else
     {
         (_teams, _detail, _topic, _shownNumber) = (p._teams, p._detail, p._topic, p._shownNumber);
         Derive();
-        (_form, _parent, _articleTitle, _product) = (p._form, p._parent, p._articleTitle, p._product);
+        (_form, _formBase, _parent, _articleTitle, _product) = (p._form, p._formBase, p._parent, p._articleTitle, p._product);
         _loaded = true;
     }
 
@@ -585,6 +588,7 @@ else
             // Whoever looks after it may be a vendor or one of our own teams: a named contact is asked by name, else no one is guessed.
             _form.Title = product.ContactName is { Length: > 0 } contact ? $"Ask {contact} about {product.Name}" : $"Reach out about {product.Name}";
         }
+        _formBase = _form.Copy();
     }
 
     // A part starts from its parent: its title (to edit), details, due date, article, kind and priority. Not its team (the
@@ -666,6 +670,7 @@ else
             DeleteError = UserFacingError.For(ex);
             return false;
         }
+        _editing = null;   // an edit left open went with it: nothing to ask about on the way out
         Toasts.Show($"Deleted {Ui.ActionLabel(a.Number)}.");
         Nav.NavigateTo("actions");
         return true;
@@ -950,6 +955,24 @@ else
 
     // The action as the open edit started from (moved on by the person's own steps), so a carry knows what they changed.
     private ActionForm? _editBase;
+
+    /// <summary>Whether leaving would lose the action form: a new action changed from how it opened or with files picked,
+    /// or an open edit with changes.</summary>
+    internal bool FormUnsaved => Number is null
+        ? _loaded && !_created && (_newFiles.Count > 0 || _form.ChangedFrom(_formBase))
+        : _editing is not null && _editBase is not null && _editing.ChangedFrom(_editBase);
+
+    // Discard and leave: the edit closes, or the new action goes back to how it opened.
+    private void DiscardForm()
+    {
+        _editing = null;
+        _newFiles.Clear();
+        _form = _formBase.Copy();
+    }
+
+    private ActionEditor _editor = default!;
+    internal UnsavedGuard FormGuard => _editor.Guard;
+    internal ActionForm? EditForm => _editing;
 
     // Set once the action exists: a second click (a double-click) can still arrive before the page moves on.
     private bool _created;
