@@ -1557,6 +1557,9 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         foreach (var f in purged)
             (f.RemovedAtUtc, f.RemovedById, f.RemovedByName, f.RemovedReason) = (deleted, a.DeletedById, a.DeletedByName, ActionFile.PurgedWhileDeletedReason);
         if (purged.Count > 0) line += " " + PurgedOnRestore(purged.Count);
+        // One that fell due while it was deleted (that day included) was never announced as overdue: it's newly overdue now
+        // (see DueAfreshAtUtc). One already overdue when it was deleted was, so it isn't announced again.
+        if (a.IsOpen && a.DueDate < clock.Today && a.DueDate >= clock.DayOf(deleted)) a.DueAfreshAtUtc = clock.Now.ToUniversalTime();
         (a.DeletedAtUtc, a.DeletedById, a.DeletedByName, a.DeleteReason) = (null, null, null, null);
         a.EditVersion = Guid.NewGuid();
         db.ActionEvents.Add(Event(user, a.Id, line));

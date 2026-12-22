@@ -151,8 +151,23 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
     // DetectionRule.CallerOf reads it; the column keeps what it read.
     private static string? CallerOf(DetectionRule r) => r.Caller;
 
+    // Two pushes (or imports) of the same new rules at once each found them new and added them; the second's save hit the
+    // unique rule id. Read again on a fresh context and saved once more, it updates the rules the first added.
     private async Task<DetectionImport> StoreAsync(DetectionSource source, IReadOnlyList<ParsedRule> rules, List<string> problems, CancellationToken ct,
         string? caller = null, string? file = null)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await StoreOnceAsync(source, rules, problems, caller, file, ct); }
+            catch (DbUpdateException ex) when (attempt == 0 && ex is not DbUpdateConcurrencyException && ex.Entries.Any(e => e.State == EntityState.Added))
+            {
+                /* added meanwhile by the other push: read them and save again */
+            }
+        }
+    }
+
+    private async Task<DetectionImport> StoreOnceAsync(DetectionSource source, IReadOnlyList<ParsedRule> rules, List<string> problems, string? caller, string? file,
+        CancellationToken ct)
     {
         var now = time.GetUtcNow();
         await using var db = await dbs.CreateAsync(ct);

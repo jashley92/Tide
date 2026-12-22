@@ -744,7 +744,7 @@ still open, if it takes `action.overdue`.
 | Event | When | `id` (also `X-Tide-Event-Id`) | `data` |
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
-| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
+| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change, and so is one that fell due while it was deleted, once it's restored; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
 | `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
