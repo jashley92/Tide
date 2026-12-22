@@ -163,10 +163,12 @@
     }
 
     /// <summary>The inspector's Save: the template as typed, empty turning the kind off; refused, keeping what's typed, if
-    /// someone else has changed the template since the page read it. True if it saved.</summary>
+    /// someone else has changed the template since the page read it. Unchanged, there's nothing to save: the start a kind
+    /// with no template is offered isn't saved as its query. True if nothing is left unsaved.</summary>
     internal async Task<bool> Save()
     {
         if (Chosen is not { } r) return false;
+        if (!Dirty) return true;
         var text = Text;
         var label = HuntValues.Label(r.Kind);
         if (!await _gate.Run(() => Queries.SaveTemplateAsync(r.Dialect.Key, r.Kind, text, r.Saved))) return false;
