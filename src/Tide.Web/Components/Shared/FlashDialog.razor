@@ -209,10 +209,10 @@
         catch (Exception ex)
         {
             // Refused (it changed, or another flash is going): shown again as it is now, to check and tick again.
-            _notes[plan.Edition] = UserFacingError.For(ex);
-            // No dialog left to say so in: in a toast. One that went, and only the reading after it failed, has been told as
-            // sent: said to have failed, it'd go twice.
-            if (!went && (_gone || !_dialog.IsOpen)) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
+            var why = _notes[plan.Edition] = UserFacingError.For(ex);
+            // With the dialog closed, only a toast can say so. Not of one that went, where only the reading after it failed:
+            // told it failed, they'd send it twice.
+            if (!went && (_gone || !_dialog.IsOpen)) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {why}");
             if (_gone) return;
             _checked.Remove(plan.Edition);
             try { await LoadPlans(); } catch (Exception) { /* the note says why; the old plan stays */ }

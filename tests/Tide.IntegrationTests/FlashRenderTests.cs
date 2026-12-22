@@ -100,7 +100,11 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         await r.Click(d => d.Open());
         FlashPlan plan = null!;
         await r.Click(async _ => plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(id, Edition.Team));
-        await r.Click(d => ((ConfirmDialog)typeof(FlashDialog).GetField("_dialog", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(d)!).Cancel());
+        await r.Click(d =>
+        {
+            ((ConfirmDialog)typeof(FlashDialog).GetField("_dialog", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(d)!).Cancel();
+            return Task.CompletedTask;
+        });
 
         await r.Click(d => d.Send(plan));   // refused: it was given no reason
 

@@ -54,12 +54,13 @@ window.tideDialog = (function () {
         // Focus dropped to the body (the button pressed was disabled while it sent): Escape is the top dialog's, which only
         // hears keys pressed in it, so it's pressed there again. Not one held down, nor one pressed as a dialog over
         // another has just closed, before focus is back in the outer: that Escape was for the one that closed.
-        var closing = openers.length > 0 && gone(openers[openers.length - 1]);
-        var dropped = e.key === 'Escape' && !e.repeat && !closing && e.target === document.body ? lastOf(DIALOGS) : null;
-        if (dropped) {
-            e.preventDefault();
-            dropped.focus();
-            dropped.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+        if (e.key === 'Escape' && !e.repeat && e.target === document.body) {
+            var top = openers[openers.length - 1], under = top && gone(top) ? null : lastOf(DIALOGS);
+            if (under) {
+                e.preventDefault();
+                under.focus();
+                under.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', code: 'Escape', bubbles: true, cancelable: true }));
+            }
             return;
         }
         if (modal && e.key === 'Tab') {
