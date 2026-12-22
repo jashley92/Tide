@@ -153,7 +153,7 @@ try {
         $scratch = Get-SqlName $ScratchDatabase
         $migrations = [int](Invoke-TideSqlScalar -Connection $conn -Sql "IF OBJECT_ID(N'$($ScratchDatabase.Replace("'", "''")).dbo.__EFMigrationsHistory') IS NULL SELECT 0 ELSE SELECT COUNT(*) FROM $scratch.dbo.__EFMigrationsHistory")
         Add-Check 'schema' ($migrations -gt 0) "$migrations migration(s) recorded"
-        $stored = @(Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files")
+        $stored = Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files"
     } finally { $conn.Dispose() }
 
     # Whether the installed build would run on the restored database: Tide.Web.dll --verify-database opens it, checks
