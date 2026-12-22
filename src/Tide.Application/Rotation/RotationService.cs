@@ -937,12 +937,19 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     // --- the calendar file ---------------------------------------------------------------------------------------
 
+    // How far past the calendar file's ends its first and last runs are read for: longer than anyone presents without a break.
+    private const int WholeRunDays = 183;
+
     /// <summary>The current user's brief days over the next six months, as an iCalendar file (one all-day event per run).</summary>
     public async Task<string> MyCalendarAsync(CancellationToken ct = default)
     {
         RequireRead();
         var today = clock.Today;
-        var runs = Runs(await DaysAsync(today.AddDays(-7), today.AddDays(183), ct), clock.Days).Where(r => r.AnalystId == user.UserId).ToList();
+        var (from, to) = (today.AddDays(-7), today.AddDays(183));
+        // Read well past both ends and the runs in between kept whole. An event's UID comes from its run's dates, so a run
+        // cut at either end was another event each day the file was downloaded, and the calendar kept them all.
+        var runs = Runs(await DaysAsync(from.AddDays(-WholeRunDays), to.AddDays(WholeRunDays), ct), clock.Days)
+            .Where(r => r.AnalystId == user.UserId && r.To >= from && r.From <= to).ToList();
         return Ics.Write(runs.SelectMany(r => AroundHolidays(r.From, r.To, clock.Days)).Select(r => (r.From, r.To, $"Presenting the {clock.TeamName} daily brief")),
             "TIDE brief rotation");
     }

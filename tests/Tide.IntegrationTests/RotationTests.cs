@@ -646,6 +646,31 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCalendarFile_DownloadedAgainMidWeek_GivesEachRunWholeAsTheSameEvent()
+    {
+        // Cut at a week ago and six months ahead, a run was a different event, by its dates, each day it was downloaded.
+        await Roster();
+        var monday = new DateOnly(2026, 6, 8);
+        await using (var ctx = _db.Context())
+        {
+            foreach (var (weeks, id, name) in new[] { (0, Me, "Test Analyst"), (1, Robin, "Robin"), (27, Me, "Test Analyst") })
+                ctx.RotationWeeks.Add(new RotationWeek { WeekStart = monday.AddDays(7 * weeks), AnalystId = id, AnalystName = name, UpdatedBy = "x" });
+            await ctx.SaveChangesAsync();
+        }
+        async Task<List<string>> Events(DateOnly today)
+        {
+            var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(today.ToDateTime(new TimeOnly(15, 0)), TimeSpan.Zero)));
+            return (await _db.Rotation(clock).MyCalendarAsync()).Split("\r\n").Where(l => l.StartsWith("UID:", StringComparison.Ordinal)).ToList();
+        }
+        string[] both = ["UID:tide-brief-20260608-20260612@tide", "UID:tide-brief-20261214-20261218@tide"];
+
+        (await Events(monday.AddDays(9))).Should().Equal(both, "a Wednesday: last week's run, and one six months on, are whole");
+        (await Events(monday.AddDays(10))).Should().Equal(both, "and the same events the day after");
+        (await Events(monday.AddDays(11))).Should().Contain(both[0], "it ended a week ago");
+        (await Events(monday.AddDays(12))).Should().Equal([both[1]], "it ended longer ago");
+    }
+
+    [Fact]
     public async Task TheBrief_IsStartedForWhoeverIsPresenting()
     {
         await Roster();
