@@ -160,7 +160,9 @@ An action is open while it's Open, In progress, Blocked or Tracking, and closed 
 - **Take it** assigns the action to the person and moves Open to In progress (`TakeAsync`). It's offered to, and
   allowed for, only a member of the action's team (`ActionGuide.CanTake`, with `ActionFacts.OnTeam`; the service
   refuses anyone else, "That person isn't on the action's team."). An analyst who isn't on the team still works the
-  action, but doesn't take it on.
+  action, but doesn't take it on. Taking one a colleague holds asks first on its page. Wherever it's offered, the action
+  is taken only from whoever the screen showed holding it, or nobody (`TakeAsync`'s `from`): if someone else took it
+  meanwhile it's refused as stale ("Ann took A-12 on in the meantime.") and stays theirs.
 
 ```mermaid
 stateDiagram-v2
@@ -461,7 +463,10 @@ optionally an evidence screenshot (`RecordHuntResultAsync`). A result, once reco
 refused, and recording moves the action's `EditVersion` so two at once can't both land. Editing a query after its
 result marks it "edited after the result" in its row and the history. A query with a result can't be removed.
 Saving an edit carries the text the editor opened with (`SaveHuntTextAsync`): if a colleague saved another text since,
-the save is refused as stale, the card reads the query again, and their lines aren't written over.
+the save is refused as stale, the card reads the query again, and their lines aren't written over. Recording a result
+carries the text too, as it was when *Record the result* was opened: a query edited since is refused as stale, so a
+result isn't recorded against text nobody ran. Picking another evidence file drops the one picked before it, even when
+the new one is refused as too large; the reply's file (*Record the reply*, below) is picked the same way.
 
 **How long a query is.** A person writes at most 20,000 characters (`HuntQuery.MaxWritten`): all of a hand-written
 query, or added to one TIDE wrote. A query TIDE fills (generated, or a saved one with the action's indicators) grows
@@ -475,12 +480,14 @@ Done (No hits) in one save and one history line that names the days searched. It
 when the query itself sets its window (`HuntQueryBuilder.WindowOf`, a KQL query's). A query whose language leaves the
 range to the console (XQL, Falcon) leaves them blank, because TIDE can't know what was searched, and says "Enter the
 days you searched: this query sets no time range of its own." The panel offers it only once the
-query was copied from the card (or is hand-written). It's refused when:
+query was copied from the card (or is hand-written). Once its text changes after the copy, whoever changed it, it asks
+for the copy again: "The query changed since you copied it. Copy it and run it again first." It's refused when:
 
 - the action isn't an open IOC sweep or Threat hunt;
 - another query on the action found hits, or hasn't been run;
 - the query left values out (`HuntQueryBuilder.LeftOut`) and the analyst hasn't ticked that they checked them another
-  way.
+  way;
+- the query's text is no longer what the card showed;
 - a colleague changed the action's queries at the same moment: adding one (generated, hand-written or saved), recording
   a result or removing one moves the action's edit version, so a close that read the queries before that change landed
   is refused as stale rather than closing with a query nobody ran. The same holds for no hits said any other way

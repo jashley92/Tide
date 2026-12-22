@@ -920,6 +920,25 @@ public class ActionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task AHuntsResult_IsRefusedAsStale_WhenItsQueryWasEditedSinceItWasShown()
+    {
+        var team = await Team();
+        var svc = _db.Actions();
+        var n = await svc.CreateAsync(new ActionForm { Title = "Sweep", Kind = ActionKind.IocSweep, TeamId = team, ArticleId = await ArticleWithIndicators() });
+        var hunt = await svc.GenerateHuntAsync((await svc.GetAsync(n))!.Action.Id, "kql");
+        var ran = hunt.Text;
+        await svc.SaveHuntTextAsync(hunt.Id, ran + "\n| take 100", ran);
+
+        await FluentActions.Invoking(() => svc.CloseWithNoHitsAsync(hunt.Id, 30, false, ran)).Should().ThrowAsync<StaleEditException>();
+        await FluentActions.Invoking(() => svc.RecordHuntResultAsync(hunt.Id, HuntResult.NoHits, null, null, null, ran)).Should().ThrowAsync<StaleEditException>();
+        var a = (await svc.GetAsync(n))!.Action;
+        (a.Status, a.Hunts.Single().Result).Should().Be((ActionStatus.Open, HuntResult.NotRun), "no result is recorded against a query nobody ran");
+
+        await svc.CloseWithNoHitsAsync(hunt.Id, 30, false, ran + "\n| take 100");
+        (await svc.GetAsync(n))!.Action.Status.Should().Be(ActionStatus.Done);
+    }
+
+    [Fact]
     public async Task NoHitsClose_RecordsTheHuntAndClosesTheAction_InOneLineOfHistory()
     {
         var team = await Team();

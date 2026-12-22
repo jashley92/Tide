@@ -155,6 +155,54 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
     }
 
     [Fact]
+    public async Task AQueryEditedAfterItWasCopied_AsksForTheCopyAgain_BeforeItClosesAsNoHits()
+    {
+        var (number, _) = await Raise("Sweep edited after the copy");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+        var close = $"id=\"hunt-{hunt.Id:N}-why\"";
+        (await page.Html()).Should().NotContain(close, "copied here: it can close clean");
+
+        // While it runs in the SIEM, a colleague adds a line to it.
+        await As(async sp => { await sp.GetRequiredService<ActionService>().SaveHuntTextAsync(hunt.Id, hunt.Text + "\n| where colleague_line", hunt.Text); return true; });
+
+        var html = WebUtility.HtmlDecode(await page.HtmlOnce("where colleague_line"));
+        html.Should().Contain("where colleague_line").And.Contain(close).And.Contain("The query changed since you copied it. Copy it and run it again first.");
+        Button(html, " No hits, close").Should().Contain("disabled");
+
+        var edited = (await Read(number)).Hunts.Single();
+        await page.Set(p =>
+        {
+            p.Drawer!.Hunt!.MarkCopied(edited);
+            p.Drawer!.Hunt!.ToggleIndicators();   // draws the card again
+        });
+        (await page.Html()).Should().NotContain(close, "the text on the action is the one copied");
+    }
+
+    [Fact]
+    public async Task EvidenceReplacedWithAFileTooLarge_LeavesTheResultWithNone_NotTheOnePickedFirst()
+    {
+        var (number, _) = await Raise("Sweep with the wrong evidence");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+
+        await page.Press(p => p.Drawer!.Hunt!.StartRecord(hunt));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.Event(new PickedFile("wrong.png", Samples.Png, "image/png"))));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.TooLarge("right.png")));
+        Toasts(page).Select(t => t.Message).Should().Contain("That file is too large.");
+        await page.Click(async p =>
+        {
+            p.Drawer!.Hunt!.Found(HuntResult.Hits);
+            (await p.Drawer!.Hunt!.Record()).Should().BeTrue();
+        });
+
+        var recorded = (await Read(number)).Hunts.Single();
+        (recorded.Result, recorded.EvidenceFileId).Should().Be((HuntResult.Hits, (Guid?)null), "the first file was replaced, and the second refused");
+    }
+
+    [Fact]
     public async Task Copy_KeepsThePreviewsWindow_WhenTheDayCountRollsOverSinceItWasShown()
     {
         var (number, id) = await Raise("Preview sweep window rollover");
