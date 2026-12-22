@@ -180,13 +180,16 @@ public class ActionPageLayoutTests(TideApp app) : IClassFixture<TideApp>
 
         await using (var page = await Open(dup))
         {
+            await page.Set(p => p.CommentDraft = "Typed, not posted");
             await page.Press(p => p.StartDelete());
             await page.Click(async p =>
             {
+                p.CommentUnsaved.Should().BeTrue();
                 p.DeleteWhy = "A duplicate of the parent";
                 // Deleted, it goes back to the actions (the test's renderer throws where a circuit would navigate).
                 var leaving = await p.Invoking(x => x.Delete()).Should().ThrowAsync<NavigationException>();
                 leaving.Which.Location.Should().EndWith("actions");
+                p.CommentGuard.MayLeave().IsCompletedSuccessfully.Should().BeTrue("the comment went with it, so leaving doesn't ask");
                 p.DeleteError.Should().BeNull();
             });
         }

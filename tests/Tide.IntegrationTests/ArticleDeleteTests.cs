@@ -261,7 +261,9 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         await r.Press(p => p.Delete());
         (await r.Until(p => p.Confirm.IsOpen)).Should().BeTrue("it asks whether to delete");
         await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
-        (await r.Until(p => !p.Dirty)).Should().BeTrue("it's deleted, with what was typed");
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        (await r.Until(p => !db.Articles.Any(a => a.Id == id) && !p.Dirty)).Should().BeTrue("it's deleted, with what was typed");
 
         Task<bool>? leaving = null;
         await r.Renderer.Dispatcher.InvokeAsync(() => { leaving = r.Component.Guard.MayLeave(); });
