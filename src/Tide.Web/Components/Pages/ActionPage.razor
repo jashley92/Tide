@@ -869,7 +869,7 @@ else
             Toasts.Error("The query couldn't be copied. Use its Copy button in Hunt.");
             return;
         }
-        _drawer?.Hunt?.MarkCopied(hunt.Id);
+        _drawer?.Hunt?.MarkCopied(hunt);
         Toasts.Show($"Copied {Ui.ActionLabel(a.Number)}'s hunt query.");
     }
 

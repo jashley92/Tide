@@ -764,7 +764,7 @@ public static class DemoSeeder
             var actions = sp.GetRequiredService<ActionService>();
             var a1 = await db.Actions.AsNoTracking().FirstAsync(a => a.Number == 1, ct);
             var hunt = await actions.GenerateHuntAsync(a1.Id, "kql", ct: ct);
-            await actions.RecordHuntResultAsync(hunt.Id, HuntResult.NoHits, 0, "30 days of network and DNS events", null, ct);
+            await actions.RecordHuntResultAsync(hunt.Id, HuntResult.NoHits, 0, "30 days of network and DNS events", null, ct: ct);
         }
 
         private async Task TokensAsync(CancellationToken ct)
