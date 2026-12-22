@@ -751,8 +751,9 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var people = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Sid)).ToDictionaryAsync(u => u.Sid, ct);
         // Someone who has since lost sight of actions, or hasn't signed in lately (or has no address), isn't sent their titles.
         var active = Active(Permission.ReadActions);
+        var blocked = await Security.BlockedPeople.IdsAsync(db, ct);
         var byAccess = choices.Where(c => people.TryGetValue(c.UserId, out var p) && !string.IsNullOrWhiteSpace(p.Email))
-            .ToLookup(c => active.Allows(people[c.UserId].RolesCsv, people[c.UserId].LastSeenUtc));
+            .ToLookup(c => active.Allows(people[c.UserId].RolesCsv, people[c.UserId].LastSeenUtc) && !blocked.Contains(c.UserId));
         Inactive(byAccess[false].Select(c => c.UserId));
         choices = [.. byAccess[true]];
         if (choices.Count == 0) return 0;

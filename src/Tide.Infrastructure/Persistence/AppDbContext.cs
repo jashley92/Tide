@@ -19,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
     public DbSet<UserPreference> UserPreferences => Set<UserPreference>();
     public DbSet<SavedActionView> SavedActionViews => Set<SavedActionView>();
     public DbSet<AdGroupRoleMapping> RoleMappings => Set<AdGroupRoleMapping>();
+    public DbSet<AccessBlock> AccessBlocks => Set<AccessBlock>();
     public DbSet<AuditLogEntry> AuditLog => Set<AuditLogEntry>();
     public DbSet<AppSetting> Settings => Set<AppSetting>();
     public DbSet<StoredFile> Files => Set<StoredFile>();
@@ -140,6 +141,18 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.RoleName).HasMaxLength(64);
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
             e.HasIndex(x => new { x.AdGroup, x.RoleName }).IsUnique();
+        });
+
+        b.Entity<AccessBlock>(e =>
+        {
+            e.Property(x => x.UserId).HasMaxLength(AccessBlock.MaxUserId);
+            e.Property(x => x.WindowsSid).HasMaxLength(AccessBlock.MaxSid);
+            e.Property(x => x.DisplayName).HasMaxLength(256);
+            e.Property(x => x.Reason).HasMaxLength(AccessBlock.MaxReason);
+            e.Property(x => x.BlockedBy).HasMaxLength(256);
+            e.Property(x => x.LiftedBy).HasMaxLength(256);
+            // Read every 30 seconds for the few not lifted.
+            e.HasIndex(x => x.LiftedAtUtc);
         });
 
         b.Entity<AuditLogEntry>(e =>

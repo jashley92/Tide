@@ -21,6 +21,7 @@ public interface IAppDbContext : IAsyncDisposable, IDisposable
     DbSet<UserPreference> UserPreferences { get; }
     DbSet<SavedActionView> SavedActionViews { get; }
     DbSet<AdGroupRoleMapping> RoleMappings { get; }
+    DbSet<AccessBlock> AccessBlocks { get; }
     DbSet<AuditLogEntry> AuditLog { get; }
     DbSet<AppSetting> Settings { get; }
     DbSet<StoredFile> Files { get; }
@@ -160,6 +161,13 @@ public interface ICurrentUser
     /// <summary>The teams an API token is held to (roadmap 22.6), whose actions it works as a member would; empty for a
     /// person, and for a token held to no team.</summary>
     IReadOnlyCollection<Guid> TokenTeams => [];
+
+    /// <summary>The account's real SID with a Windows sign-in (<see cref="UserId"/> is its name); null otherwise.</summary>
+    string? WindowsSid => null;
+
+    /// <summary>An access block is in force on them (ADR 0034): they hold no role and no permission, whatever their
+    /// sign-in says.</summary>
+    bool IsBlocked => false;
 }
 
 /// <summary>

@@ -17,7 +17,7 @@ internal sealed record ActiveRule(Permission Needed, DateTimeOffset SeenSince)
 /// <param name="Addresses">The address of each who has one, opted out or not, in the order found; never one of the
 /// inactive.</param>
 /// <param name="OptedOut">Those who turned the kind off in My notifications.</param>
-/// <param name="Inactive">Those with an address the <see cref="ActiveRule"/> left out: their roles no longer grant what the
+/// <param name="Inactive">Those with an address left out: blocked from TIDE, or by the <see cref="ActiveRule"/>, as their roles no longer grant what the
 /// email shows, or they haven't signed in lately. They're treated as having no address.</param>
 internal sealed record Recipients(IReadOnlyDictionary<string, string> Addresses, IReadOnlySet<string> OptedOut, IReadOnlySet<string> Inactive)
 {
@@ -42,7 +42,8 @@ internal static class RecipientResolver
         var ids = userIds.Distinct().ToList();
         if (ids.Count == 0) return new Recipients(new Dictionary<string, string>(), new HashSet<string>(), new HashSet<string>());
         var people = await WithAddress(db, ids).Select(u => new { u.Sid, u.Email, u.RolesCsv, u.LastSeenUtc }).ToListAsync(ct);
-        var inactive = active is null ? [] : people.Where(p => !active.Allows(p.RolesCsv, p.LastSeenUtc)).Select(p => p.Sid).ToHashSet();
+        var blocked = await BlockedPeople.IdsAsync(db, ct);
+        var inactive = people.Where(p => blocked.Contains(p.Sid) || active?.Allows(p.RolesCsv, p.LastSeenUtc) == false).Select(p => p.Sid).ToHashSet();
         var addresses = people.Where(p => !inactive.Contains(p.Sid)).ToDictionary(p => p.Sid, p => p.Email!);
         if (kind is null) return new Recipients(addresses, new HashSet<string>(), inactive);
         var off = await db.UserPreferences.AsNoTracking()
@@ -51,9 +52,13 @@ internal static class RecipientResolver
         return new Recipients(addresses, off.ToHashSet(), inactive);
     }
 
-    /// <summary>The address of each of these people who has one (the user mirror, as signed in from the directory).</summary>
-    public static Task<Dictionary<string, string>> AddressesAsync(IAppDbContext db, IEnumerable<string> userIds, CancellationToken ct) =>
-        WithAddress(db, userIds.Distinct().ToList()).ToDictionaryAsync(u => u.Sid, u => u.Email!, ct);
+    /// <summary>The address of each of these people who has one (the user mirror, as signed in from the directory) and isn't
+    /// blocked from TIDE.</summary>
+    public static async Task<Dictionary<string, string>> AddressesAsync(IAppDbContext db, IEnumerable<string> userIds, CancellationToken ct)
+    {
+        var blocked = await BlockedPeople.IdsAsync(db, ct);
+        return (await WithAddress(db, userIds.Distinct().ToList()).ToListAsync(ct)).Where(u => !blocked.Contains(u.Sid)).ToDictionary(u => u.Sid, u => u.Email!);
+    }
 
     // These people, those of them with an address.
     private static IQueryable<Domain.Entities.AppUser> WithAddress(IAppDbContext db, List<string> ids) =>

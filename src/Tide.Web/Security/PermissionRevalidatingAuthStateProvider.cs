@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Components.Authorization;
 using Microsoft.AspNetCore.Components.Server;
+using Tide.Application.Abstractions;
 
 namespace Tide.Web.Security;
 
@@ -10,6 +11,7 @@ namespace Tide.Web.Security;
 /// changed it publishes the updated principal, so page authorization, AuthorizeViews and service-level checks all
 /// follow — someone whose access is removed loses it within minutes instead of whenever they next reconnect, and
 /// someone granted access gets it without reloading.
+/// <para>It doesn't wait for the tick when the person is blocked or let back in (<see cref="IAccessBlocks.Changed"/>).</para>
 /// <para>It also keeps the circuit's principal free of the Windows sign-in's token (<see cref="Detached"/>): the host
 /// hands it the connection's WindowsPrincipal, whose claims are read from a logon token that IIS closes when that
 /// connection ends. A circuit outlives its connection (a reconnect, a laptop waking), and then every permission check
@@ -26,19 +28,25 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     private readonly CancellationTokenSource _stop = new();
     private bool _looping;
     private bool _publishing;
+    private readonly IAccessBlocks? _blocks;
+    // One re-check at a time: one begun before a block, waiting on a slow directory, would otherwise publish the old
+    // permissions over the ones just taken away.
+    private readonly SemaphoreSlim _checking = new(1, 1);
+    private bool _wasBlocked;
 
     public PermissionRevalidatingAuthStateProvider(SessionPermissionRefresher refresher,
-        ILogger<PermissionRevalidatingAuthStateProvider> log)
-        : this(refresher, log, TimeProvider.System) { }
+        ILogger<PermissionRevalidatingAuthStateProvider> log, IAccessBlocks? blocks = null)
+        : this(refresher, log, TimeProvider.System, blocks) { }
 
     /// <param name="time">Tests only: the clock the re-check's ticks come from. Internal, so the container never picks
     /// it (it would hand over a registered app clock).</param>
     internal PermissionRevalidatingAuthStateProvider(SessionPermissionRefresher refresher,
-        ILogger<PermissionRevalidatingAuthStateProvider> log, TimeProvider time)
+        ILogger<PermissionRevalidatingAuthStateProvider> log, TimeProvider time, IAccessBlocks? blocks = null)
     {
         _refresher = refresher;
         _log = log;
         _time = time;
+        _blocks = blocks;
         AuthenticationStateChanged += OnChanged;
     }
 
@@ -50,7 +58,23 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
         _ = DetachAsync(state);
         if (_looping) return;
         _looping = true;
+        if (_blocks is not null) _blocks.Changed += OnBlocksChanged;
         _ = LoopAsync(_stop.Token);
+    }
+
+    private void OnBlocksChanged() => _ = RecheckBlockAsync();
+
+    // Every open session hears of each change; only the one it's about is re-checked.
+    private async Task RecheckBlockAsync()
+    {
+        try
+        {
+            if (_blocks.On((await GetAuthenticationStateAsync()).User) is not null != _wasBlocked) await RevalidateAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning(ex, "Couldn't re-check a session after an access block changed; its next re-check will");
+        }
     }
 
     // Read while the connection that brought it is still open, so its token is still good.
@@ -111,17 +135,24 @@ public sealed class PermissionRevalidatingAuthStateProvider : ServerAuthenticati
     /// <summary>Re-derives the current principal's access and publishes it if it changed. Returns whether it did.</summary>
     public async Task<bool> RevalidateAsync()
     {
-        var state = await GetAuthenticationStateAsync();
-        if (await _refresher.RefreshAsync(state.User) is not { } updated) return false;
+        await _checking.WaitAsync();
+        try
+        {
+            var state = await GetAuthenticationStateAsync();
+            _wasBlocked = _blocks.On(state.User) is not null;
+            if (await _refresher.RefreshAsync(state.User) is not { } updated) return false;
 
-        Publish(updated);
-        _log.LogInformation("Refreshed TIDE permissions for an open session of {User}", updated.Identity?.Name);
-        return true;
+            Publish(updated);
+            _log.LogInformation("Refreshed TIDE permissions for an open session of {User}", updated.Identity?.Name);
+            return true;
+        }
+        finally { _checking.Release(); }
     }
 
     public void Dispose()
     {
         AuthenticationStateChanged -= OnChanged;
+        if (_blocks is not null) _blocks.Changed -= OnBlocksChanged;
         _stop.Cancel();
         _stop.Dispose();
     }

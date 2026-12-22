@@ -35,6 +35,12 @@ public enum SecurityEventKind
 
     /// <summary>A Blazor circuit request from another site's page was refused.</summary>
     CircuitOriginRefused = 7309,
+
+    /// <summary>A person was blocked from TIDE, by an administrator or because their AD account is disabled.</summary>
+    UserBlocked = 7310,
+
+    /// <summary>A block on a person ended: lifted, expired, or their AD account enabled again.</summary>
+    UserUnblocked = 7311,
 }
 
 /// <summary>One security event: who did it, what, and when; how many like it the line stands for (a burst of failures).

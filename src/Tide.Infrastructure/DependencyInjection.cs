@@ -61,7 +61,10 @@ public static class DependencyInjection
         // For the few Infrastructure pieces that make their own scope (the directories, start-up).
         services.AddScoped(sp => sp.GetRequiredService<IDbContextFactory<AppDbContext>>().CreateDbContext());
 
-        services.AddSingleton<IRoleDirectory, RoleDirectory>();
+        // One object answers for both, so the blocks and the roles are always of one load.
+        services.AddSingleton<RoleDirectory>();
+        services.AddSingleton<IRoleDirectory>(sp => sp.GetRequiredService<RoleDirectory>());
+        services.AddSingleton<IAccessBlocks>(sp => sp.GetRequiredService<RoleDirectory>());
         services.AddSingleton<IUserDirectory, UserDirectory>();
         services.AddSingleton<IFileStore, DiskFileStore>();
         services.AddScoped<IDataUsage, DataUsage>();

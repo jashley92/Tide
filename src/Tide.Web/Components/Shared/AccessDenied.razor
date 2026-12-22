@@ -1,4 +1,5 @@
 @inject ICurrentUser CurrentUser
+@inject NavigationManager Nav
 
 <div class="tide-card-narrow tide-card">
     <h1 class="h4">You don't have access to this page</h1>
@@ -21,4 +22,12 @@
 
 @code {
     [Parameter] public string? Path { get; set; }
+
+    // Someone blocked with a page open: their connection is about to be dropped (OpenConnections), so the browser is sent to
+    // the plain page, which needs none, rather than left saying the connection was lost.
+    protected override void OnAfterRender(bool firstRender)
+    {
+        if (firstRender && CurrentUser.IsBlocked)
+            Nav.NavigateTo("access-denied" + (string.IsNullOrEmpty(Path) ? "" : "?from=" + Uri.EscapeDataString("/" + Path)), forceLoad: true);
+    }
 }

@@ -76,6 +76,8 @@ builder.Services.AddRazorComponents()
         o.MaximumReceiveMessageSize = 1024 * 1024;
         // Which transport (WebSockets, or a fallback) each connection and circuit is on, for Diagnostics.
         o.AddFilter(new TransportHubFilter(transportCounts));
+        // Whose each connection is, to drop a blocked person's (ADR 0034).
+        o.AddFilter<OpenConnections>();
     });
 
 // --- Data Protection ---
@@ -156,7 +158,18 @@ builder.Services.AddCascadingAuthenticationState();
 builder.Services.AddAntiforgery(o => o.Cookie.SecurePolicy = CookieSecurePolicy.SameAsRequest);
 // Re-derive an open session's roles and permissions from the current mappings every couple of minutes, so removing an
 // AD mapping reaches signed-in users without them reconnecting.
-builder.Services.AddSingleton(sp => new SessionPermissionRefresher(() => sp.GetRequiredService<IRoleDirectory>(), useWindows));
+builder.Services.AddSingleton(sp => new SessionPermissionRefresher(() => sp.GetRequiredService<IRoleDirectory>(), useWindows,
+    blocks: sp.GetRequiredService<IAccessBlocks>()));
+builder.Services.AddSingleton<OpenConnections>();
+builder.Services.AddSingleton<ActivePeople>();
+// AD's word on whether the people using TIDE are still enabled. A dev sign-in has no AD account to ask about.
+builder.Services.Configure<AccessOptions>(builder.Configuration.GetSection("Access"));
+if (useWindows)
+{
+    builder.Services.AddSingleton<IDirectoryAccounts, DirectoryAccounts>();
+    builder.Services.AddSingleton<DirectoryCheck>();
+    builder.Services.AddHostedService<DirectoryCheckHostedService>();
+}
 builder.Services.AddScoped<AuthenticationStateProvider, PermissionRevalidatingAuthStateProvider>();
 builder.Services.AddHttpContextAccessor();
 builder.Services.AddScoped<ICurrentUser, CurrentUser>();
@@ -205,6 +218,7 @@ if (demoMode && DemoWorkingDayClock.From(builder.Configuration) is { } workingDa
 builder.Services.AddHostedService<JobUpkeepHostedService>();
 // Early, so it stops late: its last flush writes the counts of failure bursts the other services' stopping left.
 builder.Services.AddHostedService<SecurityEventFlushHostedService>();
+builder.Services.AddHostedService<AccessReloadHostedService>();
 builder.Services.AddHostedService<ReminderHostedService>();
 builder.Services.AddHostedService<IntakeHostedService>();
 builder.Services.AddHostedService<MetricImportHostedService>();
@@ -324,7 +338,8 @@ app.UseStatusCodePages(context =>
         var method = OneLine(http.Request.Method);
         var at = OneLine(path.Value);
         accessLog.LogWarning("Access denied for {User} at {Method} {Path}", who, method, at);
-        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who, $"Refused at {method} {at}.");
+        http.RequestServices.GetRequiredService<SecurityEventLog>().Record(SecurityEventKind.AccessDenied, who,
+            $"Refused at {method} {at}{(http.Items.ContainsKey(BlockedAccessMiddleware.RefusedItem) ? ": the person is blocked" : "")}.");
     }
     if (isPage && http.Response.StatusCode == StatusCodes.Status403Forbidden && !path.StartsWithSegments("/access-denied"))
         http.Response.Redirect(http.Request.PathBase + "/access-denied?from=" + Uri.EscapeDataString(path.Value ?? ""));
@@ -350,6 +365,8 @@ app.Use(async (http, next) =>
     using (requestLog.BeginScope(new Dictionary<string, object?> { ["User"] = http.User.Identity?.Name ?? "anonymous", ["RequestId"] = http.TraceIdentifier }))
         await next(http);
 });
+// Someone blocked gets no further than this, on a page, an endpoint or the circuit's connection.
+app.UseMiddleware<BlockedAccessMiddleware>();
 app.UseMiddleware<UserMirrorMiddleware>();
 app.UseMiddleware<Tide.Web.Security.SignInProtocolMiddleware>();
 app.UseAuthorization();
