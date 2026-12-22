@@ -140,22 +140,24 @@ window.tideEditor = (function () {
     };
 })();
 
-// The section index's height (one row of pills, or two on a narrower window) for the page's scroll-padding-top, so a
-// section jumped to stops below the pills whatever their height (20-editor.css).
-(function () {
+// Heights the styles need, each kept in a custom property while its element is on the page:
+// --tide-pills-h, the section index's (one row of pills, or two on a narrower window), for the page's scroll-padding-top,
+// so a section jumped to stops below the pills (20-editor.css); and --tide-savebar-h, the save bar's (an article's or a
+// page's), which wraps to several rows on a narrow window, so toasts sit above its buttons (25-feedback.css).
+[['.tide-section-pills', '--tide-pills-h'], ['.tide-sticky-save, .tide-savebar', '--tide-savebar-h']].forEach(function ([selector, property]) {
     if (!window.ResizeObserver || !window.MutationObserver) return;
     let seen = null;
     const sized = new ResizeObserver(function (es) {
         const h = es[0] && es[0].target.isConnected ? es[0].target.getBoundingClientRect().height : 0;
-        document.documentElement.style.setProperty('--tide-pills-h', h + 'px');
+        document.documentElement.style.setProperty(property, h + 'px');
     });
     const look = function () {
-        const pills = document.querySelector('.tide-section-pills');
-        if (pills === seen) return;
+        const el = document.querySelector(selector);
+        if (el === seen) return;
         if (seen) sized.unobserve(seen);
-        seen = pills;
-        if (pills) sized.observe(pills); else document.documentElement.style.removeProperty('--tide-pills-h');
+        seen = el;
+        if (el) sized.observe(el); else document.documentElement.style.removeProperty(property);
     };
     const start = function () { look(); new MutationObserver(look).observe(document.body, { childList: true, subtree: true }); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-})();
+});

@@ -85,7 +85,7 @@
 .tide-triage-source { flex: 0 0 auto; color: var(--tide-text-muted); font-size: var(--tide-text-sm); line-height: 1; padding: var(--tide-space-1); border-radius: var(--tide-radius-sm); }
 .tide-triage-source:hover { color: var(--tide-accent); background: var(--tide-surface-2); }
 .tide-triage-meta { display: flex; gap: .45rem; flex-wrap: wrap; align-items: center; font-size: .8rem; color: var(--tide-text-muted); margin-top: .15rem; }
-.tide-triage-excerpt { font-size: .88rem; margin: .45rem 0; color: var(--tide-text); }
+.tide-triage-excerpt { font-size: .88rem; margin: .45rem 0; color: var(--tide-text); overflow-wrap: anywhere; }
 /* "Looks like one event": a suggested group's own line, and its reports indented under it while it's open. */
 .tide-triage-group .tide-triage-head { align-items: center; }
 .tide-group-toggle { flex: 0 0 auto; display: inline-flex; align-items: center; justify-content: center; padding: var(--tide-space-1); border: 1px solid var(--tide-border-strong); border-radius: var(--tide-radius-sm); background: var(--tide-surface); color: var(--tide-text); line-height: 1; }

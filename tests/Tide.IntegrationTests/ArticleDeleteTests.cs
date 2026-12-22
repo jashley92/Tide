@@ -1,4 +1,6 @@
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
@@ -229,6 +231,13 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
     private Task<ComponentHarness.Rendered<ArticleEditorPanel>> Editor(Guid id) =>
         ComponentHarness.RenderAsync<ArticleEditorPanel>(app, $"/articles/{id}", new() { ["Id"] = id });
 
+    // An event drawn as the browser's would be: the harness calls the handler alone.
+    private static Task Redraw(ComponentBase c)
+    {
+        typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, null);
+        return Task.CompletedTask;
+    }
+
     [Fact]
     public async Task AReadyArticleOnTodaysBrief_IsDeletedOffIt_OnceTheQuestionIsAnswered()
     {
@@ -266,6 +275,44 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         (await r.Until(p => !db.Articles.Any(a => a.Id == id) && !p.Dirty)).Should().BeTrue("it's deleted, with what was typed");
 
         (await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.MayLeave().IsCompletedSuccessfully)).Should().BeTrue("there's nothing left to ask about");
+    }
+
+    [Fact]
+    public async Task ADeleteRefusedOnceAnswered_DisablesTheButton_AndSaysWhy()
+    {
+        var id = await NewArticle("Presented while it asked", ArticleStatus.Ready);
+        await using var r = await Editor(id);
+        var deleting = Task.CompletedTask;
+        await r.Press(p => deleting = p.Delete());
+        (await r.Until(p => p.Confirm.IsOpen)).Should().BeTrue();
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Articles.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ArticleStatus.Presented));
+        await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
+        await deleting;
+        await r.Click(Redraw);
+
+        (await r.Html()).Should().MatchRegex("so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled", "the bar says why, without a reload");
+        db.Articles.Any(a => a.Id == id).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AFlashSentFromThePage_DisablesTheButton_AndSaysWhy()
+    {
+        var id = await NewArticle("Flashed from its page", ArticleStatus.Ready);
+        await using var r = await Editor(id);
+        (await r.Html()).Should().NotContain("so it&#x27;s kept");
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var send = new BriefSend { FlashArticleId = id, Status = SendStatus.Sent };
+        db.BriefSends.Add(send);
+        await db.SaveChangesAsync();
+        await r.Click(p => p.Flashed(new(send, null)));
+        await r.Click(Redraw);
+
+        (await r.Html()).Should().MatchRegex("It was sent as a flash, so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled");
     }
 
     [Fact]
