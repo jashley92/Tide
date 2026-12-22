@@ -108,6 +108,9 @@
         return _answer.Task;
     }
 
+    /// <summary>Whether it's showing.</summary>
+    internal bool IsOpen => _open;
+
     // Also called by the page that asked (the article it asked about has gone), not only by a click here: it redraws, so
     // the dialog closes either way.
     internal void Cancel()

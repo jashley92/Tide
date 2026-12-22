@@ -123,7 +123,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
                     StaleMerge.Pick(setup.SkipAboveCeiling, loaded.SkipAboveCeiling, hook.SkipAboveCeiling, ref stale),
                     StaleMerge.Pick(setup.Format, loaded.Format, hook.Format, ref stale),
                     TeamsOf(StaleMerge.Pick(TeamsKey(setup.Teams), TeamsKey(loaded.Teams), TeamsKey(TeamsOf(hook.Teams)), ref stale)));
-                if (stale) throw new Articles.StaleEditException("Someone else changed this webhook since this page loaded it. Choose Change again to start from theirs.");
+                if (stale) throw new Articles.StaleEditException("Someone else changed this webhook since this page loaded it, so yours wasn't saved. It's shown as they left it: make your change again.");
             }
             await ApplyAsync(db, hook, setup, ct);
             hook.CeilingCarriedOver = false;

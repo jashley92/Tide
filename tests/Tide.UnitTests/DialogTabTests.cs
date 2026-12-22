@@ -4,7 +4,7 @@ using AwesomeAssertions;
 namespace Tide.UnitTests;
 
 /// <summary>
-/// Tab in a dialog (wwwroot/js/dialog.js), run in Node over a small stand-in for the page, as
+/// Tab, and an Escape that missed it, in a dialog (wwwroot/js/dialog.js), run in Node over a small stand-in for the page, as
 /// <see cref="FilterMenuKeysTests"/> runs filters.js. Tab cycles through the dialog's controls between its first and its
 /// last. A control inside an inert part (the ATT&amp;CK picker's folded columns) can't take focus, so it must never be
 /// that first or last: if it were, Tab from the real last control would leave the dialog, and Shift+Tab would go nowhere.
@@ -28,6 +28,8 @@ public class DialogTabTests
             e.getAttribute = n => (n in e.attrs ? e.attrs[n] : null);
             e.hasAttribute = n => n in e.attrs;
             e.focus = () => { document.activeElement = e; };
+            e.heard = [];
+            e.dispatchEvent = k => { e.heard.push(k.type + ' ' + k.key + (k.bubbles ? ' bubbles' : '')); };
             e.getClientRects = () => [{}];
             e.matches = sel => sel.split(',').some(one => compound(e, one.trim()));
             e.closest = sel => { for (let x = e; x; x = x.parentElement) if (x.matches(sel)) return x; return null; };
@@ -44,12 +46,13 @@ public class DialogTabTests
         const listeners = [];
         global.document = { addEventListener: (t, f) => listeners.push(f), activeElement: null, querySelector: sel => page.querySelector(sel), querySelectorAll: sel => page.querySelectorAll(sel) };
         global.window = global;
+        global.KeyboardEvent = class { constructor(type, init) { Object.assign(this, init, { type }); } };
         vm.runInThisContext(fs.readFileSync(process.argv[2], 'utf8'));
         // A key on the focused element: where focus is after dialog.js has handled it ("browser" when dialog.js left the
         // key to the browser's own Tab).
-        function press(target, key, shift) {
+        function press(target, key, shift, repeat) {
             document.activeElement = target;
-            const e = { key, shiftKey: !!shift, target, prevented: false, preventDefault() { this.prevented = true; } };
+            const e = { key, shiftKey: !!shift, repeat: !!repeat, target, prevented: false, preventDefault() { this.prevented = true; } };
             listeners.forEach(f => f(e));
             return e.prevented ? document.activeElement.id : 'browser';
         }
@@ -71,6 +74,7 @@ public class DialogTabTests
         const outside = el('outside', 'button', 'btn');
         const rail = el('rail', 'aside', 'tide-rail', { 'aria-modal': 'true' }, [el('railButton', 'button', 'btn')]);
         const page = el('page', 'div', '', {}, [outside, rail, modal]);
+        document.body = page;
         const out = {
             tabFromApply: press(apply, 'Tab'),
             shiftTabFromBox: press(box, 'Tab', true),
@@ -78,6 +82,11 @@ public class DialogTabTests
             shiftTabFromPanel: press(panel, 'Tab', true),
             tabInTheMiddle: press(box, 'Tab'),
             tabIntoConfirmation: press(outside, 'Tab'),
+            escapeInDialog: press(ok, 'Escape'),
+            heardFromInside: modal.heard.length,
+            escapeHeld: press(page, 'Escape', false, true),
+            escapeFromBody: press(page, 'Escape'),
+            heardFromBody: modal.heard.join(),
         };
         // A dialog opened over another (a confirmation over the picker): each close gives focus back to what opened that
         // dialog, the inner one's opener inside the outer, then the outer one's on the page. The elements need isConnected;
@@ -88,6 +97,9 @@ public class DialogTabTests
         apply.focus();                           // A's Apply opens B
         window.tideDialog.open(ok);
         ok.isConnected = false;                  // B closes
+        modal.heard = [];
+        out.escapeAsInnerCloses = press(page, 'Escape');
+        out.heardAsInnerCloses = modal.heard.length;
         window.tideDialog.close();
         out.afterInnerClose = document.activeElement.id;
         box.isConnected = false;                 // A closes
@@ -154,6 +166,13 @@ public class DialogTabTests
                 At("shiftTabFromPanel").Should().Be("apply", "and Shift+Tab to its last");
                 At("tabInTheMiddle").Should().Be("browser", "between the ends, the browser's own Tab moves on");
                 At("tabIntoConfirmation").Should().Be("ok", "Tab from behind an open confirmation goes to its first control that can take focus, not to a rail under it");
+                At("escapeInDialog").Should().Be("browser", "Escape pressed in a dialog is the dialog's own to hear");
+                said.GetProperty("heardFromInside").GetInt32().Should().Be(0, "so it isn't pressed twice");
+                At("escapeHeld").Should().Be("browser", "one Escape held down closes one dialog");
+                At("escapeAsInnerCloses").Should().Be("browser", "an Escape before focus is back in the outer dialog was for the inner one");
+                said.GetProperty("heardAsInnerCloses").GetInt32().Should().Be(0);
+                At("escapeFromBody").Should().Be("modal", "Escape with focus dropped to the body (a pressed button disabled as it sends) puts focus back in the dialog on top");
+                At("heardFromBody").Should().Be("keydown Escape bubbles", "and the dialog hears it");
                 At("afterInnerClose").Should().Be("apply", "a dialog opened over another gives focus back to the control in the outer one that opened it");
                 At("afterOuterClose").Should().Be("outside", "and the outer one, closing after it, gives focus back to its own opener on the page");
                 At("staleInnerClose").Should().Be("aField", "a dialog that closed without saying so (the palette) is skipped");
