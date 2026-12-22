@@ -518,8 +518,8 @@ handed to you (`article-handoff`).
   a body at most 4,000.
 - `EmailTemplateStore` (a singleton) holds the saved parts in memory. It reads them at start-up and after every save,
   reset or bundle import, so a change applies at once.
-- `EmailTemplateService` saves with a stamp of what was saved when the editor opened, so a stale page is refused. It
-  previews the draft in a sandboxed frame and sends a test only to the administrator's own address.
+- `EmailTemplateService` saves and resets with a stamp of what was saved when the editor opened, so a stale page is
+  refused. It previews the draft in a sandboxed frame and sends a test only to the administrator's own address.
 - The brief's own email isn't a template: it's written from the brief.
 
 How the renderer encodes values is in [distribution.md](../workflows/distribution.md).

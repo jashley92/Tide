@@ -57,11 +57,29 @@ public class EmailTemplateServiceTests : IDisposable
         var stale = () => svc.SaveAsync("presenting", "Second: {{FirstDay}}", opened.Heading, opened.Body, opened.Stamp);
         (await stale.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*changed*since you opened it*");
 
-        await svc.ResetAsync("presenting");
+        await svc.ResetAsync("presenting", View(await svc.GetAllAsync(), EmailTemplateCatalog.Presenting).Stamp);
         var reset = View(await svc.GetAllAsync(), EmailTemplateCatalog.Presenting);
         reset.IsCustomized.Should().BeFalse();
         reset.Subject.Should().Be(EmailTemplateCatalog.Presenting.DefaultSubject);
         _db.EmailTemplates.IsCustomized(EmailTemplateCatalog.Presenting).Should().BeFalse("the store was read again");
+    }
+
+    [Fact]
+    public async Task AResetFromAStalePage_IsRefused_AndKeepsTheNewerWording()
+    {
+        var svc = _db.EmailTemplateAdmin();
+        var original = View(await svc.GetAllAsync(), EmailTemplateCatalog.Presenting);
+        await svc.SaveAsync("presenting", "First: {{FirstDay}}", original.Heading, original.Body, original.Stamp);
+        var opened = View(await svc.GetAllAsync(), EmailTemplateCatalog.Presenting);
+        await svc.SaveAsync("presenting", "A colleague's: {{FirstDay}}", opened.Heading, opened.Body, opened.Stamp);
+
+        var stale = () => svc.ResetAsync("presenting", opened.Stamp);
+        (await stale.Should().ThrowAsync<InvalidOperationException>()).WithMessage("*changed*since you opened it*");
+        var kept = View(await svc.GetAllAsync(), EmailTemplateCatalog.Presenting);
+        kept.Subject.Should().Be("A colleague's: {{FirstDay}}");
+
+        await svc.ResetAsync("presenting", kept.Stamp);
+        await svc.Invoking(s => s.ResetAsync("presenting", kept.Stamp)).Should().NotThrowAsync("a colleague's reset left it as asked");
     }
 
     [Fact]
@@ -74,7 +92,7 @@ public class EmailTemplateServiceTests : IDisposable
 
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
         await svc.Invoking(s => s.GetAllAsync()).Should().ThrowAsync<ForbiddenException>();
-        await svc.Invoking(s => s.ResetAsync("overdue")).Should().ThrowAsync<ForbiddenException>();
+        await svc.Invoking(s => s.ResetAsync("overdue", v.Stamp)).Should().ThrowAsync<ForbiddenException>();
     }
 
     [Fact]

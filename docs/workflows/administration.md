@@ -316,10 +316,11 @@ save's check (`EmailTemplateCatalog.Problem`) runs as it's typed: "TIDE can fill
 saves anything.
 
 **Saving** (`EmailTemplateService.SaveAsync`) writes the whole template. Each part is a `Settings` row
-`EmailTemplate:{id}:{Subject|Heading|Body}`; a part equal to its default has no row, so *Reset* removes the rows. The
-save carries a stamp of what was saved when the editor opened, so a page opened before a colleague's save is refused
-rather than undoing it. `EmailTemplateCatalog.Problem` refuses a part that names a value the email doesn't have, puts
-an HTML value outside the body, leaves out the value the email is for (the reminders' `{{ActionList}}`), or is too long.
+`EmailTemplate:{id}:{Subject|Heading|Body}`; a part equal to its default has no row, so *Back to the default*
+(`ResetAsync`) removes the rows. Both carry a stamp of what was saved when the editor opened, so one from a page opened
+before a colleague's save is refused rather than undoing it (a reset of a template already at its default does nothing).
+`EmailTemplateCatalog.Problem` refuses a part that names a value the email doesn't have, puts an HTML value outside the
+body, leaves out the value the email is for (the reminders' `{{ActionList}}`), or is too long.
 
 **Rendering** (`EmailTemplateRenderer`): the body's raw HTML is escaped, then the values are filled in. Text values are
 encoded, so an action's title can't add markup; TIDE's own markup (the actions table, links) goes in as it is. TIDE
@@ -555,7 +556,7 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Case | What happens |
 |---|---|
 | Removing the only Admin mapping | Refused: add another first. |
-| Two administrators edit one email template | The second save is refused (stale stamp). |
+| Two administrators edit one email template, or one resets it after the other's save | The second save or reset is refused (stale stamp). |
 | Two administrators edit one query template, or one turns its kind off while the other edits it | The second save is refused, and what was typed stays to copy from. |
 | A template body without `{{ActionList}}` for a reminder | Refused on save and skipped on import. |
 | A holiday on a Saturday | Refused. |

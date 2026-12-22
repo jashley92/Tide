@@ -357,7 +357,7 @@ else
         _error = null;
         try
         {
-            await Templates.ResetAsync(_id);
+            await Templates.ResetAsync(_id, _stamp);
             await Reload();
             Toasts.Show("Reset to default.");
         }
