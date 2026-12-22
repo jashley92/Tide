@@ -1991,4 +1991,47 @@ public partial class DeployScriptPowerShellTests
                 $"TIDE log backup|-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{kept}\\Backup-Tide.ps1\" -SitePath \"D:\\inetpub\\tide\\\" -Keep 14");
         }
     }
+
+    [WindowsFact]
+    public void Registering_backups_without_a_log_task_removes_this_sites_old_one_and_leaves_another_sites_alone()
+    {
+        // Backup-Tide.ps1 -Register itself, over stand-ins for the ScheduledTasks cmdlets that keep the tasks in a table.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $global:tasks = [ordered]@{}
+                function Get-ScheduledTask { param($TaskName, $ErrorAction) $global:tasks[$TaskName] }
+                function Unregister-ScheduledTask { param($TaskName, [switch] $Confirm, $ErrorAction) $global:tasks.Remove($TaskName) }
+                function New-ScheduledTaskAction { param($Execute, $Argument) [pscustomobject]@{ Arguments = $Argument } }
+                function New-ScheduledTaskTrigger { param([switch] $Daily, [switch] $Once, $At, $RepetitionInterval) 'trigger' }
+                function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) }
+                function New-ScheduledTaskSettingsSet { param([switch] $StartWhenAvailable, $ExecutionTimeLimit, $MultipleInstances) }
+                function New-ScheduledTask { param($Action, $Principal, $Trigger, $Settings, $Description) [pscustomobject]@{ Actions = @($Action) } }
+                function Register-ScheduledTask { param($TaskName, $InputObject, [switch] $Force) $global:tasks[$TaskName] = $InputObject }
+                function Register-Backups([string] $SitePath, [hashtable] $More = @{}) {
+                    & (Join-Path $deploy 'Backup-Tide.ps1') -SitePath $SitePath -Destination 'E:\backups' -Register @More 3>$null 6>$null
+                }
+                function Get-Names { @($global:tasks.Keys | Sort-Object) }
+                $out = [ordered]@{}
+                Register-Backups 'C:\no-such\tide'
+                Register-Backups 'C:\no-such\tide2'
+                # And one from before the tasks were named for their site.
+                $global:tasks['TIDE log backup'] = $global:tasks['TIDE log backup (tide)']
+                Register-Backups 'C:\no-such\tide' @{ CopyOnly = $true }
+                $out.copyOnly = Get-Names
+                Register-Backups 'C:\no-such\tide2' @{ LogEveryMinutes = 0 }
+                $out.never = Get-Names
+                # A site in another folder of the same name has the same task name, but this task isn't its own.
+                Register-Backups 'C:\no-such\tide'
+                Register-Backups 'C:\elsewhere\tide' @{ CopyOnly = $true }
+                $out.sameName = Get-Names
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            string[] Names(string name) => r.GetProperty(name).EnumerateArray().Select(x => x.GetString()!).ToArray();
+            Names("copyOnly").Should().BeEquivalentTo(["TIDE nightly backup (tide)", "TIDE nightly backup (tide2)", "TIDE log backup (tide2)"],
+                "with -CopyOnly another product takes the log backups, and two log chains break each other");
+            Names("never").Should().BeEquivalentTo("TIDE nightly backup (tide)", "TIDE nightly backup (tide2)");
+            Names("sameName").Should().Contain("TIDE log backup (tide)");
+        }
+    }
 }
