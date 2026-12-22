@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Application.Distribution;
 using Tide.Application.Settings;
+using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Shared;
 using static Tide.IntegrationTests.ComponentHarness;
@@ -190,5 +191,25 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await RenderAsync<FlashLog>(app, "/", new() { ["ArticleId"] = id });
 
         (await r.HtmlOnce("flash-log-h")).Should().Contain("Exploited this morning.").And.Contain("View as sent").And.Contain(">Send a correction</button>");
+    }
+
+    private const string Withdrawn = " The flash is withdrawn from the published briefs";
+    private const string Refused = "3 addresses were refused by the relay.";
+
+    [Theory]
+    [InlineData(true, SendStatus.Sent, null, "Slip notice sent to 10 recipients." + Withdrawn + ".")]
+    [InlineData(true, SendStatus.Sent, Refused, "Slip notice sent to 10 recipients. " + Refused + Withdrawn + ".")]
+    [InlineData(true, SendStatus.Failed, "The relay said no.", "The relay said no." + Withdrawn + " all the same; send the slip again to reach the recipients.")]
+    [InlineData(false, SendStatus.Sent, null, "Correction sent to 10 recipients.")]
+    [InlineData(false, SendStatus.Sent, Refused, "Correction sent to 10 recipients. " + Refused)]
+    [InlineData(false, SendStatus.Unknown, "Check with a recipient.", "Check with a recipient.")]
+    public async Task ACorrectionFromTheLog_SaysHowItWent_AsAnErrorUnlessItReachedEveryone(bool slip, SendStatus status, string? error, string said)
+    {
+        await using var r = await RenderAsync<FlashLog>(app, "/", new() { ["ArticleId"] = Guid.NewGuid() });
+
+        await r.Click(l => l.Corrected(new BriefCorrection { IsTlpSlip = slip, Edition = Edition.Public, Status = status, RecipientCount = 10, Error = error }));
+
+        var toast = RefusedAddresses.Toasts(r).Should().ContainSingle().Which;
+        (toast.Message, toast.IsError).Should().Be((said, status != SendStatus.Sent || error is not null));
     }
 }
