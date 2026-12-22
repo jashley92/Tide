@@ -269,6 +269,44 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ADeleteRefusedOnceAnswered_DisablesTheButton_AndSaysWhy()
+    {
+        var id = await NewArticle("Presented while it asked", ArticleStatus.Ready);
+        await using var r = await Editor(id);
+        var deleting = Task.CompletedTask;
+        await r.Press(p => deleting = p.Delete());
+        (await r.Until(p => p.Confirm.IsOpen)).Should().BeTrue();
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        await db.Articles.Where(a => a.Id == id).ExecuteUpdateAsync(s => s.SetProperty(a => a.Status, ArticleStatus.Presented));
+        await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
+        await deleting;
+        await r.Redraw();
+
+        (await r.Html()).Should().MatchRegex("so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled", "the bar says why, without a reload");
+        db.Articles.Any(a => a.Id == id).Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task AFlashSentFromThePage_DisablesTheButton_AndSaysWhy()
+    {
+        var id = await NewArticle("Flashed from its page", ArticleStatus.Ready);
+        await using var r = await Editor(id);
+        (await r.Html()).Should().MatchRegex("<span class=\"tide-delete-article ms-auto\">\\s*<button type=\"button\" class=\"btn btn-link text-danger\">", "nothing holds it yet");
+
+        using var scope = app.Services.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+        var send = new BriefSend { FlashArticleId = id, Status = SendStatus.Sent };
+        db.BriefSends.Add(send);
+        await db.SaveChangesAsync();
+        await r.Click(p => p.Flashed(new(send, null)));
+        await r.Redraw();
+
+        (await r.Html()).Should().MatchRegex("It was sent as a flash, so it(&#x27;|&#39;|')s kept\\.</span>\\s*<button[^>]*disabled");
+    }
+
+    [Fact]
     public async Task APresentedArticle_SaysWhyItsKept_BesideTheDisabledButton()
     {
         var id = await NewArticle("Presented", ArticleStatus.Presented);

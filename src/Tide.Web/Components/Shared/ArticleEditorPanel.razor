@@ -755,12 +755,28 @@ else
     private FlashDialog? _flash;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
 
-    // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed.
+    // Why it can't be deleted, read again after something here may have changed it (Reload reads it with the rest). A read
+    // that fails leaves the button as it was: what came before it (a flash sent, a delete refused) has been said.
+    private async Task ReadKept()
+    {
+        if (!_canWrite) return;
+        var id = Id;
+        try
+        {
+            var kept = await ArticleSvc.KeptAsync(id);
+            if (id == Id) _kept = kept;
+        }
+        catch (Exception) { /* pressed again, Delete reads it afresh */ }
+    }
+
+    // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed. Flashed,
+    // it can't be deleted any more.
     private FlashLog? _flashLog;
-    private async Task Flashed(Tide.Application.Distribution.FlashSent sent)
+    internal async Task Flashed(Tide.Application.Distribution.FlashSent sent)
     {
         if (_flashLog is not null) await _flashLog.Load();
         if (sent.CarriedTo is not null) await Reload(keepEdits: true);
+        else await ReadKept();
     }
     private string? _pasteBullets;
     // The screenshot open in the dialog; it steps through the article's others, captioned if they have one.
@@ -1747,7 +1763,12 @@ else
             _dirty = false;
             Nav.NavigateTo("articles");
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+        catch (Exception ex)
+        {
+            Toasts.Error(UserFacingError.For(ex));
+            // Presented, or an action raised, while the question was open: the button says why from now on.
+            if (ex is InvalidOperationException) await ReadKept();
+        }
     }
 
     // After a save, by hand or by itself (autosavedAt): the form carries on from the new version. Typing during the save

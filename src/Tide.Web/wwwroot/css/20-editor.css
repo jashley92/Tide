@@ -220,7 +220,7 @@ html:has(.tide-section-pills) { scroll-padding-top: calc(var(--tide-height-top) 
 /* An article as an edition carries it: a long unbroken run (a hash list, a blob) wraps rather than widening the page. */
 .tide-edition-article { min-width: 0; overflow-wrap: anywhere; }
 .tide-edition ul { margin: .4rem 0; }
-.tide-edition img { max-width: calc(100% - .4rem); max-height: 300px; border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); margin: .3rem .4rem .3rem 0; }
+.tide-edition-article img { max-width: calc(100% - .4rem); max-height: 300px; border: 1px solid var(--tide-border); border-radius: var(--tide-radius-md); margin: .3rem .4rem .3rem 0; }
 .tide-withheld { font-size: .86rem; color: var(--tide-text-muted); font-style: italic; }
 /* Written text can hold a word longer than its card is wide (a pasted URL, a hash): it breaks rather than run out of the
    card and make the page scroll sideways. A code block keeps its lines and scrolls in itself. */
