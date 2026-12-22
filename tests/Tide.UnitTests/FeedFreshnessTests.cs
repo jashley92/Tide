@@ -104,25 +104,53 @@ public class FeedFreshnessTests
     private static PolledSource Src(string name, DateTimeOffset? last, string? error = null) =>
         new(Guid.NewGuid(), name, SourceKind.Feed, last, null, error is null && last is not null ? 1 : null, error, last + TimeSpan.FromMinutes(15));
 
+    private static FeedFreshness? Of(IReadOnlyCollection<PolledSource> sources, DateTimeOffset? now = null) =>
+        FeedFreshness.Of(sources, Cut, now ?? Cut.AddHours(1), NewYork);
+
+    private static PolledSource Every(TimeSpan interval, DateTimeOffset last, string? error = null) => Src("Feed", last, error) with { NextDueUtc = last + interval };
+
     [Fact]
-    public void Of_NoSources_SaysNothing() => FeedFreshness.Of([], Cut).Should().BeNull();
+    public void Of_AFeedPulledJustBeforeTheCutoff_IsntLate_UntilItsNextPollIsOverdue()
+    {
+        var hourly = Every(TimeSpan.FromHours(1), Cut.AddMinutes(-5));
+        Of([hourly], Cut.AddMinutes(3)).Should().BeNull("its next poll is at 8:55");
+        Of([hourly], Cut.AddMinutes(60)).Should().BeNull("the pass is getting to it");
+        Of([hourly], Cut.AddMinutes(66)).Should().NotBeNull("it was due at 8:55, and nothing has pulled it");
+    }
+
+    [Fact]
+    public void Of_AFeedLastPulledYesterday_IsLate_HoweverLongItsInterval()
+    {
+        Of([Every(TimeSpan.FromDays(1), Cut.AddHours(-9))]).Should().NotBeNull("11:00 PM yesterday");
+        Of([Every(TimeSpan.FromDays(1), Cut.AddHours(-7))]).Should().BeNull("1:00 AM today, and not due until tomorrow");
+    }
+
+    [Fact]
+    public void Of_AFeedThatFailedThisMorningBeforeTheCutoff_IsLate_ThoughItsNextTryIsntDue()
+    {
+        var f = Of([Every(TimeSpan.FromHours(2), Cut.AddMinutes(-5), "Timed out.")], Cut.AddMinutes(3));
+        f!.OnlyFailing.Should().BeFalse("it hasn't been tried since 8:00, so Pull all may bring it");
+    }
+
+    [Fact]
+    public void Of_NoSources_SaysNothing() => Of([]).Should().BeNull();
 
     [Fact]
     public void Of_EveryFeedPulledSinceTheCutoff_SaysNothing()
     {
-        FeedFreshness.Of([Src("A", Cut), Src("B", Cut.AddHours(1))], Cut).Should().BeNull("a pull at the cutoff's minute counts");
+        Of([Src("A", Cut), Src("B", Cut.AddHours(1))]).Should().BeNull("a pull at the cutoff's minute counts");
     }
 
     [Fact]
     public void Of_CountsTheFailingAmongThoseNotPulled_AndNamesThem()
     {
-        var f = FeedFreshness.Of([
+        var f = Of([
             Src("Fresh", Cut.AddMinutes(30)),
             Src("Yesterday", Cut.AddHours(-13).AddMinutes(-20)),
             Src("Never", null),
             Src("Failing", Cut.AddMinutes(10), "The server answered 503."),
             Src("Failing yesterday", Cut.AddHours(-20), "Timed out."),
-        ], Cut);
+        ]);
 
         f.Should().NotBeNull();
         f!.Sources.Should().Be(5);
@@ -135,7 +163,7 @@ public class FeedFreshnessTests
     [Fact]
     public void Of_OnlyFeedsThatFailedSinceTheCutoff_IsTheirOwnWord()
     {
-        var f = FeedFreshness.Of([Src("Fresh", Cut.AddMinutes(30)), Src("Broken", Cut.AddMinutes(10), "Not found.")], Cut);
+        var f = Of([Src("Fresh", Cut.AddMinutes(30)), Src("Broken", Cut.AddMinutes(10), "Not found.")]);
         f.Should().Match<FeedFreshness>(x => x.NotPulled == 1 && x.OnlyFailing);
         f!.Failing.Should().Equal("Broken");
     }
@@ -143,7 +171,7 @@ public class FeedFreshnessTests
     [Fact]
     public void Of_AFeedThatFailedBeforeTheCutoff_IsStillOneToPull()
     {
-        var f = FeedFreshness.Of([Src("Fresh", Cut.AddMinutes(30)), Src("Broken", Cut.AddHours(-2), "Not found.")], Cut);
+        var f = Of([Src("Fresh", Cut.AddMinutes(30)), Src("Broken", Cut.AddHours(-2), "Not found.")]);
         f!.OnlyFailing.Should().BeFalse("it hasn't been tried since 8:00, so Pull all may bring it");
     }
 
@@ -157,6 +185,12 @@ public class FeedFreshnessTests
     {
         Word(9, 4, [], NewYorkAt(3, 18, 40)).Text(NewYork, NewYorkAt(4, 9, 0))
             .Should().Be("4 of 9 feeds not pulled since 8:00 AM · last pull 6:40 PM yesterday");
+    }
+
+    [Fact]
+    public void Text_LeavesOutALastPullSinceTheCutoff_WhichWasAnotherFeeds()
+    {
+        Word(15, 13, [], NewYorkAt(4, 8, 3)).Text(NewYork, NewYorkAt(4, 9, 0)).Should().Be("13 of 15 feeds not pulled since 8:00 AM");
     }
 
     [Fact]

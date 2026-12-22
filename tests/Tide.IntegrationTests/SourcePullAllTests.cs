@@ -240,7 +240,7 @@ public class SourcePullAllTests : IDisposable
         f!.Should().Match<FeedFreshness>(x => x.Sources == 4 && x.NotPulled == 3 && !x.OnlyFailing);
         f.Failing.Should().Equal("Broken news");
         f.CutoffUtc.Should().Be(new DateTimeOffset(2026, 11, 4, 13, 0, 0, TimeSpan.Zero), "8:00 in New York");
-        f.Text(Org().Zone, _clock.Now).Should().Be("3 of 4 feeds not pulled since 8:00 AM (1 failing) · last pull 8:40 AM", "the failing feed's pull, at 8:40, is the latest");
+        f.Text(Org().Zone, _clock.Now).Should().Be("3 of 4 feeds not pulled since 8:00 AM (1 failing)", "the latest pull, at 8:40, is since the cutoff, so it isn't these ones'");
     }
 
     [Fact]

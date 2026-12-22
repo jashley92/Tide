@@ -2,7 +2,8 @@
    6:40 PM yesterday", with Pull all (IntakeService.FreshnessAsync). With only feeds that failed since the cutoff left,
    it names them and points to the Sources tab, with nothing to pull. Only for those who may pull sources, and only when
    there's something to say: polling on, a working day past the cutoff (Intake:PulledBy), a feed not pulled since it.
-   It's read again when a poll or a pull anywhere is heard of, and after this page's own Pull all. *@
+   It's read again when a poll or a pull anywhere is heard of, after this page's own Pull all, and each minute: a poll that
+   brings nothing new isn't announced, and neither is the cutoff passing or a poll falling overdue. *@
 @implements IDisposable
 @inject IntakeService Intake
 @inject OrgClock Clock
@@ -28,6 +29,10 @@
 @code {
     private FeedFreshness? _freshness;
     private LiveChanges? _live;
+    private ITimer? _minute;
+
+    /// <summary>Whether there is anything to say.</summary>
+    internal bool Shown => _freshness is not null;
 
     /// <summary>The Pull all button, while the word offers it.</summary>
     internal PullAllButton? PullAll { get; private set; }
@@ -37,6 +42,7 @@
         if (!CurrentUser.Has(Permission.WriteArticles)) return;
         // Polls and pulls only (they're the system's changes): a dismissal or a promotion changes no feed.
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Triage && c.ActorId == "system", InvokeAsync, _ => Load());
+        _minute = Time.CreateTimer(_ => InvokeAsync(Load), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         await Load();
     }
 
@@ -49,5 +55,9 @@
         StateHasChanged();
     }
 
-    public void Dispose() => _live?.Dispose();
+    public void Dispose()
+    {
+        _live?.Dispose();
+        _minute?.Dispose();
+    }
 }

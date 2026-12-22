@@ -172,7 +172,10 @@ From `Intake:PulledBy` (08:00, in the organization's time zone) on each working 
 the step strip, how many polled feeds haven't been pulled since (on schedule or by hand), how many of those are failing
 (a failing feed was tried but brought nothing, so it counts as not pulled, and is never hidden), and when the last pull
 was: "8 of 9 feeds not pulled since 8:00 AM (1 failing) · last pull 6:40 PM yesterday", with **Pull all**
-(`IntakeService.FreshnessAsync`, `FeedFreshness`). When the only feeds left are ones that failed since the cutoff
+(`IntakeService.FreshnessAsync`, `FeedFreshness`). A feed pulled earlier the same day isn't counted until its next poll
+is 10 minutes overdue: an hourly feed pulled at 7:55 is on schedule until 9:05. The last pull is left out when it was
+since the cutoff, as it was another feed's. An open page reads it again each minute, so a poll that brought nothing new
+counts too. When the only feeds left are ones that failed since the cutoff
 (everything else was pulled), pulling again is no help: it names them, "1 feed failing: Sample news · see Sources",
 linking to Triage's Sources tab, with no Pull all. It's shown only to those who may pull
 sources (`WriteArticles`), and only while polling is on and some source is polled. On a weekend or holiday nothing is

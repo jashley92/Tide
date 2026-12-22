@@ -478,14 +478,16 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     /// <summary>
     /// Whether the polled feeds have been pulled since this working day's cutoff (<see cref="IntakeOptions.PulledBy"/> in
     /// the organization's zone), for Today's Triage step: null when there's nothing to say (intake is switched off, it's
-    /// a day off or before the cutoff, no source is polled, or every one has been pulled since and none is failing).
+    /// a day off or before the cutoff, no source is polled, or every one has been pulled since, or is on schedule, and none
+    /// is failing).
     /// </summary>
     public async Task<FeedFreshness?> FreshnessAsync(OrgClock clock, CancellationToken ct = default)
     {
         RequireTriage();
         var o = options.CurrentValue;
-        if (!o.Enabled || FeedFreshness.Cutoff(time.GetUtcNow(), clock.Zone, clock.Days, o.PulledByTime) is not { } cutoff) return null;
-        return FeedFreshness.Of(await PolledSourcesAsync(ct), cutoff);
+        var now = time.GetUtcNow();
+        if (!o.Enabled || FeedFreshness.Cutoff(now, clock.Zone, clock.Days, o.PulledByTime) is not { } cutoff) return null;
+        return FeedFreshness.Of(await PolledSourcesAsync(ct), cutoff, now, clock.Zone);
     }
 
     // Runs a poll of the source unless it's being polled already; null when it was.

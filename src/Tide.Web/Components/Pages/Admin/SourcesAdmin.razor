@@ -106,7 +106,7 @@
                 <input id="intake-pull" type="number" min="1" max="1440" class="form-control form-control-sm tide-maxw-xs" @bind="_intake.PullNowMinutes" aria-describedby="intake-pull-help" />
             </SettingField>
             <SettingField Id="intake-pulled-by" Label="Feeds pulled by (each working day)" Key="@OperationalSettings.PulledBy" Draft="_draft"
-                          Help="From this time on each working day (in the organization's time zone; not on weekends or holidays), while polling is on, Today's Triage step tells analysts how many feeds haven't been pulled since, with Pull all.">
+                          Help="From this time on each working day (in the organization's time zone; not on weekends or holidays), while polling is on, Today's Triage step tells analysts how many feeds haven't been pulled since, with Pull all. A feed pulled earlier that day isn't counted until its next poll is overdue.">
                 <TimeBox @ref="PulledByBox" @key="_draft.Generation" Id="intake-pulled-by" Class="tide-maxw-xs form-control form-control-sm" @bind-Value="PulledBy" Invalid="@(_pulledByProblem is not null)"
                          DescribedBy="@(_pulledByProblem is null ? "intake-pulled-by-help" : "intake-pulled-by-error intake-pulled-by-help")" />
                 @if (_pulledByProblem is { } problem) { <div class="invalid-feedback d-block" id="intake-pulled-by-error">@problem</div> }
