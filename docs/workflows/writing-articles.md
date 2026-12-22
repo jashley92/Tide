@@ -137,7 +137,8 @@ Save saves it.
 On today's brief, `BriefStepper` walks to the article before or after this one in the running order. Stepped on again
 before an article has loaded, the editor drops that load (`ReadSequence`) and shows only the article in the address.
 Lines in *Paste several*, a report link not yet added and the indicator finder's text and finds belong to the article
-they were entered on: on another one, those boxes are empty.
+they were entered on: on another one, those boxes are empty. The ATT&CK picker, *Hand to…* and *Send as flash…* close
+when the editor moves to another article (the browser's Back, say), so none of them acts on an article it wasn't opened on.
 
 ### Keys
 

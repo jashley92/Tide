@@ -194,4 +194,29 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
         await r.Click(p => p.FocusAsync(ArticlePart.Assessment));
         (await r.Html()).Should().Contain("Lines to turn into bullets").And.NotContain("A line for the article left", "opened again, the box is empty");
     }
+
+    private static T Field<T>(ArticleEditorPanel p, string field) =>
+        (T)typeof(ArticleEditorPanel).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!;
+
+    // The browser's Back with a dialog open: what it asks was about the article left, so it doesn't stay to be answered
+    // about the next one.
+    [Fact]
+    public async Task SteppingToAnotherArticle_ClosesTheTechniquePickerAndHandTo_LeftOpenOnTheOneLeft()
+    {
+        Guid left = await NewArticle("Dialogs open article"), next = await NewArticle("Dialogs next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        await r.Set(p => Type(p, "_techniquesOpen", true));
+        await r.Press(p => Field<HandToDialog>(p, "_handTo").OpenAsync());
+        await r.HtmlOnce("Hand this article to a colleague");
+
+        // Drawn again on the same article, they stay open.
+        await r.Click(To(left));
+        (await r.Html()).Should().Contain("Hand this article to a colleague").And.Contain("tide-atkm-panel");
+
+        await r.Click(To(next));
+
+        (await r.Html()).Should().Contain("Dialogs next article").And.NotContain("Hand this article to a colleague").And.NotContain("tide-atkm-panel");
+        await r.Press(p => Field<HandToDialog>(p, "_handTo").OpenAsync());
+        (await r.HtmlOnce("Hand this article to a colleague")).Should().Contain("Hand it to", "it opens again, for this article");
+    }
 }

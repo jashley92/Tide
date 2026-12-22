@@ -1,5 +1,7 @@
 using System.Net;
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Application.Distribution;
@@ -51,6 +53,24 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         var res = await app.CreateClient().GetAsync($"/articles/{id}/flash/team/email");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         (await res.Content.ReadAsStringAsync()).Should().Contain("Partner-only flash");
+    }
+
+    // The dialog's plans are one article's: left open, it would name the next article and send the one left.
+    [Fact]
+    public async Task SteppingToAnotherArticle_ClosesTheDialog_RatherThanNamingThatOneOverThisOnesFlash()
+    {
+        Guid left = await ReadyAmber("Flash left article"), next = await ReadyAmber("Flash next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        FlashDialog Dialog(ArticleEditorPanel p) =>
+            (FlashDialog)typeof(ArticleEditorPanel).GetField("_flash", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!;
+        await r.Click(p => Dialog(p).Open());
+        (await r.HtmlOnce("flash-team-checked")).Should().Contain("Flash: Flash left article");
+
+        await r.Click(p => p.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = next })));
+
+        (await r.Html()).Should().Contain("Flash next article").And.NotContain("Flash: Flash").And.NotContain("flash-team-checked");
+        await r.Click(p => Dialog(p).Open());
+        (await r.HtmlOnce("flash-team-checked")).Should().Contain("Flash: Flash next article").And.NotContain("Flash left article");
     }
 
     [Fact]
