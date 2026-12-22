@@ -593,6 +593,7 @@ meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time 
 | A brief for a weekend or holiday | `GetOrStartAsync` refuses it. |
 | Two presenters press Start the meeting | `LiveMeetings.Start` refuses the second, which joins. |
 | The presenter's laptop drops | Away at once; after 30 seconds another analyst can take over. |
+| An action closed, moved past or replaced while a page is still reading it | The read is dropped: it doesn't open over what the page has gone on to. |
 | Everyone leaves without ending | The meeting is dropped after 15 minutes; the brief stays as it was. Each attendee still marked there is given a left time, when the meeting last saw them (`AttendanceCloser`, as the system); one it has no time for stays open. |
 | The server restarts mid-meeting | The live meeting is lost; attendees and notes are in the database; start it again. Attendees still marked there stay open (when they left went with the meeting) until they rejoin or a later End records it. |
 | Ending while a colleague edits the next brief | One save; retried up to three times. |
