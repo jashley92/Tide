@@ -704,7 +704,7 @@ to readers. It goes with its item.
   90 days (`TriageLearning.WindowDays`) or as long as dismissed items are kept, with at least 3 decisions of history
   (`MinHistory`). Each row says why in counts. Items naming what we run, a watched adversary or a KEV-listed CVE stay on
   top. Nothing is trained or stored: the counts are worked out from the items still kept. The sort choice is kept in the
-  browser (`triage.js` `pref`).
+  browser (`triage.js` `pref`); a link to an item (`at=`) shows the page that holds it in that order.
 - **Missed this week?** (`IntakeService.MissedAsync`) Dismissed items from the last 7 days that name a KEV-listed CVE no
   article covers, or a watched adversary no recent article is tagged with, five at a time, each with "Put back in New"
   and "Right to dismiss" (`KeepDismissedAsync`, with "All N were right to dismiss" for every item listed). Right to
