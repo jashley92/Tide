@@ -181,6 +181,28 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
     }
 
     [Fact]
+    public async Task EvidenceReplacedWithAFileTooLarge_LeavesTheResultWithNone_NotTheOnePickedFirst()
+    {
+        var (number, _) = await Raise("Sweep with the wrong evidence");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+
+        await page.Press(p => p.Drawer!.Hunt!.StartRecord(hunt));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.Event(new PickedFile("wrong.png", Samples.Png, "image/png"))));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.TooLarge("right.png")));
+        Toasts(page).Select(t => t.Message).Should().Contain("That file is too large.");
+        await page.Click(async p =>
+        {
+            p.Drawer!.Hunt!.Found(HuntResult.Hits);
+            (await p.Drawer!.Hunt!.Record()).Should().BeTrue();
+        });
+
+        var recorded = (await Read(number)).Hunts.Single();
+        (recorded.Result, recorded.EvidenceFileId).Should().Be((HuntResult.Hits, (Guid?)null), "the first file was replaced, and the second refused");
+    }
+
+    [Fact]
     public async Task Copy_KeepsThePreviewsWindow_WhenTheDayCountRollsOverSinceItWasShown()
     {
         var (number, id) = await Raise("Preview sweep window rollover");

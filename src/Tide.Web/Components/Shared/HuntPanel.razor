@@ -660,7 +660,7 @@
         _huntText = _huntOpened = h.Text;
     }
 
-    private async Task StartRecord(HuntQuery h)
+    internal async Task StartRecord(HuntQuery h)
     {
         _recording = h;
         _result = HuntResult.NotRun;
@@ -671,8 +671,12 @@
         _recording = null;
     }
 
-    private async Task PickEvidence(InputFileChangeEventArgs e)
+    /// <summary>The result chosen in the dialog, for a test to set.</summary>
+    internal void Found(HuntResult result) => _result = result;
+
+    internal async Task PickEvidence(InputFileChangeEventArgs e)
     {
+        _evidence = null;   // the input shows the new file: refused, the one before it doesn't go in its place
         try
         {
             using var ms = new MemoryStream();
@@ -708,7 +712,7 @@
     // The dialog's button: it closes once the result is recorded, and stays open on what was entered if that's refused.
     // The screenshot is stored first (the recording names it); a refused recording deletes it again, so neither the
     // refusal nor a retry leaves a file nothing holds.
-    private Task<bool> Record() => Run(async () =>
+    internal Task<bool> Record() => Run(async () =>
     {
         Guid? evidence = _evidence is null ? null : await Shots.StoreEvidenceAsync(_evidence);
         try { await ActionSvc.RecordHuntResultAsync(_recording!.Id, _result, _count, _notes, evidence, _recording.Text); }
