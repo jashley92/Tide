@@ -192,10 +192,11 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
         (await r.Until(p => p.Confirm.IsOpen)).Should().BeTrue("it asks first");
         var today = r.Scope.ServiceProvider.GetRequiredService<BriefService>().CurrentDate;
         (await r.Html()).Should().Contain("Delete this article?").And.Contain($"It comes off the brief for {Ui.ShortDay(today)}.");
-        await r.Click(p => p.Confirm.Confirm());
+        // Not r.Click, which signs in again and drops the sign-in the delete waiting on the answer has.
+        await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
-        (await r.Until(_ => !db.Articles.Any(a => a.Id == id))).Should().BeTrue("it's deleted once that's answered");
+        (await r.Until(_ => !db.Articles.Any(a => a.Id == id))).Should().BeTrue("it's deleted once that's answered ({0})", string.Join(" / ", r.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Select(t => t.Message)));
         db.BriefItems.Any(i => i.ArticleId == id).Should().BeFalse();
     }
 
