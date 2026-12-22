@@ -14,8 +14,9 @@ public enum MetricChartView
 
 /// <summary>
 /// The metrics charted on the metric history page (MetricsHistory), kept in its address so a reload or a shared link
-/// charts the same ones: <c>?chart=group:email-triage,mttr</c> names a group (its current metrics) or a metric, by keys
-/// that never change. In the history's order, so a metric keeps its colour as others come and go.
+/// charts the same ones: <c>?chart=group:email-triage,mttr</c> names a group (its current metrics, or all of
+/// them when none is current) or a metric, by keys that never change. In the history's order, so a metric keeps its colour
+/// as others come and go.
 /// </summary>
 public static class MetricChartPicks
 {
@@ -29,16 +30,24 @@ public static class MetricChartPicks
     private const string GroupPrefix = "group:";
 
     /// <summary>
-    /// The metrics a query value names, in the history's order: a group's key stands for its current metrics, and a
-    /// retired metric is charted only when named. When it names none the history has, the first current metric (or the
-    /// first of any), so the page always charts something.
+    /// The metrics a query value names, in the history's order: a group's key stands for its current metrics (all of them
+    /// in a group with none, a retired one say), and any other retired metric is charted only when named. When it names
+    /// none the history has, the first current metric (or the first of any), so the page always charts something.
     /// </summary>
     public static IReadOnlyList<MetricDefinition> Resolve(IReadOnlyList<MetricDefinition> metrics, string? query)
     {
         var items = MetricHistoryColumns.Parse(query);
-        var picked = metrics.Where(m => items.Contains(m.Key) || (!m.IsRetired && m.Group is { } g && items.Contains(GroupPrefix + g.Key))).ToList();
+        var ids = Ids(OfGroups(metrics, metrics.Where(m => m.Group is { } g && items.Contains(GroupPrefix + g.Key)).Select(m => m.GroupId)));
+        var picked = metrics.Where(m => items.Contains(m.Key) || ids.Contains(m.Id)).ToList();
         if (picked.Count > 0 || metrics.Count == 0) return picked;
-        return [metrics.FirstOrDefault(m => !m.IsRetired) ?? metrics[0]];
+        return [metrics.FirstOrDefault(m => !m.OutOfUse) ?? metrics[0]];
+    }
+
+    /// <summary>What the groups chart, in the history's order: each one's current metrics, or all of them in a group with none.</summary>
+    public static IReadOnlyList<MetricDefinition> OfGroups(IReadOnlyList<MetricDefinition> metrics, IEnumerable<Guid> groupIds)
+    {
+        var wanted = groupIds.ToHashSet();
+        return InOrder(metrics, Ids(metrics.Where(m => wanted.Contains(m.GroupId)).GroupBy(m => m.GroupId).SelectMany(g => Current([.. g]))));
     }
 
     /// <summary>
@@ -51,10 +60,11 @@ public static class MetricChartPicks
         var items = new List<string>();
         foreach (var group in metrics.GroupBy(m => m.GroupId))
         {
-            // Written as the group only when it has current metrics: a group's key stands for those (Resolve).
-            var whole = group.Any(m => !m.IsRetired) && Whole([.. group], ids) && group.First().Group is not null;
+            // Written as the group only when it has current metrics: in one with none, its key would stop naming these
+            // once a metric is added to it.
+            var whole = group.Any(m => !m.OutOfUse) && Whole([.. group], ids) && group.First().Group is not null;
             if (whole) items.Add(GroupPrefix + group.First().Group!.Key);
-            items.AddRange(group.Where(m => ids.Contains(m.Id) && !(whole && !m.IsRetired)).Select(m => m.Key));
+            items.AddRange(group.Where(m => ids.Contains(m.Id) && !(whole && !m.OutOfUse)).Select(m => m.Key));
         }
         return items.Count == 0 ? null : string.Join(',', items);
     }
@@ -95,9 +105,9 @@ public static class MetricChartPicks
 
     private static List<MetricDefinition> InOrder(IReadOnlyList<MetricDefinition> metrics, HashSet<Guid> ids) => [.. metrics.Where(m => ids.Contains(m.Id))];
 
-    // A group's current metrics, or all of them when every one is retired (so its box still does something).
+    // A group's current metrics, or all of them when every one is retired (so its box, pill and link still chart it).
     private static List<MetricDefinition> Current(List<MetricDefinition> group) =>
-        group.Any(m => !m.IsRetired) ? [.. group.Where(m => !m.IsRetired)] : group;
+        group.Any(m => !m.OutOfUse) ? [.. group.Where(m => !m.OutOfUse)] : group;
 
     /// <summary>Whether the metrics can share one chart: a few of them, all in one unit (a count and a percentage on one
     /// axis would read as comparable).</summary>

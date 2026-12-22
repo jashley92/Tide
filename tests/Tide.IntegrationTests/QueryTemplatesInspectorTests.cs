@@ -65,8 +65,89 @@ public class QueryTemplatesInspectorTests(TideApp app) : IClassFixture<TideApp>
         }
         finally
         {
-            await using var scope = SignedIn(app, SignIn.Analyst);
-            await scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>().ResetTemplateAsync(row.Dialect.Key, row.Kind);
+            await PutBack(row);
         }
+    }
+
+    [Fact]
+    public async Task SavingATurnedOffTemplateAgain_Unchanged_LeavesTheKindOff()
+    {
+        var row = await BuiltIn(skipLanguages: 0);
+        await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+        try
+        {
+            await page.Set(p => { p.Text = ""; });
+            await page.Click(p => p.Save());
+            page.Component.Chosen!.IsOff.Should().BeTrue();
+            page.Component.Text.Should().Contain(QueryDialects.Placeholder, "the box offers a start for a template of your own");
+
+            await page.Click(p => p.Save());
+
+            page.Component.Chosen!.IsOff.Should().BeTrue("the start the box offers was never typed, so it isn't saved as the kind's query");
+        }
+        finally { await PutBack(row); }
+    }
+
+    [Fact]
+    public async Task ATemplateAColleagueTurnedOffSinceThePageOpened_IsntTurnedBackOnByItsSave()
+    {
+        var row = await BuiltIn(skipLanguages: 2);
+        await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+        try
+        {
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, "", row.Saved));
+
+            var mine = row.Default + "\n" + row.Dialect.Comment("mine");
+            await page.Set(p => { p.Text = mine; });
+            var saved = true;
+            await page.Click(async p => saved = await p.Save());
+
+            saved.Should().BeFalse("the template changed since the page opened");
+            page.Component.Text.Should().Be(mine, "what's typed stays, to copy from");
+
+            await page.Click(async p => saved = await p.Save());
+            saved.Should().BeFalse("saving again from the same page is still refused");
+            (await Now(row)).IsOff.Should().BeTrue("their change stands");
+        }
+        finally { await PutBack(row); }
+    }
+
+    [Fact]
+    public async Task ATemplateAColleagueRewroteSinceThePageOpened_IsntDroppedByGoingBackToTheBuiltInOne()
+    {
+        var row = await BuiltIn(skipLanguages: 2);
+        var first = row.Default + "\n" + row.Dialect.Comment("first");
+        var theirs = row.Default + "\n" + row.Dialect.Comment("theirs");
+        try
+        {
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, first, row.Saved));
+            await using var page = await RenderAsync<QueryTemplatesAdmin>(app, $"/admin/queries?item={Uri.EscapeDataString(QueryTemplatesAdmin.KeyOf(row))}");
+            await AsAColleague(q => q.SaveTemplateAsync(row.Dialect.Key, row.Kind, theirs, first));
+
+            await page.Click(p => p.Reset(p.Chosen!));
+
+            (await Now(row)).Saved.Should().Be(theirs, "it changed since the page opened");
+        }
+        finally { await PutBack(row); }
+    }
+
+    private async Task<QueryTemplateRow> Now(QueryTemplateRow row)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return (await scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>().TemplatesAsync())
+            .Single(r => r.Dialect.Key == row.Dialect.Key && r.Kind == row.Kind);
+    }
+
+    // Whatever a test left saved, the kind is built in again for the next.
+    private async Task PutBack(QueryTemplateRow row)
+    {
+        var now = await Now(row);
+        await AsAColleague(q => q.ResetTemplateAsync(row.Dialect.Key, row.Kind, now.Saved));
+    }
+
+    private async Task AsAColleague(Func<HuntQueryBuilder, Task> change)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        await change(scope.ServiceProvider.GetRequiredService<HuntQueryBuilder>());
     }
 }

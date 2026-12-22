@@ -1,5 +1,7 @@
 using System.Net;
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
@@ -17,6 +19,7 @@ using Tide.Application.Operations;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Pages.Admin;
+using Tide.Web.Services;
 using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
@@ -88,11 +91,11 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
     // Needs you alone: Recently changed names the sources a test adds too.
     private static string Needs(string html) => Section(html, "ov-needs");
 
-    // The cell of the health strip that links to this section of Diagnostics.
-    private static string Cell(string html, string section)
+    // The cell of the health strip that links to this section of Diagnostics, in the part (?item=) that has it.
+    private static string Cell(string html, string item, string section)
     {
-        var at = html.IndexOf($"href=\"admin/system#{section}\"", StringComparison.Ordinal);
-        at.Should().BeGreaterThan(-1, $"the strip links to #{section}");
+        var at = html.IndexOf($"href=\"admin/system?item={item}#{section}\"", StringComparison.Ordinal);
+        at.Should().BeGreaterThan(-1, $"the strip links to #{section} in {item}");
         return html[at..html.IndexOf("</a>", at, StringComparison.Ordinal)];
     }
 
@@ -166,17 +169,32 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
     }
 
     [Fact]
+    public async Task TheGettingStartedSteps_OpenTheRoles_AndTheRecipients()
+    {
+        (await OverviewAsync()).Should().Contain("Give the CTI team the Analyst role").And.Contain("href=\"admin/access?item=roles\"")
+            .And.Contain("Say who gets each edition").And.Contain("href=\"admin/access?item=recipients\"");
+    }
+
+    [Fact]
     public async Task NextYearWithoutHolidays_NeedsYou_InDecember_UntilItHasSome()
     {
         foreach (var h in await As<HolidayService, IReadOnlyList<Holiday>>(s => s.ListAsync()))
             await As<HolidayService, bool>(async s => { await s.RemoveAsync(h.Date); return true; });
-        (await OverviewAsync()).Should().NotContain("has no holidays yet", "none are kept, so none are missed");
+        (await OverviewAsync()).Should().NotContain("holidays aren't in yet", "none are kept, so none are missed");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2026, 12, 25), "Christmas Day"));
-        (await OverviewAsync()).Should().Contain("2027 has no holidays yet").And.Contain("href=\"admin/organization#holidays-title\"");
+        (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet").And.Contain("href=\"admin/organization?item=holidays#holidays-title\"");
+        (await app.CreateClient().GetStringAsync("/admin/organization?item=holidays")).Should().Contain("id=\"holidays-title\"", "the link opens the holidays themselves");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 1, 1), "New Year's Day"));
-        (await OverviewAsync()).Should().NotContain("has no holidays yet");
+        (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet", "a calendar of 2026 often ends on January 1");
+        await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=holidays"))
+            (await page.Html()).Should().Contain("Copy 2026 to 2027", "the rest of 2026's can still be copied");
+
+        await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 5, 31), "Memorial Day"));
+        (await OverviewAsync()).Should().NotContain("holidays aren't in yet");
+        await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=holidays"))
+            (await page.Html()).Should().Contain("Copy 2026 to 2027").And.Contain("Copy 2027 to 2028");
     }
 
     [Fact]
@@ -217,16 +235,86 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
         var html = await OverviewAsync(deferred: true);
         foreach (var label in new[] { "Database", "Background jobs", "Email", "Storage", "Backups" })
             html.Should().Contain($"<span class=\"tide-ov-cell-label\">{label}</span>");
-        Cell(html, "diag-db").Should().Contain("OK").And.Contain("Sqlite answers");
-        Cell(html, "diag-email").Should().Contain("To a pickup folder");
-        Cell(html, "diag-data-backup").Should().Contain("See to it", "Backup:StaleAfterHours is set and no backup is recorded").And.Contain("None recorded");
+        Cell(html, "server", "diag-db").Should().Contain("OK").And.Contain("Sqlite answers");
+        Cell(html, "email", "diag-email").Should().Contain("To a pickup folder");
+        Cell(html, "data", "diag-data-backup").Should().Contain("See to it", "Backup:StaleAfterHours is set and no backup is recorded").And.Contain("None recorded");
 
         await Db(db =>
         {
             db.BackupRuns.Add(new BackupRun { Kind = "full", Succeeded = true, FinishedAtUtc = AdminOverviewApp.Now.AddHours(-3), Machine = "SQL01" });
             return Task.CompletedTask;
         });
-        Cell(await OverviewAsync(deferred: true), "diag-data-backup").Should().Contain("OK").And.Contain("Last full Dec 10");
+        Cell(await OverviewAsync(deferred: true), "data", "diag-data-backup").Should().Contain("OK").And.Contain("Last full Dec 10");
+    }
+
+    [Fact]
+    public async Task EachCellOfTheHealthStrip_OpensThePartOfDiagnosticsWithItsSection()
+    {
+        await As<SystemStats, bool>(s => s.TakeAsync());   // the backups are said once a snapshot is taken
+        await using var overview = await RenderAsync<AdminOverview>(app, "/admin");
+        await overview.Click(c => c.LoadDeferredAsync());
+        var html = await overview.Html();
+        foreach (var (item, section) in new[] { ("server", "diag-db"), ("jobs", "diag-jobs"), ("email", "diag-email"), ("data", "diag-data-backup") })
+        {
+            Cell(html, item, section);
+            await using var page = await RenderAsync<DiagnosticsAdmin>(app, $"/admin/system?item={item}");
+            (await page.HtmlOnce($"id=\"{section}\"")).Should().Contain($"id=\"{section}\"", $"{item} is the part with #{section}");
+        }
+    }
+
+    [Fact]
+    public async Task DiagnosticsList_SaysAFailedRunAndAnEmailProblem_AsItsHealthChecksDo()
+    {
+        await using var page = await RenderAsync<DiagnosticsAdmin>(app, "/admin/system");
+        await page.HtmlOnce("Job lease");
+        var ran = page.Component.Report!;
+        var jobs = new JobMonitor(new ManualClock(AdminOverviewApp.Now));
+        jobs.Scheduled(JobMonitor.Reminders, enabled: true);
+        jobs.Failed(JobMonitor.Reminders, "the relay refused an email");
+        var lease = new LeaseStatus(LeaseState.Held, "WEB01/100/aaaa", AdminOverviewApp.Now.AddMinutes(3), AdminOverviewApp.Now, AdminOverviewApp.Now, null);
+        var health = JobHealth.Evaluate(jobs.States, lease, AdminOverviewApp.Now);
+        health.Findings.Should().BeEmpty("one failed run isn't a finding yet, but the check says it");
+
+        async Task<string> Row(string item, DiagnosticsReport report)
+        {
+            await page.Set(c =>
+            {
+                c.Report = report;
+                typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(c, null);
+            });
+            var html = WebUtility.HtmlDecode(await page.Html());
+            var at = html.IndexOf($"href=\"admin/system?item={item}\"", StringComparison.Ordinal);
+            return html[at..html.IndexOf("</a>", at, StringComparison.Ordinal)];
+        }
+
+        var failed = await Row("jobs", ran with
+        {
+            Jobs = jobs.States, Lease = lease, JobHealth = health,
+            Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Jobs), .. SystemDiagnostics.JobChecks(jobs.States, lease, health)],
+        });
+        failed.Should().Contain("1 job to look at", "as the Overview says it").And.Contain("tide-li-dot tide-badge-warn");
+
+        var unreachable = new LeaseStatus(LeaseState.Unreachable, null, null, null, AdminOverviewApp.Now, "timed out");
+        var idle = new JobMonitor(new ManualClock(AdminOverviewApp.Now)).States;
+        var none = JobHealth.Evaluate(idle, unreachable, AdminOverviewApp.Now);
+        (await Row("jobs", ran with
+        {
+            Jobs = idle, Lease = unreachable, JobHealth = none,
+            Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Jobs), .. SystemDiagnostics.JobChecks(idle, unreachable, none)],
+        })).Should().Contain("Job lease to look at", "the dot is never all there is").And.Contain("tide-li-dot tide-badge-danger");
+
+        (await Row("server", ran with { Checks = [.. ran.Checks, new HealthItem("Data Protection keys", CheckLevel.Attention, "") { Part = HealthPart.Storage }] }))
+            .Should().Contain("Data Protection keys to look at", "this server's part has its storage too").And.Contain("tide-li-dot tide-badge-warn");
+
+        DiagnosticsReport Mail(EmailInfo email, CheckLevel level) => ran with
+        {
+            Email = email, Checks = [.. ran.Checks.Where(c => c.Part != HealthPart.Email), new HealthItem("Email", level, "") { Part = HealthPart.Email }],
+        };
+        var on = new EmailInfo(true, "relay:25 without TLS", "Without signing in", null, TimeSpan.Zero);
+        (await Row("email", Mail(on with { BackedOffFor = TimeSpan.FromMinutes(1) }, CheckLevel.Attention)))
+            .Should().Contain("Sending on · relay backed off").And.Contain("tide-li-dot tide-badge-warn");
+        (await Row("email", Mail(on with { Problem = "Email:Enabled is on but no relay is set (Email:SmtpHost)." }, CheckLevel.Problem)))
+            .Should().Contain("Sending on · not set up").And.NotContain("last send failed", "nothing was ever sent").And.Contain("tide-li-dot tide-badge-danger");
     }
 
     [Fact]

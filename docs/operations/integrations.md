@@ -354,7 +354,8 @@ otherwise, and Standing by on a server that doesn't hold the job lease). It post
 oldest first, at most 100 per hook per run (a few more only to finish events stamped at the same moment), and overdue
 actions once a day. A hook stops at its first failure and tries again next
 run; the page shows each hook's last status and error. A run in which a hook's post failed shows on Diagnostics as a
-failed run, naming the address and the error. **Ping** sends a test now.
+failed run, naming the host and the error: a Slack or Teams address is itself the secret, so the rest of it isn't shown
+there or logged. **Ping** sends a test now.
 
 ## The REST API
 

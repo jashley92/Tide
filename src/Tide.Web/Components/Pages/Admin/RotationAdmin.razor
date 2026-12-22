@@ -97,7 +97,7 @@
         <div class="form-check small mb-0">
             <input class="form-check-input" type="checkbox" id="correct-past" @bind="_correctPast" aria-describedby="correct-past-help" />
             <label class="form-check-label" for="correct-past">Correct past days</label>
-            <div class="form-text" id="correct-past-help">Changing a week keeps the presenter of its days already presented or sent. Tick this to change those days too; the audit log records it as a correction.</div>
+            <div class="form-text" id="correct-past-help">Changing a week keeps the presenter of its days already presented or sent. Tick this, then choose who has the week (the same person again, if it's already theirs), to change those days too; the audit log records it as a correction.</div>
         </div>
     }
 </section>
@@ -233,19 +233,21 @@
     };
 
     // A week's cell for someone: theirs (marked when an exception), out of the cycle that week, or free to give them.
+    // Theirs can be chosen to put an exception back, or to correct the week's past days while that's ticked.
     private RenderFragment Cell(RotationMember m, RotaWeek w) => __builder =>
     {
         var theirs = w.AnalystId == m.UserId;
         var label = CellLabel(m, w);
         var css = string.Join(' ', new[] { "tide-rot-cell", theirs ? "is-theirs tide-avatar-" + Ui.AvatarSwatch(m.UserId) : null, theirs && w.IsException ? "tide-rot-exc" : null, m.InOn(w.Week) ? null : "tide-rot-off" }.OfType<string>());
-        <button type="button" class="@css" aria-label="@label" title="@label" aria-pressed="@(theirs ? "true" : "false")" disabled="@(_busy || (theirs && !(w.IsException && w.Week >= ThisWeek)))" @onclick="() => Choose(m, w)"></button>
+        <button type="button" class="@css" aria-label="@label" title="@label" aria-pressed="@(theirs ? "true" : "false")" disabled="@(_busy || (theirs && !_correctPast && !(w.IsException && w.Week >= ThisWeek)))" @onclick="() => Choose(m, w)"></button>
     };
 
     // What a cell says to a screen reader and on hover.
-    private static string CellLabel(RotationMember m, RotaWeek w)
+    private string CellLabel(RotationMember m, RotaWeek w)
     {
         var when = Words.MonthDayYear(w.Week);
         if (w.AnalystId != m.UserId) return $"Give the week of {when} to {m.DisplayName}";
+        if (_correctPast) return $"{m.DisplayName} presents the week of {when}: choose to correct its past days";
         var cycle = w.CycleName ?? "nobody";
         return w.IsException && w.CycleName is not null
             ? $"{m.DisplayName} presents the week of {when}, an exception (the cycle gives {cycle}): choose to put it back"
@@ -305,9 +307,10 @@
 
     // ---- the weeks ---------------------------------------------------------------------------------------------------
 
-    // A cell chosen: someone else's week given to them, or their exception put back to the cycle.
+    // A cell chosen: someone else's week given to them, or their exception put back to the cycle. With Correct past days
+    // ticked, their own week is given to them again, which is what changes the days it kept.
     private Task Choose(RotationMember m, RotaWeek w) =>
-        w.AnalystId == m.UserId ? Reset(w.Week) : SetWeek(w.Week, m.UserId);
+        w.AnalystId == m.UserId && !_correctPast ? Reset(w.Week) : SetWeek(w.Week, m.UserId);
 
     // Says which presented days the change kept, and why, or which it corrected. A correction is one deliberate step:
     // the box clears after it. A change picked while another is still saving isn't made, and says so.
@@ -330,6 +333,7 @@
     private Task Reset(DateOnly week) => Run(async () =>
     {
         _weekNote = WeekNote(await Rotation.ResetWeekAsync(week));
+        _correctPast = false;   // not a correction, so the box isn't left ticked for the next change
         Toasts.Show($"The week of {Words.MonthDayYear(week)} is back to the cycle.");
     });
 

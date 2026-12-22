@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
 using Tide.Application.Articles;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 
 namespace Tide.Application.Scorecard;
@@ -46,13 +47,19 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         return cats.InOrder(c => c.SortOrder, c => c.Name).ToList();
     }
 
-    /// <summary>Adds the starter set when there are no categories at all (first run).</summary>
+    /// <summary>The setting that marks the starter set as offered, saved with it.</summary>
+    public const string StarterSetKey = "Data:StarterScorecard";
+
+    /// <summary>Adds the starter set when there are no categories at all, once: an administrator who then deletes every
+    /// category doesn't see it come back.</summary>
     public async Task SeedStarterSetAsync(CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        if (await db.ScorecardCategories.AnyAsync(ct)) return;
+        if (await db.Settings.AnyAsync(s => s.Key == StarterSetKey, ct)) return;
+        db.Settings.Add(new AppSetting { Key = StarterSetKey, Value = "1", UpdatedAtUtc = DateTimeOffset.UtcNow, UpdatedBy = "system" });
+        var starters = await db.ScorecardCategories.AnyAsync(ct) ? [] : StarterSet;
         var order = 0;
-        foreach (var (name, description, tags) in StarterSet)
+        foreach (var (name, description, tags) in starters)
         {
             var cat = new ScorecardCategory { Key = KeyFor(name), Name = name, Description = description, SortOrder = order++ };
             var tagOrder = 0;
@@ -91,34 +98,59 @@ public sealed class ScorecardService(IAppDbContextFactory dbs, ICurrentUser user
         return tag.Id;
     }
 
-    /// <summary>Renames a category; its key (and every article's tag history) stays.</summary>
-    public async Task UpdateCategoryAsync(Guid id, string name, string? description, CancellationToken ct = default)
+    /// <summary>Renames a category; its key (and every article's tag history) stays. Returns its name as saved. A page
+    /// passes the name and description it opened with as <paramref name="loaded"/>: then only one changed on it is saved,
+    /// so another administrator's change to the other stands, and one changed here that someone else has changed since is
+    /// refused (<see cref="StaleEditException"/>) rather than put back.</summary>
+    public async Task<string> UpdateCategoryAsync(Guid id, string name, string? description, (string Name, string? Description)? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var cat = await db.ScorecardCategories.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
-        cat.Name = AdminLists.Name(name);
-        cat.Description = AdminLists.Description(description);
-        await db.SaveChangesAsync(ct);
+        return await dbs.SerializedAsync(async db =>
+        {
+            var cat = await db.ScorecardCategories.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
+            (cat.Name, cat.Description) = Merged(name, description, loaded, (cat.Name, cat.Description),
+                "Someone else changed this category since you opened it, so it wasn't saved. Discard your changes to see theirs, then make yours again.");
+            return cat.Name;
+        }, ct);
     }
 
-    public async Task UpdateTagAsync(Guid id, string name, string? description, CancellationToken ct = default)
+    /// <summary>Changes a tag's name and description, as <see cref="UpdateCategoryAsync"/> does a category's.</summary>
+    public async Task<string> UpdateTagAsync(Guid id, string name, string? description, (string Name, string? Description)? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var tag = await db.ScorecardTags.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new KeyNotFoundException("That tag no longer exists.");
-        tag.Name = AdminLists.Name(name);
-        tag.Description = AdminLists.Description(description);
-        await db.SaveChangesAsync(ct);
+        return await dbs.SerializedAsync(async db =>
+        {
+            var tag = await db.ScorecardTags.FirstOrDefaultAsync(t => t.Id == id, ct) ?? throw new KeyNotFoundException("That tag no longer exists.");
+            (tag.Name, tag.Description) = Merged(name, description, loaded, (tag.Name, tag.Description),
+                "Someone else changed this tag since you opened it, so it wasn't saved. Cancel and choose Edit again to start from theirs.");
+            return tag.Name;
+        }, ct);
     }
 
-    /// <summary>Retires (or brings back) a category. Its tags stay on past articles but can't be chosen while it's retired.</summary>
+    // The name and description to save: as typed, or, with what the page loaded, one left alone as it's saved now.
+    private static (string Name, string? Description) Merged(string name, string? description, (string Name, string? Description)? loaded,
+        (string Name, string? Description) now, string refusal)
+    {
+        var was = loaded ?? now;
+        var stale = false;
+        var merged = (StaleMerge.Pick(AdminLists.Name(name), was.Name, now.Name, ref stale),
+            StaleMerge.Pick(AdminLists.Description(description), was.Description, now.Description, ref stale));
+        return stale ? throw new StaleEditException(refusal) : merged;
+    }
+
+    /// <summary>Retires (or brings back) a category. Its tags stay on past articles but can't be chosen while it's retired.
+    /// One with no tag an article ever used is deleted instead, with its tags.</summary>
     public async Task SetCategoryRetiredAsync(Guid id, bool retired, CancellationToken ct = default)
     {
         RequireAdmin();
         await using var db = await dbs.CreateAsync(ct);
-        var cat = await db.ScorecardCategories.FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
-        cat.IsRetired = retired;
+        var cat = await db.ScorecardCategories.Include(c => c.Tags).FirstOrDefaultAsync(c => c.Id == id, ct) ?? throw new KeyNotFoundException("That category no longer exists.");
+        if (retired && !await db.ArticleTags.AnyAsync(a => db.ScorecardTags.Any(t => t.Id == a.TagId && t.CategoryId == id), ct))
+        {
+            db.ScorecardTags.RemoveRange(cat.Tags);
+            db.ScorecardCategories.Remove(cat);
+        }
+        else cat.IsRetired = retired;
         await db.SaveChangesAsync(ct);
     }
 

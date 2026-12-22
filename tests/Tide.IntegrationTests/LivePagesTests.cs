@@ -115,7 +115,11 @@ public class LivePagesTests(TideApp app) : IClassFixture<TideApp>
         await using (var g = ComponentHarness.SignedIn(app, giver))
             change = await g.ServiceProvider.GetRequiredService<RotationService>().RequestAsync(new RotationRequest { PartnerId = taker.UserId, GiveFrom = day, GiveTo = day });
 
+        await using (var readOnly = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker with { Roles = ["Viewer"] }))
+            (await readOnly.Html()).Should().Contain(">Decline</button>").And.NotContain(">Approve</button>", "a read-only role can't take the days on");
+
         await using var page = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker);
+        (await page.Html()).Should().Contain(">Approve</button>");
         await page.Click(c => c.Decide(change.Id, approve: true));
 
         var toasts = page.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Select(t => t.Message).ToList();
@@ -188,6 +192,10 @@ public class TodayBusyRotationTests(HeldMeetingReadApp app) : IClassFixture<Held
             await rotation.AddMemberAsync(partner.UserId, partner.Name);
             week = RotationService.WeekStart(rotation.Today).AddDays(14);
             await rotation.SetWeekAsync(week, asker.UserId);
+            // The weeks either side are the partner's: the cycle, which moves with the date, could give the asker one of them,
+            // and Today would say the two as one run.
+            await rotation.SetWeekAsync(week.AddDays(-7), partner.UserId);
+            await rotation.SetWeekAsync(week.AddDays(7), partner.UserId);
         }
         RotationChange cover;
         Guid ready;

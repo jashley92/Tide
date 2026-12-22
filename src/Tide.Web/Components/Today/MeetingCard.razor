@@ -46,16 +46,16 @@
             @if (ChangedBy is not null)
             {
                 <div class="tide-changed-elsewhere tide-changed-elsewhere-short mb-2">
-                    <span><span class="bi bi-exclamation-triangle me-1" aria-hidden="true"></span><strong>@ChangedBy saved the presenter or title slide line meanwhile.</strong> Saving now replaces theirs.</span>
+                    <span><span class="bi bi-exclamation-triangle me-1" aria-hidden="true"></span><strong>@ChangedBy saved the presenter or title slide line meanwhile.</strong> Saving now would be refused.</span>
                     <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="OnReload">Reload</button>
                 </div>
             }
         </div>
         <label class="tide-field-label" for="analyst">Presenting analyst</label>
         <select id="analyst" class="form-select form-select-sm mb-2" @ref="_analyst" @bind:get="AnalystId" @bind:set="v => AnalystIdChanged.InvokeAsync(v)">
-            @if (!People.Any(p => p.Sid == AnalystId))
+            @if (!People.Any(p => p.Sid == SavedAnalystId))
             {
-                <option value="@AnalystId">@Brief.AnalystName</option>
+                <option value="@SavedAnalystId">@BriefService.PresentedBy(Brief)</option>
             }
             @foreach (var p in People)
             {
@@ -187,7 +187,10 @@
         else if (Intro != _line && !_sent.Contains(Intro ?? "")) _line = Intro;
     }
 
-    private bool Dirty => AnalystId != Brief.AnalystId || (Intro ?? "").Trim() != (Brief.Intro ?? "").Trim() || IntroTlp != Brief.IntroTlp;
+    // Empty when whoever ran the live meeting is named instead of the brief's analyst.
+    private string SavedAnalystId => BriefDetails.Of(Brief).AnalystId;
+
+    private bool Dirty => BriefDetails.Changed(Brief, AnalystId, Intro, IntroTlp);
 
     private bool FormShown => Open || Dirty;
 

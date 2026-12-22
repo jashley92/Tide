@@ -177,6 +177,30 @@ public class EscalationPagesTests(TideApp app) : IClassFixture<TideApp>
             .Should().Contain(t => t.IsError && t.Message.Contains("Steps 2 and 4 are the same"));
     }
 
+    // The save bar reads the steps on every render, so a step that can't be saved mustn't throw there: the error card
+    // would replace the page, and every change on it not saved would be gone.
+    [Fact]
+    public async Task ANegativeNumberOfDays_CountsAsAChange_AndIsRefusedOnSave_WithThePageStillThere()
+    {
+        await using var r = await RenderAsync<TeamsAdmin>(app, "/admin/teams");
+        var before = await Saved(OperationalSettings.EscalationSteps);
+        await r.Set(c =>
+        {
+            c.Escalation.On = !c.Escalation.On;
+            c.Escalation.Steps[0].Days = -2;
+            typeof(Microsoft.AspNetCore.Components.ComponentBase).GetMethod("StateHasChanged", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!.Invoke(c, null);
+        });
+        (await r.Html()).Should().Contain("2 changes not saved").And.Contain("id=\"esc-days-1\"");
+
+        var saved = true;
+        await r.Click(async c => saved = await c.SaveAll());
+        saved.Should().BeFalse();
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts
+            .Should().Contain(t => t.IsError && t.Message.Contains("Step 1: a step is 0 to 60 business days"));
+        (await Saved(OperationalSettings.EscalationSteps)).Should().Be(before);
+        r.Component.ChangedCount.Should().Be(2, "what was changed is still there to correct");
+    }
+
     [Fact]
     public async Task TeamsAndSla_SetsAnInternalTeamsEscalationContact()
     {

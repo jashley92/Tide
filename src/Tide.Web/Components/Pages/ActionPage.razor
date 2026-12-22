@@ -45,7 +45,8 @@
     else if (_loaded)
     {
         <div class="tide-card-form tide-card">
-            <ActionEditor @key="_form" Form="_form" Teams="_teams" IsNew="true" ParentDue="_parent?.DueDate" />
+            <ActionEditor @key="_form" @ref="_editor" Form="_form" Opened="_formBase" Teams="_teams" IsNew="true" ParentDue="_parent?.DueDate"
+                          Unsaved="() => FormUnsaved" Discard="DiscardForm" />
             <div class="mt-3">
                 <span class="tide-field-label">Files <span class="fw-normal">(optional)</span></span>
                 <FilePicker Files="_newFiles" ZoneId="new-files-zone" InputId="new-files-input" Label="Files for the new action" PickLabel="Attach files" Changed="StateHasChanged" />
@@ -147,7 +148,7 @@ else
         {
             <div class="tide-card">
                 <h2>Edit</h2>
-                <ActionEditor Form="_editing" Teams="_teams" RemindersOff="a.NoReminders" />
+                <ActionEditor @ref="_editor" Form="_editing" Teams="_teams" RemindersOff="a.NoReminders" Unsaved="() => FormUnsaved" Discard="DiscardForm" />
                 <div class="d-flex gap-2 mt-3">
                     <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="SaveEdit">Save</button>
                     <button class="btn btn-outline-secondary btn-sm" @onclick="() => _editing = null">Cancel</button>
@@ -328,7 +329,7 @@ else
                         {
                             <button type="button" class="btn btn-link btn-sm p-0" disabled="@_busy" @onclick="StartUpdate">Record a team's update</button>
                             <label for="comment-files" class="btn btn-link btn-sm p-0"><span class="bi bi-paperclip" aria-hidden="true"></span> Attach screenshots or evidence</label>
-                            <span class="small tide-muted" id="comment-new-help">Ctrl+Enter posts. Paste a screenshot, or drop files here. @FileSvc.LimitsText@(_reading ? " Reading…" : "")</span>
+                            <span class="small tide-muted" id="comment-new-help">Ctrl+Enter posts. Paste a screenshot, or drop files here. @FileSvc.LimitsText@(_reading > 0 ? " Reading…" : "")</span>
                             <InputFile id="comment-files" class="d-none" multiple OnChange="OnAttach" />
                         }
                         else
@@ -386,7 +387,7 @@ else
 
 <ConfirmDialog @ref="_confirm" />
 @* A comment typed (or files attached) and not posted, or a comment's edit not saved: leaving asks first. Record an
-   update and the outreach email guard their own. *@
+   update, the outreach email and the action's form (ActionEditor) guard their own. *@
 <UnsavedGuard Dirty="CommentUnsaved" Message="@CommentUnsavedMessage" Discard="DiscardComments" />
 @* Files dropped or picked and not yet added to the action. *@
 <UnsavedGuard Dirty="_staged > 0" Message="@($"{Ui.Plural(_staged, "file")} waiting in Files {(_staged == 1 ? "isn't" : "aren't")} added to the action yet.")"
@@ -441,6 +442,9 @@ else
 @code {
     private ConfirmDialog _confirm = default!;
 
+    /// <summary>The page's "Are you sure?", for a test to answer.</summary>
+    internal ConfirmDialog Confirmer => _confirm;
+
     // The Files panel, and how many files wait there to be added.
     private ActionFilesPanel? _filesPanel;
     private int _staged;
@@ -464,6 +468,8 @@ else
     private ActionDetail? _detail;
     private IReadOnlyList<Team> _teams = [];
     private ActionForm _form = new();
+    // The new action's form as it opened (what its article, parent or product filled in, and the date the SLA suggests).
+    private ActionForm _formBase = new();
     private ActionForm? _editing;
     private ActionRow? _parent;
     private string? _articleTitle, _comment;
@@ -547,7 +553,7 @@ else
     {
         (_teams, _detail, _topic, _shownNumber) = (p._teams, p._detail, p._topic, p._shownNumber);
         Derive();
-        (_form, _parent, _articleTitle, _product) = (p._form, p._parent, p._articleTitle, p._product);
+        (_form, _formBase, _parent, _articleTitle, _product) = (p._form, p._formBase, p._parent, p._articleTitle, p._product);
         _loaded = true;
     }
 
@@ -582,6 +588,7 @@ else
             // Whoever looks after it may be a vendor or one of our own teams: a named contact is asked by name, else no one is guessed.
             _form.Title = product.ContactName is { Length: > 0 } contact ? $"Ask {contact} about {product.Name}" : $"Reach out about {product.Name}";
         }
+        _formBase = _form.Copy();
     }
 
     // A part starts from its parent: its title (to edit), details, due date, article, kind and priority. Not its team (the
@@ -663,6 +670,7 @@ else
             DeleteError = UserFacingError.For(ex);
             return false;
         }
+        _editing = null;   // an edit left open went with it: nothing to ask about on the way out
         Toasts.Show($"Deleted {Ui.ActionLabel(a.Number)}.");
         Nav.NavigateTo("actions");
         return true;
@@ -829,7 +837,7 @@ else
 
     protected override void OnInitialized()
     {
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == _topic, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == _topic, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
         _verbs = PaletteVerbs.Register(Verbs, StateHasChanged);
     }
 
@@ -866,7 +874,7 @@ else
             Toasts.Error("The query couldn't be copied. Use its Copy button in Hunt.");
             return;
         }
-        _drawer?.Hunt?.MarkCopied(hunt.Id);
+        _drawer?.Hunt?.MarkCopied(hunt);
         Toasts.Show($"Copied {Ui.ActionLabel(a.Number)}'s hunt query.");
     }
 
@@ -874,7 +882,7 @@ else
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy || _detail is null) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_detail is null) return;
         var who = LiveChanges.Who(changes);
         var status = _detail.Action.Status;
         var editing = _editingComment;
@@ -947,6 +955,24 @@ else
 
     // The action as the open edit started from (moved on by the person's own steps), so a carry knows what they changed.
     private ActionForm? _editBase;
+
+    /// <summary>Whether leaving would lose the action form: a new action changed from how it opened or with files picked,
+    /// or an open edit with changes.</summary>
+    internal bool FormUnsaved => Number is null
+        ? _loaded && !_created && (_newFiles.Count > 0 || _form.ChangedFrom(_formBase))
+        : _editing is not null && _editBase is not null && _editing.ChangedFrom(_editBase);
+
+    // Discard and leave: the edit closes, or the new action goes back to how it opened.
+    private void DiscardForm()
+    {
+        _editing = null;
+        _newFiles.Clear();
+        _form = _formBase.Copy();
+    }
+
+    private ActionEditor _editor = default!;
+    internal UnsavedGuard FormGuard => _editor.Guard;
+    internal ActionForm? EditForm => _editing;
 
     // Set once the action exists: a second click (a double-click) can still arrive before the page moves on.
     private bool _created;
@@ -1092,14 +1118,16 @@ else
         });
     }
 
-    // Taking an action a colleague holds asks first, and says so after: it's their work that moves.
+    // Taking an action a colleague holds asks first, and says so after: it's their work that moves. It's taken
+    // only from the person asked about (or nobody): one a colleague took meanwhile stays theirs.
     private async Task Take()
     {
-        var holder = _detail!.Action.AssigneeName;
+        var a = _detail!.Action;
+        var holder = a.AssigneeName;
         if (holder is not null && !await _confirm.Ask($"Take this action from {holder}?", $"{holder} has this action. It moves to you, and they're no longer its assignee.", "Take it", danger: false)) return;
         await Run(async () =>
         {
-            await ActionSvc.TakeAsync(_detail!.Action.Id);
+            await ActionSvc.TakeAsync(a.Id, from: a.AssigneeId);
             await Reload();
             Toasts.Show(holder is null ? "It's yours now." : $"It's yours now; {holder} no longer has it.");
         });
@@ -1162,25 +1190,30 @@ else
         _shot = _shotSet.First(s => s.FileId == f.FileId);
     }
     private readonly List<PendingFile> _attachments = [];
-    private bool _reading, _pasteRegistered;
+    private bool _pasteRegistered;
+    private int _reading;   // picks still being read: another can be made meanwhile
 
     private async Task OnAttach(InputFileChangeEventArgs e)
     {
-        _reading = true;
+        _reading++;
         try
         {
-            var room = ActionCommentFile.MaxPerComment - _attachments.Count;
             var files = e.GetMultipleFiles(ActionCommentFile.MaxPerComment);
-            if (files.Count > room) throw new ArgumentException($"A comment can have at most {ActionCommentFile.MaxPerComment} files.");
-            foreach (var f in files)
+            void MustFit()
             {
-                if (f.Size > Shots.MaxAttachmentBytes) throw new ArgumentException($"'{f.Name}' is over the {Shots.MaxAttachmentBytes / 1024 / 1024} MB limit.");
-                var (bytes, declared) = await BrowserFiles.ReadAsync(f, Shots.MaxAttachmentBytes);
-                _attachments.Add(new PendingFile(new ScreenshotUpload(f.Name, bytes, declared), ImageSniffer.RasterContentType(bytes) is not null));
+                if (_attachments.Count + files.Count > ActionCommentFile.MaxPerComment)
+                    throw new ArgumentException($"A comment can have at most {ActionCommentFile.MaxPerComment} files.");
             }
+            MustFit();
+            if (files.FirstOrDefault(f => f.Size > Shots.MaxAttachmentBytes) is { } big)
+                throw new ArgumentException($"'{big.Name}' is over the {Shots.MaxAttachmentBytes / 1024 / 1024} MB limit.");
+            var read = await BrowserFiles.ReadAllAsync(files, Shots.MaxAttachmentBytes);
+            MustFit();   // another pick may have been read meanwhile
+            _attachments.AddRange(files.Zip(read, (f, r) =>
+                new PendingFile(new ScreenshotUpload(f.Name, r.Bytes, r.DeclaredType), ImageSniffer.RasterContentType(r.Bytes) is not null)));
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _reading = false; }
+        finally { _reading--; }
     }
 
     // Drop files on the comment box, or paste a screenshot (or a copied file) while it has focus. Elsewhere on the page

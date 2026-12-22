@@ -60,8 +60,9 @@ Bring back; **Add team** opens a new team's. The choice is in the address (`?ite
 bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
 or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
 beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
-with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view. Chips with nothing
-under them are left out (but the first and the current one), and the chips scroll sideways on one line in a narrow list.
+with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view; going
+back to the list there moves it to the list's title. Chips with nothing under them are left out (but the first and the
+current one), and the chips scroll sideways on one line in a narrow list.
 
 **SLA and reminders** on an internal team's inspector: the SLA target for each priority, when its due-soon and overdue
 reminders go, the team digest's day and time, and whether the escalation ladder climbs its actions. Each shows the
@@ -103,8 +104,10 @@ Card rules, API access, Detection rules and Opening metrics are laid out the sam
   chosen the inspector says how callers sign in and how TIDE signs and retries its posts. A token's inspector shows its
   scopes, ceiling, addresses, teams, expiry and use, with Renew and Revoke (a token can't be changed once issued); a
   webhook's shows its last post with Send a test, Turn off and Remove, and its ceiling, what's posted above it, format
-  and teams, saved by its own Save. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`) open a new
-  one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
+  and teams, saved by its own Save. A save changes only what was changed in the form since it was filled, so another
+  administrator's change to the rest stands (one to the same setting is refused), also after a test or turning the
+  webhook off or on with the form not saved. **+ Token** (`?item=new-token`) and **+ Webhook** (`?item=new-webhook`)
+  open a new one's form; a new token's value, or a webhook's signing secret, is shown once above the list.
 - **Detection rules** lists the rules a page of 100 at a time (All, Enabled, Disabled, No longer counted; the filter
   matches a rule's name, techniques, platform and source). Its pinned row, **Imports**, holds the import (Sentinel,
   Sigma or CSV, with the sample CSV), each source's latest import and the API callers' pushed sets with Remove. A
@@ -186,8 +189,9 @@ The Overview reads; it changes nothing. Each part links to the page, and where i
 
 - **Health**: the database, background jobs, email, storage and backups, each with its state (OK, Note, See to it or
   Problem, as Diagnostics' checks badge them) and a short figure, each linking to its section on Diagnostics
-  (`admin/system#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
-  each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree; storage adds the data root's disk below its floor
+  (`admin/system?item=server#diag-db` and so on). The states are the worst of Diagnostics' own checks on each part, by the part
+  each check says it's about (`HealthItem.Part`, from `SystemDiagnostics.RunAsync`), so the two pages never disagree, and
+  Diagnostics' own list of parts shows each part the same way (a job whose last run failed is *1 job to look at* on both); storage adds the data root's disk below its floor
   (`SystemStats.DiskProblem`), and backups say *See to it* when `Backup:StaleAfterHours` is set and the newest full
   backup is older or missing (`SystemStats.BackupProblem`), else a note when none is recorded. A storage check that
   needs seeing to (the screenshot folder, the Data Protection keys) is said in the Storage cell, linking to its fix.
@@ -203,7 +207,7 @@ The Overview reads; it changes nothing. Each part links to the page, and where i
   | A source is worth pausing | Source health suggests it: nothing promoted or shortlisted in 60 days (Sources' *Worth pausing* chip; read after the page is drawn) | that source |
   | An API token expires soon | a live token used in the last 30 days is within 14 days of expiring (`TokenExpiry.Stage`, as the expiry emails and Diagnostics warn) | that token (`admin/api?item=`) |
   | TIDE has a newer release | the update check found one (`UpdateCheckService`) | Updates |
-  | Next year has no holidays | in December, once any holidays are kept (`HolidayService.NextYearMissingAsync`) | Organization settings' holidays |
+  | Next year's holidays aren't in | in December, once any holidays are kept, while next year has none after January (`HolidayService.NextYearMissingAsync`) | Organization settings' holidays |
   | Diagnostics' other warnings | any check Diagnostics marks *See to it* or *Problem* about a part the strip and the items above don't cover (an AI limit, NTLM sign-ins, a role mapping reload that failed...) | where Diagnostics says it's fixed, else its checks |
 
   Several failing sources, sources worth pausing or expiring tokens make one item each, naming them and going to the
@@ -233,8 +237,9 @@ The Overview shows a checklist while any step is undone, read from the live conf
 | Add intelligence sources | at least one source (the step says polling is off when `Intake:Enabled` is) | Sources |
 | Define the opening metrics | at least one metric group (optional) | Opening metrics |
 
-In December, once any holidays are kept, the Overview's Needs you also says when next year has none
-(`HolidayService.NextYearMissingAsync`), since its holidays would count as working days.
+In December, once any holidays are kept, the Overview's Needs you also says when next year's aren't in: it has
+none, or only January's, as a calendar of this year often ends on January 1 (`HolidayService.NextYearMissingAsync`).
+They would count as working days.
 
 ## How an in-app setting is saved
 
@@ -312,10 +317,11 @@ save's check (`EmailTemplateCatalog.Problem`) runs as it's typed: "TIDE can fill
 saves anything.
 
 **Saving** (`EmailTemplateService.SaveAsync`) writes the whole template. Each part is a `Settings` row
-`EmailTemplate:{id}:{Subject|Heading|Body}`; a part equal to its default has no row, so *Reset* removes the rows. The
-save carries a stamp of what was saved when the editor opened, so a page opened before a colleague's save is refused
-rather than undoing it. `EmailTemplateCatalog.Problem` refuses a part that names a value the email doesn't have, puts
-an HTML value outside the body, leaves out the value the email is for (the reminders' `{{ActionList}}`), or is too long.
+`EmailTemplate:{id}:{Subject|Heading|Body}`; a part equal to its default has no row, so *Back to the default*
+(`ResetAsync`) removes the rows. Both carry a stamp of what was saved when the editor opened, so one from a page opened
+before a colleague's save is refused rather than undoing it (a reset of a template already at its default does nothing).
+`EmailTemplateCatalog.Problem` refuses a part that names a value the email doesn't have, puts an HTML value outside the
+body, leaves out the value the email is for (the reminders' `{{ActionList}}`), or is too long.
 
 **Rendering** (`EmailTemplateRenderer`): the body's raw HTML is escaped, then the values are filled in. Text values are
 encoded, so an action's title can't add markup; TIDE's own markup (the actions table, links) goes in as it is. TIDE
@@ -331,7 +337,8 @@ so each is checked as it's saved:
   carries them, one copy per email (a reminder run sends one per person or team, so a copy gets one each). An address
   already on the email isn't added again. Saving saves only the list changed on the page, so a colleague's change to
   the other stands; a list changed here that someone else has changed since the page loaded is refused
-  (`StaleEditException`) rather than written over theirs.
+  (`StaleEditException`) rather than written over theirs. Addresses typed and not saved are kept, as a template's
+  wording is, while another template is shown; the list marks the template *Unsaved* and leaving the page asks first.
 - **Blind only to people outside TIDE.** The *External team reminder* and *Escalation contact* templates go to
   addresses outside TIDE's users: a CC is refused there, and anything saved as one is sent blind, so an outside
   contact never sees an internal address.
@@ -340,13 +347,17 @@ so each is checked as it's saved:
   administrator confirms *Copy anyway*.
 - **The archive copy** (`SaveArchiveAsync`, `EmailCopy:Archive`): one address blind-copied on every email TIDE sends, a
   brief's editions, corrections and test copies included: a record of what was sent and when. It gets TLP:AMBER
-  editions, so it must be inside the organization's domain, with no override.
+  editions, so it must be inside the organization's domain, with no override. As with a template's copies, an address
+  left as the page loaded it saves nothing, and one changed here that someone else has changed since is refused.
 - **Kept and reported.** Each is a `Settings` row (`EmailCopy:{id}:{Cc|Bcc}`, `EmailCopy:Archive`), audited like any
   change, and never carried in a configuration bundle, so an import can't add a copy nobody confirmed. The preview
   says *Also sent to*, and the list marks a template with copies.
 - **A refused copy never costs the email.** When the relay refuses a copy address, the email still went to its
   recipients (`EmailSendResult.RefusedCopies`): it's logged, and a reminder run's note says to check the copy
-  addresses. Only when every recipient is refused is the email Failed.
+  addresses. Only when every recipient is refused is the email Failed. Its copies got it all the same
+  (`EmailSendResult.CopiesReached`), so when the same email is tried again it goes without them: a dead address
+  doesn't fill the archive at every poll. An email that says something new (another action, another day) is copied
+  again. This is kept in memory, so a restart may copy it once more.
 
 ```mermaid
 sequenceDiagram
@@ -404,9 +415,9 @@ characters).
 |---|---|---|
 | Add | `HolidayService.AddAsync` | a weekend is refused (it's a day off already), as is a date already kept |
 | Remove | `RemoveAsync` | |
-| Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
+| Import a calendar (.ics) | `ImportAsync` | each all-day event is added, a multi-day event as each of its days; one with a time of day (a meeting), cancelled, already kept, on a weekend, or repeating (an RRULE) is skipped and said so; at most 1 MB and 100 days |
 | Import a list (.csv) | `ImportCsvAsync` | a date and a name a row, either column first under a heading (Date, Name or Holiday), date first without one; a date is written 2027-01-01, 1 Jan 2027 or January 1, 2027, never 01/02/2027; a row it can't read, already kept or on a weekend is skipped and said so; a row with no name is Holiday; at most 1 MB and 100 days |
-| Copy a year | `CopyYearAsync` | copies that year's holidays to the same dates next year, for the administrator to check (a holiday that moves needs its date changed) |
+| Copy a year | `CopyYearAsync` | offered for this year and later ones kept, and for last year while this year's aren't in; copies that year's holidays to the same dates next year, skipping a date already kept, for the administrator to check (a holiday that moves needs its date changed) |
 
 After every change, and at start-up and after a bundle import, `HolidayService` loads the holidays into the
 organization clock (`OrgClock.UseHolidays`), so every rule that counts days follows at once: SLA due dates and "due
@@ -441,13 +452,17 @@ A source is updated as saving it on the Sources page would: its filters stored t
 or filter forgetting the feed's ETag and Last-Modified so the next poll reads it whole, and a new address or a source
 turned back on dropping its backoff.
 
+An API source is matched by its address, which names its caller, so one renamed here is updated under its name here
+rather than added again beside it. A retired one stays retired: a bundle doesn't let its caller propose again. A bundle
+source that has an API source's name but another address or kind is skipped, and so is a second one for the same caller.
+
 **Warnings.** Some changes are marked in the preview for a careful look, with the reason beside them, because they
 change who uses TIDE or widen what leaves the organization:
 
 | Change | Warning, for example |
 |---|---|
 | An AD group mapping that gives Admin, or maps a group everyone is in (Everyone, Authenticated Users, Domain Users and their SIDs) | "Check this: members of CONTOSO\Ops would administer this TIDE." |
-| `Distribution:TeamMaxTlp` or `Distribution:PublicMaxTlp` raised | "Raises the team edition's ceiling from TLP:AMBER to TLP:RED." |
+| `Distribution:TeamMaxTlp` or `Distribution:PublicMaxTlp` raised | "Raises the team edition's ceiling from TLP:AMBER to TLP:RED." A company-wide ceiling saved above the team's is held down to it, so raising the team's can lift it too: the team's row then says both. |
 | New addresses in `Distribution:TeamRecipients`, `Distribution:PublicRecipients`, `Notifications:BriefNotReady:Recipients` or `Rotation:ManagerEmails` | "Adds 2 recipients to the company-wide edition: a@x.org, b@x.org." (five named, then how many more) |
 | An existing source's default TLP lowered | "Lowers its default TLP from TLP:AMBER to TLP:CLEAR: its items can go in a wider edition, and to the AI provider." |
 | `Notifications:ExternalReminders:Enabled` or `Notifications:Escalation:Enabled` turned on | "Turns on reminders to external teams, emailed to their contacts outside TIDE." |
@@ -474,7 +489,8 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 
 - **Filters**, all kept in the address: person, kind of record, one record ("Only this record"), dates (organization
   time zone), action, and words over the changed values. In the filter bar (`FilterBar`), *Deleted* is a pill
-  (`action=deleted`); person (`who`), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
+  (`action=deleted`); person (`who`: whoever has signed in, each API token by its name and last four characters, or the
+  background jobs), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
   each filter in force is a chip that links to the log without it. Newest first, 50 a page (`?page=`). The words
   ignore case for every letter, accented and non-Latin ones too, though the values hold those as JSON escapes
   (`AuditLogService.Folds`: "SOCIÉTÉ" finds "Société"); accents still count.
@@ -483,9 +499,12 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 - **Indexes and bounds.** `AuditLog` is indexed on `AtUtc`, `(EntityType, EntityKey)` and `(UserId, AtUtc)`. Filtering by
   action or words with no person is held to at most 92 days, and the page says so.
 - **Secrets.** A secret setting's value is written only as set, and the page masks again whatever a row holds: "(set)"
-  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. The words filter matches a
-  secret setting's row by its key only, so a search can't confirm a value.
-- **Export.** `/admin/system/audit.csv` with the same query names, at most 10,000 rows, one line per field.
+  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. A webhook's address is
+  itself the secret (whoever has a Slack or Teams one can post), so it's written and shown as its host only
+  (`SecretMask.HostOnly`). The words filter matches a secret setting's row, and a webhook's, by its key only, so a search
+  can't confirm a value.
+- **Export.** `/admin/system/audit.csv` with the same query names, one line per field, at most the newest
+  10,000 changes. When more match, the page says so under its title: export them a range of dates at a time.
 
 Administrators only, by the page's policy and in the service, since the log holds text at every TLP marking. The
 per-record History on an article or brief is a different, narrower view for analysts
@@ -545,7 +564,8 @@ System › Updates (`UpdateCheckService`) says whether a newer TIDE release is p
 | Case | What happens |
 |---|---|
 | Removing the only Admin mapping | Refused: add another first. |
-| Two administrators edit one email template | The second save is refused (stale stamp). |
+| Two administrators edit one email template, or one resets it after the other's save | The second save or reset is refused (stale stamp). |
+| Two administrators edit one query template, or one turns its kind off while the other edits it | The second save is refused, and what was typed stays to copy from. |
 | A template body without `{{ActionList}}` for a reminder | Refused on save and skipped on import. |
 | A holiday on a Saturday | Refused. |
 | A bundle from a newer TIDE with an unknown setting | That item is skipped with the reason; the rest import. |

@@ -265,6 +265,25 @@ public class LiveChangesTests
         calls.Should().Equal(("Robin", true), ("Sam", true));
     }
 
+    // The page's own step may be refused, or have read before the change: the change isn't dropped, it waits for the step.
+    [Fact]
+    public void AChangeHeardWhileThePageIsBusy_WaitsForItsStep_WithWhatCameSince()
+    {
+        var busy = true;
+        using var live = new LiveChanges(_feed, _mine, _ => true, work => work(),
+            heard => { _applied.Add(heard); return Task.CompletedTask; }, TimeSpan.FromSeconds(1), _time, () => busy);
+        _feed.Publish(From("Robin"));
+        _time.Fire();
+        _applied.Should().BeEmpty("a step is under way");
+        _time.Due.Should().Be(TimeSpan.FromSeconds(1), "it's tried again after another pause");
+
+        _feed.Publish(From("Sam"));
+        busy = false;
+        _time.Fire();
+
+        _applied.Should().ContainSingle().Which.Select(c => c.ActorName).Should().Equal("Robin", "Sam");
+    }
+
     [Theory]
     [InlineData(new string[0], "Someone")]
     [InlineData(new[] { "" }, "Someone")]

@@ -144,7 +144,9 @@ sequenceDiagram
 circuit's changes (the page's own save already shows them), collects the rest, and 600 ms after the last one
 (`LiveChanges.Pause`) hands the page everything heard, on the page's circuit, so a burst is one reload. One reload
 runs at a time: a change heard while the page is still reading (a slow query) waits for that read to finish and is
-then handed over, so an older read can't finish last and leave the page behind.
+then handed over, so an older read can't finish last and leave the page behind. A page that gives it `busy` (whether its
+own save or step is under way) has changes heard then kept and tried again after another pause, not dropped: the step may
+be refused, or have read before the change.
 `LiveChanges.Who` turns the actors into "Robin", "Robin and Sam", or "Someone". Dispose it with the page. The pause
 runs on the `time` it's given (`TimeProvider.System` by default). Present mode passes the app's `TimeProvider`, so a
 test can hold its reloads (see [testing.md](../development/testing.md#the-integration-harness)).
@@ -154,10 +156,10 @@ What pages do with it:
 | Page | Follows | On a change |
 |---|---|---|
 | Article editor (`ArticleEditorPanel`) | `article:{id}` | re-reads with nothing unsaved; otherwise keeps the edits and shows `ChangedElsewhere` with Reload |
-| Brief page and Today (`BriefPage`) | `brief:{id}`, `brief-day:`, `meeting:{id}`, `metrics-day:`, `actions`, `articles`, `rotation` | the brief's details and team note keep what's typed and say who changed them; numbers and actions re-read in place; Coming up for you follows the rotation (what's heard around the brief while the page's own action runs is read once it's done) |
+| Brief page and Today (`BriefPage`) | `brief:{id}`, `brief-day:`, `meeting:{id}`, `metrics-day:`, `actions`, `articles`, `rotation` | the brief's details and team note keep what's typed and say who changed them (a detail not changed here follows theirs), and saving the note over a colleague's newer one is refused; numbers and actions re-read in place; Coming up for you follows the rotation (what's heard, on the brief or around it, while the page's own action runs is read once it's done) |
 | The top bar's brief chip (`BriefChip`, on every page of the main layout) | `brief-day:`, `brief:{id}`, `article:{id}` for each article on today's brief (`BriefPage.Follow`) | re-reads where the brief stands (`BriefChipSource`, kept per circuit). Unlike a page, it hears its own circuit's saves too: Today marking the brief ready moves the chip |
 | Today's numbers (`MetricEntry`) | `metrics-day:{date}`, `metrics` | re-reads in place, keeping a box being typed in or holding a non-number, and names who changed that row |
-| Present mode | the brief, meeting and article topics | follows the deck; a follower's slide is kept |
+| Present mode | the brief, meeting and article topics; `brief-day:` before the day has a brief | follows the deck; a follower's slide is kept; opened before the brief was started, it shows the brief once it is, and joins its meeting |
 | Actions board and list, Workload | `actions`, `action:` | re-read the rows, with LiveMarks |
 | Action page | `action:{id}` | re-reads the action and its cards |
 | Triage | `triage` | re-reads, with LiveMarks, ghosts, tab counts and one toast (`TriageNews`); under an open promote form or attach picker it holds the changes behind an "Updates waiting" pill |
@@ -263,6 +265,9 @@ These entities carry `EditVersion`, a `Guid` configured as an EF Core concurrenc
   `StaleEditException` (`ActionService.SaveEditAsync`).
 - Some writes move another record's version on purpose so an editor open on it can't save over them: adding indicators
   from an action's Hunt queries card, attaching a triage item's CVEs, the rotation moving a started brief's presenter.
+- The brief page's meeting form saves by value, not by version, since most changes to a brief aren't to its details:
+  the presenter, and the title slide line with its marking, each keep what's saved now when not changed in the form, and
+  one that both changed is refused as stale (`BriefDetails.Merge`, on `StaleMerge`).
 - Recording a hunt's result, closing with no hits and removing a hunt move the action's version, so of two at once the
   second is refused rather than overwriting what the action was closed on.
 - Recording an outreach email's reply moves the email's version, so of two people recording it at once the second is

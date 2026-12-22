@@ -18,8 +18,8 @@ using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
 
-/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, every file, the configuration bundle and the
-/// audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
+/// <summary>Downloads over HTTP leave a record: an export above TLP:GREEN, a period's articles, every file, the configuration
+/// bundle and the audit log's CSV are in the audit log, as the Download kind and the downloaded action.</summary>
 [Trait(Areas.Trait, Areas.Administration)]
 public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
 {
@@ -73,6 +73,34 @@ public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
         csv.Changes.Should().Contain(c => c.Field == "Route" && c.After == "/exports/{scope}/{key}");
         csv.Changes.Should().Contain(c => c.Field == "Bytes" && c.After == size.ToString(System.Globalization.CultureInfo.InvariantCulture));
         rows.Single(r => r != csv).Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
+    }
+
+    [Fact]
+    public async Task ThePeriodsArticlesCsv_IsAudited_WithTheHighestTlpInIt()
+    {
+        const string route = "/trends/articles.csv";
+        await As(async sp =>
+        {
+            var id = await sp.GetRequiredService<ArticleService>().CreateAsync("Download audit trends", "Vendor", null, TlpLevel.Red);
+            await using var db = await sp.GetRequiredService<Application.Abstractions.IAppDbContextFactory>().CreateAsync();
+            // Trends counts no drafts.
+            return await db.Articles.Where(a => a.Id == id).ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, ArticleStatus.Ready));
+        });
+        var month = await As(sp => Task.FromResult(sp.GetRequiredService<Application.Org.OrgClock>().Today.ToString("yyyy-MM", System.Globalization.CultureInfo.InvariantCulture)));
+
+        var res = await app.CreateClient().GetAsync($"{route}?p={month}");
+        res.StatusCode.Should().Be(HttpStatusCode.OK);
+        (await res.Content.ReadAsStringAsync()).Should().Contain("Download audit trends");
+        (await app.CreateClient().GetAsync($"{route}?p={month}&line=nothing:here")).StatusCode.Should().Be(HttpStatusCode.NotFound);
+        // A month with nothing in it is still a download, with no marking to give.
+        (await app.CreateClient().GetAsync($"{route}?p=2001-01")).StatusCode.Should().Be(HttpStatusCode.OK);
+
+        var rows = await Downloads(route);
+        rows.Should().HaveCount(2, "each file sent is recorded, a line that isn't there isn't");
+        var full = rows.Single(r => r.Record == $"tide-articles-{month}.csv");
+        full.What.Should().Be("downloaded");
+        full.Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
+        rows.Single(r => r != full).Changes.Should().NotContain(c => c.Field == "TLP ceiling");
     }
 
     [Fact]

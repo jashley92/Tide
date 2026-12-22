@@ -1,9 +1,12 @@
 using System.Net;
+using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Application.Distribution;
 using Tide.Application.Settings;
+using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Web.Components.Shared;
 using static Tide.IntegrationTests.ComponentHarness;
@@ -50,6 +53,79 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         var res = await app.CreateClient().GetAsync($"/articles/{id}/flash/team/email");
         res.StatusCode.Should().Be(HttpStatusCode.OK);
         (await res.Content.ReadAsStringAsync()).Should().Contain("Partner-only flash");
+    }
+
+    // The dialog's plans are one article's: left open, it would name the next article and send the one left.
+    [Fact]
+    public async Task SteppingToAnotherArticle_ClosesTheDialog_RatherThanNamingThatOneOverThisOnesFlash()
+    {
+        Guid left = await ReadyAmber("Flash left article"), next = await ReadyAmber("Flash next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        FlashDialog Dialog(ArticleEditorPanel p) =>
+            (FlashDialog)typeof(ArticleEditorPanel).GetField("_flash", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!;
+        await r.Click(p => Dialog(p).Open());
+        (await r.HtmlOnce("flash-team-checked")).Should().Contain("Flash: Flash left article");
+
+        await r.Click(p => p.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = next })));
+
+        (await r.Html()).Should().Contain("Flash next article").And.NotContain("Flash: Flash").And.NotContain("flash-team-checked");
+        await r.Click(p => Dialog(p).Open());
+        (await r.HtmlOnce("flash-team-checked")).Should().Contain("Flash: Flash next article").And.NotContain("Flash left article");
+    }
+
+    // The dialog that would say why is gone with the article it was on: an urgent email that didn't go can't pass in silence.
+    [Fact]
+    public async Task AFlashRefusedAfterSteppingToAnotherArticle_IsToldInAToast()
+    {
+        Guid left = await ReadyAmber("Flash refused article"), next = await ReadyAmber("Flash stepped to article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        FlashDialog dialog = null!;
+        await r.Click(p => (dialog = (FlashDialog)typeof(ArticleEditorPanel).GetField("_flash", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!).Open());
+        await r.HtmlOnce("flash-team-checked");
+        FlashPlan plan = null!;
+        await r.Click(async _ => plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(left, Edition.Team));
+        await r.Click(p => p.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = next })));
+
+        await r.Click(_ => dialog.Send(plan));   // refused: it was given no reason
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should()
+            .Contain(t => t.IsError && t.Message.StartsWith("“Flash refused article” wasn't flashed: "));
+    }
+
+    [Fact]
+    public async Task AFlashThatWent_IsntToldAsNotSent_WhenOnlyTheReadingAfterItFailed()
+    {
+        var id = await ReadyAmber("Flash that went");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new()
+        {
+            ["ArticleId"] = id, ["Title"] = "Flash that went",
+            ["Sent"] = EventCallback.Factory.Create<FlashSent>(new object(), _ => throw new InvalidOperationException("The article is gone.")),
+        });
+        await r.Click(d => d.Open());
+        await r.HtmlOnce("flash-team-checked");
+        await r.Click(async d =>
+        {
+            d.ReasonTyped("Exploited this morning.");
+            var plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(id, Edition.Team);
+            d.Dispose();   // the page went on to another article
+            await d.Send(plan);
+        });
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Select(t => t.Message).Should()
+            .Contain(m => m.StartsWith("Flashed to")).And.NotContain(m => m.Contains("wasn't flashed"));
+    }
+
+    [Fact]
+    public async Task AnEditionWithNoRecipients_LinksToTheRecipients()
+    {
+        var id = await ReadyAmber("Flash to nobody yet");
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<DistributionSettings>().SaveRecipientsAsync(Edition.Team, "");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new() { ["ArticleId"] = id, ["Title"] = "x" });
+
+        await r.Click(d => d.Open());
+
+        (await r.HtmlOnce("Set the list")).Should().Contain("<a href=\"admin/access?item=recipients\">Set the list</a>");
     }
 
     [Fact]
@@ -177,5 +253,25 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         await using var r = await RenderAsync<FlashLog>(app, "/", new() { ["ArticleId"] = id });
 
         (await r.HtmlOnce("flash-log-h")).Should().Contain("Exploited this morning.").And.Contain("View as sent").And.Contain(">Send a correction</button>");
+    }
+
+    private const string Withdrawn = " The flash is withdrawn from the published briefs";
+    private const string Refused = "3 addresses were refused by the relay.";
+
+    [Theory]
+    [InlineData(true, SendStatus.Sent, null, "Slip notice sent to 10 recipients." + Withdrawn + ".")]
+    [InlineData(true, SendStatus.Sent, Refused, "Slip notice sent to 10 recipients. " + Refused + Withdrawn + ".")]
+    [InlineData(true, SendStatus.Failed, "The relay said no.", "The relay said no." + Withdrawn + " all the same; send the slip again to reach the recipients.")]
+    [InlineData(false, SendStatus.Sent, null, "Correction sent to 10 recipients.")]
+    [InlineData(false, SendStatus.Sent, Refused, "Correction sent to 10 recipients. " + Refused)]
+    [InlineData(false, SendStatus.Unknown, "Check with a recipient.", "Check with a recipient.")]
+    public async Task ACorrectionFromTheLog_SaysHowItWent_AsAnErrorUnlessItReachedEveryone(bool slip, SendStatus status, string? error, string said)
+    {
+        await using var r = await RenderAsync<FlashLog>(app, "/", new() { ["ArticleId"] = Guid.NewGuid() });
+
+        await r.Click(l => l.Corrected(new BriefCorrection { IsTlpSlip = slip, Edition = Edition.Public, Status = status, RecipientCount = 10, Error = error }));
+
+        var toast = RefusedAddresses.Toasts(r).Should().ContainSingle().Which;
+        (toast.Message, toast.IsError).Should().Be((said, status != SendStatus.Sent || error is not null));
     }
 }

@@ -124,6 +124,21 @@ public class StoryLivePageTests(TideApp app) : IClassFixture<TideApp>
         page.Component.TypedName.Should().Be("Typed, not saved");
     }
 
+    // A change waits for the page's own step, which may have moved it on (Add story) or been refused.
+    [Fact]
+    public async Task AChangeThatWaited_IsntToldOfAStoryItWasntAbout_NorInPlaceOfARefusal()
+    {
+        var (story, _) = await StoryAndArticle("Live waited");
+        await using var page = await Open(story);
+        page.Scope.ServiceProvider.GetRequiredService<ToastService>().Error("Your save was refused.");
+
+        await page.Click(p => p.OnChangedElsewhere(ByRobin(ChangeFeed.Stories)));
+        Toasts(page).Should().Equal(["Your save was refused."], "heard on the list, before the page came to this story");
+
+        await page.Click(p => p.OnChangedElsewhere(ByRobin(ChangeFeed.Story(story))));
+        Toasts(page).Should().Contain("Robin updated this story.").And.Contain("Your save was refused.");
+    }
+
     [Fact]
     public async Task TheStorysPage_FollowsItsOwnArticles_AndNotOthers()
     {

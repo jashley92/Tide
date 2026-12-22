@@ -153,7 +153,7 @@ about 15 seconds of the minute's end (or as TIDE stops).
 | 7304 | TokenRevoked | An administrator revokes an API token |
 | 7305 | RoleMappingChanged | An AD group is given a role or loses one (Role mappings, or a configuration bundle) |
 | 7306 | CeilingChanged | An edition's TLP ceiling changes |
-| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN is sent |
+| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN, or a CSV of a period's articles with one above it, is sent |
 | 7308 | FileDownloaded | A stored file (a screenshot, an action's file) is downloaded |
 | 7309 | CircuitOriginRefused | A page of another site asks for a circuit ([below](#the-page-goes-grey-with-a-reconnect-message-or-refused-a-circuit-request--from-origin--in-the-log)) |
 
@@ -339,7 +339,8 @@ about 15 seconds of the minute's end (or as TIDE stops).
      `mail`, has none. An unassigned action goes to its team's mailbox, else its members.
   6. Email is off or failing (previous section). A recipient whose email failed is tried again at the next scan, and
      the run is a failure: its error says "N emails not sent: …" with the relay's reason, and Diagnostics' *Reminder
-     and digest emails* job shows failing, naming the scan.
+     and digest emails* job shows failing, naming the scan. Copy addresses that got the email aren't sent it again
+     with each try.
      One whose email may have gone (the relay timed out or dropped the connection) isn't: it's marked as sent, and the
      run's note (and Diagnostics' *Reminder and digest emails* job) says "N emails may not have arrived … check with
      the recipients before sending again".

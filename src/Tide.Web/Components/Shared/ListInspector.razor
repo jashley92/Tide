@@ -7,7 +7,9 @@
    rows are links, so leaving an item with unsaved edits asks first (ListInspectorForm's guard sees the navigation).
    The inspector starts with a ListInspectorHead, and an item's own fields save from a ListInspectorForm. Choosing
    another item (or the pinned row) moves focus to the head's name, scrolled into view: on a narrow page the row clicked
-   has gone with the list, and on any page the item is read from there. The page's first drawing leaves focus be.
+   has gone with the list, and on any page the item is read from there. Going back to the list on a narrow page focuses
+   the list's title instead, as the pinned row's inspector is under the whole list. The page's first drawing leaves
+   focus be.
    The page's ListView is the list's filter, chips, counts, empty line and, for a long list, its pages: a filter typed or
    a chip chosen here draws the list again from it, so the rows read the ListView's Shown as they're drawn. A new page
    of rows starts at the top of the list.
@@ -22,7 +24,7 @@
     <div class="tide-li-list">
         <div class="tide-li-head">
             <div class="tide-li-headline">
-                <h2 class="tide-li-title" id="@_titleId">@Title</h2>
+                <h2 class="tide-li-title" id="@_titleId" tabindex="-1">@Title</h2>
                 @Actions
             </div>
             @if (FilterLabel is not null)
@@ -83,9 +85,10 @@
 
     private readonly string _titleId = Ui.NewId("li");
 
-    // Another choice than the one the page opened on: the head's name takes focus once it's drawn (FocusHead, which
-    // the head reads as it's drawn). The page may draw before it has read its address (while it loads), so the first
-    // choice read is the one it opened on, not a change, and a link to an item doesn't move the view on arrival.
+    // Another choice than the one the page opened on: the head's name (or the list's title: inspector.js) takes focus once
+    // it's drawn (FocusHead, which the head reads as it's drawn). The page may draw before it has read its address (while
+    // it loads), so the first choice read is the one it opened on, not a change, and a link to an item doesn't move the
+    // view on arrival.
     private int _reads;
 
     /// <summary>Another item was chosen and its head hasn't taken focus yet.</summary>

@@ -199,10 +199,14 @@ public sealed class FakeAssistant : Tide.Application.Assist.IThreatIntelAssistan
     public List<Tide.Application.Assist.AssistRequest> Asked { get; } = [];
     public List<string> LookedUp { get; } = [];
 
-    public Task<Tide.Application.Assist.AssistAnswer> AnswerAsync(Tide.Application.Assist.AssistRequest request, CancellationToken ct = default)
+    /// <summary>What an answer waits for first: a model that takes its time.</summary>
+    public Task Hold { get; set; } = Task.CompletedTask;
+
+    public async Task<Tide.Application.Assist.AssistAnswer> AnswerAsync(Tide.Application.Assist.AssistRequest request, CancellationToken ct = default)
     {
         Asked.Add(request);
-        return Task.FromResult(Json is null ? new Tide.Application.Assist.AssistAnswer(null, Error) : new Tide.Application.Assist.AssistAnswer(Json));
+        await Hold.WaitAsync(ct);
+        return Json is null ? new Tide.Application.Assist.AssistAnswer(null, Error) : new Tide.Application.Assist.AssistAnswer(Json);
     }
 
     public Task<Tide.Application.Assist.FoundArticle> FindArticleAsync(string url, string? title, CancellationToken ct = default)
@@ -320,7 +324,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
         // Retrying, as production's SQL Server is (EnableRetryOnFailure): a transaction the code opens itself must then run
         // inside the execution strategy, and one that doesn't fails here as it would there.
         _options = Configure(new DbContextOptionsBuilder<AppDbContext>(), retrying)
-            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, TimeProvider.System), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands, Held)
+            .AddInterceptors(new NoticeInterceptor(User, TimeProvider.System), new AuditInterceptor(User, new RecordTime(this)), new ChangeInterceptor(Feed, User, Origin), new SecurityEventInterceptor(SecurityEvents, User), new SearchDirtyInterceptor(), new HookInterceptor(this), new ColumnLengthCheck(), Commands, Held)
             .Options;
         if (_connection is not null)
         {
@@ -611,7 +615,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public MeetingService Meetings(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System, Live, Clock, Actions());
 
     public RotationService Rotation(OrgClock? clock = null) =>
-        new(this, User, clock ?? Clock, Email, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), EmailTemplates, Boundary);
+        new(this, User, clock ?? Clock, Email, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), EmailTemplates, Boundary, Live);
 
     /// <summary>The organization's email boundary the services check addresses against: example.org (the sending
     /// address's domain) unless a test sets another.</summary>
@@ -639,7 +643,17 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeEmailSender Email { get; } = new();
 
-    public TeamService Teams(ReminderOptions? options = null) => new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary);
+    public TeamService Teams(ReminderOptions? options = null) =>
+        new(this, User, new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions), Boundary, new RecordTime(this));
+
+    /// <summary>When a record is made, a team changed or a preference chosen, for a test whose story is on another day than the one it runs on;
+    /// null is now.</summary>
+    public DateTimeOffset? RecordedAt { get; set; }
+
+    private sealed class RecordTime(TestDb db) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => db.RecordedAt ?? System.GetUtcNow();
+    }
 
     /// <summary>Changes an internal team's form as Teams &amp; SLA does (opened on the team as it is), and saves it.</summary>
     public async Task EditTeamAsync(Guid id, Action<TeamForm> change)
@@ -719,8 +733,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeWebhookPoster Posts { get; } = new();
 
-    public Tide.Application.Api.WebhookService Webhooks(TimeProvider? time = null) =>
-        new(this, User, new FakeSecrets(), Posts, Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), time ?? TimeProvider.System,
+    public Tide.Application.Api.WebhookService Webhooks(TimeProvider? time = null, OrgClock? clock = null) =>
+        new(this, User, new FakeSecrets(), Posts, clock ?? Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), time ?? TimeProvider.System,
             Settings(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Tide.Application.Api.WebhookService>.Instance);
 
     public Tide.Application.Adversaries.AdversaryService Adversaries() => new(this, User, Clock, Http);
@@ -763,14 +777,14 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     /// <summary>The reminder settings an administrator saved, as the notification choices read them.</summary>
     public ReminderOptions ReminderOptions { get; } = new();
 
-    public Tide.Application.Preferences.UserPreferenceService Preferences() => new(this, User, TimeProvider.System);
+    public Tide.Application.Preferences.UserPreferenceService Preferences() => new(this, User, new RecordTime(this));
     public Tide.Application.Preferences.SavedViewService SavedViews() => new(this, User, TimeProvider.System);
 
     public Tide.Application.Preferences.NotificationPreferenceService NotificationPrefs(ReminderOptions? options = null) =>
         new(this, User, Preferences(), new StaticOptionsMonitor<ReminderOptions>(options ?? ReminderOptions));
 
-    public ReminderService Reminders(ReminderOptions? options = null, OrgClock? clock = null, ReminderLog? log = null) =>
-        new(this, Email, clock ?? Clock, new StaticOptionsMonitor<ReminderOptions>(options ?? new ReminderOptions()),
+    public ReminderService Reminders(ReminderOptions? options = null, OrgClock? clock = null, ReminderLog? log = null, IEmailSender? sender = null) =>
+        new(this, sender ?? Email, clock ?? Clock, new StaticOptionsMonitor<ReminderOptions>(options ?? new ReminderOptions()),
             Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), log ?? new ReminderLog(), User, Rotation(clock), EmailTemplates,
             editions: Settings(), boundary: Boundary);
 

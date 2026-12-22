@@ -460,15 +460,15 @@
         <SettingField Id="s-name" Label="Name">
             <input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="f.Name" @bind:event="oninput" />
         </SettingField>
-        <SettingField Id="s-kind" Label="Kind" Help="Picking the KEV catalog fills in its usual name and address.">
-            <select id="s-kind" class="form-select form-select-sm" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
+        <SettingField Id="s-kind" Label="Kind" Help="@(s?.Kind == SourceKind.Api ? "Made for a system that proposes items through the API." : "Picking the KEV catalog fills in its usual name and address.")">
+            <select id="s-kind" class="form-select form-select-sm" disabled="@(s?.Kind == SourceKind.Api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
                 <option value="@SourceKind.Feed">RSS or Atom feed</option>
                 <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
                 @if (f.Kind == SourceKind.Api) { <option value="@SourceKind.Api">Proposed through the API</option> }
             </select>
         </SettingField>
-        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : "As stored, with any key in it; the list hides one.")">
-            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
+        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : s.Kind == SourceKind.Api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
+            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(s?.Kind == SourceKind.Api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
                    placeholder="@(f.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" />
         </SettingField>
         <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">
@@ -800,14 +800,12 @@
         if (string.IsNullOrWhiteSpace(_form.Url)) _form.Url = Cves.Options.KevUrl;
     }
 
-    // The source the last Save wrote, set inside its change: saved is saved, whatever came after it in that change.
-    private Guid? _saved;
-
     // The inspector's Save. A custom user agent that could split a header is refused on its box first. A new source is
     // polled straight away when polling is on (the poller would within the minute anyway), so its inspector shows how
-    // that went; added from its inspector (go), the new source's inspector opens, and added as the leave question's
-    // Save and leave, the page goes where it was going. Saved, the form shows the source as saved; refused, it stays as
-    // typed. True if it saved.
+    // that went; added from its inspector (go), the new source's inspector opens, unless the page has gone elsewhere or
+    // another is being typed by the time the poll ends, and added as the leave question's Save and leave, the page goes
+    // where it was going. Saved, the form shows the source as saved (a new one's is emptied before its poll, which can
+    // be slow); refused, it stays as typed. True if it saved.
     internal async Task<bool> Save(bool go = false)
     {
         SourceAgentProblem = _form!.UserAgent == UserAgentChoice.Custom ? UserAgents.Problem(_form.CustomUserAgent) : null;
@@ -818,12 +816,14 @@
             await _sourceAgentBox.TryFocusAsync(orGone: true);
             return false;
         }
-        _saved = null;
+        // Set inside the change: saved is saved, whatever came after it in that change.
+        Guid? saved = null;
         var form = _form;
+        var from = Nav.Uri;
         await _gate.Run(async () =>
         {
             if (form.Kind == SourceKind.CisaKev && string.IsNullOrWhiteSpace(form.Url)) form.Url = Cves.Options.KevUrl;
-            try { _saved = await Intake.SaveSourceAsync(form); }
+            try { saved = await Intake.SaveSourceAsync(form); }
             catch (Tide.Application.Articles.StaleEditException)
             {
                 // Another administrator changed it since this form opened: the form stays to copy from, and Reload shows theirs.
@@ -831,17 +831,19 @@
                 throw;
             }
             ChangedBy = null;
-            if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(_saved.Value);
+            if (form.Id is null && ReferenceEquals(_form, form))
+            {
+                Form = NewForm();
+                StateHasChanged();
+            }
+            if (form.Id is null && form.Enabled && IntakeOptionsMonitor.CurrentValue.Enabled) await FirstPoll(saved.Value);
             else Toasts.Show(form.Id is null ? "Source added." : $"{form.Name.Trim()} saved.");
         });
-        // Saved is saved, whatever came after it in the same change: the form moves on from it.
-        if (_saved is not { } id) return false;
-        if (form.Id is null)
-        {
-            Form = NewForm();
-            if (go) Nav.NavigateTo(_chosen.Href(id));
-        }
-        else Refreshed(id);
+#pragma warning disable S2583 // set by the change above as it runs, which the analyzer doesn't follow
+        if (saved is not { } id) return false;
+#pragma warning restore S2583
+        if (form.Id is not null) Refreshed(id);
+        else if (go && Nav.Uri == from && !SourceDirty) Nav.NavigateTo(_chosen.Href(id));
         return true;
     }
 
@@ -849,6 +851,7 @@
     // or this server is standing by) is said, and the save stands.
     private async Task FirstPoll(Guid id)
     {
+        Toasts.Show("Source added. Its first poll is running.");
         try
         {
             var result = await Intake.PollNowAsync(id);

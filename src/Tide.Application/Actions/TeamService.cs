@@ -17,7 +17,7 @@ namespace Tide.Application.Actions;
 /// not deleted. Being on a team lets a person with WorkActions work that team's actions.
 /// </summary>
 public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOptionsMonitor<ReminderOptions> reminders,
-    Distribution.EmailBoundary? boundary = null)
+    Distribution.EmailBoundary? boundary = null, TimeProvider? time = null)
 {
     private Distribution.OrganizationBoundary Boundary => boundary.CurrentOrUnknown();
 
@@ -179,12 +179,13 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         var team = await TeamAsync(db, id, ct);
         NotStale(team, form.EditVersion);
         CheckOutside(form.ConfirmOutside, (team.Email, email, MailboxGets), (team.EscalationEmail, escalation.Email, EscalationGets));
-        var nameWas = team.Name;
+        var (nameWas, mailboxWas, digestDayWas) = (team.Name, team.Email, reminders.CurrentValue.DigestAtFor(team).Day);
         (team.Name, team.Description, team.Email) = (name, description, email);
         (team.ActiveLimit, team.LimitMode) = (form.ActiveLimit, form.LimitMode);
         (team.EscalationName, team.EscalationEmail) = escalation;
         // An external team has no defaults of its own to set (its form, on External teams, has none).
         if (!team.IsExternal) form.ApplyOverridesTo(team);
+        if ((mailboxWas is null && email is not null) || reminders.CurrentValue.DigestAtFor(team).Day != digestDayWas) await DigestFromNowAsync(db, id, ct);
         await SaveMovedAsync(db, team, ct, nameWas);
     }
 
@@ -235,11 +236,23 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         var team = await TeamAsync(db, id, ct);
         var mailbox = Email(email);
         Boundary.CheckAdded(mailbox is null ? [] : [mailbox], team.Email is null ? [] : [team.Email], confirmOutside, MailboxGets);
+        if (team.Email is null && mailbox is not null) await DigestFromNowAsync(db, id, ct);
         var nameWas = team.Name;
         team.Name = AdminLists.Name(name);
         team.Description = AdminLists.Description(description);
         team.Email = mailbox;
         await SaveMovedAsync(db, team, ct, nameWas);
+    }
+
+    // Marks the team as due its weekly digests only from now, in the save of the change that makes it so (brought back,
+    // first given someone to send to, its digest day moved): one whose day had passed this week wasn't missed, so it isn't
+    // caught up (ReminderService.DigestAsync). A new team's CreatedAtUtc says the same.
+    private async Task DigestFromNowAsync(IAppDbContext db, Guid id, CancellationToken ct)
+    {
+        var key = id.ToString("N");
+        var mark = await db.NotificationMarks.FirstOrDefaultAsync(m => m.Kind == ReminderService.DigestFromMark && m.Key == key, ct);
+        if (mark is null) db.NotificationMarks.Add(mark = new NotificationMark { Kind = ReminderService.DigestFromMark, Key = key });
+        mark.SentAtUtc = (time ?? TimeProvider.System).GetUtcNow();
     }
 
     // An escalation contact as it's kept: the name tidied, the address checked.
@@ -270,7 +283,11 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
             && !await db.ActionCardRules.AnyAsync(r => r.TeamId == id, ct) && !await db.StackProducts.AnyAsync(p => p.TeamId == id, ct)
             && !await NamedByAWebhookAsync(db, id, ct))
             db.Teams.Remove(team);
-        else team.IsRetired = retired;
+        else
+        {
+            if (team.IsRetired && !retired) await DigestFromNowAsync(db, id, ct);
+            team.IsRetired = retired;
+        }
         await SaveMovedAsync(db, team, ct);
     }
 
@@ -335,6 +352,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         if (external) throw new ArgumentException("An external team works outside TIDE, so it has no members here.");
         var id = userId.Trim();
         if (await db.TeamMembers.AnyAsync(m => m.TeamId == teamId && m.UserId == id, ct)) return;
+        if (await db.Teams.AnyAsync(t => t.Id == teamId && t.Email == null && t.Members.Count == 0, ct)) await DigestFromNowAsync(db, teamId, ct);
         db.TeamMembers.Add(new TeamMember
         {
             TeamId = teamId, UserId = id, DisplayName = Articles.ArticleService.Clean(displayName, 256), AddedAtUtc = DateTimeOffset.UtcNow,
@@ -345,7 +363,8 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     /// <summary>
     /// Takes someone off a team. Their open actions for it go back to the team, unassigned and said so in each one's
     /// history: left with them they'd be on nobody's list (the team's queue reads them as a colleague's, they may no
-    /// longer work them, and the reminders would still go only to them). Returns how many were handed back.
+    /// longer work them, and the reminders would still go only to them). A deleted one goes back too, so a restore doesn't
+    /// give it to someone who has left. Returns how many were handed back, the deleted ones not counted.
     /// </summary>
     public async Task<int> RemoveMemberAsync(Guid teamId, string userId, CancellationToken ct = default)
     {
@@ -354,7 +373,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
         if (await db.TeamMembers.FirstOrDefaultAsync(m => m.TeamId == teamId && m.UserId == userId, ct) is not { } row) return 0;
         db.TeamMembers.Remove(row);
         var team = await db.Teams.AsNoTracking().Where(t => t.Id == teamId).Select(t => t.Name).FirstAsync(ct);
-        var theirs = await db.Actions.WhereOpen().Where(a => a.TeamId == teamId && a.AssigneeId == userId).ToListAsync(ct);
+        var theirs = await db.Actions.IgnoreQueryFilters([ActionItem.DeletedFilter]).WhereOpen().Where(a => a.TeamId == teamId && a.AssigneeId == userId).ToListAsync(ct);
         foreach (var a in theirs)
         {
             a.AssigneeId = null;
@@ -367,7 +386,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
             });
         }
         await db.SaveChangesAsync(ct);
-        return theirs.Count;
+        return theirs.Count(a => a.DeletedAtUtc is null);
     }
 
     internal static string? Email(string? e)

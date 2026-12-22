@@ -829,6 +829,33 @@ public class OutreachPageTests(TideApp app) : IClassFixture<TideApp>
         detail.Action.Outreach.Single().ReplyFileId.Should().Be(file.FileId, "the reply names the file kept with it");
     }
 
+    [Fact]
+    public async Task AReplyFileReplacedWithOneTooLarge_LeavesTheReplyWithNone_NotTheOnePickedFirst()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6];
+        var template = await Saved("Ask with a file " + tag, body: "Hello,\n\nDid you see it?", to: "isac@isac.example");
+        var number = await OutreachAction("Ask the ISAC for a file " + tag);
+        var detail = await Read(number);
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<OutreachService>().MarkSentAsync(detail.Action.Id,
+                new OutreachSend { TemplateId = template, To = "isac@isac.example", Subject = "About it", Body = "Did you see it?" });
+        detail = await Read(number);
+
+        await using (var r = await RenderAsync<OutreachPanel>(app, "/actions/" + number, new() { ["Action"] = detail.Action, ["CanWork"] = true, ["Files"] = detail.Files }))
+        {
+            await r.Press(p => p.StartReply(r.Component.State.Messages.Single()));
+            r.Component.Answer("Nothing seen.", close: false, ActionOutcome.None);
+            await r.Click(p => p.PickReplyFile(PickedFile.Event(new PickedFile("wrong.txt", Samples.Text("Someone else's reply."), "text/plain"))));
+            await r.Click(p => p.PickReplyFile(PickedFile.TooLarge("right.png")));
+            Toasts(r).Select(t => t.Message).Should().Contain("That file is too large.");
+            await r.Click(async p => (await p.RecordReply()).Should().BeTrue());
+        }
+
+        detail = await Read(number);
+        detail.Action.Outreach.Single().ReplyFileId.Should().BeNull("the first file was replaced, and the second refused");
+        detail.Files.Live.Should().BeEmpty();
+    }
+
     // A second email (a follow-up) after the first is marked sent: the writer opens on the template last used, filled, not
     // on that template's name with nothing under it (choosing it again changes nothing, so it couldn't be filled).
     [Fact]

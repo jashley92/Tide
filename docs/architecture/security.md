@@ -315,7 +315,8 @@ refusal inside the circuit with the user; the status-code handler logs one outsi
 `WorkActions` nor `WriteArticles`. Every write the team edition opens also asks for one of those two (as
 `ActionService.CanComment` does), so a Viewer opens every read page and every action and writes nothing but their own
 meeting notes and raised hand. A file a person added stays theirs to remove only while they can still work the action,
-so moving someone to Viewer takes that away too.
+so moving someone to Viewer takes that away too. The one other write left to them is declining a cover or swap they were
+asked for before the move; they can't approve it.
 
 **A Visitor** holds `ReadPublished` and `JoinMeetings` only. They read the published archive and, from a seat in a
 live meeting, only that meeting:
@@ -670,7 +671,9 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   `AsExport`, and on the file and configuration endpoints): a line in the access log (`Tide.Access`) with who, the
   route, the record it names, the TLP ceiling and the size. Some are also written to the audit log
   (`DownloadAudit`, kind `Download`, action `Downloaded`, keyed by the record): an indicator export
-  (`/exports/{scope}/{key}`) whose ceiling is above TLP:GREEN (a request with no `?tlp=` is refused), every file
+  (`/exports/{scope}/{key}`) whose ceiling is above TLP:GREEN (a request with no `?tlp=` is refused), every CSV of the
+  articles a trend line counted (`/trends/articles.csv`: it's held to no ceiling, so its record gives the highest TLP in
+  the file, and one above TLP:GREEN is a security event as an export's is), every file
   download (`/files/{id}/download`, `/files/{id}/zip`, the API's), the configuration bundle and install answers
   (`/admin/system/config-bundle.json`, `/admin/system/tide.config.psd1`) and the audit log's own CSV. The row is
   written before the answer is sent, so a download the log can't record isn't sent. A refusal, a redirect or a "not
@@ -706,9 +709,11 @@ flowchart LR
     Save["A setting, source or webhook saved"] --> Int{"AuditInterceptor.MaskFor"}
     Int -->|"secret setting or webhook secret"| Set["Recorded as set, never the value"]
     Int -->|"Source.Url with a key or user-info"| Url["SecretMask.Url"]
+    Int -->|"Webhook.Url"| Host["SecretMask.HostOnly"]
     Int -->|"anything else"| Plain["Recorded as it is"]
     Set --> Show["AuditLogService and HistoryService<br/>mask again on display"]
     Url --> Show
+    Host --> Show
     Plain --> Show
 ```
 
@@ -717,10 +722,11 @@ flowchart LR
   ending in `Key`), a guard against a secret listed as plain by mistake.
 - **In the trail.** The interceptor writes a secret setting's value, and a webhook's `Secret`, only as `SecretMask.SetSecret`
   ("•••• (set)"), and a source's `Url` through `SecretMask.Url` when it carries user-info or a key-like query value.
+  A webhook's `Url` is written as its host only (`SecretMask.HostOnly`): whoever has a Slack or Teams address can post.
 - **On display.** The audit log and History mask again whatever a row holds: a secret as "(set)" or "(changed)", a
-  URL-kind setting and a source address through `SecretMask.Url`, and a source's last error through
-  `SecretMask.Scrub` (which hides `password=…`, `apikey: …` and `user:pw@`). The words filter matches a secret setting's
-  row by its key only, so a search can't confirm a value.
+  URL-kind setting and a source address through `SecretMask.Url`, a webhook's address as its host, and a
+  source's last error through `SecretMask.Scrub` (which hides `password=…`, `apikey: …` and `user:pw@`). The words filter matches a secret setting's
+  row, and a webhook's, by its key only, so a search can't confirm a value.
 - **Elsewhere.** Setting sources and Diagnostics show a secret only as set, a connection string with only its
   allow-listed parts (`SecretMask.ConnectionString`), and an address without its key. The readiness probe's log line
   scrubs exception text. The configuration bundle and install answers file carry no secret.

@@ -264,6 +264,8 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
             e.Property(x => x.Aliases).HasMaxLength(Adversary.MaxAliases);
             e.Property(x => x.MitreId).HasMaxLength(16);
             e.HasIndex(x => x.MitreId);
+            e.Property(x => x.MergeGaveNames).HasMaxLength(Adversary.MaxAliases);
+            e.Property(x => x.MergeGaveMitreId).HasMaxLength(16);
             e.Property(x => x.Motivation).HasMaxLength(Adversary.MaxMotivation);
             e.Property(x => x.Sectors).HasMaxLength(Adversary.MaxSectors);
             e.Property(x => x.Notes).HasMaxLength(Adversary.MaxNotes);
@@ -916,6 +918,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options) : DbCon
         {
             e.HasKey(x => x.WeekStart);
             Person(e, x => x.AnalystId, x => x.AnalystName);
+            e.Property(x => x.CycleAnalystId).HasMaxLength(256);
             e.Property(x => x.UpdatedBy).HasMaxLength(256);
             e.HasIndex(x => x.AnalystId);
         });

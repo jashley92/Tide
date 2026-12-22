@@ -27,7 +27,7 @@ colleague, and the manager is told). Holidays: [ADR 0018](../decisions/0018-holi
 | Entity | Holds |
 |---|---|
 | `RotationMember` | An analyst in the rotation's cycle, their place in its order (`SortOrder`), and the weeks they join (`JoinsOn`) and leave (`LeavesOn`), either set ahead or empty (`InOn(week)`). |
-| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday, and whether it was given by hand to someone other than the cycle gives (`IsException`). |
+| `RotationWeek` | Who presents a week (Monday to Friday), keyed by its Monday, and whether it was given by hand to someone other than the cycle gives (`IsException`; one made once the week had begun also keeps whom the cycle had given it, `CycleAnalystId`). |
 | `RotationChange` | A request: a cover (the requester's days `GiveFrom`–`GiveTo` go to the partner) or a swap (also the partner's days `TakeFrom`–`TakeTo` go to the requester), a note, a status, who asked and who decided. |
 | `RotationOverride` | One business day whose presenter differs from the week's, written when a change is approved, pointing at that change (`ChangeId`); or, with no `ChangeId`, a day kept for whoever presented it when its week was given to someone else afterwards (below). |
 
@@ -52,6 +52,7 @@ given, for a swap the days taken in return, and an optional note (500 characters
 `RotationService.RequestAsync`, which checks:
 
 - the requester and the partner are both in the rotation, the partner is in the cycle every week of the days given ("… isn't in the rotation for all of those days"), and they're different people;
+- for a swap, the requester is in the cycle every week of the days taken ("… isn't in the rotation for all of the days taken");
 - each range is in the future, has at least one business day and at most 20;
 - for a swap, the days given and taken don't overlap;
 - the requester presents every day they give, and for a swap the partner presents every day they give back
@@ -83,7 +84,7 @@ the audit log) says which.
 
 | Step | Who | Service | What it changes | Email |
 |---|---|---|---|---|
-| Approve | the partner only | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
+| Approve | the partner only, while their role can still write briefs (`WriteArticles`) | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks and, for a swap, that the requester's role (as of their last sign-in) can still write briefs, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
 | Decline | the partner only | `DeclineAsync` | status Declined, with the optional note | "declined" to the requester and whoever made it |
 | Withdraw | the requester, whoever made it, or an administrator | `CancelAsync` on a Pending change | status Cancelled | none |
 | Undo | an administrator | `CancelAsync` on an Approved change | days still to come go back (below), status Cancelled | none |
@@ -120,7 +121,7 @@ sequenceDiagram
     P->>RS: ApproveAsync(change, note)
     RS->>RS: wait on Deciding
     RS->>RS: keep days still to come, refuse if a swap side has passed
-    RS->>RS: CheckHolds again
+    RS->>RS: CheckHolds again, and that each is in the cycle for the days they take
     RS->>DB: RotationOverride per day, follow briefs started, status Approved
     DB-->>CF: rotation topic
     CF-->>R: "answered" shown without a reload
@@ -132,8 +133,9 @@ sequenceDiagram
 
 Carry-over can start the next day's brief early, so a brief may exist for a day whose presenter changes.
 `RotationService.FollowAsync` runs inside the approve, undo and record steps: a Draft or Ready brief for a day still to
-come whose presenter is still whoever held the day takes the new presenter, and its `EditVersion` moves. It's left alone
-when:
+come whose presenter is still whoever held the day takes the new presenter, and its `EditVersion` moves. Its
+`PresentedByName` is cleared, so a meeting started by mistake and left doesn't keep naming its starter (one running now
+keeps it: that's who is presenting). It's left alone when:
 
 - its presenter was set by hand to someone else;
 - the day has passed;
@@ -173,7 +175,7 @@ Administration › Organization › Brief rotation (`/admin/rotation`, `Rotation
 
 | Section | What it does | Service |
 |---|---|---|
-| Coming weeks | Sixteen weeks at a time (this week marked), a row a person and a column a week (on a phone, a row a week and a column a person). A week's cell is filled in its presenter's colour, ringed amber when it's an exception, and hatched for a week the person isn't in the cycle. Choosing someone else's cell gives them that week; choosing an exception puts it back to the cycle. *Correct past days* changes days already presented too. A cell chosen while another change is still saving isn't saved and says so ("The last change is still saving…") | `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync` |
+| Coming weeks | Sixteen weeks at a time (this week marked), a row a person and a column a week (on a phone, a row a week and a column a person). A week's cell is filled in its presenter's colour, ringed amber when it's an exception, and hatched for a week the person isn't in the cycle. Choosing someone else's cell gives them that week; choosing an exception puts it back to the cycle. With *Correct past days* ticked, choosing a cell changes days already presented too, and the cell of whoever has the week can be chosen to correct it (an exception isn't put back). A cell chosen while another change is still saving isn't saved and says so ("The last change is still saving…") | `RotaAsync`, `SetWeekAsync`, `ResetWeekAsync` |
 | The cycle | The order weeks go round in, moved up or down; each person's joining week (*Change start*, while it's ahead) and leaving week (*Leave…*, then *Change* or *Keep them*). *Add someone to the rotation*: who (from the user directory), from the week of, and who they go after. Someone who left is added back the same way. Leaving on or before the week someone would join means they don't join | `AddMemberAsync`, `SetJoiningAsync`, `SetLeavingAsync`, `MoveMemberAsync` |
 | Exceptions | The weeks shown given by hand, each with who the cycle would give it and *Back to the cycle* | `ResetWeekAsync` |
 | Managers to notify | Addresses told of every approved and recorded change (`Rotation:ManagerEmails`, a `Settings` row, 4,000 characters). A list changed here that another administrator has changed since the page opened is refused ("Someone else changed the managers to notify since you opened this page…") rather than putting back an address they took off | `SaveManagerEmailsAsync` |
@@ -190,7 +192,10 @@ leaving week set ahead takes effect.
 **Exceptions.** A week given by hand to someone other than the cycle gives is an exception. A coming week can't be left empty ("The cycle fills every coming week…"); a week gone by can
 (`RotationWeek.IsException`); given to whoever the cycle gives, it isn't. A week gone by set by hand is always one. The
 first time the cycle starts (before its first change, or the job's first pass) (the `Rotation:CycleSince` setting records when), weeks already set to someone the
-cycle wouldn't give become exceptions rather than being given away. Approved swaps and cover change single days on top
+cycle wouldn't give, however far ahead, become exceptions rather than being given away. Giving this week, or one gone by, to someone else
+keeps whom the cycle had given it (`RotationWeek.CycleAnalystId`), so the coming weeks still follow on from them, even
+when the cycle has changed since (the week's analyst left from now, or the order moved); *Back to the cycle* gives this
+week back to them. Approved swaps and cover change single days on top
 of the weeks (`RotationOverride`), so they're not exceptions: they show on the calendar.
 
 **Days already presented keep their presenter.** Giving a week to someone else (or clearing it) changes only the days
@@ -201,8 +206,9 @@ then says which days were kept, for whom and why ("Kept Sam on Mon Nov 2, Tue No
 presented"). Giving the week back to that analyst drops the kept days, since the week says so again. A day an approved
 change moved stays with the change either way.
 
-To change a presented day as well, an administrator ticks **Correct past days** and sets the week again. That's one
-deliberate step: the box clears after the change. The kept days follow the week, the page names the days corrected,
+To change a presented day as well, an administrator ticks **Correct past days** and sets the week again, choosing
+the same person's cell when the week is already theirs. That's one deliberate step: the box
+clears after the change. The kept days follow the week, the page names the days corrected,
 and besides the week's own audit row an entry on `RotationWeek` records "Presented days corrected: …" with the old and
 new analyst. Only the rota changes; each brief still names who presented it.
 
@@ -216,7 +222,8 @@ templates ([administration.md](administration.md#email-templates)).
 | See the rotation, the calendar, Coming up for you, the `.ics` file | `ReadTeamEdition` |
 | Ask for a swap or cover for yourself | `WriteArticles`, and being in the rotation |
 | Ask on someone else's behalf | `Administer` |
-| Approve or decline | being the partner named on the request (nobody else, administrators included) |
+| Approve | `WriteArticles`, and being the partner named on the request (nobody else, administrators included) |
+| Decline | being the partner named on the request, whatever their role now |
 | Withdraw a pending request | the requester, whoever made it, or `Administer` |
 | Undo an approved change | `Administer` |
 | Record a past day's cover | `WriteArticles`, and being the brief's presenter, the rota's analyst, or an administrator |
@@ -227,8 +234,9 @@ templates ([administration.md](administration.md#email-templates)).
 | Case | What happens |
 |---|---|
 | Two changes approved at once over the same days | `Deciding` serializes them; the second rechecks who holds the days and is refused if the first moved them. |
+| A week given by hand while the cycle is being refilled | The same semaphore: changes to the weeks and the cycle run one at a time (`OneAtATimeAsync`), so the week is set after the refill, as an exception. |
 | A holiday added inside a pending request | The day drops out (holidays have no presenter); a request left with no days is refused on approval. |
-| The partner leaves the rotation before deciding | They can still decide; a new request can't name a partner out of the cycle that week. |
+| The partner leaves the rotation before deciding | They can still decline, or approve if the days they'd take are before they leave; otherwise approval is refused ("… isn't in the rotation for all of the days they'd take"). The same goes for a swap's requester. A new request can't give anyone days in a week they're out of the cycle. |
 | A swap partly in the past | Approval refuses it; decline and ask again. |
 | The requester's days moved by another change meanwhile | Approval's `CheckHolds` refuses it, naming the days. |
 | An email fails to send | The change stands; sending is after the save. |

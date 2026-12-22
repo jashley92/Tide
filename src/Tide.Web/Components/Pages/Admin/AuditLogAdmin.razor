@@ -19,6 +19,12 @@
     <div>
         <h1 class="tide-admin-title">Audit log</h1>
         <div class="tide-sub">Times in @Clock.Zone.Id. Secret values aren't shown.</div>
+        @if (_total > AuditLogService.MaxExport)
+        {
+            <p class="small tide-muted mb-0" role="status">
+                @(string.Create(CultureInfo.InvariantCulture, $"Export CSV holds only the newest {AuditLogService.MaxExport:N0} of these {_total:N0} changes. Export the rest a range of dates at a time."))
+            </p>
+        }
     </div>
     <a class="btn btn-outline-secondary" href="@ExportHref" download>
         <span class="bi bi-filetype-csv" aria-hidden="true"></span> Export CSV

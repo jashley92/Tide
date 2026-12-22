@@ -146,6 +146,43 @@ public class UnsavedGuardTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task ANewActionHalfWritten_AsksBeforeLeaving_AndOneNotStartedDoesNot()
+    {
+        await using var page = await RenderAsync<ActionPage>(app, "/actions/new");
+        (await page.HtmlOnce("From the SLA target.")).Should().Contain("From the SLA target.");
+        page.Component.FormUnsaved.Should().BeFalse("nothing typed yet: the suggested date is TIDE's");
+
+        await page.Set(p => p.NewForm.Title = "Half a new action");
+        (await page.AskedAndStayed(p => p.FormGuard)).Should().Contain("Your new action isn't created.");
+        page.Component.NewForm.Title.Should().Be("Half a new action", "Stay keeps it");
+
+        await page.Set(p => p.NewForm.Title = "");
+        page.Component.FormUnsaved.Should().BeFalse("emptied again: nothing to lose");
+        await page.Set(p => p.NewFiles.Add(FilePicker.PendingFile.From("notes.txt", "notes"u8.ToArray(), "text/plain")));
+        (await page.AskedAndDiscarded(p => p.FormGuard)).Should().BeTrue();
+        page.Component.NewFiles.Should().BeEmpty();
+        page.Component.FormUnsaved.Should().BeFalse();
+    }
+
+    [Fact]
+    public async Task ANewActionCreated_GoesToItWithoutAsking()
+    {
+        await using var page = await RenderAsync<ActionPage>(app, "/actions/new");
+        await page.HtmlOnce("Create action");
+        var team = await GuardTeam();
+        await page.Set(p => (p.NewForm.Title, p.NewForm.TeamId) = ("Guard the create", team));
+        page.Component.FormUnsaved.Should().BeTrue();
+        await page.Click(p => p.Create());
+        page.Component.FormUnsaved.Should().BeFalse("it's created: the page moves on to it");
+    }
+
+    private async Task<Guid> GuardTeam()
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return await scope.ServiceProvider.GetRequiredService<TeamService>().AddAsync("Guard test team " + Guid.NewGuid().ToString("N")[..6], null, null);
+    }
+
+    [Fact]
     public async Task NotEmailedNote_ItsFixOnAnotherPage_OpensInANewTab()
     {
         Guid quiet;

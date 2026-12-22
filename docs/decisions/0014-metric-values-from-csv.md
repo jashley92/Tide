@@ -27,7 +27,7 @@ those systems can already export CSV on a schedule.
 - **People win.** An import never replaces a value an analyst typed. Typing over an imported value makes it the
   analyst's (`IsOverride` records that it differed), and later imports leave it alone. A day whose brief has been sent
   is never changed: what went out is the record, as for typed values.
-- **Partial, explained.** Rows that can't apply are skipped and each one says why: an unknown or retired metric, a bad
+- **Partial, explained.** Rows that can't apply are skipped and each one says why: an unknown or retired metric (or one in a retired group), a bad
   date or number, a weekend, a future day, a sent day, a person's value, or a row repeated in the file. The rest
   apply. A file without the needed columns, or that isn't text, or is over 1 MB or 10,000 rows, is refused whole.
 - **Provenance.** Each read is a `MetricImport` record: the file, where it came from, who uploaded it, the counts and
@@ -37,7 +37,8 @@ those systems can already export CSV on a schedule.
   - Only `*.csv` files directly in the folder are read. Links, hidden and temporary files are skipped.
   - A file is skipped until it has been unchanged for 30 seconds, and while it's still open.
   - Each file is moved to `processed` or `rejected` once read, and those copies are deleted after 90 days.
-  - Imports run one at a time, so an upload and the folder can't race.
+  - Imports run one at a time, so an upload and the folder can't race. Each reads and saves in one serializable
+    transaction, so a person's correction made meanwhile can't be written over either.
   - Only the background service may import as the drop folder.
 
 ## Consequences

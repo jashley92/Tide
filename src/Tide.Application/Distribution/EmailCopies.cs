@@ -1,4 +1,6 @@
 using System.Net.Mail;
+using System.Security.Cryptography;
+using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Tide.Application.Abstractions;
@@ -113,14 +115,19 @@ public sealed class EmailCopyStore
 /// (<see cref="EmailCopyRules.For"/>). Everything TIDE sends goes through it. Each copy is checked against the
 /// organization's boundary again as it goes: one outside it that an administrator didn't confirm (it was inside when
 /// saved, and the domains have changed since), or an archive now outside it, is dropped, with a warning in the log that
-/// counts them (never naming an address).
+/// counts them (never naming an address). An email whose every recipient was refused still reached its copies, and the
+/// scheduled ones are tried again every few minutes: the same email goes again without the copies that have it.
 /// </summary>
 public sealed class CopyingEmailSender(IEmailSender inner, EmailCopyStore copies, EmailBoundary? boundary = null,
     ILogger<CopyingEmailSender>? logger = null) : IEmailSender
 {
+    // The copy addresses that have an email its recipients were refused, by the email (KeyOf), until it goes or a day after
+    // the last try. Kept in memory: a restart copies them once more at most.
+    private readonly Dictionary<string, (HashSet<string> Copies, DateTimeOffset At)> _reached = [];
+
     public bool Enabled => inner.Enabled;
 
-    public Task<EmailSendResult> SendAsync(OutgoingEmail email, CancellationToken ct = default)
+    public async Task<EmailSendResult> SendAsync(OutgoingEmail email, CancellationToken ct = default)
     {
         var template = copies.For(email.Template);
         var archive = copies.Archive;
@@ -140,8 +147,32 @@ public sealed class CopyingEmailSender(IEmailSender inner, EmailCopyStore copies
             }
         }
         var (cc, bcc) = EmailCopyRules.For(email, template, archive);
-        return inner.SendAsync(cc.Count == 0 && bcc.Count == 0 ? email : email with { Cc = [.. email.Cc, .. cc], Bcc = [.. email.Bcc, .. bcc] }, ct);
+        var key = cc.Count == 0 && bcc.Count == 0 ? null : KeyOf(email);
+        if (key is not null)
+            lock (_reached)
+                if (_reached.TryGetValue(key, out var had))
+                    (cc, bcc) = ([.. cc.Where(a => !had.Copies.Contains(a))], [.. bcc.Where(a => !had.Copies.Contains(a))]);
+        var result = await inner.SendAsync(cc.Count == 0 && bcc.Count == 0 ? email : email with { Cc = [.. email.Cc, .. cc], Bcc = [.. email.Bcc, .. bcc] }, ct);
+        if (key is not null) Remember(key, result);
+        return result;
     }
+
+    private void Remember(string key, EmailSendResult result)
+    {
+        var now = DateTimeOffset.UtcNow;
+        lock (_reached)
+        {
+            var had = _reached.Remove(key, out var before) ? before.Copies : new(StringComparer.OrdinalIgnoreCase);
+            had.UnionWith(result.CopiesReached);
+            if (!result.MayHaveGone && had.Count > 0) _reached[key] = (had, now);
+            foreach (var old in _reached.Where(r => r.Value.At < now.AddDays(-1)).Select(r => r.Key).ToList()) _reached.Remove(old);
+        }
+    }
+
+    // The same email: the same recipients, subject, words and images. One that says something new is copied again.
+    private static string KeyOf(OutgoingEmail email) => Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(
+        string.Join('\n', [.. email.To.Order(StringComparer.Ordinal), email.Subject, email.Html,
+            .. email.Images.Select(i => Convert.ToHexStringLower(SHA256.HashData(i.Bytes)))]))));
 }
 
 /// <summary>A copy address outside the organization's boundary, not yet confirmed: the page asks, naming them.</summary>

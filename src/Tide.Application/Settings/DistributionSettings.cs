@@ -70,9 +70,11 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     private async Task<(TlpLevel Public, TlpLevel Team)> CeilingsIn(IAppDbContext db, CancellationToken ct)
     {
         var (pub, team) = await StoredCeilingsIn(db, ct);
-        // The public edition never carries more than the team one.
-        return (pub > team ? team : pub, team);
+        return (HeldPublic(pub, team), team);
     }
+
+    /// <summary>The public ceiling in force: the public edition never carries more than the team one.</summary>
+    internal static TlpLevel HeldPublic(TlpLevel pub, TlpLevel team) => pub > team ? team : pub;
 
     // The ceilings as saved (else configured), the public one not yet held to the team's.
     private async Task<(TlpLevel Public, TlpLevel Team)> StoredCeilingsIn(IAppDbContext db, CancellationToken ct)
@@ -130,7 +132,8 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     // The check and the save it guards in one serializable transaction, as the other settings on the Access page are saved.
     private Task Serialized(Func<IAppDbContext, Task> change, CancellationToken ct) => StaleSave.SerializedAsync(dbs, Stale(), change, ct);
 
-    private static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
+    // The review rule's save, on the same page, refuses in the same words.
+    internal static Articles.StaleEditException Stale() => new("Someone else changed a setting you changed here since you " +
         "opened this page, so nothing was saved. Reload to see their change, then make yours again.");
 
     /// <summary>The addresses an edition is emailed to: read by whoever may send it (the plan, the send, the send dialog)

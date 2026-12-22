@@ -179,6 +179,53 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task GivingThisWeekByHand_AfterItsAnalystLeft_LeavesTheComingWeeksAsTheyWere()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        var lastWeek = _week1.AddDays(-14);
+        await using (var ctx = _db.Context())
+        {
+            ctx.RotationWeeks.Add(new RotationWeek { WeekStart = lastWeek, AnalystId = Sam, AnalystName = "Sam", UpdatedBy = "x" });
+            await ctx.SaveChangesAsync();
+        }
+        await r.SetLeavingAsync(Me, _db.Clock.Today);   // from now: this week stays theirs
+        (await Weeks(r, 5)).Should().Equal("Test Analyst", "Robin", "Sam", "Robin", "Sam");
+
+        await r.SetWeekAsync(_db.Clock.Today, Robin);
+
+        (await r.KeepFilledAsync()).Should().Be(0, "an exception doesn't move the cycle");
+        (await Weeks(r, 5)).Should().Equal("Robin", "Robin", "Sam", "Robin", "Sam");
+
+        // Given again, to someone else or to the same person, or last week set by hand too: still the cycle's turn it was.
+        await r.SetWeekAsync(_db.Clock.Today, Sam);
+        await r.SetWeekAsync(_db.Clock.Today, Sam, correctPastDays: true);
+        await r.SetWeekAsync(lastWeek, Robin);
+        (await r.KeepFilledAsync()).Should().Be(0);
+        (await r.RotaAsync(_db.Clock.Today, 1))[0].Should().Match<RotaWeek>(w => w.AnalystName == "Sam" && w.IsException && w.CycleName == "Test Analyst");
+
+        await r.ResetWeekAsync(_db.Clock.Today);
+        (await r.KeepFilledAsync()).Should().Be(0);
+        (await Weeks(r, 5)).Should().Equal("Test Analyst", "Robin", "Sam", "Robin", "Sam");
+    }
+
+    [Fact]
+    public async Task GivingThisWeekByHand_AfterAReorder_LeavesTheComingWeeksAsTheyWere()
+    {
+        await Upgraded(Me);
+        var r = _db.Rotation();
+        await r.KeepFilledAsync();
+        await r.MoveMemberAsync(Me, 1);   // Robin, Test Analyst, Sam: Sam is next after this week
+        var coming = (await Weeks(r, 6))[1..];
+
+        await r.SetWeekAsync(_db.Clock.Today, Sam);
+
+        (await r.KeepFilledAsync()).Should().Be(0, "an exception doesn't move the cycle");
+        (await Weeks(r, 6))[1..].Should().Equal(coming);
+    }
+
+    [Fact]
     public async Task TheFirstFill_KeepsWeeksAlreadySet_AsExceptions()
     {
         // Next week already Sam's, where the cycle would give Robin.
@@ -192,6 +239,26 @@ public class RotationServiceTests : IDisposable
         await r.SetWeekAsync(_week2, Robin);
         await r.ResetWeekAsync(_week2);
         (await r.RotaAsync(_week2, 1))[0].AnalystName.Should().Be("Sam", "later, a week put back goes to the cycle's person");
+    }
+
+    [Fact]
+    public async Task TheFirstFill_KeepsWeeksSetFurtherAheadThanItFills_AsExceptions()
+    {
+        // A year filled in the roster's order before the upgrade, with a far week given by hand to Robin in Sam's turn.
+        const int far = RotationService.CycleWeeks + 4;
+        string[] order = [Me, Robin, Sam];
+        var weeks = Enumerable.Range(0, 52).Select(i => order[i % 3]).ToArray();
+        weeks[far] = Robin;
+        await Upgraded(weeks);
+
+        await _db.Rotation().KeepFilledAsync();
+
+        // Five weeks on, the far week has come within the weeks the cycle fills.
+        var later = _db.Rotation(Later(days: 28));
+        (await later.KeepFilledAsync()).Should().Be(0, "every week is the cycle's or an exception");
+        var rota = await later.RotaAsync(RotationService.WeekStart(_db.Clock.Today), 52);
+        rota[far].Should().Match<RotaWeek>(w => w.AnalystName == "Robin" && w.IsException && w.CycleName == "Sam");
+        rota.Should().ContainSingle(w => w.IsException, "the far weeks in step with the cycle follow it");
     }
 
     [Fact]
@@ -241,6 +308,53 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ASwap_ThatGivesTheRequesterDaysAfterTheyLeave_IsRefused()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.SetWeekAsync(_week1, Sam);
+        await r.SetWeekAsync(_week2, Robin);
+        await r.SetLeavingAsync(Sam, _week2);
+        As(Sam);
+
+        var swap = () => r.RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(4), TakeFrom = _week2, TakeTo = _week2.AddDays(4),
+        });
+        await swap.Should().ThrowAsync<ArgumentException>().WithMessage("Sam isn't in the rotation for all of the days taken*");
+
+        // Giving days away is still fine: Sam holds them, and Robin is in the cycle.
+        await r.RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1 });
+    }
+
+    [Theory]
+    [InlineData(Robin, "Robin")]   // the partner, who'd take the days given
+    [InlineData(Sam, "Sam")]       // the requester, who'd take the days in return
+    public async Task Approval_IsRefused_WhenSomeoneWouldTakeDaysAfterTheyLeave_SetSinceTheRequest(string leaver, string name)
+    {
+        await Roster();
+        var r = _db.Rotation();
+        // The days the leaver would take are in the second week, whichever side they're on.
+        var other = leaver == Sam ? Robin : Sam;
+        await r.SetWeekAsync(_week1, leaver);
+        await r.SetWeekAsync(_week2, other);
+        var (sams, robins) = leaver == Sam ? (_week1, _week2) : (_week2, _week1);
+        As(Sam);
+        var change = await r.RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = sams, GiveTo = sams, TakeFrom = robins, TakeTo = robins,
+        });
+
+        As(Me, AppRole.Admin);
+        await r.SetLeavingAsync(leaver, _week2);
+        await r.SetWeekAsync(_week2, other);   // still theirs, whatever the cycle moved
+        As(Robin);
+        var approve = () => _db.Rotation().ApproveAsync(change.Id);
+        await approve.Should().ThrowAsync<InvalidOperationException>().WithMessage($"{name} isn't in the rotation for all of the days they'd take*");
+        await _db.Rotation().DeclineAsync(change.Id);
+    }
+
+    [Fact]
     public void Plan_PassesByWhoeverIsntInTheCycleThatWeek_AndGivesNobodyWhenNoOneIs()
     {
         var monday = new DateOnly(2027, 1, 4);
@@ -279,6 +393,53 @@ public class RotationServiceTests : IDisposable
         days[0].RegularName.Should().Be("Test Analyst");
         _db.Email.Sent.Should().Contain(m => m.To.Contains("manager@example.org") && m.Subject.Contains("Robin covers Test Analyst"));
         _db.Email.Sent.Should().Contain(m => m.To.Contains("me@example.org") && m.Html.Contains("Happy to"));
+    }
+
+    [Fact]
+    public async Task ACover_CantBeApprovedBySomeoneWhoCanNoLongerPresent_OnlyDeclined()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Me);
+        As(Me);
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(2) });
+
+        // Robin was moved to a read-only role since.
+        As(Robin, AppRole.Viewer);
+        await FluentActions.Invoking(() => _db.Rotation().ApproveAsync(change.Id)).Should().ThrowAsync<ForbiddenException>().WithMessage("*decline it*");
+        (await _db.Rotation().CalendarAsync(_week1, _week1.AddDays(4))).Should().OnlyContain(d => d.AnalystId == Me);
+
+        await _db.Rotation().DeclineAsync(change.Id);
+        (await _db.Rotation().ChangesAsync()).Single().Status.Should().Be(RotationChangeStatus.Declined);
+    }
+
+    [Fact]
+    public async Task ASwap_CantBeApprovedOnceTheRequesterCanNoLongerPresent_ButTheirDaysCanStillBeCovered()
+    {
+        await Roster();
+        var r = _db.Rotation();
+        await r.SetWeekAsync(_week1, Me);
+        await r.SetWeekAsync(_week2, Robin);
+        As(Me);
+        var swap = await _db.Rotation().RequestAsync(new RotationRequest
+        {
+            Kind = RotationChangeKind.Swap, PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(1), TakeFrom = _week2, TakeTo = _week2.AddDays(1),
+        });
+        var cover = await _db.Rotation().RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1.AddDays(2), GiveTo = _week1.AddDays(2) });
+
+        // The requester was moved to a read-only role since, and has signed in with it.
+        await using (var ctx = _db.Context())
+        {
+            (await ctx.Users.SingleAsync(u => u.Sid == Me)).RolesCsv = "Viewer";
+            await ctx.SaveChangesAsync();
+        }
+        As(Robin);
+        await FluentActions.Invoking(() => _db.Rotation().ApproveAsync(swap.Id)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("Test Analyst's role can't present briefs any more*Decline it*");
+        (await _db.Rotation().CalendarAsync(_week2, _week2.AddDays(4))).Should().OnlyContain(d => d.AnalystId == Robin, "the partner keeps the days");
+
+        // A cover gives the requester no days, so it can still be approved.
+        await _db.Rotation().ApproveAsync(cover.Id);
+        (await _db.Rotation().CalendarAsync(_week1.AddDays(2), _week1.AddDays(2))).Should().OnlyContain(d => d.AnalystId == Robin);
     }
 
     [Fact]
@@ -532,6 +693,31 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheCalendarFile_DownloadedAgainMidWeek_GivesEachRunWholeAsTheSameEvent()
+    {
+        // Cut at a week ago and six months ahead, a run was a different event, by its dates, each day it was downloaded.
+        await Roster();
+        var monday = new DateOnly(2026, 6, 8);
+        await using (var ctx = _db.Context())
+        {
+            foreach (var (weeks, id, name) in new[] { (0, Me, "Test Analyst"), (1, Robin, "Robin"), (27, Me, "Test Analyst") })
+                ctx.RotationWeeks.Add(new RotationWeek { WeekStart = monday.AddDays(7 * weeks), AnalystId = id, AnalystName = name, UpdatedBy = "x" });
+            await ctx.SaveChangesAsync();
+        }
+        async Task<List<string>> Events(DateOnly today)
+        {
+            var clock = new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(today.ToDateTime(new TimeOnly(15, 0)), TimeSpan.Zero)));
+            return (await _db.Rotation(clock).MyCalendarAsync()).Split("\r\n").Where(l => l.StartsWith("UID:", StringComparison.Ordinal)).ToList();
+        }
+        string[] both = ["UID:tide-brief-20260608-20260612@tide", "UID:tide-brief-20261214-20261218@tide"];
+
+        (await Events(monday.AddDays(9))).Should().Equal(both, "a Wednesday: last week's run, and one six months on, are whole");
+        (await Events(monday.AddDays(10))).Should().Equal(both, "and the same events the day after");
+        (await Events(monday.AddDays(11))).Should().Contain(both[0], "it ended a week ago");
+        (await Events(monday.AddDays(12))).Should().Equal([both[1]], "it ended longer ago");
+    }
+
+    [Fact]
     public async Task TheBrief_IsStartedForWhoeverIsPresenting()
     {
         await Roster();
@@ -588,6 +774,58 @@ public class RotationServiceTests : IDisposable
         (await _db.Briefs().GetAsync(tuesday))!.AnalystName.Should().Be("Sam", "undone, the day and its brief go back to the rota");
         await _db.Rotation().SetWeekAsync(_week1, Me);
         (await _db.Briefs().GetAsync(tuesday))!.AnalystName.Should().Be("Test Analyst", "and follow the rota when the week changes hands");
+    }
+
+    [Fact]
+    public async Task ACoverApprovedWhileTheMeetingRuns_KeepsWhoIsPresentingIt()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Sam);
+        var tuesday = _week1.AddDays(1);
+        var id = (await _db.Briefs().GetOrStartAsync(tuesday)).Id;
+        await using (var ctx = _db.Context())
+            await ctx.Briefs.Where(b => b.Id == id).ExecuteUpdateAsync(u => u.SetProperty(b => b.PresentedByName, "Carol"));
+        _db.Live = new InMeeting(id);
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { RequesterId = Sam, PartnerId = Robin, GiveFrom = tuesday, GiveTo = tuesday });
+
+        As(Robin);
+        await _db.Rotation().ApproveAsync(change.Id);
+
+        var brief = (await _db.Briefs().GetAsync(tuesday))!;
+        (brief.AnalystId, BriefService.PresentedBy(brief)).Should().Be((Robin, "Carol"), "she's running it, though the day is Robin's now");
+    }
+
+    [Fact]
+    public async Task ABriefWhoseMeetingWasStartedByMistake_NamesWhoeverTheRotaHandsItsDayTo_NotItsStarter()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Sam);
+        var tuesday = _week1.AddDays(1);
+        var id = (await _db.Briefs().GetOrStartAsync(tuesday)).Id;
+        // Present mode started and left: what RecordPresentersAsync keeps of it.
+        async Task StartedAndLeftBy(string name)
+        {
+            await using var ctx = _db.Context();
+            (await ctx.Briefs.SingleAsync(b => b.Id == id)).PresentedByName = name;
+            await ctx.SaveChangesAsync();
+        }
+        async Task<string> PresentedBy() => BriefService.PresentedBy((await _db.Briefs().GetAsync(tuesday))!);
+
+        await StartedAndLeftBy("Sam");
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { RequesterId = Sam, PartnerId = Robin, GiveFrom = tuesday, GiveTo = tuesday });
+        As(Robin);
+        await _db.Rotation().ApproveAsync(change.Id);
+        (await PresentedBy()).Should().Be("Robin", "Robin covers the day");
+        (await _db.Rotation().PresenterOfAsync((await _db.Briefs().GetAsync(tuesday))!)).Name.Should().Be("Robin", "so no cover back to Sam is offered");
+
+        await StartedAndLeftBy("Robin");
+        As(Me, AppRole.Admin);
+        await _db.Rotation().CancelAsync(change.Id);
+        (await PresentedBy()).Should().Be("Sam", "the cover was undone");
+
+        await StartedAndLeftBy("Sam");
+        await _db.Rotation().SetWeekAsync(_week1, Me);
+        (await PresentedBy()).Should().Be("Test Analyst", "the week was given to someone else");
     }
 
     // A clock some days after week one: week one is in the past.

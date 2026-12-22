@@ -1196,7 +1196,7 @@ else
         _taking = true;
         try
         {
-            await ActionSvc.TakeAsync(row.Id, onlyIfNobodys: true);
+            await ActionSvc.TakeAsync(row.Id);
             if (row.Status == ActionStatus.Open) _kanban?.Moving(row.Id);   // taking it starts it: not news on the board
             Toasts.Show($"You took {Ui.ActionLabel(row.Number)} on.");
         }

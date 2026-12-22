@@ -2,10 +2,12 @@ using System.Globalization;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
+using Tide.Application.Articles;
 using Tide.Application.Content;
 using Tide.Application.Org;
 using Tide.Application.Scorecard;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 
@@ -80,8 +82,13 @@ public sealed class MetricForm
     public decimal? CriticalThreshold { get; set; }
     public bool FlagMissing { get; set; } = true;
 
+    /// <summary>The metric as it was when the form was filled from it, so a save can tell what was changed here from what
+    /// someone else has changed since; null for a new metric.</summary>
+    public MetricDefinition? Loaded { get; private init; }
+
     public static MetricForm From(MetricDefinition m) => new()
     {
+        Loaded = m,
         Id = m.Id, GroupId = m.GroupId, Name = m.Name, Format = m.Format, Direction = m.Direction,
         WarnThreshold = m.WarnThreshold, CriticalThreshold = m.CriticalThreshold, FlagMissing = m.FlagMissing,
     };
@@ -202,7 +209,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
                 v.BriefDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 Csv.Cell(m.Group?.Name), Csv.Cell(m.Key), Csv.Cell(m.Name),
                 v.Value.ToString("0.####", CultureInfo.InvariantCulture),
-                m.Format, m.Direction, m.IsRetired ? "yes" : "no",
+                m.Format, m.Direction, m.OutOfUse ? "yes" : "no",
                 Csv.Cell(v.Note), Csv.Cell(v.EnteredByName));
             sb.Append("\r\n");
         }
@@ -219,11 +226,55 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     public Task SaveNumberAsync(Guid metricId, DateOnly day, decimal? value, CancellationToken ct = default) =>
         SaveAsync(metricId, day, value, null, keepNote: true, ct);
 
-    private async Task SaveAsync(Guid metricId, DateOnly day, decimal? value, string? note, bool keepNote, CancellationToken ct)
+    /// <summary>Sets (or clears) only the note, leaving the number as it is saved now (a colleague's correction a moment ago
+    /// included). A note goes with a number, so one is refused once the number has been cleared.</summary>
+    public async Task SaveNoteAsync(Guid metricId, DateOnly day, string? note, CancellationToken ct = default)
+    {
+        RequireEntry(day);
+        var cleanNote = Articles.ArticleService.CleanOrNull(note, 300);
+        await using var db = await dbs.CreateAsync(ct);
+        var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
+        if (metric.OutOfUse) throw Retired(metric);
+        if (row is null)
+        {
+            if (cleanNote is null) return;
+            throw new InvalidOperationException($"{metric.Name} has no value for this day any more. Enter one to keep the note with it.");
+        }
+        SetNote(row, cleanNote);
+        await db.SaveChangesAsync(ct);
+    }
+
+    private void RequireEntry(DateOnly day)
     {
         if (!user.Has(Permission.EnterMetrics)) throw new ForbiddenException("Only analysts can enter the day's metrics.");
         // A holiday's numbers are kept if someone enters them (they're just not expected); a weekend's never are.
         if (WorkingDays.IsWeekend(day)) throw new ArgumentException("Metrics are kept for business days.");
+    }
+
+    // The metric and its row for the day (null when it has no value), once the day is known to be open to this user.
+    private async Task<(MetricDefinition Metric, MetricValue? Row)> ForEntryAsync(IAppDbContext db, Guid metricId, DateOnly day, CancellationToken ct)
+    {
+        if (!user.Has(Permission.Administer) && await IsLockedAsync(db, day, ct))
+            throw new InvalidOperationException("The brief for this day has been sent, so its numbers are fixed. An administrator can correct them.");
+        var metric = await db.MetricDefinitions.Include(m => m.Group).FirstOrDefaultAsync(m => m.Id == metricId, ct)
+                     ?? throw new KeyNotFoundException("That metric no longer exists.");
+        return (metric, await db.MetricValues.FirstOrDefaultAsync(x => x.DefinitionId == metricId && x.BriefDate == day, ct));
+    }
+
+    private static InvalidOperationException Retired(MetricDefinition metric) => new(metric.IsRetired
+        ? "That metric is retired; bring it back to enter values."
+        : $"{metric.Name} is in a retired group, {metric.Group!.Name}; bring the group back to enter values.");
+
+    private static void SetNote(MetricValue row, string? cleanNote)
+    {
+        row.Note = cleanNote;
+        // An imported value's note a person wrote is theirs: a later file doesn't clear or replace it.
+        row.NoteByPerson = cleanNote is not null;
+    }
+
+    private async Task SaveAsync(Guid metricId, DateOnly day, decimal? value, string? note, bool keepNote, CancellationToken ct)
+    {
+        RequireEntry(day);
         if (value is { } v && !MetricMath.Fits(v)) throw new ArgumentException("That number is too large.");
         var cleanNote = Articles.ArticleService.CleanOrNull(note, 300);
         // Two people saving the day's first value at the same moment both found no row and both added one; the second
@@ -236,7 +287,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
                 await SaveValueOnceAsync(metricId, day, value, cleanNote, keepNote, ct);
                 return;
             }
-            catch (DbUpdateException ex) when (attempt == 0 && ex is not DbUpdateConcurrencyException && ex.Entries.Any(e => e.State == EntityState.Added))
+            catch (DbUpdateException ex) when (attempt == 0 && ex.AddedMeanwhile())
             {
                 /* added by a colleague meanwhile: read it and save again */
             }
@@ -246,28 +297,19 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     private async Task SaveValueOnceAsync(Guid metricId, DateOnly day, decimal? value, string? cleanNote, bool keepNote, CancellationToken ct)
     {
         await using var db = await dbs.CreateAsync(ct);
-        if (!user.Has(Permission.Administer) && await IsLockedAsync(db, day, ct))
-            throw new InvalidOperationException("The brief for this day has been sent, so its numbers are fixed. An administrator can correct them.");
-        var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == metricId, ct)
-                     ?? throw new KeyNotFoundException("That metric no longer exists.");
-        var row = await db.MetricValues.FirstOrDefaultAsync(x => x.DefinitionId == metricId && x.BriefDate == day, ct);
+        var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
         if (value is null)
         {
             if (row is not null) db.MetricValues.Remove(row);
         }
         else
         {
-            if (metric.IsRetired) throw new InvalidOperationException("That metric is retired; bring it back to enter values.");
+            if (metric.OutOfUse) throw Retired(metric);
             if (row is null) db.MetricValues.Add(row = new MetricValue { DefinitionId = metricId, BriefDate = day });
             var rounded = Math.Round(value.Value, 4);
-            if (!keepNote)
-            {
-                row.Note = cleanNote;
-                // An imported value's note a person wrote is theirs: a later file doesn't clear or replace it.
-                row.NoteByPerson = cleanNote is not null;
-            }
+            if (!keepNote) SetNote(row, cleanNote);
             // Typing over an imported number makes it the analyst's: later imports leave it alone (MetricImportService).
-            // Saving it unchanged, as the note box does, only annotates it: it stays the import's, so a later file still corrects it.
+            // Saving it unchanged only annotates it: it stays the import's, so a later file still corrects it.
             if (row.Source != MetricSource.Imported || row.Value != rounded)
             {
                 if (row.Source == MetricSource.Imported) row.IsOverride = true;
@@ -324,13 +366,25 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         return group.Id;
     }
 
-    public async Task RenameGroupAsync(Guid id, string name, CancellationToken ct = default)
+    /// <summary>Changes a group's name (its key stays) and the chart its slide draws under its numbers. Returns its name as
+    /// saved. A page passes the name and chart it opened with as <paramref name="loaded"/>: then only one changed on it is
+    /// saved, so another administrator's change to the other stands, and one changed here that someone else has changed
+    /// since is refused (<see cref="StaleEditException"/>) rather than put back.</summary>
+    public async Task<string> UpdateGroupAsync(Guid id, string name, MetricChart chart, (string Name, MetricChart Chart)? loaded = null, CancellationToken ct = default)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
-        group.Name = AdminLists.Name(name);
-        await db.SaveChangesAsync(ct);
+        var clean = AdminLists.Name(name);
+        if (!Enum.IsDefined(chart)) throw new ArgumentException("Choose a chart.");
+        return await dbs.SerializedAsync(async db =>
+        {
+            var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
+            var was = loaded ?? (group.Name, group.Chart);
+            var stale = false;
+            group.Name = StaleMerge.Pick(clean, was.Name, group.Name, ref stale);
+            group.Chart = StaleMerge.Pick(chart, was.Chart, group.Chart, ref stale);
+            if (stale) throw new StaleEditException("Someone else changed this group since you opened it, so it wasn't saved. Discard your changes to see theirs, then make yours again.");
+            return group.Name;
+        }, ct);
     }
 
     /// <summary>Retires (or brings back) a group. One with no metric that has values is deleted instead, with its metrics.</summary>
@@ -350,17 +404,6 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Sets the chart a group's slide draws under its numbers.</summary>
-    public async Task SetGroupChartAsync(Guid id, MetricChart chart, CancellationToken ct = default)
-    {
-        RequireAdmin();
-        if (!Enum.IsDefined(chart)) throw new ArgumentException("Choose a chart.");
-        await using var db = await dbs.CreateAsync(ct);
-        var group = await db.MetricGroups.FirstOrDefaultAsync(g => g.Id == id, ct) ?? throw new KeyNotFoundException("That group no longer exists.");
-        group.Chart = chart;
-        await db.SaveChangesAsync(ct);
-    }
-
     /// <summary>
     /// Moves a group up (negative) or down (positive) one place among those the page shows: past a retired one it hides
     /// (<paramref name="includeRetired"/> false) in one click.
@@ -374,7 +417,10 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         await db.SaveChangesAsync(ct);
     }
 
-    /// <summary>Adds a metric (no <see cref="MetricForm.Id"/>) or changes one. A rename keeps its key and history.</summary>
+    /// <summary>Adds a metric (no <see cref="MetricForm.Id"/>) or changes one. A rename keeps its key and history. From a
+    /// form filled from the metric (<see cref="MetricForm.From"/>), only what was changed in it is saved, so another
+    /// administrator's change to the rest stands; a field changed here that someone else has changed since is refused
+    /// (<see cref="StaleEditException"/>).</summary>
     public async Task<Guid> SaveMetricAsync(MetricForm form, CancellationToken ct = default)
     {
         RequireAdmin();
@@ -384,32 +430,42 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         // Thresholds are kept in the same column as values: one too large (or too fine) would only fail on SQL Server.
         if ((form.WarnThreshold is { } warn && !MetricMath.Fits(warn)) || (form.CriticalThreshold is { } crit && !MetricMath.Fits(crit)))
             throw new ArgumentException("That threshold is too large.");
-        await using var db = await dbs.CreateAsync(ct);
-        if (!await db.MetricGroups.AnyAsync(g => g.Id == form.GroupId, ct)) throw new KeyNotFoundException("That group no longer exists.");
-        MetricDefinition metric;
-        if (form.Id is { } id)
+
+        // The check and the save it guards in one serializable transaction, so a colleague's change can't land between them.
+        return await dbs.SerializedAsync(async db =>
         {
-            metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
-            if (metric.GroupId != form.GroupId)
-                metric.SortOrder = (await db.MetricDefinitions.Where(m => m.GroupId == form.GroupId).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1) + 1;
-        }
-        else
-        {
-            var key = await AdminLists.UniqueKeyAsync(ScorecardService.KeyFor(name), k => db.MetricDefinitions.AnyAsync(m => m.Key == k, ct));
-            var order = await db.MetricDefinitions.Where(m => m.GroupId == form.GroupId).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1;
-            metric = new MetricDefinition { Key = key, SortOrder = order + 1 };
-            db.MetricDefinitions.Add(metric);
-        }
-        metric.GroupId = form.GroupId;
-        metric.Name = name;
-        metric.Format = form.Format;
-        metric.Direction = form.Direction;
-        metric.WarnThreshold = form.WarnThreshold is { } w ? Math.Round(w, 4) : null;
-        metric.CriticalThreshold = form.CriticalThreshold is { } c ? Math.Round(c, 4) : null;
-        metric.FlagMissing = form.FlagMissing;
-        await db.SaveChangesAsync(ct);
-        return metric.Id;
+            MetricDefinition metric;
+            if (form.Id is { } id)
+                metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == id, ct) ?? throw new KeyNotFoundException("That metric no longer exists.");
+            else
+            {
+                metric = new MetricDefinition { Key = await AdminLists.UniqueKeyAsync(ScorecardService.KeyFor(name), k => db.MetricDefinitions.AnyAsync(m => m.Key == k, ct)) };
+                db.MetricDefinitions.Add(metric);
+            }
+            // Without what the form was filled from, it's the whole metric. With it, a field left alone keeps what's saved now.
+            var was = form.Loaded ?? metric;
+            var stale = false;
+            var group = StaleMerge.Pick(form.GroupId, was.GroupId, metric.GroupId, ref stale);
+            metric.Name = StaleMerge.Pick(name, was.Name, metric.Name, ref stale);
+            metric.Format = StaleMerge.Pick(form.Format, was.Format, metric.Format, ref stale);
+            metric.Direction = StaleMerge.Pick(form.Direction, was.Direction, metric.Direction, ref stale);
+            metric.WarnThreshold = StaleMerge.Pick(Rounded(form.WarnThreshold), was.WarnThreshold, metric.WarnThreshold, ref stale);
+            metric.CriticalThreshold = StaleMerge.Pick(Rounded(form.CriticalThreshold), was.CriticalThreshold, metric.CriticalThreshold, ref stale);
+            metric.FlagMissing = StaleMerge.Pick(form.FlagMissing, was.FlagMissing, metric.FlagMissing, ref stale);
+            // A threshold or direction changed here may not fit beside the ones someone else changed since.
+            if (stale || MetricMath.ThresholdProblem(metric.Direction, metric.WarnThreshold, metric.CriticalThreshold) is not null)
+                throw new StaleEditException("Someone else changed this metric since you opened it, so it wasn't saved. Cancel and choose Edit again to start from theirs.");
+            if (form.Id is null || group != metric.GroupId)
+            {
+                if (!await db.MetricGroups.AnyAsync(g => g.Id == group, ct)) throw new KeyNotFoundException("That group no longer exists.");
+                metric.SortOrder = (await db.MetricDefinitions.Where(m => m.GroupId == group).Select(m => (int?)m.SortOrder).MaxAsync(ct) ?? -1) + 1;
+                metric.GroupId = group;
+            }
+            return metric.Id;
+        }, ct);
     }
+
+    private static decimal? Rounded(decimal? threshold) => threshold is { } t ? Math.Round(t, 4) : null;
 
     /// <summary>Retires (or brings back) a metric. One that never had a value is deleted instead of retired.</summary>
     public async Task SetMetricRetiredAsync(Guid id, bool retired, CancellationToken ct = default)

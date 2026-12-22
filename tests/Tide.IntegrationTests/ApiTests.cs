@@ -238,7 +238,8 @@ public class ApiServiceTests : IDisposable
         var later = new ShiftedClock(WebhookService.SettleDelay);
         var failing = await _db.Webhooks(later).DeliverDueAsync();
         failing.Sent.Should().Be(0, "the receiver didn't take it");
-        failing.Failed.Should().ContainSingle().Which.Should().StartWith("https://xsoar.example.org/hooks/tide: ").And.Contain("503");
+        failing.Failed.Should().ContainSingle().Which.Should().StartWith("https://xsoar.example.org/").And.Contain("503")
+            .And.NotContain("hooks/tide", "the address is a secret, and this is shown on Diagnostics and logged");
         (await _db.Webhooks().ListAsync()).Single().LastError.Should().Contain("503");
 
         _db.Posts.Status = 200;
@@ -562,6 +563,37 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
         (await client.PostAsJsonAsync("/api/v1/metrics", new { key = "no-such-metric", day, value = 1 })).StatusCode.Should().Be(HttpStatusCode.NotFound);
         (await client.PostAsJsonAsync("/api/v1/metrics", new { key })).StatusCode.Should().Be(HttpStatusCode.BadRequest);
         (await client.GetAsync("/api/v1/metrics?from=yesterday")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Metrics_AValueForARetiredMetric_OrOneInARetiredGroup_IsRefusedAsRetired(bool wholeGroup)
+    {
+        var name = $"api-retired reports {wholeGroup}";
+        Guid group;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            group = await metrics.AddGroupAsync($"api-retired group {wholeGroup}");
+            await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = name });
+        }
+        var client = await Client(ApiScopes.MetricsRead, ApiScopes.MetricsWrite);
+        var metric = (await client.GetFromJsonAsync<ApiMetrics>("/api/v1/metrics"))!.Metrics.Single(m => m.Name == name);
+        var day = Tide.Application.Org.WorkingDays.Weekdays.Previous(DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-2)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // It has a value, so retiring keeps it (one that never had any is deleted).
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key = metric.Key, day, value = 1 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            if (wholeGroup) await metrics.SetGroupRetiredAsync(group, true);
+            else await metrics.SetMetricRetiredAsync(metric.Id, true);
+        }
+
+        var refused = await client.PostAsJsonAsync("/api/v1/metrics", new { key = metric.Key, day, value = 2 });
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("retired");
     }
 
     [Fact]
@@ -1378,6 +1410,37 @@ public class WebhookDeliveryTests : IDisposable
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(1);
         JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32().Should().Be(reopened);
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
+    }
+
+    [Fact]
+    public async Task AnActionThatFellDueWhileDeleted_IsPostedOnceAfterItsRestored_ButOneOverdueBeforeThatIsntPostedAgain()
+    {
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var fellDue = await _db.Actions().CreateAsync(new ActionForm { Title = "Due while deleted", TeamId = team, DueDate = today.AddDays(-5) });
+        var overdueBefore = await _db.Actions().CreateAsync(new ActionForm { Title = "Overdue when deleted", TeamId = team, DueDate = today.AddDays(-20) });
+        // Both raised a month ago and deleted ten days ago; the passes since then ran, up to today's, and saw neither.
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        var deletedAt = _db.Clock.StartOfDay(today.AddDays(-10)).AddHours(9);
+        List<Guid> ids;
+        await using (var ctx = _db.Context()) ids = await ctx.Actions.Select(a => a.Id).ToListAsync();
+        foreach (var id in ids) await _db.Actions().DeleteAsync(id, "A mistake");
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-1)));
+            await ctx.Actions.IgnoreQueryFilters().ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.DueAfreshAtUtc, (DateTimeOffset?)null)
+                .SetProperty(a => a.DeletedAtUtc, deletedAt));
+        }
+
+        foreach (var id in ids) await _db.Actions().RestoreAsync(id);
+
+        var tomorrow = new ShiftedClock(TimeSpan.FromDays(1));
+        var tomorrowsDay = new OrgClock(Microsoft.Extensions.Options.Options.Create(new OrgOptions()), tomorrow);
+        (await _db.Webhooks(tomorrow, tomorrowsDay).DeliverDueAsync()).Sent.Should().Be(1);
+        JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32()
+            .Should().Be(fellDue, $"A-{overdueBefore} was announced before it was deleted");
+        (await _db.Webhooks(tomorrow, tomorrowsDay).DeliverDueAsync()).Sent.Should().Be(0);
     }
 
     [Theory]

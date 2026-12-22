@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
@@ -166,6 +167,87 @@ public partial class PresentActionsReviewTests
                 (await db.ActionEvents.AnyAsync(e => e.ActionId == id && e.Text == ActionService.ReviewedInMeeting)).Should().BeFalse();
             }
             (await pat.Html()).Should().Contain("aria-pressed=\"false\" aria-label=\"Reviewed, no change: A-" + number);
+        }
+        finally
+        {
+            await SetRoll(OpenActionsRoll.OffValue);
+            await Retire();
+        }
+    }
+
+    [Fact]
+    public async Task AStatusThatTakesATeamOverItsLimit_AsksWhy_AndGoesAhead_OrCancelledPutsTheListBack()
+    {
+        var (day, _, team) = await Brief(87, "Roll limit");
+        try
+        {
+            await Action(team, "Roll limit active", ActionStatus.Open, day, due: day.AddDays(2));
+            var number = await Action(team, "Roll limit tracked", ActionStatus.Tracking, day, due: day.AddDays(2));
+            await using (var scope = SignedIn(app, SignIn.Analyst))
+                await scope.ServiceProvider.GetRequiredService<TeamService>().SetLimitAsync(team, 1, ActiveLimitMode.Warn);
+            await SetRoll(OpenActionsRoll.EveryValue);
+            await using var pat = await Open(app, day);
+            await Do(pat, p => p.StartMeeting());
+            await ToRoll(pat);
+            OutstandingAction Row() => pat.Component.Roll.Single(o => o.Row.Number == number);
+            async Task<Task> Pick()
+            {
+                Task moving = Task.CompletedTask;
+                await pat.Renderer.Dispatcher.InvokeAsync(() =>
+                {
+                    moving = pat.Pressed(p => p.RollStatus(Row(), new ChangeEventArgs { Value = nameof(ActionStatus.InProgress) }));
+                });
+                (await pat.HtmlOnce("Why go over the limit?")).Should().Contain("Why go over the limit?", "the open actions slide asks why, as the rail does");
+                return moving;
+            }
+
+            var cancelled = await Pick();
+            await pat.Renderer.Dispatcher.InvokeAsync(pat.Component.OverLimit.Cancel);
+            await cancelled.WaitAsync(TimeSpan.FromSeconds(30));
+            Row().Row.Status.Should().Be(ActionStatus.Tracking, "cancelled, nothing changes");
+            pat.Component.RollStatusResets.Should().Be(1, "the list is drawn afresh, not left on the status that wasn't saved");
+            (await pat.Html()).Should().Contain("aria-pressed=\"false\" aria-label=\"Reviewed, no change: A-" + number, "nothing was recorded on it");
+
+            var confirmed = await Pick();
+            await pat.Renderer.Dispatcher.InvokeAsync(() =>
+            {
+                pat.Component.OverLimit.Reason = "Agreed in the meeting";
+                return pat.Component.OverLimit.Confirm();
+            });
+            await confirmed.WaitAsync(TimeSpan.FromSeconds(30));
+            Row().Row.Status.Should().Be(ActionStatus.InProgress);
+            pat.Component.RollStatusResets.Should().Be(1, "kept");
+            await using (var scope = SignedIn(app, SignIn.Analyst))
+                (await scope.ServiceProvider.GetRequiredService<ActionService>().GetAsync(number))!.Action.Events
+                    .Should().Contain(e => e.Text.Contains("(2 of 1 active): Agreed in the meeting"));
+        }
+        finally
+        {
+            await SetRoll(OpenActionsRoll.OffValue);
+            await Retire();
+        }
+    }
+
+    [Fact]
+    public async Task AStatusRefusedBecauseSomeoneMovedTheActionMeanwhile_ShowsTheStatusItHasNow()
+    {
+        var (day, _, team) = await Brief(88, "Roll moved");
+        try
+        {
+            var number = await Action(team, "Roll moved item", ActionStatus.Open, day, due: day.AddDays(2));
+            await SetRoll(OpenActionsRoll.EveryValue);
+            await using var pat = await Open(app, day);
+            await Do(pat, p => p.StartMeeting());
+            await ToRoll(pat);
+            var asDrawn = pat.Component.Roll.Single(o => o.Row.Number == number);
+            await using (var scope = SignedIn(app, SignIn.Analyst))
+                await scope.ServiceProvider.GetRequiredService<AppDbContext>().Actions.Where(a => a.Number == number)
+                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, ActionStatus.Blocked));
+
+            await Do(pat, p => p.RollStatus(asDrawn, new ChangeEventArgs { Value = nameof(ActionStatus.InProgress) }));
+
+            pat.Component.Roll.Single(o => o.Row.Number == number).Row.Status.Should().Be(ActionStatus.Blocked, "read again, so the next choice starts from it");
+            pat.Component.RollStatusResets.Should().Be(1, "the list isn't left on the status that wasn't saved");
         }
         finally
         {

@@ -146,9 +146,9 @@ public static partial class DetectionParsers
             {
                 var line = raw.TrimEnd();
                 if (line.Length == 0 || line.TrimStart().StartsWith('#')) continue;
-                var indented = char.IsWhiteSpace(line[0]);
                 var text = line.Trim();
-                if (!indented)
+                // A list may be written at its key's own indentation (as PyYAML does), so a "- item" never starts a key.
+                if (!char.IsWhiteSpace(line[0]) && line[0] != '-')
                 {
                     var (key, value) = KeyValue(text);
                     block = key;
@@ -173,8 +173,8 @@ public static partial class DetectionParsers
             }
             if (string.IsNullOrWhiteSpace(title)) continue;
             // Only technique tags ("attack.t1059.001"); tactic and group tags ("attack.execution", "attack.g0016") aren't.
-            var techniques = tags.Select(t => t.Trim()).Where(t => t.StartsWith("attack.", StringComparison.OrdinalIgnoreCase))
-                .Select(t => AttackCatalog.ParseId(t["attack.".Length..])).OfType<string>().ToList();
+            // One that's mistyped ("attack.t1059.01") is passed on too, for Rule to report.
+            var techniques = tags.Select(t => t.Trim()).Where(t => TechniqueTag().IsMatch(t)).Select(t => t["attack.".Length..]);
             var platform = string.Join(" / ", new[] { product, service }.Where(x => !string.IsNullOrWhiteSpace(x)));
             var enabled = status is null || !(status.Equals("deprecated", StringComparison.OrdinalIgnoreCase) || status.Equals("unsupported", StringComparison.OrdinalIgnoreCase));
             rules.Add(Rule(string.IsNullOrWhiteSpace(id) ? title : id, title, techniques, platform.Length == 0 ? "Sigma" : platform, enabled, problems));
@@ -207,11 +207,21 @@ public static partial class DetectionParsers
         return (text[..colon].Trim(), value.Length == 0 ? null : Unquote(value));
     }
 
+    /// <summary>A YAML value without its quotes or a trailing comment (a # after a space, outside the quotes).</summary>
     private static string Unquote(string s)
     {
         s = s.Trim();
-        return s.Length >= 2 && (s[0] == '\'' || s[0] == '"') && s[^1] == s[0] ? s[1..^1] : s;
+        return Quoted().Match(s) is { Success: true } q ? q.Groups["value"].Value : Comment().Replace(s, "").TrimEnd();
     }
+
+    [GeneratedRegex(@"^(?<quote>['""])(?<value>.*?)\k<quote>(\s+#.*)?$", RegexOptions.CultureInvariant)]
+    private static partial Regex Quoted();
+
+    [GeneratedRegex(@"(^|\s)#.*$", RegexOptions.CultureInvariant)]
+    private static partial Regex Comment();
+
+    [GeneratedRegex(@"^attack\.t\d", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    private static partial Regex TechniqueTag();
 
     // --- CSV --------------------------------------------------------------------------------------------------------
 

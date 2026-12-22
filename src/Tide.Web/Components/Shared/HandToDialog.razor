@@ -4,6 +4,7 @@
    colleague handed it on meanwhile) keeps the dialog open, saying so. *@
 @inject ArticleHandoffService Handoffs
 @inject ToastService Toasts
+@implements IDisposable
 
 <ConfirmDialog @ref="_dialog" Form="true" Confirming="Save" ConfirmIcon="bi-person-up" ConfirmDisabled="@(!Ready)">
     @if (_open)
@@ -40,7 +41,11 @@
 
     private ConfirmDialog _dialog = default!;
     private IReadOnlyList<ArticleWriterChoice> _choices = [];
-    private bool _open;
+    private bool _open, _gone;
+
+    /// <summary>The page went on to another article: a refusal still to come has no dialog left to show it.</summary>
+    public void Dispose() => _gone = true;
+
     private string? _to, _note, _error;
 
     private bool Ready => !string.IsNullOrEmpty(_to);
@@ -80,6 +85,7 @@
         catch (Exception ex)
         {
             _error = UserFacingError.For(ex);
+            if (_gone) Toasts.Error($"“{Ui.Clip(Article.Title)}” wasn't handed over: {_error}");
             return false;
         }
         Toasts.Show(to is { Me: true } ? "It's yours to finish now." : $"Handed to {to?.Name}.");

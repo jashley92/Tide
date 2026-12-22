@@ -288,7 +288,7 @@ public class EmailBoundaryTests : IDisposable
         var admin = _db.EmailTemplateAdmin();
         var dueSoon = EmailTemplateCatalog.DueSoon.Id;
         await admin.SaveCopiesAsync(dueSoon, "lead@example.org", "partner@isac.example", confirmOutside: true);
-        await admin.SaveArchiveAsync("archive@example.org");
+        await admin.SaveArchiveAsync("archive@example.org", loaded: null);
         var log = new ListLogger<CopyingEmailSender>();
         var mail = new OutgoingEmail(["robin@example.org"], "s", "<p>h</p>", "t", []) { Template = dueSoon };
 

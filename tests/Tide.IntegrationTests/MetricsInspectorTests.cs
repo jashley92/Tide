@@ -102,6 +102,81 @@ public class MetricsInspectorTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AMetricAColleagueChangedSince_IsRefusedOnSave_AndTheListThenShowsTheirs()
+    {
+        var id = await NewGroup(Named("Inspector Stale"), "Open alerts");
+        await using var page = await RenderAsync<MetricsAdmin>(app, $"/admin/metrics?item={id}");
+        MetricDefinition Shown() => page.Component.Chosen!.Metrics.Single();
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var theirs = MetricForm.From(Shown());
+            theirs.Name = "Theirs";
+            await scope.ServiceProvider.GetRequiredService<MetricsService>().SaveMetricAsync(theirs);
+        }
+
+        bool? saved = null;
+        await page.Click(async p =>
+        {
+            var form = MetricForm.From(Shown());
+            _ = p.Edit(form);
+            form.Name = "Mine";
+            saved = await p.SaveMetric();
+        });
+
+        saved.Should().BeFalse("the dialog stays open, with what was typed");
+        Shown().Name.Should().Be("Theirs");
+    }
+
+    private async Task AsColleague(Func<MetricsService, Task> change)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        await change(scope.ServiceProvider.GetRequiredService<MetricsService>());
+    }
+
+    [Fact]
+    public async Task SettingAGroupsChart_OnAPageOpenedBefore_KeepsAColleaguesRename()
+    {
+        var name = Named("Inspector Stale group");
+        var id = await NewGroup(name, "Open", "Aged");
+        await using var page = await RenderAsync<MetricsAdmin>(app, $"/admin/metrics?item={id}");
+
+        await AsColleague(s => s.UpdateGroupAsync(id, name + " by B", MetricChart.Trend));
+        // A's list is read again by a change of their own; the form still shows the group as it opened.
+        await page.Click(async p => { _ = p.Edit(new MetricForm { GroupId = id, Name = "Closed" }); await p.SaveMetric(); });
+        page.Component.Chosen!.Name.Should().Be(name + " by B", "the list was read again");
+        page.Component.GroupDirty.Should().BeFalse("A has typed nothing");
+        await page.Set(p => { p.GroupChart = MetricChart.Bars; });
+        var saved = false;
+        await page.Click(async p => saved = await p.SaveGroup());
+
+        saved.Should().BeTrue();
+        (page.Component.Chosen!.Name, page.Component.Chosen.Chart).Should().Be((name + " by B", MetricChart.Bars), "A left the name alone, so the colleague's stands");
+        page.Component.GroupName.Should().Be(name + " by B", "the form shows the group as saved");
+    }
+
+    [Fact]
+    public async Task ChangingAGroupsNameAndChart_AfterAColleagueRenamedIt_IsRefusedWhole_AndDiscardShowsTheirs()
+    {
+        var name = Named("Inspector Stale group clash");
+        var id = await NewGroup(name);
+        await using var page = await RenderAsync<MetricsAdmin>(app, $"/admin/metrics?item={id}");
+
+        await AsColleague(s => s.UpdateGroupAsync(id, name + " by B", MetricChart.Trend));
+        await page.Set(p => { p.GroupName = name + " by A"; p.GroupChart = MetricChart.Bars; });
+        for (var attempt = 1; attempt <= 2; attempt++)
+        {
+            var saved = true;
+            await page.Click(async p => saved = await p.SaveGroup());
+            saved.Should().BeFalse($"attempt {attempt} would undo the colleague's rename");
+        }
+
+        (page.Component.Chosen!.Name, page.Component.Chosen.Chart).Should().Be((name + " by B", MetricChart.Trend), "nothing of a refused save is kept");
+        page.Component.GroupName.Should().Be(name + " by A", "what's typed stays");
+        (await page.AskedAndDiscarded(p => p.GroupGuard!)).Should().BeTrue();
+        page.Component.GroupName.Should().Be(name + " by B", "Discard starts from theirs");
+    }
+
+    [Fact]
     public async Task ARetiredGroup_IsUnderItsChip_AndChosenByItsAddressShowsThere_WithBringBack()
     {
         var tag = Guid.NewGuid().ToString("N")[..8];

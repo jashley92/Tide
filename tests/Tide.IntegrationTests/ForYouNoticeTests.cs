@@ -155,7 +155,7 @@ public class ForYouNoticeTests : IDisposable
         As(Sam, "Sam");
         var before = await AllNotices();
         _db.User.Roles = new HashSet<AppRole> { AppRole.ActionOwner };
-        await _db.Actions().TakeAsync(id);
+        await _db.Actions().TakeAsync(id, from: Robin);
         (await AllNotices()).Should().Be(before, "taking an action on isn't news to yourself");
     }
 

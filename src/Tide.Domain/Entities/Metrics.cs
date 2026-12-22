@@ -37,6 +37,9 @@ public class MetricDefinition : AuditableEntity
     public int SortOrder { get; set; }
     public bool IsRetired { get; set; }
 
+    /// <summary>Whether it's no longer kept: retired itself, or in a retired group. Needs <see cref="Group"/> loaded.</summary>
+    public bool OutOfUse => IsRetired || Group?.IsRetired == true;
+
     public MetricDirection Direction { get; set; } = MetricDirection.Neutral;
 
     /// <summary>Optional thresholds that colour the value, applied in <see cref="Direction"/>: for LowerIsBetter (and

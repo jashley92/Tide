@@ -226,6 +226,36 @@ public class ArticleServiceTests : IDisposable
         entries.Should().OnlyContain(e => e.UserId == _db.User.UserId);
     }
 
+    // Each upload counts the article's screenshots before it adds its own: two at once can't both take the last places.
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task TwoUploadsAtOnce_NeverTakeAnArticlePastItsScreenshotLimit(string provider)
+    {
+        using var db = new TestDb(connectionPerContext: true).On(provider);
+        var id = await db.Articles().CreateAsync("Two uploads at once", "Vendor", null, TlpLevel.Clear);
+        ScreenshotUpload[] Six(string from) => [.. Enumerable.Range(1, 6).Select(n => new ScreenshotUpload($"{from}-{n}.png", Samples.Png))];
+
+        // A colleague's upload arrives as this one is about to save: it goes in now, or waits for this one to finish.
+        Task? theirs = null;
+        db.BeforeSave = ctx =>
+        {
+            if (!ctx.ChangeTracker.Entries<ArticleScreenshot>().Any()) return;
+            db.BeforeSave = null;
+            using (ExecutionContext.SuppressFlow()) theirs = Task.Run(() => db.Screenshots().AddAsync(id, Six("theirs")));
+            Task.WhenAny(theirs, Task.Delay(500)).Wait();
+        };
+        var refused = 0;
+        try { await db.Screenshots().AddAsync(id, Six("mine")); }
+        catch (ArgumentException) { refused++; }
+        try { await theirs!; }
+        catch (ArgumentException) { refused++; }
+
+        refused.Should().Be(1, "twelve don't fit where ten do");
+        await using var ctx = db.Context();
+        (await ctx.ArticleScreenshots.CountAsync(s => s.ArticleId == id)).Should().Be(6);
+        (await ctx.Files.CountAsync()).Should().Be(6, "the refused upload leaves no files behind");
+    }
+
     [Fact]
     public async Task Screenshots_AreSniffed_Limited_AndTakeTheArticlesTlp()
     {
@@ -644,6 +674,32 @@ public class ScorecardServiceTests : IDisposable
         other.TagIds = [used.Id];
         var act = () => _db.Articles().SaveAsync(other);
         await act.Should().ThrowAsync<ArgumentException>().WithMessage("*retired*");
+    }
+
+    [Fact]
+    public async Task ACategoryNothingHasUsed_IsDeletedWithItsTags_AUsedOne_Retired()
+    {
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var svc = _db.Scorecard();
+        var empty = await svc.AddCategoryAsync("Third-prty risk", null);
+        var unused = await svc.AddCategoryAsync("Fraud", null);
+        await svc.AddTagAsync(unused, "Card skimming", null);
+        var used = await svc.AddCategoryAsync("Phishing", null);
+        var tag = await svc.AddTagAsync(used, "Smishing", null);
+        await svc.AddTagAsync(used, "Quishing", null);
+        var form = ArticleForm.From((await _db.Articles().GetAsync(await _db.Articles().CreateAsync("x")))!);
+        form.TagIds = [tag];
+        await _db.Articles().SaveAsync(form);
+
+        foreach (var id in new[] { empty, unused, used }) await svc.SetCategoryRetiredAsync(id, true);
+
+        var left = (await svc.ListAsync(includeRetired: true)).Should().ContainSingle("nothing had used the others").Subject;
+        (left.Id, left.IsRetired).Should().Be((used, true));
+        left.Tags.Should().HaveCount(2, "a category in use keeps all its tags, to come back with");
+
+        // Its key is free again.
+        var again = await svc.AddCategoryAsync("Fraud", null);
+        (await svc.ListAsync()).Single(c => c.Id == again).Key.Should().Be("fraud");
     }
 
     [Fact]

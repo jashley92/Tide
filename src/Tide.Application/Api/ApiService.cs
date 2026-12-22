@@ -199,9 +199,11 @@ public sealed class ApiService(IAppDbContextFactory dbs, ICurrentUser user, Dist
     {
         if (string.IsNullOrWhiteSpace(entry.Key) || entry.Day is not { } day || entry.Value is not { } value)
             throw new ArgumentException("Give the metric's key, the day and the value.");
-        var groups = await metrics.ListAsync(ct: ct);
-        var metric = groups.SelectMany(g => g.Metrics).FirstOrDefault(m => string.Equals(m.Key, entry.Key.Trim(), StringComparison.OrdinalIgnoreCase))
-                     ?? throw new KeyNotFoundException($"There's no metric with the key “{entry.Key.Trim()}”.");
+        var (group, metric) = (await metrics.ListAsync(includeRetired: true, ct)).SelectMany(g => g.Metrics, (g, m) => (Group: g, Metric: m))
+            .FirstOrDefault(x => string.Equals(x.Metric.Key, entry.Key.Trim(), StringComparison.OrdinalIgnoreCase));
+        if (metric is null) throw new KeyNotFoundException($"There's no metric with the key “{entry.Key.Trim()}”.");
+        // A retired group's metrics aren't on the Metrics page to type in either.
+        if (metric.IsRetired || group.IsRetired) throw new InvalidOperationException("That metric is retired; bring it back to enter values.");
         // Without a note the day's saved note stays, as the page saves a number beside the note it holds.
         if (string.IsNullOrWhiteSpace(entry.Note)) await metrics.SaveNumberAsync(metric.Id, day, value, ct);
         else await metrics.SaveValueAsync(metric.Id, day, value, entry.Note.Trim(), ct);

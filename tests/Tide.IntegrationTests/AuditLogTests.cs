@@ -75,7 +75,8 @@ public class AuditLogServiceTests : IDisposable
         var setting = page.Rows.Single(r => r.EntityType == nameof(AppSetting));
         setting.Should().Match<AuditRow>(r => r.Kind == "Setting" && r.Record == "Distribution: Company-wide edition recipients" && r.Href == "admin/access");
         setting.Changes.Should().ContainSingle().Which.Should().Be(new HistoryChange("Value", null, "all@example.org"), "the stamps are bookkeeping");
-        page.Rows.Single(r => r.EntityType == nameof(AdGroupRoleMapping)).Should().Match<AuditRow>(r => r.Kind == "Role mapping" && r.Record == @"EXAMPLE\Hunters as Analyst");
+        page.Rows.Single(r => r.EntityType == nameof(AdGroupRoleMapping)).Should().Match<AuditRow>(r => r.Kind == "Role mapping" && r.Record == @"EXAMPLE\Hunters as Analyst"
+            && r.Href == "admin/access?item=" + Tide.Web.Components.Pages.Admin.AccessAdmin.RolesItem);
     }
 
     [Theory]
@@ -335,6 +336,35 @@ public class AuditLogServiceTests : IDisposable
         (await Audit().PageAsync(new AuditFilter { Search = "NvdApiKey" })).Rows.Should().ContainSingle("the key itself can be searched");
     }
 
+    [Theory]
+    [InlineData("https://hooks.slack.com/services/T0AAAA/B0BBBB/sl4ckpath", "sl4ckpath", "https://hooks.slack.com/")]
+    [InlineData("https://prod-12.westus.logic.azure.com/workflows/fl0wid/triggers/manual/paths/invoke?api-version=2016-06-01&sig=t3amssig", "fl0wid", "https://prod-12.westus.logic.azure.com/")]
+    public async Task AWebhooksAddress_IsASecret_KeptAndShownAsItsHostOnly(string url, string secret, string host)
+    {
+        // Added and removed now, and a row written before the interceptor masked it.
+        var hook = await _db.Webhooks().AddAsync(url, [Tide.Application.Api.WebhookService.ActionRaised]);
+        await _db.Webhooks().RemoveAsync(hook.Id);
+        await using (var ctx = _db.PlainContext())
+        {
+            foreach (var row in ctx.AuditLog.Where(e => e.EntityType == nameof(Webhook)))
+                row.ChangesJson.Should().NotContain(secret).And.NotContain("sig=").And.Contain(host, "which service it posts to is still recorded");
+            ctx.AuditLog.Add(new AuditLogEntry
+            {
+                AtUtc = DateTimeOffset.UtcNow, UserId = "dev:old", UserName = "Old", Action = "Added", EntityType = nameof(Webhook),
+                EntityKey = "old-hook", ChangesJson = System.Text.Json.JsonSerializer.Serialize(new Dictionary<string, string?[]> { ["Url"] = [null, url] }),
+            });
+            await ctx.SaveChangesAsync();
+        }
+
+        var rows = await Audit().ExportAsync(new AuditFilter { Kind = nameof(Webhook) });
+
+        rows.Should().HaveCount(3);
+        rows.Should().OnlyContain(r => r.Changes.Any(c => c.Field == "Url" && (c.After ?? c.Before)!.StartsWith(host, StringComparison.Ordinal)));
+        AuditCsv.Write(rows, _db.Clock).Should().NotContain(secret).And.NotContain("sig=");
+        (await Audit().PageAsync(new AuditFilter { Search = secret })).Rows.Should().BeEmpty("a match would tell the secret");
+        (await Audit().PageAsync(new AuditFilter { Search = "old-hook" })).Rows.Should().ContainSingle("the key itself can be searched");
+    }
+
     [Fact]
     public async Task People_AreEveryoneWhoSignedIn_AndTheBackgroundJobs()
     {
@@ -348,6 +378,23 @@ public class AuditLogServiceTests : IDisposable
 
         people.Should().Contain(new AuditPerson("dev:robin", "Robin"));
         people[^1].UserId.Should().Be(AuditLogService.SystemUser);
+    }
+
+    [Fact]
+    public async Task People_OfferEachApiToken_ByItsName_AsTheLogKeepsIt()
+    {
+        var tokens = _db.ApiTokens();
+        var token = await tokens.IssueAsync("XSOAR playbooks", [Tide.Application.Api.ApiScopes.ActionsWrite], TlpLevel.Green, 90);
+        var renewed = await tokens.RenewAsync(token.Id);
+        await tokens.RevokeAsync(token.Id);
+
+        var people = await Audit().PeopleAsync();
+
+        // The user id ApiTokenAuthentication signs a token in as, which its changes are recorded under.
+        var old = people.Should().ContainSingle(p => p.UserId == "api:" + token.Id.ToString("N"), "a revoked token's changes are still in the log").Subject;
+        old.Name.Should().StartWith("XSOAR playbooks (API token");
+        people.Should().ContainSingle(p => p.UserId == "api:" + renewed.Id.ToString("N")).Which.Name.Should()
+            .StartWith("XSOAR playbooks").And.NotBe(old.Name, "a renewed token keeps its name, so the two must be told apart");
     }
 }
 
@@ -368,6 +415,28 @@ public class AuditLogPageTests(TideApp app) : IClassFixture<TideApp>
             .And.Contain("Audit page: Wombat campaign").And.Contain("Kind: Article").And.Contain("Only this record")
             .And.Contain("admin/system/audit.csv?q=Wombat&amp;kind=Article").And.Contain("Title:");
         html.Should().Contain("Action and word filters cover", "the words are read over a window of days");
+    }
+
+    [Fact]
+    public async Task ThePage_SaysWhenTheExportHoldsOnlyTheNewestOfTheMatches()
+    {
+        var at = new DateTimeOffset(2020, 3, 2, 12, 0, 0, TimeSpan.Zero);
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Tide.Infrastructure.Persistence.AppDbContext>();
+            db.AuditLog.AddRange(Enumerable.Range(0, AuditLogService.MaxExport + 1).Select(i => new AuditLogEntry
+            {
+                // One on the second day: that day and the one before are over the limit together, the first alone isn't.
+                AtUtc = i == 0 ? at.AddDays(1) : at, UserId = "dev:old", UserName = "Old", Action = "Added", EntityType = nameof(Holiday), EntityKey = $"export-{i}",
+            }));
+            await db.SaveChangesAsync();
+        }
+
+        await using var over = await RenderAsync<AuditLogAdmin>(app, "/admin/system/audit?from=2020-03-02&to=2020-03-03");
+        (await over.HtmlOnce("10,001")).Should().Contain("Export CSV holds only the newest 10,000 of these 10,001 changes");
+
+        await using var within = await RenderAsync<AuditLogAdmin>(app, "/admin/system/audit?from=2020-03-02&to=2020-03-02");
+        (await within.HtmlOnce("10,000")).Should().NotContain("Export CSV holds only");
     }
 
     [Fact]

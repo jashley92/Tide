@@ -122,7 +122,7 @@ public abstract class LibraryPage<TRow> : ComponentBase, IDisposable where TRow 
         _words = _wordsAsked = Words;
         // A link to an entry alone (no page): the page of the list it's on.
         if (PageParam is null) _reveal = _selectedId;
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == Topic, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == Topic, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
         await Load();
     }
 
@@ -291,11 +291,10 @@ public abstract class LibraryPage<TRow> : ComponentBase, IDisposable where TRow 
     // filter now leaves out, keeps its form above the list (EditingAway).
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy) return;   // a step is under way, and it reads theirs when it's done
         var shown = EditingId is { } editing && !EditingAway ? editing : (Guid?)null;
         await Load();
         if (shown is { } id && EditingAway) Show(id);
-        Toasts.Show($"{LiveChanges.Who(heard)} updated the {Names.Library}.");
+        Toasts.Tell($"{LiveChanges.Who(heard)} updated the {Names.Library}.");
         StateHasChanged();
     }
 

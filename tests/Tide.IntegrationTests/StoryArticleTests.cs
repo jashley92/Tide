@@ -434,3 +434,57 @@ public class StoryArticlePageTests(TideApp app) : IClassFixture<TideApp>
         (await check.ServiceProvider.GetRequiredService<ArticleService>().ListAsync("Not a Viewer's")).Should().BeEmpty();
     }
 }
+
+/// <summary>
+/// The TLP box of a story's New article panel, changed while what the article would copy is still being read: the
+/// article starts at the marking the box shows, never at the one before it.
+/// </summary>
+[Trait(Areas.Trait, Areas.Intake)]
+public class StoryNewArticleTlpTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
+{
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ATlpChosen_WhileTheLastReadIsStillRunning_IsTheOneTheArticleStartsAt(bool asThePanelOpens)
+    {
+        var cve = asThePanelOpens ? "CVE-2026-0711" : "CVE-2026-0712";
+        Guid story;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var stories = scope.ServiceProvider.GetRequiredService<StoryService>();
+            story = await stories.CreateAsync(Named("Marking overtaken"), null);
+            var articles = scope.ServiceProvider.GetRequiredService<ArticleService>();
+            var amber = await articles.CreateAsync("Above the line", "ISAC", null, TlpLevel.Amber);
+            var form = ArticleForm.From((await articles.GetAsync(amber))!);
+            form.Cves = [cve];
+            await articles.SaveAsync(form);
+            await stories.LinkAsync(amber, story);
+        }
+        await using var page = await RenderAsync<Stories>(app, $"/stories/{story}", new Dictionary<string, object?> { [nameof(Stories.Id)] = (Guid?)story });
+        if (!asThePanelOpens) await page.Click(p => p.StartNew());
+
+        app.Held.Arm("\"ArticleCves\"");
+        var first = Task.CompletedTask;
+        await page.Renderer.Dispatcher.InvokeAsync(() =>
+            { first = page.Pressed(p => asThePanelOpens ? p.StartNew() : p.NewTlpChanged(TlpLevel.Green)); });
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+        try { await page.Click(p => p.NewTlpChanged(TlpLevel.Amber)).WaitAsync(TimeSpan.FromSeconds(30)); }
+        finally { app.Held.Release(); }
+        await first.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await page.Click(p =>
+        {
+            typeof(ComponentBase).GetMethod("StateHasChanged", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, null);
+            return Task.CompletedTask;
+        });
+        (await page.Html()).Should().Contain(cve + ", from the story", "the older read, landing last, doesn't replace what AMBER copies")
+            .And.NotContain("above TLP:");
+
+        await page.Click(p => { p.NewTitle = "Started at the marking shown"; return p.CreateNew(); });
+
+        await using var check = SignedIn(app, SignIn.Analyst);
+        var detail = await check.ServiceProvider.GetRequiredService<StoryService>().GetAsync(story);
+        detail!.Articles.Should().ContainSingle(a => a.Title == "Started at the marking shown")
+            .Which.Tlp.Should().Be(TlpLevel.Amber, "it's the marking the box shows");
+    }
+}

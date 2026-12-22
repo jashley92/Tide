@@ -86,7 +86,12 @@ and the brief's **history**. From 1500px wide the rail is docked beside the brie
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
 elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
-ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does.
+ready, a Fix, Take it, or saving the other of the two), or one in the Send dialog that leaves the brief open (*End the
+meeting*, a send the relay refused, a send settled as not sent): only saving it, or Cancel, does. In the meeting form, the
+presenter or the title slide line (with its marking) you haven't changed follows what's saved, so saving the line never
+puts back a presenter a colleague or an approved swap changed. One you both changed stays flagged, and its save is
+refused, until you reload or cancel. A save of the opening note over a colleague's newer one is refused too, as it is in
+present mode; their change to the rest of the brief doesn't stop it.
 
 ## Starting a brief
 
@@ -97,7 +102,7 @@ it when an analyst first opens it:
 |---|---|
 | `BriefDate` | The day. Refused on a weekend or holiday (`OrgClock.Days.DayOffReason`, ADR [0018](../decisions/0018-holidays-are-days-off-like-weekends.md)). |
 | `AnalystId`, `AnalystName` | Who the rotation names for that day (`IPresenterLookup`), else the analyst starting it. A past day's brief is presented by whoever starts it. |
-| `PresentedByName` | Whoever held the live meeting's presenter's seat ("Pat", or "Pat and Sam" when it changed hands): written as the meeting starts and each time it changes hands (`BriefService.RecordPresentersAsync`), so a meeting dropped once everyone left, or lost to a restart, and then ended from the brief page still names who ran it; and again as it ends, the final word. Not changed once the brief is sent. The brief page and the editions say "Presented by" this, else `AnalystName` (presented without a live meeting). Back to ready clears it. |
+| `PresentedByName` | Whoever held the live meeting's presenter's seat ("Pat", or "Pat and Sam" when it changed hands): written as the meeting starts and each time it changes hands (`BriefService.RecordPresentersAsync`), so a meeting dropped once everyone left, or lost to a restart, and then ended from the brief page still names who ran it; and again as it ends, the final word. Not changed once the brief is sent. The brief page and the editions say "Presented by" this, else `AnalystName` (presented without a live meeting). Back to ready clears it, and so does choosing a presenter with *Change presenter* (`SetDetailsAsync`; the brief's own analyst can be chosen too) and the rota handing the day to someone else (`RotationService.FollowAsync`), so a meeting started by mistake and dropped doesn't keep naming its starter. Saving only the title slide line leaves it. |
 | `TeamNote` | The latest earlier brief's note, so standing items roll forward. A note cleared on that brief stays cleared. |
 | `Status` | Draft. |
 
@@ -111,7 +116,7 @@ with removal you can undo.
 
 | Action | Code | Rule |
 |---|---|---|
-| Add article (N ready, M drafts) | `BriefService.CandidatesAsync`, `AddArticleAsync` | Offers articles not on this brief: created in the last 14 days (`CandidateDays`), any Ready article, and a Draft that has been on a brief before. Ready first, then newest. An article that went out on a brief sent without a meeting shows as presented. Adding one already there does nothing. |
+| Add article (N ready, M drafts) | `BriefService.CandidatesAsync`, `AddArticleAsync` | Offers articles not on this brief: created in the last 14 days (`CandidateDays`), any Ready article, and a Draft that has been on a brief before. Ready first, then newest. An article that went out on a brief sent without a meeting shows as presented. Adding one already there does nothing. When one of several picked can't be added (deleted meanwhile), the rest still are, and the page says which wasn't and why. |
 | Remove | `RemoveItemAsync` | Undo puts it back at its old position as it came off (`PutBackAsync(…, removed, at)`: its discussed tick, where it was carried from, and its status before the meeting), on the brief it came off even if the page has since moved to another day. |
 | Move, reorder | `MoveItemAsync`, `ReorderAsync` | Positions are renumbered from 0. |
 | Add to today's brief from the editor | `ArticleEditorPanel.AddToTodaysBrief` | Saves the article first if it has unsaved edits, then `GetOrStartAsync` and `AddArticleAsync`. |
@@ -160,6 +165,9 @@ Two different notes, often confused:
 | Rolls forward | No | Yes: a new brief starts with the latest earlier brief's note |
 | Where it shows | Title slide, both editions within their ceilings | Its own slide straight after the title (key `note`), and a short section before the numbers in the team email |
 | Never in | An edition below its TLP | The company-wide edition, its email, the SharePoint copy, the archive, the API |
+
+The meeting form's save passes the details it started from (`BriefDetails`): what wasn't changed there keeps what's saved
+now, and what someone else changed too is refused (`StaleEditException`).
 
 Both are refused once the brief is Sent: the note went out in the team email as it was then. Every rendering asks the
 edition whether to show the note (`BriefEdition.ShowTeamNote`), so there's one place that decides.
@@ -390,7 +398,7 @@ What people in the meeting can do:
 | Everyone in it | Follow the presenter's slide, browse off and come back (unless locked), show in the top bar with the slide they're on, raise a hand on an article or the meeting (`Hand`). |
 | With `JoinMeetings` and the team edition (Analyst, Action owner, Viewer, Admin; never a Visitor) | Add someone who was there by name, from the box under *Attended* on the wrap-up slide (the presenter, from their rail), and take off a name they added (`MeetingService.AddAttendeeAsync`, `RemoveAttendeeAsync`). Not in a rehearsal, which has no seat in a meeting, nor on the company-wide edition, which shows no attendance. |
 | With `MeetingNotes` and the team edition (Analyst, Action owner, Viewer, Admin) | Take notes, each their own, against the article on screen as they began writing or the meeting as a whole (`MeetingService.AddNoteAsync`, at most 2,000 characters). A note begun on one article stays on it if the slide moves on before it's added, and the box says which article it's on. Edit or delete only their own. |
-| The presenter, with `WorkActions` | Raise actions from the rail, from the quick add or a recommended line, each assigned to whoever raises it when they're on that team, else the team's (they can hand it on), and for one of the security team's own teams: an external team's work is split off an action afterwards, so it has a parent to follow it up. Take them (when on their team) or assign them (a team that warns at its limit asks why first, `OverLimitDialog`). The quick add's title is kept per article as it's typed, so a slide moved by the presenter doesn't lose it. An assignee the service turns away (they left the team a moment ago) is said in a toast and that row's list is drawn afresh (`Present.AssignResets`), as the due box is. |
+| The presenter, with `WorkActions` | Raise actions from the rail, from the quick add or a recommended line, each assigned to whoever raises it when they're on that team, else the team's (they can hand it on), and for one of the security team's own teams: an external team's work is split off an action afterwards, so it has a parent to follow it up. Take them (when on their team) or assign them (a team that warns at its limit asks why first, `OverLimitDialog`). The quick add's title is kept per article as it's typed, so a slide moved by the presenter doesn't lose it. An assignee the service turns away (they left the team a moment ago) is said in a toast and that row's list is drawn afresh (`Present.AssignResets`), as the due box is. On the *Open actions* slides, a status that takes a team over a limit that warns asks why too; cancelled or refused, the action is read again and its status list shows the status it has (`Present.RollStatusResets`). |
 | The presenter | Bring everyone here (`Summon`), lock everyone to their slide (`Lock`), clear hands, open an action or card for the room, hand presenting to another analyst who's there (`HandTo`; one who left a moment ago is refused in a toast and the list goes back to "Hand off to…"), take off anyone who attended, joined or added by name (`MeetingService.RemoveAttendeeAsync`), mark articles discussed, end the meeting. |
 | An analyst, once the presenter has been gone 30 seconds | Take over (`TakeOver`, `LiveMeetings.Grace`). A lock doesn't outlast a presenter who dropped out. |
 | A presenter who loses `PresentBriefs` mid-meeting (their Analyst mapping removed) | Nothing more as presenter, within the session's two-minute re-check: the seat asks for the permission each time it would present (`Present.MayPresent`), so they can't move the meeting, open an action or card, hand it on or end it, and the others can take over at once, without the grace. No one can start a meeting, take one over or be handed it without the permission either. Someone left a Visitor reads nothing through a seat they still present from (`MeetingAccess.Seats`). |
@@ -427,7 +435,8 @@ the meeting ends or they leave, their reads are refused. See [architecture/secur
 *The wrap-up: not raised, who is doing what, and not discussed; in the presenter's rail, Before you end.*
 
 **End the meeting** (`Present.EndMeeting`, after an "End the meeting now?" confirmation in a `ConfirmDialog`) calls `BriefService.MarkPresentedAsync(briefId, heldAtUtc, carry)`. The brief page's Send step also has an End
-the meeting for a meeting held outside present mode (`DistributePanel.EndMeeting`, with the time it was held).
+the meeting for a meeting held outside present mode (`DistributePanel.EndMeeting`, with the time it was
+held: the meeting time unless it's typed, or now for today's meeting ended before that time).
 
 The rail's *Not discussed* list, and what End carries, are the team edition's articles not ticked discussed, whichever
 edition is on screen (`Present.Carryable`). With the company-wide edition shown, an AMBER article that edition leaves
@@ -585,6 +594,7 @@ meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time 
 | A brief for a weekend or holiday | `GetOrStartAsync` refuses it. |
 | Two presenters press Start the meeting | `LiveMeetings.Start` refuses the second, which joins. |
 | The presenter's laptop drops | Away at once; after 30 seconds another analyst can take over. |
+| An action closed, moved past or replaced while a page is still reading it | The read is dropped: it doesn't open over what the page has gone on to. |
 | Everyone leaves without ending | The meeting is dropped after 15 minutes; the brief stays as it was. Each attendee still marked there is given a left time, when the meeting last saw them (`AttendanceCloser`, as the system); one it has no time for stays open. |
 | The server restarts mid-meeting | The live meeting is lost; attendees and notes are in the database; start it again. Attendees still marked there stay open (when they left went with the meeting) until they rejoin or a later End records it. |
 | Ending while a colleague edits the next brief | One save; retried up to three times. |

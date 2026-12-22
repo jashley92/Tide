@@ -50,11 +50,16 @@ one's inspector (`?item=<group id>`, `?item=new` for a new one), retired groups 
 
 - **Groups.** Add, rename (the key stays), move, retire, and pick the slide's chart (`MetricChart`: Trend, the default,
   a line per metric over 30 days; SmallMultiples; Stacked; Share, a donut; Bars; Bullet, today's value over its normal,
-  warning and critical bands; None). Retiring a group none of whose metrics has a value deletes it instead.
+  warning and critical bands; None). Saving changes only the name or chart changed in the form, so a colleague's change
+  to the other since it opened stands; one changed here that they have changed too is refused as stale
+  (`UpdateGroupAsync`), and the page reads the groups again so Discard shows theirs. Retiring a group
+  none of whose metrics has a value deletes it instead.
 - **Metrics.** Name, key, format (`Count` "42", `Percent` "97.5%", `Hours` "3.5 h", `Number`), direction
   (`HigherIsBetter`, `LowerIsBetter`, `Neutral`), optional warning and critical thresholds, and whether a missing value
   is flagged. A rename keeps the key and the history. Retiring keeps the values; a metric that never had a value is
-  deleted instead.
+  deleted instead. An edit saves only the fields changed in its dialog, so a colleague's change to the others since the
+  page loaded stands; a field changed here that they have changed too, or a threshold that no longer fits beside theirs,
+  is refused as stale (`StaleEditException`), and the page reads the metrics again to show theirs.
 - **Example set.** Under the list's first row, *Imports and examples*, "Start from an example?" adds a generic set of groups (a status breakdown, a queue with an ageing
   count, an SLA split) that aren't there yet, by key, naming no product (`ImportExampleSetAsync`).
 
@@ -63,20 +68,23 @@ Every change publishes the `metrics` topic, so every open numbers form re-reads.
 ### Entering the day's numbers
 
 On the brief's page (Today's numbers, `MetricEntry.razor`), an analyst types each value. Each box saves when it
-changes (`MetricsService.SaveValueAsync`); a blank box clears the value; a box holding something that isn't a number is
-marked, with why, and not saved. Before a value is typed the box shows the one it will be compared with.
+changes; a blank box clears the value; a box holding something that isn't a number is marked, with why, and not saved.
+Before a value is typed the box shows the one it will be compared with.
 
+- A number and its note save separately (`MetricsService.SaveNumberAsync`, `SaveNoteAsync`), so a colleague's change to
+  the other a moment earlier stands. They're written together (`SaveValueAsync`) only when both were typed here and
+  neither has saved yet. A note whose number a colleague has cleared meanwhile is refused, and kept in its box.
 - Values are kept for business days only: a weekend is refused. A holiday's value is kept if someone enters it, just not
   expected.
 - Two people saving the day's first value at the same moment both find no row; the second insert hits the unique
-  `(metric, day)` index, and `SaveValueAsync` reads again and saves once more as an update.
+  `(metric, day)` index, and the save reads again and saves once more as an update.
 - Typing over an imported value makes it the analyst's: `Source` becomes Manual and `IsOverride` is set, so later imports
   leave it alone.
 - A colleague's save re-reads the form in place (the `metrics-day:{date}` topic), keeping a box being typed in and
   saying on its row who changed it ([collaboration.md](../architecture/collaboration.md)). The toast naming them is at
   most one every 10 seconds (`ColleagueNews`): saves heard after one are told together as the 10 seconds end
   (*Sam and Robin updated the numbers.*).
-- A save refused for any reason but the brief going out (the metric retired meanwhile, say) keeps what was typed in the
+- A save refused for any reason but the brief going out (the metric or its group retired meanwhile, say) keeps what was typed in the
   box, marked *Not saved* with why under it, until a save of that metric works.
 - Finished groups fold to a summary line once focus leaves them (`MetricEntryProgress`), and the progress counts feed the
   brief's step strip and the Mark ready confirmation (`MetricDay.Missing`).
@@ -118,7 +126,7 @@ and date, so reading a file twice changes nothing.
 
 - the date isn't `yyyy-MM-dd`, is a weekend, or is after the current brief day (on a weekend or holiday, the next
   working day's numbers are taken, as on the Metrics page);
-- no metric has the key, or it's retired;
+- no metric has the key, or it or its group is retired;
 - the value is blank or isn't a number TIDE can keep, or the note is longer than 300 characters;
 - the day's brief has been sent;
 - an earlier row already set that metric on that day;
@@ -165,7 +173,9 @@ sequenceDiagram
 
 An upload goes the same way through `UploadAsync`, which is administrators only. `ImportDroppedAsync` refuses a
 signed-in caller: only the background service reads the drop folder. Imports run one at a time in the process (a static
-semaphore), and one that loses a race with a typed value on the unique index retries once.
+semaphore). Each reads the sent days and values and saves its own in one serializable transaction (`SerializedAsync`), so
+a number corrected, or a brief sent, while it runs waits for it and isn't written over; one that loses a race with a
+first typed value on the unique index retries once.
 
 ### Where the numbers appear
 
@@ -173,7 +183,7 @@ semaphore), and one that loses a race with a typed value on the unique index ret
 |---|---|---|
 | Present mode | A slide per group, keyed `metrics:{group key}` so a follower lands on the same group: its numbers as tiles, the day's note, over the group's chart. A group whose every metric has a value of 0 gets no slide; the first metrics slide lists it in a line. | `MetricSlides`, `MetricCharts` |
 | The team email | A block at the top: each value, its change from the previous business day, and a sparkline of the last 20 business days. The web copy lists the same, and the send dialog's and the brief page's previews show that copy. A day's note isn't in any copy: the slides and the history show it. Never in the company-wide edition. | `MetricsService.GetDayAsync` (`SparkDays`) |
-| Metrics history (`/metrics`) | A table and chart over a range (up to three years; *30 days*, *90 days* and *1 year* count both ends, and the range is kept in the address as `?from=&to=`, ignored when not a date, put in order, and cut at today and at three years; none is the last 30 days), retired metrics included, across the whole window (it isn't held to the usual page width, so a wide table scrolls only when it's wider than the screen). **Chart:** *Chart: …* opens a list of every metric under its group, each a box to tick, a box per group that ticks or clears its current metrics (mixed when some are charted), a find box, and retired metrics on request. The pick is kept in the address (`?chart=group:alert-queue,mttr`: a whole group is written as the group, so a metric added to it later is charted too). A few metrics in one unit (up to 6) share **one chart**; *A chart each* (`?view=grid`), forced for more or for mixed units, draws a small chart per metric on its own axis over the same days. Each line's key entry, or small chart's heading, shows its latest value and change, coloured by the metric's direction; a single metric's chart shades where its warning and critical thresholds trip. A filtered table offers *Chart the groups shown*. **Table:** the group filter (a pill per group in the filter bar, Clear for every group) is kept in the address (`?groups=`) and hides the days only hidden groups have. CSV at `/metrics/export.csv?from=&to=`, formulas neutralised. | `MetricsService.HistoryAsync`, `ToCsv`, `MetricHistoryColumns`, `MetricChartPicks`, `MetricBands` |
+| Metrics history (`/metrics`) | A table and chart over a range (up to three years; *30 days*, *90 days* and *1 year* count both ends, and the range is kept in the address as `?from=&to=`, ignored when not a date, put in order, and cut at today and at three years; none is the last 30 days), retired metrics (and a retired group's) included and marked so, across the whole window (it isn't held to the usual page width, so a wide table scrolls only when it's wider than the screen). **Chart:** *Chart: …* opens a list of every metric under its group, each a box to tick, a box per group that ticks or clears its current metrics (mixed when some are charted), a find box, and retired metrics on request. The pick is kept in the address (`?chart=group:alert-queue,mttr`: a whole group is written as the group, so a metric added to it later is charted too; a retired group charts all its metrics). A few metrics in one unit (up to 6) share **one chart**; *A chart each* (`?view=grid`), forced for more or for mixed units, draws a small chart per metric on its own axis over the same days. Each line's key entry, or small chart's heading, shows its latest value and change, coloured by the metric's direction; a single metric's chart shades where its warning and critical thresholds trip. A filtered table offers *Chart the groups shown*. **Table:** the group filter (a pill per group in the filter bar, Clear for every group) is kept in the address (`?groups=`) and hides the days only hidden groups have. CSV at `/metrics/export.csv?from=&to=`, formulas neutralised. | `MetricsService.HistoryAsync`, `ToCsv`, `MetricHistoryColumns`, `MetricChartPicks`, `MetricBands` |
 | The API | `GET /api/v1/metrics` | [API.md](../API.md) |
 
 Missing days are gaps, never zeros. A group's trend chart plots its working days in the 30 days to the brief date, the
@@ -217,18 +227,22 @@ and the median days to close P1 and P2 actions (`TrendOutcome`).
 The default end is the last complete period. A period still under way is marked "to date". The scorecard's
 categories and tags are administered on Scorecard tags (`ScorecardService`), the categories listed beside an inspector
 as Opening metrics' groups are: with none chosen it shows the set in use, and a category's has its name and description,
-its place and its tags (each edited in a dialog). A tag or category in use is retired, never deleted, so past articles
-keep their tags and the history holds.
+its place and its tags (each edited in a dialog). Saving a category's or tag's name and description changes only what
+was changed in its form, so another administrator's change to the other stands; one they changed since the form opened
+is refused (`ScorecardService.UpdateCategoryAsync`, `UpdateTagAsync`) rather than put back. A tag or category in use is
+retired, never deleted, so past articles keep their tags and the history holds; a tag no article has used, or a
+category none of whose tags one has used, is deleted instead (a category with its tags).
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
-view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a
+view can be bookmarked or sent. A period that can't be read says *Failed to load the trends*, never the last one's numbers
+under its name. Chart any lines. Click a number to see what's behind it, or open the articles as a
 pre-filtered Articles list (`ArticleFilter` via `TrendReport.ArticlesFilter`); opened from a tactic or technique, each row
 shows the techniques it was counted for.
 
 | Download | Endpoint |
 |---|---|
 | The table, every line, a column per period | `GET /trends/export.csv?p=&subs=&n=` |
-| The articles one line counted in a period, with their tags, techniques and tactics | `GET /trends/articles.csv?p=&line=&subs=` |
+| The articles one line counted in a period, with their tags, techniques and tactics. Each download is in the audit log, with the highest TLP in the file. | `GET /trends/articles.csv?p=&line=&subs=` |
 
 Each article's `article_url` is built from `App:BaseUrl`; with that blank it's left empty, as the indicator CSV leaves it.
 
@@ -282,7 +296,8 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
   saved or cleared it meanwhile, theirs stands, the save is refused, and the page keeps what was typed and says who
   saved (`ChangedElsewhere`).
 - **Live.** Every save is published on the period's topic (`ChangeFeed.Report`, `report:2026-10`), so an open Reports
-  page shows a colleague's assessment without a reload; a box with unsaved changes keeps them.
+  page shows a colleague's assessment without a reload (one heard while this page is saving its own shows once that's
+  done); a box with unsaved changes keeps them.
 - **Marking.** The report's title shows the highest marking it holds: AMBER for the numbers, raised by any assessment
   marked above that (`ReportService.Marking`).
 - **Drafting one** ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). *Draft an assessment* under each box
@@ -385,6 +400,7 @@ before this was kept start from the date they had at the upgrade, with no moves.
 |---|---|
 | A number typed as the brief is sent | The save is refused; the toast names the box and what was typed. |
 | A file dropped while still being written | Left until unchanged for 30 seconds and not held open. |
+| Two administrators edit one metric | Changes to different fields both stand; the second to change the same field is refused. |
 | The same file dropped twice | Every row is unchanged or already set; nothing changes. |
 | A CSV row for a metric renamed since | Matched by key, which a rename keeps. |
 | A group all zeros but one value missing | Keeps its slide: the gap is something the room should see. |
@@ -398,7 +414,7 @@ before this was kept start from the date they had at the upgrade, with no moves.
 | Concern | Code |
 |---|---|
 | Entities | `src/Tide.Domain/Entities/Metrics.cs`; enums in `src/Tide.Domain/Enums/AppEnums.cs` (`MetricDirection`, `MetricFormat`, `MetricChart`, `MetricSource`, `MetricImportOrigin`) |
-| Defining and entering | `src/Tide.Application/Metrics/MetricsService.cs` (`SaveValueAsync`, `IsLockedAsync`, `GetDayAsync`, `HistoryAsync`, `ToCsv`) |
+| Defining and entering | `src/Tide.Application/Metrics/MetricsService.cs` (`SaveValueAsync`, `SaveNumberAsync`, `SaveNoteAsync`, `IsLockedAsync`, `GetDayAsync`, `HistoryAsync`, `ToCsv`) |
 | Rules | `src/Tide.Application/Metrics/MetricMath.cs` |
 | Slides and charts | `src/Tide.Application/Metrics/MetricSlides.cs`, `MetricCharts.cs` |
 | Entry form progress, history columns and charts | `src/Tide.Application/Metrics/MetricEntryProgress.cs`, `MetricHistoryColumns.cs`, `MetricChartPicks.cs` (and `MetricBands`); `src/Tide.Web/Components/Shared/MetricChartPicker.razor` |

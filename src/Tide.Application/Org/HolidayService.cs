@@ -75,8 +75,8 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
 
     /// <summary>
     /// Adds the all-day events of a calendar file (.ics, as Outlook and most governments publish holidays). An event
-    /// that lasts several days adds each; one already a holiday, on a weekend, or repeating (an RRULE: its dates
-    /// aren't listed) is skipped and said so.
+    /// that lasts several days adds each; one with a time of day (a meeting), cancelled, already a holiday, on a weekend,
+    /// or repeating (an RRULE: its dates aren't listed) is skipped and said so.
     /// </summary>
     public async Task<HolidayImport> ImportAsync(byte[] calendar, CancellationToken ct = default)
     {
@@ -155,14 +155,21 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         return await AddAllAsync(days, skipped, ct);
     }
 
-    /// <summary>Whether to remind an administrator that next year has no holidays: in December, once any were kept.</summary>
+    /// <summary>
+    /// Whether <paramref name="year"/>'s holidays are in, of those kept (<paramref name="holidays"/>): it has one after
+    /// January, as a calendar of the year before often ends on January 1. January's are enough when no year has any other.
+    /// </summary>
+    public static bool FilledIn(IReadOnlyCollection<DateOnly> holidays, int year) =>
+        holidays.Any(d => d.Year == year && (d.Month > 1 || holidays.All(h => h.Month == 1)));
+
+    /// <summary>Whether to remind an administrator that next year's holidays aren't in (<see cref="FilledIn"/>): in December, once any were kept.</summary>
     public async Task<bool> NextYearMissingAsync(CancellationToken ct = default)
     {
         var today = clock.Today;
         if (today.Month != 12) return false;
         await using var db = await dbs.CreateAsync(ct);
-        var next = new DateOnly(today.Year + 1, 1, 1);
-        return await db.Holidays.AnyAsync(ct) && !await db.Holidays.AnyAsync(h => h.Date >= next, ct);
+        var kept = await db.Holidays.AsNoTracking().Select(h => h.Date).ToListAsync(ct);
+        return kept.Count > 0 && !FilledIn(kept, today.Year + 1);
     }
 
     /// <summary>What an import over <see cref="MaxCalendarBytes"/> is told.</summary>
@@ -218,8 +225,9 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     // The all-day events of an iCalendar text (RFC 5545): lines are unfolded, each VEVENT's properties gathered, and then
-    // its DTSTART, DTEND and SUMMARY read. A start with a time takes its date, in the organization's zone when it's a UTC
-    // time ("...T230000Z"); an end is exclusive, as the format has it. Any line ending is read (CRLF, LF or CR alone).
+    // its DTSTART, DTEND and SUMMARY read. Some feeds write a whole day as times, from midnight to midnight (in the
+    // organization's zone when they're UTC times, "...T230000Z"); any other timed event is skipped. An end is exclusive,
+    // as the format has it. Any line ending is read (CRLF, LF or CR alone).
     internal static (List<(DateOnly Date, string Name)> Days, List<string> Skipped) ReadCalendar(string text, TimeZoneInfo? zone = null)
     {
         var lines = text.Replace("\r\n", "\n").Replace('\r', '\n').Replace("\n ", "").Replace("\n\t", "").Split('\n');
@@ -255,11 +263,24 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
     // One event's days, or why it was skipped.
     private static void ReadEvent(Dictionary<string, string> props, List<(DateOnly, string)> days, List<string> skipped, TimeZoneInfo? zone)
     {
-        DateOnly? DateOf(string value) => CalendarDate(value, zone);
         var name = props.TryGetValue("SUMMARY", out var summary) && Unescape(summary) is { Length: > 0 } clean ? clean : "Holiday";
-        if (!props.TryGetValue("DTSTART", out var startText) || DateOf(startText) is not { } start)
+        if (!props.TryGetValue("DTSTART", out var startText) || CalendarTime(startText, zone) is not { } from)
         {
             skipped.Add($"{name}: no start date.");
+            return;
+        }
+        var start = DateOnly.FromDateTime(from);
+        // The last whole day: the one before an end at midnight, or the end's own day when it's 23:59, as some feeds write it.
+        var last = props.TryGetValue("DTEND", out var endText) && CalendarTime(endText, zone) is { } end && end > from
+            ? DateOnly.FromDateTime(end.AddMinutes(1 - 24 * 60)) : start;
+        if (from.TimeOfDay != TimeSpan.Zero || last < start)
+        {
+            skipped.Add($"{Day(start)} ({name}): not an all-day event.");
+            return;
+        }
+        if (props.TryGetValue("STATUS", out var status) && status.Equals("CANCELLED", StringComparison.OrdinalIgnoreCase))
+        {
+            skipped.Add($"{Day(start)} ({name}): it was cancelled.");
             return;
         }
         if (props.ContainsKey("RRULE") || props.ContainsKey("RDATE"))
@@ -272,7 +293,6 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
             skipped.Add($"{name}: {start.Year} isn't a year TIDE keeps holidays for.");
             return;
         }
-        var last = props.TryGetValue("DTEND", out var endText) && DateOf(endText) is { } end && end > start ? end.AddDays(-1) : start;
         if (last.DayNumber - start.DayNumber > 31)
         {
             skipped.Add($"{name}: longer than a month.");
@@ -281,13 +301,13 @@ public sealed class HolidayService(IAppDbContextFactory dbs, ICurrentUser user, 
         for (var d = start; d <= last; d = d.AddDays(1)) days.Add((d, name));
     }
 
-    // A DATE (20261126), or a DATE-TIME's date: a UTC one (20261125T230000Z) as the day it is in the organization's zone.
-    private static DateOnly? CalendarDate(string value, TimeZoneInfo? zone)
+    // A DATE (20261126) as its midnight, or a DATE-TIME: a UTC one (20261125T230000Z) as the time it is in the organization's zone.
+    private static DateTime? CalendarTime(string value, TimeZoneInfo? zone)
     {
         if (zone is not null && value.Length == 16 && value.EndsWith('Z')
             && DateTime.TryParseExact(value, "yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture, DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal, out var utc))
-            return DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(utc, zone));
-        return value.Length >= 8 && DateOnly.TryParseExact(value[..8], "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var d) ? d : null;
+            return TimeZoneInfo.ConvertTimeFromUtc(utc, zone);
+        return DateTime.TryParseExact(value.TrimEnd('Z'), ["yyyyMMdd", "yyyyMMdd'T'HHmmss"], CultureInfo.InvariantCulture, DateTimeStyles.None, out var t) ? t : null;
     }
 
     private static string Unescape(string v) =>

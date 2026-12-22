@@ -117,9 +117,11 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
     /// <summary>
     /// Saves the archive copy: one address blind-copied on every email TIDE sends, a brief's editions included, so it
     /// must be inside the organization's boundary (and there must be one: <c>Email:OrganizationDomains</c>, or the domain of
-    /// <c>Email:From</c>). Blank for none.
+    /// <c>Email:From</c>). Blank for none. <paramref name="loaded"/> is the address the page showed when it loaded (null for
+    /// none): one left as it was saves nothing, so another administrator's change stands, and one changed here that someone
+    /// else has changed since is refused (<see cref="Articles.StaleEditException"/>) rather than written over theirs.
     /// </summary>
-    public async Task SaveArchiveAsync(string? address, CancellationToken ct = default)
+    public async Task SaveArchiveAsync(string? address, string? loaded, CancellationToken ct = default)
     {
         RequireAdmin();
         var list = EmailCopyRules.Parse(address, "Archive copy", max: 1);
@@ -128,22 +130,20 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
             throw new ArgumentException(!inside.Known
                 ? "The archive copy gets every email TIDE sends, so it must be inside your organization's domain, and none is known: set Email:From on the server, or the organization's domains on Access & distribution, first."
                 : $"The archive copy gets every email TIDE sends, a brief's editions included, so it must be inside {inside.Describe}.");
-        await SaveCopyRowsAsync(new Dictionary<string, string> { [EmailCopyRules.ArchiveKey] = EmailCopyRules.Join(list) }, ct);
-    }
-
-    // Each key's row: written, or removed when blank. Then the copies in force are read again.
-    private async Task SaveCopyRowsAsync(IReadOnlyDictionary<string, string> values, CancellationToken ct)
-    {
-        await using (var db = await dbs.CreateAsync(ct))
+        string value = EmailCopyRules.Join(list), was = loaded ?? "";
+        if (value == was) return;
+        var stale = new Articles.StaleEditException("Someone changed the archive address since you opened it, so nothing was saved: " +
+            "it would have undone their change. Reload the page, then make yours again.");
+        await StaleSave.SerializedAsync(dbs, stale, async db =>
         {
-            var keys = values.Keys.ToList();
-            var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
-            WriteCopyRows(db, rows, values);
-            await db.SaveChangesAsync(ct);
-        }
+            var rows = await db.Settings.Where(s => s.Key == EmailCopyRules.ArchiveKey).ToListAsync(ct);
+            if (StaleMerge.Conflicts(was, value, rows.FirstOrDefault()?.Value ?? "")) throw stale;
+            WriteCopyRows(db, rows, new Dictionary<string, string> { [EmailCopyRules.ArchiveKey] = value });
+        }, ct);
         await _copies.RefreshAsync(dbs, ct);
     }
 
+    // Each key's row: written, or removed when blank.
     private void WriteCopyRows(IAppDbContext db, List<AppSetting> rows, IReadOnlyDictionary<string, string> values)
     {
         foreach (var (key, value) in values)
@@ -210,20 +210,20 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
         await store.RefreshAsync(dbs, ct);
     }
 
-    /// <summary>Puts a template back to its defaults (nothing happens when none of it is saved).</summary>
-    public async Task ResetAsync(string id, CancellationToken ct = default)
+    /// <summary>Puts a template back to its defaults (nothing happens when none of it is saved). As with a save,
+    /// <paramref name="stamp"/> is what the editor opened with: wording someone changed since is kept, and the reset refused.</summary>
+    public async Task ResetAsync(string id, string stamp, CancellationToken ct = default)
     {
         RequireAdmin();
         var t = EmailTemplateCatalog.ById(id) ?? throw new KeyNotFoundException("There's no such email template.");
-        await using (var db = await dbs.CreateAsync(ct))
+        await dbs.SerializedAsync(async db =>
         {
             var keys = Keys(t);
             var rows = await db.Settings.Where(s => keys.Contains(s.Key)).ToListAsync(ct);
-            if (rows.Count == 0) return;
+            if (rows.Count == 0) return;   // someone else reset it first: it's as asked
+            if (StampOf(rows) != stamp) throw Stale(t);
             db.Settings.RemoveRange(rows);
-            try { await db.SaveChangesAsync(ct); }
-            catch (DbUpdateConcurrencyException) { /* someone else removed them first: it's reset either way */ }
-        }
+        }, ct);
         await store.RefreshAsync(dbs, ct);
     }
 
@@ -275,7 +275,7 @@ public sealed class EmailTemplateService(IAppDbContextFactory dbs, ICurrentUser 
         return new EmailTemplateView(t, Part(EmailPart.Subject), Part(EmailPart.Heading), Part(EmailPart.Body), mine.Count > 0, StampOf(mine));
     }
 
-    // What's saved for one template, as a short hash: the editor opened with it, and a save checks it hasn't moved.
+    // What's saved for one template, as a short hash: the editor opened with it, and a save or reset checks it hasn't moved.
     private static string StampOf(IEnumerable<AppSetting> rows) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(string.Join('\u001f',
             rows.OrderBy(r => r.Key, StringComparer.OrdinalIgnoreCase).Select(r => r.Key.ToLowerInvariant() + "\u001e" + r.Value)))))[..16];

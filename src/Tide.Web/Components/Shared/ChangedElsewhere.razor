@@ -7,7 +7,7 @@
         <div class="tide-changed-elsewhere">
             <span class="bi bi-exclamation-triangle" aria-hidden="true"></span>
             <span><strong>@By saved this @What while you were editing.</strong> Your changes are still here; copy anything you
-                need, then reload to see theirs. @Consequence</span>
+                need, then reload to see theirs. Saving now would be refused.</span>
             <button type="button" class="btn btn-sm btn-outline-secondary ms-auto" @onclick="OnReload">Reload</button>
         </div>
     }
@@ -19,9 +19,6 @@
 
     /// <summary>The thing, e.g. "article".</summary>
     [Parameter] public string What { get; set; } = "page";
-
-    /// <summary>What saving the draft now would do: refused where the edit version guards it, or replace theirs.</summary>
-    [Parameter] public string Consequence { get; set; } = "Saving now would be refused.";
 
     [Parameter] public EventCallback OnReload { get; set; }
 }

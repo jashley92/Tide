@@ -148,8 +148,9 @@
                         <div class="small fw-semibold">Waiting for you</div>
                         <div class="small mb-1">@RotationService.Describe(c)</div>
                         @if (c.Note is not null) { <div class="small tide-muted mb-1">&ldquo;@c.Note&rdquo;</div> }
+                        @if (!CanPresent) { <div class="small tide-muted mb-1">Your role can't present briefs any more, so you can only decline it.</div> }
                         <div class="d-flex gap-2">
-                            <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, true)">Approve</button>
+                            @if (CanPresent) { <button class="btn btn-primary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, true)">Approve</button> }
                             <button class="btn btn-outline-secondary btn-sm" disabled="@_busy" @onclick="() => Decide(c.Id, false)">Decline</button>
                         </div>
                     </div>
@@ -210,6 +211,9 @@
     private RotationRequest? _form;
     private bool _busy, _canRequest;
 
+    // Approving takes the days on, so it needs what presenting them does (RotationService.ApproveAsync); declining doesn't.
+    private bool CanPresent => CurrentUser.Has(Permission.WriteArticles);
+
     // A colleague asked, approved, declined or withdrew, or an administrator changed the weeks: re-read in place, once per
     // burst, and say what it means for this person. A request being filled in is the page's own and stays as it is.
     private LiveChanges? _live;
@@ -218,14 +222,13 @@
     {
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Rotation, InvokeAsync, async heard =>
         {
-            if (_busy) return;   // this page's own action re-reads when it's done, and reads theirs with it
             var before = _upcoming;
             _members = await Rotation.MembersAsync();
             await Load();
             var who = LiveChanges.Who(heard);
-            if (_upcoming is { } after) Toasts.Show(Heard(before, after, _changes, who) ?? $"{who} updated the rotation.");
+            if (_upcoming is { } after) Toasts.Tell(Heard(before, after, _changes, who) ?? $"{who} updated the rotation.");
             StateHasChanged();
-        });
+        }, busy: () => _busy);
         _month = new DateOnly(Rotation.Today.Year, Rotation.Today.Month, 1);
         _members = await Rotation.MembersAsync();
         _canRequest = CurrentUser.Has(Permission.WriteArticles) && (_members.Any(m => m.UserId == CurrentUser.UserId) || CurrentUser.Has(Permission.Administer));

@@ -53,7 +53,7 @@ public static class ExportEndpoints
     public static RouteHandlerBuilder Recorded(this RouteHandlerBuilder endpoint, AuditedWhen when = AuditedWhen.Never) =>
         endpoint.AddEndpointFilter(RecordAsync).WithMetadata(new DownloadAuditing(when));
 
-    /// <summary>The TLP ceiling this download was held to, for its record.</summary>
+    /// <summary>The TLP ceiling this download was held to, or the highest TLP in it when it's held to none, for its record.</summary>
     public static void NoteCeiling(HttpContext http, TlpLevel ceiling) => http.Items[CeilingItem] = ceiling;
 
     /// <summary>The size this download's record gives when its answer doesn't know it (a zip written as it streams: the

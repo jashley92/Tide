@@ -29,7 +29,7 @@ public sealed record DetectionRow(DetectionRule Rule, bool Current);
 /// </summary>
 public sealed record DetectionCallerSet(string Caller, string Name, int Rules, DateTimeOffset PushedAtUtc, bool Quiet, bool Counts);
 
-/// <summary>The current rules tagged with a technique (exactly, its parent, or one of its sub-techniques).</summary>
+/// <summary>The current rules tagged with a technique, its parent or one of its sub-techniques (see <see cref="DetectionService.Covers"/>).</summary>
 public sealed record TechniqueRules(int Enabled, int Disabled, IReadOnlyList<string> Names)
 {
     public string Label => Enabled > 0 ? Words.Plural(Enabled, "rule") : Disabled > 0 ? $"{Disabled} disabled" : "no rule";
@@ -151,8 +151,23 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
     // DetectionRule.CallerOf reads it; the column keeps what it read.
     private static string? CallerOf(DetectionRule r) => r.Caller;
 
+    // Two pushes (or imports) of the same new rules at once each found them new and added them; the second's save hit the
+    // unique rule id. Read again on a fresh context and saved once more, it updates the rules the first added.
     private async Task<DetectionImport> StoreAsync(DetectionSource source, IReadOnlyList<ParsedRule> rules, List<string> problems, CancellationToken ct,
         string? caller = null, string? file = null)
+    {
+        for (var attempt = 0; ; attempt++)
+        {
+            try { return await StoreOnceAsync(source, rules, problems, caller, file, ct); }
+            catch (DbUpdateException ex) when (attempt == 0 && ex.AddedMeanwhile())
+            {
+                /* added meanwhile by the other push: read them and save again */
+            }
+        }
+    }
+
+    private async Task<DetectionImport> StoreOnceAsync(DetectionSource source, IReadOnlyList<ParsedRule> rules, List<string> problems, string? caller, string? file,
+        CancellationToken ct)
     {
         var now = time.GetUtcNow();
         await using var db = await dbs.CreateAsync(ct);
@@ -458,8 +473,13 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
         return all.Where(r => IsCurrent(r, latest)).ToList();
     }
 
-    /// <summary>Whether a rule tagged <paramref name="tag"/> counts for <paramref name="technique"/>: the same, its parent, or a sub-technique of it.</summary>
-    public static bool Covers(string tag, string technique) =>
+    /// <summary>Whether a rule tagged <paramref name="tag"/> counts for <paramref name="technique"/>: the same, its parent, or a sub-technique of it.
+    /// A retired id also counts as the technique that replaced it: rule sets lag ATT&amp;CK's renumbering, and articles can't take a retired id.</summary>
+    public static bool Covers(string tag, string technique) => Related(tag, technique) || Related(Live(tag), Live(technique));
+
+    private static string Live(string id) => AttackCatalog.Retired(id)?.ReplacedBy?.Id ?? id;
+
+    private static bool Related(string tag, string technique) =>
         string.Equals(tag, technique, StringComparison.OrdinalIgnoreCase)
         || string.Equals(tag, Parent(technique), StringComparison.OrdinalIgnoreCase)
         || string.Equals(Parent(tag), technique, StringComparison.OrdinalIgnoreCase);

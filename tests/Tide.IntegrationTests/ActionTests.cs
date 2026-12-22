@@ -795,27 +795,73 @@ public class ActionServiceTests : IDisposable
     public async Task QueryTemplates_AreAdministered_AndMustSayWhereTheValuesGo()
     {
         var q = _db.Queries();
-        var bad = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name == 'x'");
+        var bad = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name == 'x'", opened: null);
         await bad.Should().ThrowAsync<ArgumentException>().WithMessage("*{{values}}*");
 
-        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name in~ ({{values}})");
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "DnsEvents | where Name in~ ({{values}})", opened: null);
         var text = await q.BuildAsync("kql", [new ArticleIndicator { Type = IndicatorType.Domain, Value = "bad.example.net" }]);
         text.Should().Contain("DnsEvents | where Name in~ (\"bad.example.net\")");
 
-        await q.ResetTemplateAsync("kql", HuntValueKind.Domain);
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "DnsEvents | where Name in~ ({{values}})");
         (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved.Should().BeNull();
 
         // A kind with no built-in template can be given one, and any kind can be turned off.
         var rows = await q.TemplatesAsync();
         rows.Should().HaveCount(QueryDialects.All.Count * Enum.GetValues<HuntValueKind>().Length, "every kind is listed for every language");
-        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "#event_simpleName=DnsRequest | in(field=DomainName, values=[{{values}}])");
+        const string Custom = "#event_simpleName=DnsRequest | in(field=DomainName, values=[{{values}}])";
+        await q.SaveTemplateAsync("fql", HuntValueKind.Url, Custom, opened: null);
         (await q.BuildAsync("fql", [new ArticleIndicator { Type = IndicatorType.Url, Value = "https://x.example" }])).Should().Contain("values=[\"https://x.example\"]");
-        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "");
+        await q.SaveTemplateAsync("fql", HuntValueKind.Url, "", opened: Custom);
         (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "fql" && r.Kind == HuntValueKind.Url).IsOff.Should().BeTrue();
 
         _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst };
-        var analyst = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "{{values}}");
+        var analyst = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, "{{values}}", opened: null);
         await analyst.Should().ThrowAsync<ForbiddenException>();
+    }
+
+    [Fact]
+    public async Task AQueryTemplate_SavedFromAnOlderCopy_IsRefused_AndTheColleaguesKept()
+    {
+        const string Theirs = "OurDns | where Name in~ ({{values}})", Mine = "DnsEvents | where Name in~ ({{values}}) | take 10";
+        var q = _db.Queries();
+        async Task<string?> Saved() => (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved;
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, Theirs, opened: null);
+
+        var overNew = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: null);
+        await overNew.Should().ThrowAsync<StaleEditException>("it was the built-in one when the page opened");
+        (await Saved()).Should().Be(Theirs);
+
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "", opened: Theirs);
+        var overOff = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: Theirs);
+        await overOff.Should().ThrowAsync<StaleEditException>("a colleague turned the kind off");
+        (await Saved()).Should().BeEmpty();
+
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "");
+        var overReset = () => q.SaveTemplateAsync("kql", HuntValueKind.Domain, Mine, opened: "");
+        await overReset.Should().ThrowAsync<StaleEditException>("a colleague went back to the built-in one");
+        (await Saved()).Should().BeNull();
+    }
+
+    [Fact]
+    public async Task GoingBackToTheBuiltInQueryTemplate_FromAnOlderCopy_IsRefused_AndTheColleaguesKept()
+    {
+        const string First = "DnsEvents | where Name in~ ({{values}})", Theirs = "OurDns | where Name in~ ({{values}})";
+        var q = _db.Queries();
+        async Task<string?> Saved() => (await q.TemplatesAsync()).Single(r => r.Dialect.Key == "kql" && r.Kind == HuntValueKind.Domain).Saved;
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, First, opened: null);
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, Theirs, opened: First);
+
+        var stale = () => q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: First);
+        await stale.Should().ThrowAsync<StaleEditException>("a colleague rewrote it");
+        (await Saved()).Should().Be(Theirs);
+
+        await q.SaveTemplateAsync("kql", HuntValueKind.Domain, "", opened: Theirs);
+        await stale.Should().ThrowAsync<StaleEditException>("a colleague turned the kind off");
+        (await Saved()).Should().BeEmpty();
+
+        await q.ResetTemplateAsync("kql", HuntValueKind.Domain, opened: "");
+        (await Saved()).Should().BeNull();
+        await stale.Should().NotThrowAsync("a colleague's reset left it as asked");
     }
 
     // An article at a priority: a threat at P1, say, or an informational one (no priority).
@@ -893,6 +939,25 @@ public class ActionServiceTests : IDisposable
         }
         await svc.SetStatusAsync(id, ActionStatus.Cancelled, ActionOutcome.Answered, null);
         (await svc.GetAsync(n))!.Action.Outcome.Should().Be(ActionOutcome.Answered);
+    }
+
+    [Fact]
+    public async Task AHuntsResult_IsRefusedAsStale_WhenItsQueryWasEditedSinceItWasShown()
+    {
+        var team = await Team();
+        var svc = _db.Actions();
+        var n = await svc.CreateAsync(new ActionForm { Title = "Sweep", Kind = ActionKind.IocSweep, TeamId = team, ArticleId = await ArticleWithIndicators() });
+        var hunt = await svc.GenerateHuntAsync((await svc.GetAsync(n))!.Action.Id, "kql");
+        var ran = hunt.Text;
+        await svc.SaveHuntTextAsync(hunt.Id, ran + "\n| take 100", ran);
+
+        await FluentActions.Invoking(() => svc.CloseWithNoHitsAsync(hunt.Id, 30, false, ran)).Should().ThrowAsync<StaleEditException>();
+        await FluentActions.Invoking(() => svc.RecordHuntResultAsync(hunt.Id, HuntResult.NoHits, null, null, null, ran)).Should().ThrowAsync<StaleEditException>();
+        var a = (await svc.GetAsync(n))!.Action;
+        (a.Status, a.Hunts.Single().Result).Should().Be((ActionStatus.Open, HuntResult.NotRun), "no result is recorded against a query nobody ran");
+
+        await svc.CloseWithNoHitsAsync(hunt.Id, 30, false, ran + "\n| take 100");
+        (await svc.GetAsync(n))!.Action.Status.Should().Be(ActionStatus.Done);
     }
 
     [Fact]
