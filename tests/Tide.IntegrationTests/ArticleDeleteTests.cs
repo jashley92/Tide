@@ -293,7 +293,7 @@ public class ArticleDeleteButtonTests(TideApp app) : IClassFixture<TideApp>
     {
         var id = await NewArticle("Flashed from its page", ArticleStatus.Ready);
         await using var r = await Editor(id);
-        (await r.Html()).Should().NotContain("so it&#x27;s kept");
+        (await r.Html()).Should().MatchRegex("<span class=\"tide-delete-article ms-auto\">\\s*<button type=\"button\" class=\"btn btn-link text-danger\">", "nothing holds it yet");
 
         using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();

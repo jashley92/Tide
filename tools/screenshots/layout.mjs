@@ -3907,12 +3907,28 @@ const discardedToast = async page => {
   await idle(page);
 };
 
-/** Every toast shown ends above the save bar. */
-const toastsAboveSaveBar = holds('toasts above the save bar', () => {
+/** The same with History open below the bar, scrolled so the bar is some way up the window: too little room under it for
+ *  a toast, or enough. */
+const discardedToastOverHistory = async page => {
+  await discardedToast(page);
+  await page.locator('.tide-sticky-save .tide-history-link').click();
+  await page.locator('.tide-history-compact .tide-history').waitFor();
+  await page.evaluate(() => {
+    const bar = document.querySelector('.tide-sticky-save');
+    scrollTo(0, document.documentElement.scrollHeight);
+    scrollBy(0, bar.getBoundingClientRect().bottom - (innerHeight - 60));
+  });
+  await page.locator('.tide-toast').first().hover();
+  await idle(page);
+};
+
+/** No toast shown is over the save bar. */
+const toastsClearOfSaveBar = holds('toasts clear of the save bar', () => {
   const bar = document.querySelector('.tide-sticky-save')?.getBoundingClientRect();
   const toasts = [...document.querySelectorAll('.tide-toast')].map(e => e.getBoundingClientRect()).filter(r => r.height > 0);
   if (!bar?.height || !toasts.length) return [`nothing shown: ${bar?.height ? 'no toast' : 'no save bar'}`];
-  return toasts.filter(r => r.bottom > bar.top).map(r => `a toast ends at ${Math.round(r.bottom)}px, over the save bar (from ${Math.round(bar.top)}px)`);
+  return toasts.filter(r => r.bottom > bar.top && r.top < bar.bottom)
+    .map(r => `a toast (${Math.round(r.top)}–${Math.round(r.bottom)}px) is over the save bar (${Math.round(bar.top)}–${Math.round(bar.bottom)}px)`);
 });
 
 /** Setup: wider letters, and a screenshot wider than any window in the article as the reviewer reads it. */
@@ -4560,7 +4576,8 @@ const pages = [
     rules: [noSidewaysScroll, visible('.tide-sticky-save .tide-autosave'), says('.tide-sticky-save .tide-autosave', /^Saved at \d{1,2}:\d\d [AP]M$/),
       fits('.tide-sticky-save'), [1000, oneRow('.tide-sticky-save')], onTop('.tide-sticky-save .tide-autosave')] },
   // A toast never covers the save bar's buttons, however many rows the bar wraps to.
-  { name: 'editor-toast', route: '/articles/{vpnArticle}', setup: discardedToast, widths: [1920, 1100, 390], rules: [toastsAboveSaveBar] },
+  { name: 'editor-toast', route: '/articles/{vpnArticle}', setup: discardedToast, widths: [1920, 1100, 390], rules: [toastsClearOfSaveBar] },
+  { name: 'editor-toast-history', route: '/articles/{vpnArticle}', setup: discardedToastOverHistory, widths: [1440, 390], rules: [toastsClearOfSaveBar] },
   // What the reviewer reads: a screenshot is no wider than the article.
   { name: 'review-wide-screenshot', route: '/articles/{vpnArticle}/review', setup: wideScreenshot, widths: [1440, 390],
     rules: [noSidewaysScroll, fits('.tide-edition-article')] },

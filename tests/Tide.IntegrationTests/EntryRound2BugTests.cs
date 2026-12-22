@@ -5,6 +5,7 @@ using Tide.Application.Abstractions;
 using Tide.Application.Metrics;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.Infrastructure.Persistence;
 using Tide.Web.Components.Shared;
 using Tide.Web.Services;
 
@@ -175,7 +176,7 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
     [Fact]
     public async Task ANoteTypedBeforeItsNumber_StaysMarkedNotSaved_AndIsSavedWithTheNumber()
     {
-        var day = new DateOnly(2027, 6, 24);
+        var day = new DateOnly(2027, 7, 8);
         var g = await Group("Phishing reports", "Reported");
         var tile = await Tile(g.Metrics[0], day);
         await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
@@ -201,7 +202,7 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
     [Fact]
     public async Task ANoteTyped_AsItsNumberIsCleared_IsRefused_AndLeavesAColleaguesNextNumberAlone()
     {
-        var day = new DateOnly(2027, 6, 23);
+        var day = new DateOnly(2027, 7, 9);
         var g = await Group("Blocked senders", "Blocked");
         await Colleague(g.Metrics[0], day, 3);
         var tile = await Tile(g.Metrics[0], day);
@@ -218,6 +219,52 @@ public class EntryRound2BugTests(SlowDatabaseTideApp app) : IClassFixture<SlowDa
 
         var saved = await Tile(g.Metrics[0], day);
         (saved.Value, saved.Note).Should().Be((5m, "gateway was down till noon"));
+    }
+
+    [Fact]
+    public async Task ANoteWaitingForANumber_GoesWithTheOneAColleagueEnters_UnlessTheyGaveItANote()
+    {
+        var day = new DateOnly(2027, 7, 6);
+        var g = await Group("Mail gateway", "Quarantined", "Released");
+        var (first, second) = (await Tile(g.Metrics[0], day), await Tile(g.Metrics[1], day));
+        await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
+        await r.Click(c => Task.WhenAll(c.SaveNote(first, "a spam run"), c.SaveNote(second, "asked for by finance")));
+
+        await Colleague(g.Metrics[0], day, 5);
+        await Colleague(g.Metrics[1], day, 2, "two payslips");
+        await r.Click(c => c.OnChangedElsewhere(ByRobin(day)));
+
+        var saved = await Tile(g.Metrics[0], day);
+        (saved.Value, saved.Note).Should().Be((5m, "a spam run"));
+        Row(await r.Html(), g.Metrics[0]).Should().NotContain("Not saved").And.NotContain("while you were editing");
+        (await Tile(g.Metrics[1], day)).Note.Should().Be("two payslips", "theirs isn't replaced unasked");
+        Row(await r.Html(), g.Metrics[1]).Should().Contain("Not saved").And.Contain("value=\"asked for by finance\"");
+    }
+
+    // The note typed again while the first save is still going: the number is cleared once, not again over a colleague's.
+    [Fact]
+    public async Task ANoteTypedAgain_WhileTheClearedNumberSaves_IsKept_WithTheNumberClearedOnce()
+    {
+        var day = new DateOnly(2027, 7, 7);
+        var g = await Group("Proxy blocks", "Blocks");
+        await Colleague(g.Metrics[0], day, 3);
+        var tile = await Tile(g.Metrics[0], day);
+        await using var r = await ComponentHarness.RenderAsync<MetricEntry>(app, "/", new() { ["Date"] = day });
+
+        await r.Click(async c =>
+        {
+            var saving = Task.WhenAll(c.SaveValue(tile, ""), c.SaveNote(tile, "proxy was down"));
+            // Straight to the database: a colleague's own scope would sign this form's saves in as them.
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
+            while (db.MetricValues.Any(v => v.DefinitionId == g.Metrics[0] && v.BriefDate == day)) await Task.Yield();
+            db.MetricValues.Add(new MetricValue { DefinitionId = g.Metrics[0], BriefDate = day, Value = 5 });
+            db.SaveChanges();
+            await Task.WhenAll(saving, c.SaveNote(tile, "proxy was down till noon"));
+        });
+
+        var saved = await Tile(g.Metrics[0], day);
+        (saved.Value, saved.Note).Should().Be((5m, "proxy was down till noon"));
     }
 
     [Fact]

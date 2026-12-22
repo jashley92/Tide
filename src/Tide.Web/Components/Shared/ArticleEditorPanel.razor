@@ -755,12 +755,18 @@ else
     private FlashDialog? _flash;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
 
-    // Why it can't be deleted, read again after something here may have changed it (Reload reads it with the rest).
+    // Why it can't be deleted, read again after something here may have changed it (Reload reads it with the rest). A read
+    // that fails leaves the button as it was: what came before it (a flash sent, a delete refused) has been said.
     private async Task ReadKept()
     {
+        if (!_canWrite) return;
         var id = Id;
-        var kept = _canWrite ? await ArticleSvc.KeptAsync(id) : null;
-        if (id == Id) _kept = kept;
+        try
+        {
+            var kept = await ArticleSvc.KeptAsync(id);
+            if (id == Id) _kept = kept;
+        }
+        catch (Exception) { /* pressed again, Delete reads it afresh */ }
     }
 
     // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed. Flashed,

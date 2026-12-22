@@ -140,24 +140,22 @@ window.tideEditor = (function () {
     };
 })();
 
-// Heights the styles need, each kept in a custom property while its element is on the page:
-// --tide-pills-h, the section index's (one row of pills, or two on a narrower window), for the page's scroll-padding-top,
-// so a section jumped to stops below the pills (20-editor.css); and --tide-footbar-h, that of the bar at the window's foot
-// (an article's or a page's save bar, or the chosen actions'), so toasts sit above its buttons however it wraps (25-feedback.css).
-[['.tide-section-pills', '--tide-pills-h'], ['.tide-sticky-save, .tide-savebar, .tide-selbar', '--tide-footbar-h']].forEach(function ([selector, property]) {
+// The section index's height (one row of pills, or two on a narrower window) for the page's scroll-padding-top, so a
+// section jumped to stops below the pills whatever their height (20-editor.css).
+(function () {
     if (!window.ResizeObserver || !window.MutationObserver) return;
     let seen = null;
     const sized = new ResizeObserver(function (es) {
         const h = es[0] && es[0].target.isConnected ? es[0].target.getBoundingClientRect().height : 0;
-        document.documentElement.style.setProperty(property, h + 'px');
+        document.documentElement.style.setProperty('--tide-pills-h', h + 'px');
     });
     const look = function () {
-        const el = document.querySelector(selector);
-        if (el === seen) return;
+        const pills = document.querySelector('.tide-section-pills');
+        if (pills === seen) return;
         if (seen) sized.unobserve(seen);
-        seen = el;
-        if (el) sized.observe(el); else document.documentElement.style.removeProperty(property);
+        seen = pills;
+        if (pills) sized.observe(pills); else document.documentElement.style.removeProperty('--tide-pills-h');
     };
     const start = function () { look(); new MutationObserver(look).observe(document.body, { childList: true, subtree: true }); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
-});
+})();

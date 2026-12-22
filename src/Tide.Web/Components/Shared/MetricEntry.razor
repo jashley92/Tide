@@ -472,14 +472,33 @@
     // A colleague's save to this day's numbers (or to the metrics kept): re-read in place. A box being typed in, or holding
     // what isn't a number, keeps its text; if they changed that metric, its row says so. The toast naming them is at most
     // one every few seconds (ColleagueNews), so two people entering the numbers together don't get one per save.
-    internal Task OnChangedElsewhere(IReadOnlyList<Change> changes) => InTurn(async () =>
+    internal async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        await Reread(LiveChanges.Who(changes));
-        Recount();
-        await Report();
-        _news!.Heard(changes);
+        await InTurn(async () =>
+        {
+            await Reread(LiveChanges.Who(changes));
+            Recount();
+            await Report();
+            _news!.Heard(changes);
+            StateHasChanged();
+        });
+        await SaveWaitingNotes();
+    }
+
+    // A note refused for want of a number goes with the one a colleague has entered since, unless they gave it their own.
+    private async Task SaveWaitingNotes()
+    {
+        var tiles = Tiles(_day);
+        var ready = _failed.Where(f => f.Value.Asked is { Number: false, Noted: true } && !_pending.ContainsKey((Date, f.Key))
+            && tiles.GetValueOrDefault(f.Key) is { Value: not null } t && string.IsNullOrEmpty(t.Note)).ToList();
+        if (ready.Count == 0) return;
+        foreach (var (metric, failed) in ready)
+        {
+            Settled(metric, true);
+            await Save(metric, failed.Asked);
+        }
         StateHasChanged();
-    });
+    }
 
     private static Dictionary<Guid, MetricTile> Tiles(MetricDay? day) =>
         day?.Groups.SelectMany(g => g.Tiles).ToDictionary(t => t.Metric.Id) ?? [];
@@ -559,6 +578,7 @@
                 {
                     await MetricsSvc.SaveNumberAsync(metric, key.Date, null);
                     left = write with { Number = false };
+                    NumberSaved(key, null);
                     if (key.Date == Date)
                     {
                         await Reread(null, metric);
@@ -566,6 +586,7 @@
                     }
                 }
                 await Write(metric, key.Date, left);
+                if (left.Number && _pending.GetValueOrDefault(key) != left) NumberSaved(key, left.Value);
                 if (key.Date == Date)
                 {
                     _failed.Remove(metric);
@@ -592,10 +613,17 @@
             }
             finally
             {
-                if (_pending.TryGetValue(key, out var now) && now == write) _pending.Remove(key);
+                if (_pending.TryGetValue(key, out var now) && now == left) _pending.Remove(key);
                 Recount();
             }
         });
+    }
+
+    // The number is saved: a note typed since, still waiting its turn, goes alone, so it doesn't write the number again over
+    // what a colleague enters meanwhile.
+    private void NumberSaved((DateOnly Day, Guid Metric) key, decimal? value)
+    {
+        if (_pending.TryGetValue(key, out var asked) && asked is { Number: true, Noted: true } && asked.Value == value) _pending[key] = asked with { Number = false };
     }
 
     // Only what was typed here is written: the box that wasn't may hold a colleague's change this page hasn't heard of yet.
