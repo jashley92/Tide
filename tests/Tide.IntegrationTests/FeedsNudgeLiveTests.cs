@@ -58,7 +58,7 @@ public class FeedsNudgeLiveTests(FeedsNudgeApp app) : IClassFixture<FeedsNudgeAp
         });
         (await r.Html()).Should().Contain("1 of 1 feed not pulled since 8:00 AM");
 
-        await Polled(app.Clock.GetUtcNow().AddHours(-1).AddMinutes(50));   // 7:53, on schedule
+        await Polled(app.Clock.GetUtcNow().AddMinutes(-10));   // 7:53, on schedule
         await Later(TimeSpan.FromMinutes(1));
         await r.Until(n => !n.Shown);
         (await r.Html()).Should().NotContain("tide-feeds-nudge");

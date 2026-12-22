@@ -119,6 +119,14 @@ public class FeedFreshnessTests
     }
 
     [Fact]
+    public void Of_TheLastPull_IsTheLateFeeds_NotOneOnSchedule()
+    {
+        var late = Every(TimeSpan.FromHours(1), Cut.AddHours(-14));
+        var f = Of([late, Every(TimeSpan.FromHours(1), Cut.AddMinutes(-5)), Src("Fresh", Cut.AddMinutes(2))], Cut.AddMinutes(3));
+        f!.Text(NewYork, Cut.AddMinutes(3)).Should().Be("1 of 3 feeds not pulled since 8:00 AM · last pull 6:00 PM yesterday");
+    }
+
+    [Fact]
     public void Of_AFeedLastPulledYesterday_IsLate_HoweverLongItsInterval()
     {
         Of([Every(TimeSpan.FromDays(1), Cut.AddHours(-9))]).Should().NotBeNull("11:00 PM yesterday");
@@ -157,7 +165,7 @@ public class FeedFreshnessTests
         f.NotPulled.Should().Be(4, "a failing feed hasn't been pulled, whenever it was tried");
         f.Failing.Should().Equal("Failing", "Failing yesterday");
         f.OnlyFailing.Should().BeFalse();
-        f.LastPullUtc.Should().Be(Cut.AddMinutes(30));
+        f.LastPullUtc.Should().Be(Cut.AddHours(-13).AddMinutes(-20), "the fresh feed's pull isn't theirs");
     }
 
     [Fact]
@@ -185,12 +193,6 @@ public class FeedFreshnessTests
     {
         Word(9, 4, [], NewYorkAt(3, 18, 40)).Text(NewYork, NewYorkAt(4, 9, 0))
             .Should().Be("4 of 9 feeds not pulled since 8:00 AM · last pull 6:40 PM yesterday");
-    }
-
-    [Fact]
-    public void Text_LeavesOutALastPullSinceTheCutoff_WhichWasAnotherFeeds()
-    {
-        Word(15, 13, [], NewYorkAt(4, 8, 3)).Text(NewYork, NewYorkAt(4, 9, 0)).Should().Be("13 of 15 feeds not pulled since 8:00 AM");
     }
 
     [Fact]

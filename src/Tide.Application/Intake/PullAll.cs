@@ -44,8 +44,9 @@ public sealed record PullAllResult(int Pulled, int New, IReadOnlyList<string> Re
 /// Whether the polled feeds have been pulled since this working day's cutoff (<see cref="IntakeOptions.PulledBy"/>), for
 /// Today's Triage step: how many there are, how many weren't pulled since it (a failing feed among them: it was tried,
 /// but brought nothing; not one pulled earlier today whose next poll isn't due yet: it's on schedule), the failing ones by
-/// name, and the latest pull of any. <paramref name="OnlyFailing"/>: every other
-/// feed was pulled since, and the failing ones were tried since too, so pulling again now is no help.
+/// name, and the latest pull of those not tried since it (never another feed's, which would read as theirs).
+/// <paramref name="OnlyFailing"/>: every other feed was pulled since, and the failing ones were tried since too, so pulling
+/// again now is no help.
 /// </summary>
 public sealed record FeedFreshness(int Sources, int NotPulled, IReadOnlyList<string> Failing, DateTimeOffset CutoffUtc,
     DateTimeOffset? LastPullUtc, bool OnlyFailing = false)
@@ -63,7 +64,7 @@ public sealed record FeedFreshness(int Sources, int NotPulled, IReadOnlyList<str
     /// </summary>
     public static DateTimeOffset? Cutoff(DateTimeOffset nowUtc, TimeZoneInfo zone, WorkingDays days, TimeOnly pulledBy)
     {
-        var today = DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(nowUtc, zone).DateTime);
+        var today = Day(nowUtc, zone);
         if (!days.IsWorkingDay(today)) return null;
         var cutoff = OrgClock.At(zone, today, pulledBy);
         return nowUtc < cutoff ? null : cutoff;
@@ -73,29 +74,28 @@ public sealed record FeedFreshness(int Sources, int NotPulled, IReadOnlyList<str
     /// every one has been pulled since it, or is on schedule, and none is failing).</summary>
     public static FeedFreshness? Of(IReadOnlyCollection<PolledSource> sources, DateTimeOffset cutoffUtc, DateTimeOffset nowUtc, TimeZoneInfo zone)
     {
-        var midnight = OrgClock.At(zone, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(cutoffUtc, zone).DateTime), TimeOnly.MinValue);
         // Pulled at 7:55 and hourly, a feed isn't late at 8:03: its next poll is at 8:55. Yesterday's pull is, however long
         // the interval: the morning's brief wants today's news.
-        bool OnSchedule(PolledSource s) => !s.Failing && s.LastPolledAtUtc >= midnight && nowUtc < s.NextDueUtc + Grace;
+        bool OnSchedule(PolledSource s) => !s.Failing && s.LastPolledAtUtc is { } at && Day(at, zone) == Day(nowUtc, zone) && nowUtc < s.NextDueUtc + Grace;
         bool Untried(PolledSource s) => (s.LastPolledAtUtc is not { } at || at < cutoffUtc) && !OnSchedule(s);
         var notPulled = sources.Count(s => s.Failing || Untried(s));
         return notPulled == 0 ? null
             : new FeedFreshness(sources.Count, notPulled, [.. sources.Where(s => s.Failing).Select(s => s.Name)], cutoffUtc,
-                sources.Max(s => s.LastPolledAtUtc), OnlyFailing: !sources.Any(Untried));
+                sources.Where(Untried).Max(s => s.LastPolledAtUtc), OnlyFailing: !sources.Any(Untried));
     }
 
-    /// <summary>"8 of 9 feeds not pulled since 8:00 AM (1 failing) · last pull 6:40 PM yesterday"; the last pull is left out
-    /// when it's since the cutoff (another feed's, which would read as these ones'); with only failing feeds left, "1 feed
-    /// failing: Sample news".</summary>
+    /// <summary>"8 of 9 feeds not pulled since 8:00 AM (1 failing) · last pull 6:40 PM yesterday"; with only failing feeds
+    /// left, "1 feed failing: Sample news".</summary>
     public string Text(TimeZoneInfo zone, DateTimeOffset nowUtc)
     {
         if (OnlyFailing) return $"{Words.Plural(Failing.Count, "feed")} failing: {string.Join(", ", Failing)}";
         var since = $"{NotPulled} of {Words.Plural(Sources, "feed")} not pulled since {Clock(TimeZoneInfo.ConvertTime(CutoffUtc, zone))}"
             + (Failing.Count > 0 ? $" ({Failing.Count} failing)" : "");
-        if (LastPullUtc >= CutoffUtc) return since;
         var last = LastPullUtc is { } at ? "last pull " + When(TimeZoneInfo.ConvertTime(at, zone), TimeZoneInfo.ConvertTime(nowUtc, zone)) : "never pulled";
         return $"{since} · {last}";
     }
+
+    private static DateOnly Day(DateTimeOffset at, TimeZoneInfo zone) => DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(at, zone).DateTime);
 
     private static string Clock(DateTimeOffset local) => local.ToString("h:mm tt", Invariant);
 

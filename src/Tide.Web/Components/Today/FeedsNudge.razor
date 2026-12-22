@@ -30,6 +30,7 @@
     private FeedFreshness? _freshness;
     private LiveChanges? _live;
     private ITimer? _minute;
+    private int _read;
 
     /// <summary>Whether there is anything to say.</summary>
     internal bool Shown => _freshness is not null;
@@ -42,8 +43,22 @@
         if (!CurrentUser.Has(Permission.WriteArticles)) return;
         // Polls and pulls only (they're the system's changes): a dismissal or a promotion changes no feed.
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Triage && c.ActorId == "system", InvokeAsync, _ => Load());
-        _minute = Time.CreateTimer(_ => InvokeAsync(Load), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
+        _minute = Time.CreateTimer(_ => _ = InvokeAsync(Tick), null, TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(1));
         await Load();
+    }
+
+    private async Task Tick()
+    {
+        try
+        {
+            if (CurrentUser.Has(Permission.WriteArticles)) await Load();
+            else if (Shown)
+            {
+                _freshness = null;   // they may no longer pull sources
+                StateHasChanged();
+            }
+        }
+        catch (Exception) { /* the database can't be reached, say: the word stays, and it's read again in a minute */ }
     }
 
     private async Task Load()
@@ -51,7 +66,11 @@
         // While this page's own Pull all runs, the word stays as it is: a new one could take the button, and the run with
         // it. The run's end reads it again.
         if (PullAll is { IsRunning: true }) return;
-        _freshness = await Intake.FreshnessAsync(Clock);
+        var read = ++_read;
+        var freshness = await Intake.FreshnessAsync(Clock);
+        // A Pull all pressed meanwhile keeps its button, and a later read's word isn't replaced by an older one's.
+        if (read != _read || PullAll is { IsRunning: true }) return;
+        _freshness = freshness;
         StateHasChanged();
     }
 

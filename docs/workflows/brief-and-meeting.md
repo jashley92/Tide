@@ -67,8 +67,8 @@ meanwhile. Someone without the team edition (a Reader, a Visitor) is sent to `/p
   gone and the other is still to go, Today's header status, the note under it, the strip's Send step and the brief chip
   all say **1 of 2 sent**, and the next step is still Send (`BriefSteps.PartlySent`). They say **Sent** only once both
   have gone, or once the one that went is the only edition with anything in it;
-- under the strip, from `Intake:PulledBy` on a working day, how many polled feeds haven't been pulled since, with
-  **Pull all** (see [intake-and-triage.md](intake-and-triage.md#feeds-not-pulled-since-the-morning));
+- under the strip, from `Intake:PulledBy` on a working day, how many polled feeds haven't been pulled since (and aren't on
+  schedule), with **Pull all** (see [intake-and-triage.md](intake-and-triage.md#feeds-not-pulled-since-the-morning));
 
   ![Today's word on feeds not pulled since the morning, under the step strip](../screenshots/today-feeds.png)
 

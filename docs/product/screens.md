@@ -110,8 +110,8 @@ Where the presenting analyst starts. Today's brief shows a strip of its five ste
 Present, Send**), each saying where it stands, with one main button for whichever step is next. Triage says how many
 new items wait in the feed and, when any name a CVE on CISA's known exploited list, how many ("4 new in the feed ·
 2 on KEV"; the KEV count is on Today only, not another day's brief). From 8:00 on a working day (an administrator
-sets the time), it also says how many feeds haven't been pulled since and aren't on schedule ("4 of 9 feeds not pulled since 8:00 AM
-(1 failing)"), with **Pull all**, for people who may pull sources.
+sets the time), it also says how many feeds haven't been pulled since and aren't on schedule
+("4 of 9 feeds not pulled since 8:00 AM (1 failing)"), with **Pull all**, for people who may pull sources.
 
 The brief takes the page:
 
