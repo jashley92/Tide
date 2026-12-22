@@ -42,7 +42,7 @@ public class BriefsBugRound3Tests : IDisposable
         });
         var delete = () => articles.DeleteAsync(id);
 
-        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Only a draft that isn't on a brief can be deleted.");
+        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("It's on the brief for Oct 26, so it wasn't deleted.*");
         (await articles.GetAsync(id)).Should().NotBeNull("the brief keeps its article");
         (await _db.Briefs().GetAsync(Day))!.Items.Should().ContainSingle(i => i.ArticleId == id);
     }
@@ -77,7 +77,7 @@ public class BriefsBugRound3Tests : IDisposable
         });
         var delete = () => articles.DeleteAsync(id);
 
-        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Actions were raised from this article, so it's kept for their record.");
+        (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage("Actions were raised from it, so it's kept.");
         (await articles.GetAsync(id)).Should().NotBeNull();
     }
 

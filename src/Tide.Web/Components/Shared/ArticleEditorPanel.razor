@@ -547,10 +547,15 @@ else
                     {
                         <button type="button" class="btn btn-outline-secondary" data-guide="add-to-brief" disabled="@_busy" @onclick="AddToTodaysBrief"><span class="bi bi-journal-plus" aria-hidden="true"></span> Add to today's brief</button>
                     }
-                    @if (_article.Status == ArticleStatus.Draft && _briefDates.Count == 0)
-                    {
-                        <button type="button" class="btn btn-link text-danger ms-auto" disabled="@_busy" @onclick="Delete">Delete draft</button>
-                    }
+                    @* Always there: disabled, it says beside it why the article is kept (as Save and mark ready does). *@
+                    <span class="tide-delete-article ms-auto">
+                        @if (_kept is not null)
+                        {
+                            <span id="@_keptId" class="small tide-muted">@_kept</span>
+                        }
+                        <button type="button" class="btn btn-link text-danger" disabled="@(_busy || _kept is not null)"
+                                aria-describedby="@(_kept is null ? null : _keptId)" @onclick="Delete">@DeleteLabel</button>
+                    </span>
                     @* Last in the bar: who changed what, and when, opened below the bar. *@
                     <button type="button" class="btn btn-link btn-sm tide-history-link" aria-expanded="@(_history?.IsOpen == true ? "true" : "false")"
                             aria-controls="@_historyId" @onclick="ToggleHistory">
@@ -728,6 +733,11 @@ else
     private ArticleForm? _form;
     private IReadOnlyList<ScorecardCategory> _categories = [];
     private List<DateOnly> _briefDates = [];
+
+    // Why the article can't be deleted (it's part of the record), or null. Read again when Delete is pressed.
+    private string? _kept;
+    private readonly string _keptId = Ui.NewId("kept");
+    private string DeleteLabel => _article?.Status == ArticleStatus.Draft ? "Delete draft" : "Delete article";
 
     // In today's running order: the stepper shows, and the bar says so in place of "Add to today's brief".
     private bool OnTodaysBrief => _briefDates.Contains(Briefs.CurrentDate);
@@ -939,7 +949,7 @@ else
     // the fields and the bar draw from. True, to say there's an article on screen to keep while it's read again.
     private bool Adopt(ArticleEditorPanel p)
     {
-        (_article, _form, _categories, _briefDates, _whyHint) = (p._article, p._form, p._categories, p._briefDates, p._whyHint);
+        (_article, _form, _categories, _briefDates, _kept, _whyHint) = (p._article, p._form, p._categories, p._briefDates, p._kept, p._whyHint);
         (_excerpt, _links, _rules, _notFound, _publicMax, _suggestion) = (p._excerpt, p._links, p._rules, p._notFound, p._publicMax, p._suggestion);
         return _form is not null;
     }
@@ -972,13 +982,15 @@ else
             _changedBy = null;
             (_autosaveNote, _autosavedAt) = (null, null);
         }
-        // Each read has its own context, so they go together. Only a writer sees a suggestion (while none is set on screen).
-        var (briefDates, excerpt, links, suggestion) =
+        // Each read has its own context, so they go together. Only a writer sees a suggestion (while none is set on screen)
+        // and Delete.
+        var (briefDates, excerpt, links, suggestion, deletion) =
             (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id),
-             _canWrite ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null));
-        await Task.WhenAll(briefDates, excerpt, links, suggestion);
+             _canWrite ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null),
+             _canWrite ? ArticleSvc.DeletionAsync(Id) : Task.FromResult<ArticleDeletion?>(null));
+        await Task.WhenAll(briefDates, excerpt, links, suggestion, deletion);
         if (gone()) return;
-        (_briefDates, _excerpt, _links, _suggestion) = ((await briefDates).ToList(), await excerpt, await links, await suggestion);
+        (_briefDates, _excerpt, _links, _suggestion, _kept) = ((await briefDates).ToList(), await excerpt, await links, await suggestion, (await deletion)?.Kept);
         await LoadRules();
         if (gone()) return;
         await OnFormChanged.InvokeAsync(_form);
@@ -1713,15 +1725,27 @@ else
         finally { _busy = false; }
     }
 
-    private async Task Delete()
+    internal async Task Delete()
     {
         // The article the question was asked about: a confirmation left open while the address moved to another (Back)
         // deletes nothing.
         var id = Id;
-        if (!await _confirm.Ask("Delete this draft?", "The draft and its screenshots are deleted. This can't be undone.", "Delete draft") || id != Id) return;
         try
         {
-            await ArticleSvc.DeleteAsync(id);
+            // Read as it's pressed: it may have been put on a brief, or presented, since the page was.
+            var deletion = await ArticleSvc.DeletionAsync(id);
+            if (id != Id) return;
+            _kept = deletion?.Kept;
+            if (_kept is not null)
+            {
+                Toasts.Error(_kept);
+                return;
+            }
+            var what = _article?.Status == ArticleStatus.Draft ? "draft" : "article";
+            IReadOnlyList<DateOnly> briefs = deletion?.Briefs ?? [];
+            var off = briefs.Count == 0 ? "" : $"It comes off the brief for {Words.List([.. briefs.Select(Ui.ShortDay)])}. ";
+            if (!await _confirm.Ask($"Delete this {what}?", $"{off}The {what} and its screenshots are deleted. This can't be undone.", DeleteLabel) || id != Id) return;
+            await ArticleSvc.DeleteAsync(id, briefs);
             _dirty = false;
             Nav.NavigateTo("articles");
         }

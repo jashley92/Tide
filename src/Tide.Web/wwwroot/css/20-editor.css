@@ -154,7 +154,8 @@ html:has(.tide-sticky-save) { scroll-padding-bottom: 5rem; } /* keeps focused or
     .tide-sticky-save .tide-dirty, .tide-sticky-save .tide-saved { flex-basis: 100%; }
 }
 /* The save bar's last button, "History": the list opens below the bar (HistoryPanel, Compact), not in it. Pushed to the
-   bar's end, after Delete draft when that's there. Hidden in the Preview pane, where the list is too. */
+   bar's end, after Delete. Hidden in the Preview pane, where the list is too. */
+.tide-delete-article { display: inline-flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; column-gap: .25rem; min-width: 0; }
 .tide-sticky-save .tide-history-link { margin-left: auto; padding-inline: 0; }
 .tide-sticky-save .ms-auto ~ .tide-history-link { margin-left: 0; }
 .tide-editor[data-pane="preview"] .tide-history-link { display: none; }
