@@ -1,5 +1,8 @@
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
+using Microsoft.AspNetCore.Components.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Actions;
 using Tide.Application.Distribution;
 using Tide.Application.Operations;
@@ -210,5 +213,28 @@ public class EmailTemplatesPageTests(TideApp app) : IClassFixture<TideApp>
         html.Should().Contain("<h1 class=\"tide-admin-title\">Email templates</h1>");
         foreach (var t in EmailTemplateCatalog.All) html.Should().Contain(System.Net.WebUtility.HtmlEncode(t.Title));
         html.Should().Contain("sandbox srcdoc=", "the preview runs nothing").And.Contain("{{ActionList}}");
+    }
+}
+
+/// <summary>The Email templates page as the browser is sent it, its scripts recorded.</summary>
+[Trait(Areas.Trait, Areas.Distribution)]
+public class EmailTemplatesBrowserTests(ScriptedTideApp app) : IClassFixture<ScriptedTideApp>
+{
+    // placeholder-editor.js keeps the values a form offers, and each box's cursor, on the elements themselves.
+    [Fact]
+    public async Task AnotherTemplateChosen_GetsBoxesOfItsOwn_SoTheLastOnesValuesAndCursorAreNotUsedInIt()
+    {
+        await using var admin = SignedIn(app, SignIn.Analyst);
+        ((IHostEnvironmentNavigationManager)admin.ServiceProvider.GetRequiredService<NavigationManager>())
+            .Initialize("http://localhost/", "http://localhost/admin/email-templates");
+        using var page = new RecordingRenderer(admin.ServiceProvider);
+        await page.Mount<EmailTemplatesAdmin>();
+        var other = EmailTemplateCatalog.All.First(t => t.Tokens[0].Name != EmailTemplateCatalog.All[0].Tokens[0].Name);
+        page.AttributesSet.Clear();
+
+        await page.Click(other.Title);
+
+        page.Shows($"\"n\":\"{other.Tokens[0].Name}\"").Should().BeTrue("the form names the chosen template's values");
+        page.AttributesSet.Should().NotContain("data-oi-names", "the form is a new one, not the last template's with other values");
     }
 }
