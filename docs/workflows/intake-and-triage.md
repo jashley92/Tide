@@ -238,7 +238,9 @@ whether a title or byline would be skipped and by which marker.
 
 Another system (a SIEM rule, a SOAR playbook) can propose an item with an API token holding the `triage:propose` scope
 (`IntakeService.ProposeAsync`). It lands in New under a source named after the caller, made the first time and never
-polled. The source is found by its address, which names the caller, so renaming it changes nothing for the caller. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
+polled. The source is found by its address, which names the caller, so renaming it changes nothing for the caller. When
+an earlier rename left the caller two sources, the one with the caller's name takes its proposals, else the one last made
+or proposed to. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
 source, or when a non-API source already has that name. See [API.md](../API.md).
 
 ## CVE enrichment

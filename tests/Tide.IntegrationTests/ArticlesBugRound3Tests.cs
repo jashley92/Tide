@@ -86,6 +86,63 @@ public class ArticlesBugRound3Tests : IDisposable
         (await Sources()).Should().ContainSingle();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task OfTwoSourcesWithACallersAddress_TheOneInUseKeepsItsProposals_OnceItsRenamedToo(bool earlierRetired)
+    {
+        // A rename once made the caller's next proposal create a second source at the same address. With the second one
+        // renamed as well neither had the caller's name, and the lowest id won: the earlier source, or a refusal when retired.
+        var now = DateTimeOffset.UtcNow;
+        var earlier = ApiSource(1, "Old playbooks", now.AddDays(-60), earlierRetired);
+        var inUse = ApiSource(2, "SOAR (API)", now.AddDays(-30));
+        await using (var ctx = _db.PlainContext())
+        {
+            ctx.Sources.AddRange(earlier, inUse);
+            ctx.FeedItems.Add(ItemOf(earlier, now.AddDays(-40)));   // the later source's own items were pruned
+            await ctx.SaveChangesAsync();
+        }
+        await _db.Intake().SaveSourceAsync(new SourceForm { Id = inUse.Id, Name = "SOC playbooks", Kind = SourceKind.Api, Url = inUse.Url, PollMinutes = 1440, Enabled = false });
+
+        _db.User.DisplayName = "SOAR";
+        var id = await Propose("https://soar.example.org/cases/new");
+
+        await using var check = _db.Context();
+        (await check.FeedItems.SingleAsync(i => i.Id == id)).SourceId.Should().Be(inUse.Id);
+    }
+
+    [Fact]
+    public async Task OfTwoSourcesWithACallersAddress_TheOneLastProposedToIsInUse_ThoughTheOtherWasMadeLater()
+    {
+        // The earlier source was given its original name back for a while, and took the proposals again.
+        var now = DateTimeOffset.UtcNow;
+        var (earlier, later) = (ApiSource(2, "Playbooks", now.AddDays(-60)), ApiSource(1, "Playbooks 2", now.AddDays(-30), retired: true));
+        await using (var ctx = _db.PlainContext())
+        {
+            ctx.Sources.AddRange(earlier, later);
+            ctx.FeedItems.AddRange(ItemOf(later, now.AddDays(-20)), ItemOf(earlier, now.AddDays(-2)));
+            await ctx.SaveChangesAsync();
+        }
+
+        _db.User.DisplayName = "SOAR";
+        var id = await Propose("https://soar.example.org/cases/new");
+
+        await using var check = _db.Context();
+        (await check.FeedItems.SingleAsync(i => i.Id == id)).SourceId.Should().Be(earlier.Id);
+    }
+
+    private static Source ApiSource(int id, string name, DateTimeOffset made, bool retired = false) => new()
+    {
+        Id = new Guid(id, 0, 0, new byte[8]), Name = name, Kind = SourceKind.Api, Url = "https://api.invalid/SOAR", Enabled = false, PollMinutes = 1440,
+        IsRetired = retired, CreatedAtUtc = made,
+    };
+
+    private static FeedItem ItemOf(Source source, DateTimeOffset at)
+    {
+        var url = $"https://soar.example.org/cases/{source.Id}";
+        return new() { SourceId = source.Id, Title = "Earlier", Url = url, UrlHash = UrlCanonicalizer.Hash(url), FetchedAtUtc = at };
+    }
+
     [Fact]
     public async Task AnApiSourcesAddressAndKind_StayAsMade()
     {

@@ -1950,17 +1950,13 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     // the other's.
     private async Task<Guid> ApiSourceAsync(string caller, CancellationToken ct)
     {
-        var name = (caller.Length > 90 ? caller[..90] : caller) + " (API)";
-        var url = "https://api.invalid/" + Uri.EscapeDataString(caller);
-        var (exactName, exactUrl) = (Search.SearchText.Literal(name), Search.SearchText.Literal(url));
+        var (name, url) = (ApiSourceName(caller), ApiSourceUrl + Uri.EscapeDataString(caller));
+        var exactName = Search.SearchText.Literal(name);
         for (var attempt = 0; ; attempt++)
         {
             await using var db = await dbs.CreateAsync(ct);
             var named = db.Sources.AsNoTracking().Where(s => EF.Functions.Like(s.Name, exactName, Search.SearchText.Escape));
-            var addressed = db.Sources.AsNoTracking().Where(s => s.Kind == SourceKind.Api && EF.Functions.Like(s.Url, exactUrl, Search.SearchText.Escape));
-            // Two can have the address (a second one was once made after a rename): the one with the caller's name is in use.
-            var found = await addressed.OrderBy(s => EF.Functions.Like(s.Name, exactName, Search.SearchText.Escape) ? 0 : 1).ThenBy(s => s.Id).FirstOrDefaultAsync(ct)
-                ?? await named.FirstOrDefaultAsync(ct);
+            var found = await ApiSourceAtAsync(db, url, name, ct) ?? await named.FirstOrDefaultAsync(ct);
             if (found is not null)
             {
                 if (found.Kind != SourceKind.Api)
@@ -1978,6 +1974,30 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             }
             catch (DbUpdateException) when (attempt == 0) { /* made meanwhile by the caller's other proposal: read it */ }
         }
+    }
+
+    // An API source's address: this, then its caller's name, escaped.
+    private const string ApiSourceUrl = "https://api.invalid/";
+
+    private static string ApiSourceName(string caller) => (caller.Length > 90 ? caller[..90] : caller) + " (API)";
+
+    /// <summary>
+    /// The API source at an address, as saved. Two can have it (a second one was once made after a rename): the one with
+    /// the caller's name is in use, else the one last made or proposed to, retired or not, so a retirement isn't got round.
+    /// </summary>
+    private static async Task<Source?> ApiSourceAtAsync(IAppDbContext db, string url, string callersName, CancellationToken ct)
+    {
+        var exactUrl = Search.SearchText.Literal(url);
+        var found = await db.Sources.AsNoTracking()
+            .Where(s => s.Kind == SourceKind.Api && EF.Functions.Like(s.Url, exactUrl, Search.SearchText.Escape))
+            .OrderBy(s => s.Id).ToListAsync(ct);
+        if (found.Count < 2) return found.FirstOrDefault();
+        if (found.Find(s => string.Equals(s.Name, callersName, StringComparison.OrdinalIgnoreCase)) is { } named) return named;
+        var ids = found.Select(s => s.Id).ToList();
+        var last = await db.FeedItems.Where(i => ids.Contains(i.SourceId)).GroupBy(i => i.SourceId)
+            .Select(g => new { g.Key, At = g.Max(i => i.FetchedAtUtc) }).ToDictionaryAsync(g => g.Key, g => g.At, ct);
+        // When it was made counts too: its items may all have been pruned.
+        return found.MaxBy(s => last.TryGetValue(s.Id, out var at) && at > s.CreatedAtUtc ? at : s.CreatedAtUtc);
     }
 
     // --- retention ------------------------------------------------------------------------------------------------
