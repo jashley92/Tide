@@ -7,7 +7,7 @@ namespace Tide.UnitTests;
 /// <summary>
 /// Where focus goes on an administration page's list and inspector (ListInspector) as another item is chosen, run in
 /// Node over a stand-in for the page: the inspector's name, but the list's title when the inspector is drawn under the
-/// list (inspector.js).
+/// list (inspector.js), and the setting's control when the address names one of the item's settings (hash.js).
 /// </summary>
 public class InspectorFocusScriptTests
 {
@@ -22,6 +22,7 @@ public class InspectorFocusScriptTests
     private const string Page = """
         const vm = require('vm'), fs = require('fs');
         global.window = global;
+        global.location = { hash: '' };
         vm.runInThisContext(fs.readFileSync(process.argv[2], 'utf8'));
         function chosen(list, nameTop) {
             let focused = null;
@@ -58,14 +59,56 @@ public class InspectorFocusScriptTests
         said.GetProperty("alone").GetString().Should().Be("name", "an item chosen on a narrow page is drawn without the list");
     }
 
-    // What the script in js/ named file does on the page, as the page logs it.
-    private static async Task<JsonElement> Run(string page, string file)
+    // A page whose address goes to a setting of another item: hash.js follows it as the item is drawn, then the
+    // inspector's name is asked to take focus. Says what has focus, and whether the name's focus scrolled the page.
+    private const string SettingPage = """
+        const vm = require('vm'), fs = require('fs');
+        const heard = [];
+        let active = null, scrolled = false;
+        function focusable(name, is) {
+            return {
+                name, matches: sel => sel.split(',').some(s => is.includes(s.trim())),
+                closest: () => null,
+                focus(options) {
+                    active = this;
+                    if (!(options && options.preventScroll)) scrolled = true;
+                    heard.filter(l => l.type === 'focusin').forEach(l => l.run({ target: this }));
+                },
+            };
+        }
+        const control = focusable('control', ['input']), name = focusable('name', ['h2', '.tide-li-inspect-name']);
+        const row = { classList: { contains: c => c === 'tide-setrow', add() {}, remove() {} }, scrollIntoView() {}, querySelector: () => control };
+        global.window = global;
+        global.location = { hash: '#set-cve' };
+        global.history = { pushState() {} };
+        global.addEventListener = (type, run) => heard.push({ type, run });
+        global.removeEventListener = (type, run) => { const i = heard.findIndex(l => l.type === type && l.run === run); if (i >= 0) heard.splice(i, 1); };
+        global.ResizeObserver = class { observe() {} disconnect() {} };
+        global.document = { body: {}, getElementById: id => (id === 'set-cve' ? row : null), querySelectorAll: () => [], querySelector: () => null };
+        process.argv.slice(2).forEach(f => vm.runInThisContext(fs.readFileSync(f, 'utf8')));
+        tideHash.follow();
+        tideInspector.focus(name);
+        console.log(JSON.stringify({ active: active.name, scrolled }));
+        process.exit(0);
+        """;
+
+    [Fact]
+    public async Task ASettingOfAnotherItemGoneTo_KeepsFocus_WhenTheItemIsDrawn()
+    {
+        var said = await Run(SettingPage, "hash.js", "inspector.js");
+
+        said.GetProperty("active").GetString().Should().Be("control", "what's typed next goes into the setting that was searched for");
+        said.GetProperty("scrolled").GetBoolean().Should().BeFalse("the page stays at the setting, not back at the inspector's top");
+    }
+
+    // What the scripts in js/ do on the page, as the page logs it.
+    private static async Task<JsonElement> Run(string page, params string[] files)
     {
         var script = Path.Combine(Path.GetTempPath(), "tide-inspector-test-" + Guid.NewGuid().ToString("N") + ".js");
         File.WriteAllText(script, page);
         try
         {
-            var psi = new ProcessStartInfo("node", [script, Path.Combine(Root(), "src", "Tide.Web", "wwwroot", "js", file)])
+            var psi = new ProcessStartInfo("node", [script, .. files.Select(f => Path.Combine(Root(), "src", "Tide.Web", "wwwroot", "js", f))])
             {
                 RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false,
             };
