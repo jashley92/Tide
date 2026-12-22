@@ -8,8 +8,8 @@ using Tide.Domain.Enums;
 namespace Tide.Application.History;
 
 /// <summary>One download, as it's recorded: the address's route ("/files/{id}/download"), the record it names (the
-/// file's id, "brief/2026-11-09", "report/2026-11"; the route when it names none), the name it was sent under, the TLP ceiling it was held to (an export's; the highest TLP
-/// in it, for a period's report or articles), and its size in bytes when known.</summary>
+/// file's id, "brief/2026-11-09", "report/2026-11"; the route when it names none), the name it was sent under, the TLP
+/// ceiling it was held to (an export's; the highest TLP in it, for a period's report or articles), and its size in bytes when known.</summary>
 public sealed record DownloadRecord(string Route, string Key, string? FileName, TlpLevel? Ceiling, long? Bytes);
 
 /// <summary>

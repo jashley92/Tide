@@ -76,7 +76,8 @@ public static class ExportEndpoints
         var http = context.HttpContext;
         var endpoint = http.GetEndpoint();
         var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? http.Request.Path.Value ?? "";
-        var key = http.Items[RecordItem] as string ?? string.Join('/', http.Request.RouteValues.Values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture)));
+        var key = http.Items[RecordItem] as string
+            ?? string.Join('/', http.Request.RouteValues.Values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture)));
         TlpLevel? ceiling = http.Items.TryGetValue(CeilingItem, out var c) && c is TlpLevel t ? t : null;
         var (name, bytes) = Describe(result, http);
         // The request's access log, made ambient by UserMirrorMiddleware.
