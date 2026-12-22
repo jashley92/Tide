@@ -1,5 +1,7 @@
 @* The top of a ListInspector's inspector: the item's name (with badges beside it) and a line about it, and the actions
    on the item as a whole at the right (Move up, Retire), wrapping under on a narrow page. *@
+@inject IJSRuntime JS
+
 <div class="tide-li-inspect-head">
     <div class="tide-li-inspect-what">
         <h2 class="tide-li-inspect-name" tabindex="-1" @ref="_name">@Title @Badges</h2>
@@ -18,7 +20,8 @@
     {
         if (Owner is not { FocusHead: true }) return;
         Owner.FocusHead = false;
-        await _name.TryFocusAsync(orGone: true);
+        // Its name, or the list's title where the page draws the inspector under the list.
+        await JS.BestEffortAsync("tideInspector.focus", _name);
     }
 
     /// <summary>The item's name.</summary>

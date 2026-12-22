@@ -60,8 +60,9 @@ Bring back; **Add team** opens a new team's. The choice is in the address (`?ite
 bookmarked and Back returns to the last one, and leaving a team or the defaults with changes not saved asks Save, Discard
 or Stay. An external team's inspector shows how it's reached and links to External teams to change it. Where the pane
 beside the rail is narrower than both, the list comes first with the defaults under it, and a chosen team shows alone
-with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view. Chips with nothing
-under them are left out (but the first and the current one), and the chips scroll sideways on one line in a narrow list.
+with **Back to the list**. Choosing a row moves focus to the inspector's heading, scrolled into view; going
+back to the list there moves it to the list's title. Chips with nothing under them are left out (but the first and the
+current one), and the chips scroll sideways on one line in a narrow list.
 
 **SLA and reminders** on an internal team's inspector: the SLA target for each priority, when its due-soon and overdue
 reminders go, the team digest's day and time, and whether the escalation ladder climbs its actions. Each shows the
