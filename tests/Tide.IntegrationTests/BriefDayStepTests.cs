@@ -17,7 +17,7 @@ using static Tide.IntegrationTests.ComponentHarness;
 namespace Tide.IntegrationTests;
 
 /// <summary>The app with a read of a brief's meeting that a test can hold, so another day's load can overtake it.</summary>
-public sealed class HeldMeetingReadApp : TideApp
+public class HeldMeetingReadApp : TideApp
 {
     public HeldReads Held { get; } = new();
 
