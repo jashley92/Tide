@@ -55,7 +55,7 @@ public class StoryEditGuardTests(TideApp app) : IClassFixture<TideApp>
         (await r.Until(c => c.Confirm.IsOpen)).Should().BeTrue("it asks whether to delete");
         // Not r.Click, which signs in again and drops the sign-in the delete waiting on the answer has.
         await r.Renderer.Dispatcher.InvokeAsync(() => r.Component.Confirm.Confirm());
-        await using var scope = SignedIn(app, SignIn.Analyst);
+        using var scope = app.Services.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<AppDbContext>();
         (await r.Until(c => !db.Stories.Any(s => s.Id == c.Id) && !c.EditUnsaved)).Should().BeTrue("it's deleted, with what was typed");
 
