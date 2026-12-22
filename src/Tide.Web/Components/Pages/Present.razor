@@ -383,7 +383,7 @@ else
                                                         aria-pressed="@Ui.Aria(_rollReviewed.Contains(id))" aria-label="@($"Reviewed, no change: {label}")" @onclick="() => RollReviewed(o)"><span class="bi bi-check2" aria-hidden="true"></span> Reviewed</button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" aria-expanded="@Ui.Aria(_rollNoteFor == id)"
                                                         aria-label="@($"Add an update to {label}")" @onclick="() => ToggleRollNote(id)">Update&hellip;</button>
-                                                <select class="form-select form-select-sm" aria-label="@($"Status of {label}")" disabled="@_busy" @onchange="e => RollStatus(o, e)">
+                                                <select class="form-select form-select-sm" aria-label="@($"Status of {label}")" disabled="@_busy" @key="RollStatusResets" @onchange="e => RollStatus(o, e)">
                                                     @foreach (var st in ActionItem.OpenStatuses)
                                                     {
                                                         <option value="@st" selected="@(st == o.Row.Status)">@ActionService.StatusName(st)</option>
@@ -1746,10 +1746,26 @@ else
         (_rollNoteFor, _rollNote) = (null, "");
     });
 
-    private Task RollStatus(OutstandingAction o, ChangeEventArgs e) =>
-        Enum.TryParse<ActionStatus>(e.Value?.ToString(), out var status) && status != o.Row.Status
-            ? RollStep(o, () => ActionSvc.MoveAsync(o.Row.Id, o.Row.Status, status))
-            : Task.CompletedTask;
+    /// <summary>How many times the open actions' status lists have been drawn afresh after a status that wasn't saved.</summary>
+    internal int RollStatusResets { get; private set; }
+
+    // A team that warns at its limit asks why first, as the quick add does. Cancelled or refused, the lists are read again
+    // (a colleague may have moved it) and drawn afresh, as the Assign list is: not left on the status that wasn't saved.
+    internal async Task RollStatus(OutstandingAction o, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<ActionStatus>(e.Value?.ToString(), out var status) || status == o.Row.Status) return;
+        var moved = false;
+        await Run(async () =>
+        {
+            try
+            {
+                moved = await _overLimit.RunAsync(reason => ActionSvc.MoveAsync(o.Row.Id, o.Row.Status, status, overLimitReason: reason));
+                if (moved) _rollReviewed.Add(o.Row.Id);
+            }
+            finally { await ReloadActionLists(); }
+        });
+        if (!moved) RollStatusResets++;
+    }
 
     private Task RollDue(OutstandingAction o, ChangeEventArgs e) =>
         DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,

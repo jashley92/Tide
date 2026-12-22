@@ -404,6 +404,8 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
 
     // The sends a hook that posts brief.sent may post or wait for: sent or still going after its watermark, or marked Sent
     // after it. Read from the oldest such watermark; each hook picks its own from them.
+    // One a TLP slip covers is left out, and passed by the watermark: its marking was wrong, so its subject (a flash's
+    // carries the headline) can't be judged against a hook's ceiling.
     // Only the columns a post carries: never the brief's HTML.
     private static async Task<List<BriefSend>> SendsAsync(IAppDbContext db, List<Webhook> hooks, CancellationToken ct)
     {
@@ -412,6 +414,7 @@ public sealed class WebhookService(IAppDbContextFactory dbs, ICurrentUser user, 
         var after = posting.Min(h => h.SentUpToUtc);
         return await db.BriefSends.AsNoTracking()
             .Where(s => !s.IsTest && (s.Status == SendStatus.Sent || s.Status == SendStatus.Sending) && (s.SentAtUtc > after || s.OutcomeAtUtc > after))
+            .Where(DistributionService.NotSlipped(db))
             .OrderBy(s => s.SentAtUtc)
             .Select(s => new BriefSend
             {

@@ -712,4 +712,26 @@ public class FlashTests : IDisposable
         data.GetProperty("url").GetString().Should().EndWith($"/articles/{id}", "a flash links to its article, as its email does");
         body.GetProperty("summary").GetString().Should().StartWith("A flash in the security team edition was sent on ");
     }
+
+    [Fact]
+    public async Task AFlashWithdrawnByATlpSlip_BeforeItsWebhookPost_IsNeverPosted_ButOneSentAfterTheSlipIs()
+    {
+        await _db.Webhooks().AddAsync("https://hooks.example.org/tide", [WebhookService.BriefSent]);
+        var id = await ReadyArticle(title: "Ransomware hits Acme Corp payroll");
+        var flash = (await Flash(id, Edition.Public)).Send;
+        var later = new ShiftedClock(TimeSpan.FromMinutes(1));
+        _db.Posts.Status = 503;
+        await _db.Webhooks(later).DeliverDueAsync();   // the receiver is down
+        _db.Posts.Posted.Clear();
+        var corrections = _db.Corrections();
+        await corrections.SendAsync(await corrections.PlanAsync(new CorrectionRequest(flash.Id, true, [new CorrectedSection(1, id)], null)), acknowledgedNoRecall: true);
+        var again = (await Flash(id, Edition.Public)).Send;
+
+        _db.Posts.Status = 200;
+        var run = await _db.Webhooks(later).DeliverDueAsync();
+
+        run.Failed.Should().BeEmpty();
+        _db.Posts.Posted.Should().ContainSingle("the slip withdrew the first flash, headline and all")
+            .Which.Headers["X-Tide-Event-Id"].Should().Be($"{WebhookService.BriefSent}:{again.Id}");
+    }
 }

@@ -259,9 +259,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             if (form.EditVersion is { } began && began != source.EditVersion) throw new StaleEditException(StaleSource(source));
         }
         else db.Sources.Add(source = new Source());
+        // An API source's address is what ties it to its caller (ApiSourceAsync): it stays as made, and so does its kind.
+        var kind = form.Kind;
+        if (form.Id is not null && source.Kind == SourceKind.Api) (kind, url) = (source.Kind, source.Url);
         // The filter applies to feeds (the KEV catalog is a list of CVEs, not news). A new address, or a changed filter,
         // forgets the feed's validators, so the next poll reads it whole and takes in what the old filter left out.
-        string? Rule(string? typed) => form.Kind == SourceKind.Feed ? CategoryFilter.Store(typed) : null;
+        string? Rule(string? typed) => kind == SourceKind.Feed ? CategoryFilter.Store(typed) : null;
         var (only, skip, onlyWords, skipWords) = (Rule(form.OnlyCategories), Rule(form.SkipCategories), Rule(form.OnlyTitleWords), Rule(form.SkipTitleWords));
         if (source.Url != url || only != source.OnlyCategories || skip != source.SkipCategories || onlyWords != source.OnlyTitleWords
             || skipWords != source.SkipTitleWords)
@@ -274,7 +277,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         if (source.Url != url || (form.Enabled && !source.Enabled)) source.ConsecutiveFailures = 0;
         (source.OnlyCategories, source.SkipCategories, source.OnlyTitleWords, source.SkipTitleWords) = (only, skip, onlyWords, skipWords);
         source.Name = name;
-        source.Kind = form.Kind;
+        source.Kind = kind;
         source.Url = url;
         source.DefaultTlp = Tlp.Checked(form.DefaultTlp);
         source.Reliability = form.Reliability;
@@ -1937,27 +1940,33 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         return await db.FeedItems.AsNoTracking().Where(i => i.UrlHash == urlHash).Select(i => (Guid?)i.Id).FirstOrDefaultAsync(ct);
     }
 
-    // The caller's API source, made the first time it proposes. Its name is matched ignoring case on both providers (a
-    // plain == is case-sensitive on SQLite, where "soar" then made a second source beside "SOAR"). Two first proposals at
-    // once both find none: the one whose save loses to the unique name reads the other's.
+    // The caller's API source, made the first time it proposes. Its address names the caller and never changes, so it's
+    // found by that, whatever an administrator has renamed it to; by its name only when none has the address. Both are
+    // matched ignoring case on both providers (a plain == is case-sensitive on SQLite, where "soar" then made a second
+    // source beside "SOAR"). Two first proposals at once both find none: the one whose save loses to the unique name reads
+    // the other's.
     private async Task<Guid> ApiSourceAsync(string caller, CancellationToken ct)
     {
         var name = (caller.Length > 90 ? caller[..90] : caller) + " (API)";
-        var exact = Search.SearchText.Literal(name);
+        var url = "https://api.invalid/" + Uri.EscapeDataString(caller);
+        var (exactName, exactUrl) = (Search.SearchText.Literal(name), Search.SearchText.Literal(url));
         for (var attempt = 0; ; attempt++)
         {
             await using var db = await dbs.CreateAsync(ct);
-            var found = await db.Sources.AsNoTracking().Where(s => EF.Functions.Like(s.Name, exact, Search.SearchText.Escape))
-                .Select(s => new { s.Id, s.Kind, s.IsRetired }).FirstOrDefaultAsync(ct);
+            var named = db.Sources.AsNoTracking().Where(s => EF.Functions.Like(s.Name, exactName, Search.SearchText.Escape));
+            var addressed = db.Sources.AsNoTracking().Where(s => s.Kind == SourceKind.Api && EF.Functions.Like(s.Url, exactUrl, Search.SearchText.Escape));
+            // Two can have the address (a second one was once made after a rename): the one with the caller's name is in use.
+            var found = await addressed.OrderBy(s => EF.Functions.Like(s.Name, exactName, Search.SearchText.Escape) ? 0 : 1).ThenBy(s => s.Id).FirstOrDefaultAsync(ct)
+                ?? await named.FirstOrDefaultAsync(ct);
             if (found is not null)
             {
                 if (found.Kind != SourceKind.Api)
                     throw new InvalidOperationException($"There's already a source called {name} that isn't this caller's. An administrator can rename it under Administration > Sources.");
                 if (found.IsRetired)
-                    throw new InvalidOperationException($"{name} is retired under Administration > Sources, so TIDE isn't taking proposals from it.");
+                    throw new InvalidOperationException($"{found.Name} is retired under Administration > Sources, so TIDE isn't taking proposals from it.");
                 return found.Id;
             }
-            var source = new Source { Name = name, Kind = SourceKind.Api, Url = "https://api.invalid/" + Uri.EscapeDataString(caller), Enabled = false, PollMinutes = 1440 };
+            var source = new Source { Name = name, Kind = SourceKind.Api, Url = url, Enabled = false, PollMinutes = 1440 };
             db.Sources.Add(source);
             try
             {

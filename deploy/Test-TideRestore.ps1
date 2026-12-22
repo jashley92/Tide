@@ -158,7 +158,7 @@ try {
         # database from before the purge has no column that says so.
         $hasPurge = [int](Invoke-TideSqlScalar -Connection $conn -Sql "SELECT COUNT(COL_LENGTH(N'$($scratch.Replace("'", "''")).dbo.Files', N'BytesPurgedAtUtc'))")
         $unpurged = if ($hasPurge) { ' WHERE BytesPurgedAtUtc IS NULL' } else { '' }
-        $stored = @(Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files$unpurged")
+        $stored = Invoke-TideSqlQuery -Connection $conn -Sql "SELECT Id, SizeBytes, Sha256 FROM $scratch.dbo.Files$unpurged"
     } finally { $conn.Dispose() }
 
     # Whether the installed build would run on the restored database: Tide.Web.dll --verify-database opens it, checks

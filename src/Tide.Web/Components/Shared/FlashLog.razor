@@ -113,14 +113,12 @@ else if (_sends.Count > 0)
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
-    private async Task Corrected(BriefCorrection c)
+    // A correction went to the relay: say how it went, as the Send dialog does, and show the log with it.
+    internal async Task Corrected(BriefCorrection c)
     {
-        Toasts.Show(c.Status switch
-        {
-            SendStatus.Sent => c.IsTlpSlip ? "TLP slip sent: the flash is withdrawn from the published briefs." : "Correction sent.",
-            SendStatus.Unknown => "Whether the correction went isn't known. Check with a recipient.",
-            _ => $"The correction didn't go: {c.Error}",
-        });
+        var (text, clean) = DistributePanel.CorrectionOutcome(c, "The flash is withdrawn from the published briefs");
+        if (clean) Toasts.Show(text);
+        else Toasts.Error(text);
         _correcting = null;
         await Load();
     }

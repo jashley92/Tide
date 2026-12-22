@@ -52,7 +52,7 @@ A `Source` is one of three kinds (`SourceKind`):
 |---|---|---|
 | `Feed` | An RSS 2.0, RSS 1.0 or Atom feed. | Yes, on its own interval. |
 | `CisaKev` | The CISA Known Exploited Vulnerabilities catalog (JSON). Each newly listed CVE is an item. | Yes. |
-| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". | Never. |
+| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". It can be renamed; its address, which names the caller, and its kind stay as made. | Never. |
 
 Each source carries what triage and drafting need from it:
 
@@ -238,7 +238,7 @@ whether a title or byline would be skipped and by which marker.
 
 Another system (a SIEM rule, a SOAR playbook) can propose an item with an API token holding the `triage:propose` scope
 (`IntakeService.ProposeAsync`). It lands in New under a source named after the caller, made the first time and never
-polled. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
+polled. The source is found by its address, which names the caller, so renaming it changes nothing for the caller. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
 source, or when a non-API source already has that name. See [API.md](../API.md).
 
 ## CVE enrichment

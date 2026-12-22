@@ -460,15 +460,15 @@
         <SettingField Id="s-name" Label="Name">
             <input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="f.Name" @bind:event="oninput" />
         </SettingField>
-        <SettingField Id="s-kind" Label="Kind" Help="Picking the KEV catalog fills in its usual name and address.">
-            <select id="s-kind" class="form-select form-select-sm" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
+        <SettingField Id="s-kind" Label="Kind" Help="@(s?.Kind == SourceKind.Api ? "Made for a system that proposes items through the API." : "Picking the KEV catalog fills in its usual name and address.")">
+            <select id="s-kind" class="form-select form-select-sm" disabled="@(s?.Kind == SourceKind.Api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
                 <option value="@SourceKind.Feed">RSS or Atom feed</option>
                 <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
                 @if (f.Kind == SourceKind.Api) { <option value="@SourceKind.Api">Proposed through the API</option> }
             </select>
         </SettingField>
-        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : "As stored, with any key in it; the list hides one.")">
-            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
+        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : s.Kind == SourceKind.Api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
+            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(s?.Kind == SourceKind.Api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
                    placeholder="@(f.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" />
         </SettingField>
         <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">

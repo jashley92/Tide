@@ -1465,6 +1465,82 @@ public partial class DeployScriptPowerShellTests
         }
     }
 
+    [WindowsFact]
+    public void The_restore_drill_checks_each_stored_file_however_many_the_database_lists()
+    {
+        // The script itself over a made-up backup set, with the real query helper reading from a stand-in for the
+        // connection. All the rows used to reach the file check as one, so two or more files failed every drill.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $dir = Join-Path ([IO.Path]::GetTempPath()) ('tide-drill-' + [guid]::NewGuid().ToString('N'))
+                $set = Join-Path $dir 'set'; $root = Join-Path $set 'files\files'; $settings = Join-Path $set 'files\site'
+                New-Item -ItemType Directory -Path $root, $settings | Out-Null
+                try {
+                    Copy-Item -Path $deploy -Destination (Join-Path $dir 'deploy') -Recurse
+                    $sql = Join-Path $dir 'deploy\lib\TideSql.ps1'
+                    $text = (Get-Content -Path $sql -Raw).Replace('[System.Data.SqlClient.SqlConnection] $Connection', '$Connection')
+                    Set-Content -Path $sql -Value ($text + @'
+
+                function New-TideSqlConnection {
+                    $conn = New-Object psobject
+                    $conn | Add-Member ScriptMethod Dispose { }
+                    $conn | Add-Member ScriptMethod CreateCommand {
+                        $cmd = [pscustomobject]@{ CommandText = ''; CommandTimeout = 0; Parameters = (New-Object System.Data.SqlClient.SqlCommand).Parameters }
+                        $cmd | Add-Member ScriptMethod ExecuteScalar {
+                            if ($this.CommandText -like '*InstanceDefault*') { 'D:\data' } elseif ($this.CommandText -like '*__EFMigrationsHistory*') { 3 } else { 0 }
+                        }
+                        $cmd | Add-Member ScriptMethod ExecuteReader {
+                            if ($this.CommandText -like '*dbo.Files') { return ,$global:storedFiles.CreateDataReader() }
+                            return ,(New-Object System.Data.DataTable).CreateDataReader()
+                        }
+                        $cmd
+                    }
+                    $conn
+                }
+                '@)
+                    foreach ($to in $dir, $settings) {
+                        Set-Content -Path (Join-Path $to 'appsettings.Production.json') -Value '{ "Database": { "Provider": "SqlServer" }, "ConnectionStrings": { "Default": "Server=SQLHOST01;Database=Tide;Integrated Security=true" } }'
+                    }
+                    Set-Content -Path (Join-Path $set 'backup-set.json') -Value '{ "format": 1, "database": { "file": "D:\\bak\\Tide.bak" }, "folders": [] }'
+
+                    $global:storedFiles = New-Object System.Data.DataTable
+                    [void]$storedFiles.Columns.Add('Id', [guid]); [void]$storedFiles.Columns.Add('SizeBytes', [long]); [void]$storedFiles.Columns.Add('Sha256', [string])
+                    function Add-StoredFile {
+                        $id = [guid]::NewGuid(); $path = Get-TideStoredFilePath $root $id
+                        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+                        [IO.File]::WriteAllText($path, "$id")
+                        [void]$storedFiles.Rows.Add($id, (Get-Item -LiteralPath $path).Length, (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
+                        $path
+                    }
+                    function Invoke-Drill {
+                        & (Join-Path $dir 'deploy\Test-TideRestore.ps1') -SitePath $dir -BackupSet $set -Sample 2 6>$null | Out-Null
+                        $report = Read-TideJsonFile (Get-ChildItem -Path $set -Filter 'restore-check-*.json' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+                        [ordered]@{ exit = $LASTEXITCODE; checks = (@($report.checks | ForEach-Object { "$($_.check) $($_.passed)" }) -join ', '); files = "$(($report.checks | Where-Object { $_.check -in 'files', 'drill' }).detail)" }
+                    }
+                    $out = [ordered]@{ none = Invoke-Drill }
+                    $null = Add-StoredFile; $out.one = Invoke-Drill
+                    $null = Add-StoredFile; $last = Add-StoredFile; $out.three = Invoke-Drill
+                    Remove-Item -LiteralPath $last; $out.lost = Invoke-Drill
+                } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            const string Whole = "restore True, dbcc True, schema True, app True, files True, dp-keys True, settings True";
+            foreach (var (drill, exit, checks, files) in new[]
+            {
+                ("three", 0, Whole, "3 listed, 2 re-hashed"),
+                ("none", 0, Whole, "0 listed, 0 re-hashed"),
+                ("one", 0, Whole, "1 listed, 1 re-hashed"),
+                ("lost", 2, Whole.Replace("files True", "files False"), "3 listed, 2 re-hashed; 1 missing"),
+            })
+            {
+                r.GetProperty(drill).GetProperty("files").GetString().Should().StartWith(files, "{0} under {1}", drill, shell);
+                r.GetProperty(drill).GetProperty("checks").GetString().Should().Be(checks, "{0} under {1}", drill, shell);
+                r.GetProperty(drill).GetProperty("exit").GetInt32().Should().Be(exit, "{0} under {1}", drill, shell);
+            }
+        }
+    }
+
     [Fact]
     public void The_drill_checks_the_key_ring_only_in_a_set_whose_backup_had_one_to_take()
     {

@@ -2,12 +2,14 @@ using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.Authorization;
+using Microsoft.AspNetCore.Components.Forms;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Articles;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
 using Tide.Web.Components.Shared;
+using Tide.Web.Services;
 using static Tide.IntegrationTests.ComponentHarness;
 
 namespace Tide.IntegrationTests;
@@ -59,6 +61,13 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
         await FluentActions.Awaiting(() => dropped).Should().NotThrowAsync("the article the editor moved on from is dropped, not read on");
     }
 
+    // What runs on after its click (autosave's timer, an upload as others are pressed) signs in from the circuit's state.
+    private static void SignInTheCircuit(Rendered<ArticleEditorPanel> r)
+    {
+        if (r.Scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is IHostEnvironmentAuthenticationStateProvider circuit)
+            circuit.SetAuthenticationState(Task.FromResult(new AuthenticationState(r.Signedin.User)));
+    }
+
     private const string LeftTyped = "Typed on the article left.";
 
     // An autosave of the article left behind (Discard and leave, pressed while it was saving) that finishes once the next
@@ -68,9 +77,7 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
     {
         Guid left = await NewArticle("Autosave left article"), next = await NewArticle("Autosave next article");
         await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
-        // Autosave runs from a timer, not a click, so it signs in from the circuit's state.
-        if (r.Scope.ServiceProvider.GetRequiredService<AuthenticationStateProvider>() is IHostEnvironmentAuthenticationStateProvider circuit)
-            circuit.SetAuthenticationState(Task.FromResult(new AuthenticationState(r.Signedin.User)));
+        SignInTheCircuit(r);
         await r.Click(p => p.MentionAsync(LeftTyped));
 
         // The autosave, held while it checks the article isn't on a sent brief.
@@ -97,6 +104,63 @@ public class ArticleStepTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetin
 
         saved.Should().BeTrue("the next article's form keeps its own edit version");
         (await r.Html()).Should().Contain("Autosave next article");
+    }
+
+    // A big screenshot on a slow connection: the step doesn't wait for it, so it finishes with the next article open.
+    [Fact]
+    public async Task AScreenshotStillUploading_WhenSteppingToTheNextArticle_IsSavedOnTheOneItWasPastedInto()
+    {
+        Guid left = await NewArticle("Upload left article"), next = await NewArticle("Upload next article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        SignInTheCircuit(r);
+        var file = new HeldFile("shot.png", Samples.Png);
+        var upload = Task.CompletedTask;
+        await r.Press(p => upload = p.OnFiles(new InputFileChangeEventArgs([file])));
+        r.Component.Uploading.Should().BeTrue();
+
+        await r.Click(To(next));
+        r.Component.Uploading.Should().BeFalse("nothing is uploading to the article now open");
+        file.Arrive();
+        await upload.WaitAsync(TimeSpan.FromSeconds(30));
+
+        (await ScreenshotsOn(left)).Should().Be(1, "it was pasted into that article");
+        (await ScreenshotsOn(next)).Should().Be(0);
+        var html = await r.Html();
+        html.Should().Contain("Upload next article").And.NotContain("f-caption-0");
+        r.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Should().ContainSingle()
+            .Which.Message.Should().Contain("Upload left article", "the toast says which article it went to");
+
+        // Back on the article it was pasted into: there, once.
+        await r.Click(To(left));
+        (await r.Html()).Should().Contain("Upload left article").And.Contain("f-caption-0").And.NotContain("f-caption-1");
+    }
+
+    // There and back while it uploads: the form was read again meanwhile, and the screenshot joins the one now on screen.
+    [Fact]
+    public async Task AScreenshotStillUploading_WhenSteppingAwayAndBack_ShowsOnTheArticle()
+    {
+        Guid left = await NewArticle("Upload and back article"), next = await NewArticle("Upload passed article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        SignInTheCircuit(r);
+        var file = new HeldFile("shot.png", Samples.Png);
+        var upload = Task.CompletedTask;
+        await r.Press(p => upload = p.OnFiles(new InputFileChangeEventArgs([file])));
+        await r.Click(To(next));
+        await r.Click(To(left));
+        r.Component.Uploading.Should().BeTrue();
+
+        file.Arrive();
+        await upload.WaitAsync(TimeSpan.FromSeconds(30));
+
+        (await ScreenshotsOn(left)).Should().Be(1);
+        await r.Click(p => p.FocusAsync(ArticlePart.Assessment));   // drawn again
+        (await r.Html()).Should().Contain("f-caption-0");
+    }
+
+    private async Task<int> ScreenshotsOn(Guid id)
+    {
+        await using var s = SignedIn(app, SignIn.Analyst);
+        return (await s.ServiceProvider.GetRequiredService<ArticleService>().GetAsync(id))!.Screenshots.Count;
     }
 
     private static void Type(ArticleEditorPanel p, string field, object? value) =>
