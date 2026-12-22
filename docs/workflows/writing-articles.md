@@ -571,7 +571,7 @@ and CVE link rows, 50 rows at a time. Edit versions, stamps and user ids are lef
 ## Deleting an article
 
 The save bar's *Delete draft* (*Delete article* on a ready one) deletes a Draft or Ready article that isn't part of the
-record. When it is, the button is disabled and says why beside it (`ArticleService.DeletionAsync`). An article is kept when:
+record. When it is, the button is disabled and says why beside it (`ArticleService.KeptAsync`). An article is kept when:
 
 - it was presented;
 - it was on a brief that was presented or sent (one edition is enough, and so is a send under way or whose outcome isn't

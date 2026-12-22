@@ -46,7 +46,7 @@ public class ArticleDeleteTests : IDisposable
     private async Task Kept(Guid id, string why)
     {
         var articles = _db.Articles();
-        (await articles.DeletionAsync(id))!.Kept.Should().Be(why);
+        (await articles.KeptAsync(id)).Should().Be(why);
         var delete = () => articles.DeleteAsync(id, [Day]);
         (await delete.Should().ThrowAsync<InvalidOperationException>()).WithMessage(why);
         (await articles.GetAsync(id)).Should().NotBeNull();
@@ -62,7 +62,7 @@ public class ArticleDeleteTests : IDisposable
         await OnBrief(Day.AddDays(1), gone);
         var articles = _db.Articles();
 
-        var deletion = (await articles.DeletionAsync(gone))!;
+        var deletion = await articles.DeletionAsync(gone);
         deletion.Kept.Should().BeNull();
         deletion.Briefs.Should().Equal(Day, Day.AddDays(1));
         await articles.DeleteAsync(gone, deletion.Briefs);

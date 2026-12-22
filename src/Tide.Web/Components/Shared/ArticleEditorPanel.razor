@@ -554,7 +554,7 @@ else
                             <span id="@_keptId" class="small tide-muted">@_kept</span>
                         }
                         <button type="button" class="btn btn-link text-danger" disabled="@(_busy || _kept is not null)"
-                                aria-describedby="@(_kept is null ? null : _keptId)" @onclick="Delete">@DeleteLabel</button>
+                                aria-describedby="@(_kept is null ? null : _keptId)" @onclick="Delete">Delete @DeleteNoun</button>
                     </span>
                     @* Last in the bar: who changed what, and when, opened below the bar. *@
                     <button type="button" class="btn btn-link btn-sm tide-history-link" aria-expanded="@(_history?.IsOpen == true ? "true" : "false")"
@@ -737,7 +737,7 @@ else
     // Why the article can't be deleted (it's part of the record), or null. Read again when Delete is pressed.
     private string? _kept;
     private readonly string _keptId = Ui.NewId("kept");
-    private string DeleteLabel => _article?.Status == ArticleStatus.Draft ? "Delete draft" : "Delete article";
+    private string DeleteNoun => _article?.Status == ArticleStatus.Draft ? "draft" : "article";
 
     // In today's running order: the stepper shows, and the bar says so in place of "Add to today's brief".
     private bool OnTodaysBrief => _briefDates.Contains(Briefs.CurrentDate);
@@ -984,13 +984,13 @@ else
         }
         // Each read has its own context, so they go together. Only a writer sees a suggestion (while none is set on screen)
         // and Delete.
-        var (briefDates, excerpt, links, suggestion, deletion) =
+        var (briefDates, excerpt, links, suggestion, kept) =
             (ArticleSvc.BriefDatesAsync(Id), ArticleSvc.SourceExcerptAsync(Id), ArticleSvc.LinksAsync(Id),
              _canWrite ? ArticleSvc.SuggestConfidenceAsync(Id) : Task.FromResult<ConfidenceSuggestion?>(null),
-             _canWrite ? ArticleSvc.DeletionAsync(Id) : Task.FromResult<ArticleDeletion?>(null));
-        await Task.WhenAll(briefDates, excerpt, links, suggestion, deletion);
+             _canWrite ? ArticleSvc.KeptAsync(Id) : Task.FromResult<string?>(null));
+        await Task.WhenAll(briefDates, excerpt, links, suggestion, kept);
         if (gone()) return;
-        (_briefDates, _excerpt, _links, _suggestion, _kept) = ((await briefDates).ToList(), await excerpt, await links, await suggestion, (await deletion)?.Kept);
+        (_briefDates, _excerpt, _links, _suggestion, _kept) = ((await briefDates).ToList(), await excerpt, await links, await suggestion, await kept);
         await LoadRules();
         if (gone()) return;
         await OnFormChanged.InvokeAsync(_form);
@@ -1735,17 +1735,15 @@ else
             // Read as it's pressed: it may have been put on a brief, or presented, since the page was.
             var deletion = await ArticleSvc.DeletionAsync(id);
             if (id != Id) return;
-            _kept = deletion?.Kept;
+            _kept = deletion.Kept;
             if (_kept is not null)
             {
                 Toasts.Error(_kept);
                 return;
             }
-            var what = _article?.Status == ArticleStatus.Draft ? "draft" : "article";
-            IReadOnlyList<DateOnly> briefs = deletion?.Briefs ?? [];
-            var off = briefs.Count == 0 ? "" : $"It comes off the brief for {Words.List([.. briefs.Select(Ui.ShortDay)])}. ";
-            if (!await _confirm.Ask($"Delete this {what}?", $"{off}The {what} and its screenshots are deleted. This can't be undone.", DeleteLabel) || id != Id) return;
-            await ArticleSvc.DeleteAsync(id, briefs);
+            var off = deletion.Briefs.Count == 0 ? "" : $"It comes off the brief for {Words.List([.. deletion.Briefs.Select(Ui.ShortDay)])}. ";
+            if (!await _confirm.Ask($"Delete this {DeleteNoun}?", $"{off}The {DeleteNoun} and its screenshots are deleted. This can't be undone.", $"Delete {DeleteNoun}") || id != Id) return;
+            await ArticleSvc.DeleteAsync(id, deletion.Briefs);
             _dirty = false;
             Nav.NavigateTo("articles");
         }

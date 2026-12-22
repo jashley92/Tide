@@ -361,7 +361,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     }
 
     private static IQueryable<DateOnly> BriefDates(IAppDbContext db, Guid id) =>
-        db.BriefItems.Where(i => i.ArticleId == id).Join(db.Briefs, i => i.BriefId, b => b.Id, (i, b) => b.BriefDate).OrderBy(d => d);
+        ArticleDates.BriefedDays(db).Where(d => d.ArticleId == id).Select(d => d.Day).OrderBy(d => d);
 
     internal static IQueryable<Article> WithEverything(IQueryable<Article> q) => q
         .Include(a => a.Bullets)
@@ -648,18 +648,28 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
         return (was, a.EditVersion);
     }
 
-    /// <summary>What deleting an article would do, for the editor's Delete; null when it's gone.</summary>
-    public async Task<ArticleDeletion?> DeletionAsync(Guid id, CancellationToken ct = default)
+    /// <summary>Why an article can't be deleted (it's part of the record), or null when it can, or is gone.</summary>
+    public async Task<string?> KeptAsync(Guid id, CancellationToken ct = default)
+    {
+        RequireWrite();
+        await using var db = await dbs.CreateAsync(ct);
+        return await KeptAsync(db, id, ct);
+    }
+
+    /// <summary>What deleting an article would do, as Delete is pressed.</summary>
+    public async Task<ArticleDeletion> DeletionAsync(Guid id, CancellationToken ct = default)
     {
         RequireWrite();
         await using var db = await dbs.CreateAsync(ct);
         return await DeletionAsync(db, id, ct);
     }
 
-    // The record is what was shown or went out, and what came of it: a brief presented or sent (or being sent, or that may
-    // have gone), a flash, a meeting's notes, an action. A deleted action counts: an administrator may restore it, and its
-    // foreign key holds the article.
-    private static async Task<ArticleDeletion?> DeletionAsync(IAppDbContext db, Guid id, CancellationToken ct)
+    private static async Task<ArticleDeletion> DeletionAsync(IAppDbContext db, Guid id, CancellationToken ct) =>
+        await KeptAsync(db, id, ct) is { } kept ? new(kept, []) : new(null, await BriefDates(db, id).ToListAsync(ct));
+
+    // A send under way, or that may have gone, counts as sent. A deleted action counts: an administrator may restore it,
+    // and its foreign key holds the article.
+    private static async Task<string?> KeptAsync(IAppDbContext db, Guid id, CancellationToken ct)
     {
         var went = db.BriefSends.Where(s => !s.IsTest && s.Status != SendStatus.Failed);
         var a = await db.Articles.IgnoreQueryFilters([ActionItem.DeletedFilter]).AsNoTracking().Where(x => x.Id == id).Select(x => new
@@ -671,14 +681,13 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
             Noted = db.MeetingNotes.Any(n => n.ArticleId == x.Id),
             Raised = db.Actions.Any(t => t.ArticleId == x.Id),
         }).FirstOrDefaultAsync(ct);
-        if (a is null) return null;
-        var kept = a.Status == ArticleStatus.Presented ? "It was presented, so it's kept."
+        return a is null ? null
+            : a.Status == ArticleStatus.Presented ? "It was presented, so it's kept."
             : a.Briefed ? "It was on a brief that was presented or sent, so it's kept."
             : a.Flashed ? "It was sent as a flash, so it's kept."
             : a.Noted ? "It has meeting notes, so it's kept."
             : a.Raised ? "Actions were raised from it, so it's kept."
             : null;
-        return new(kept, kept is null ? await BriefDates(db, id).ToListAsync(ct) : []);
     }
 
     /// <summary>
@@ -723,7 +732,7 @@ public sealed class ArticleService(IAppDbContextFactory dbs, ICurrentUser user, 
     // Throws when the article is kept for the record, or is on a brief the person wasn't told it would come off.
     private static async Task RefuseDeleteAsync(IAppDbContext db, Guid id, IReadOnlyCollection<DateOnly>? offBriefs, CancellationToken ct)
     {
-        if (await DeletionAsync(db, id, ct) is not { } deletion) return;
+        var deletion = await DeletionAsync(db, id, ct);
         if (deletion.Kept is { } kept) throw new InvalidOperationException(kept);
         var untold = deletion.Briefs.Except(offBriefs ?? []).Select(Words.MonthDay).ToList();
         if (untold.Count > 0) throw new InvalidOperationException($"It's on the brief for {Words.List(untold)}, so it wasn't deleted. Try again to take it off that too.");
