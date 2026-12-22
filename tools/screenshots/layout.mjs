@@ -3894,6 +3894,61 @@ const autosaved = autosaveAfter(async page => {
 /** Setup: wider letters, then the article's marking changed (autosave holds it for Save), and the pause waited out. */
 const autosaveHeld = autosaveAfter(page => page.getByLabel('Article TLP', { exact: true }).selectOption('Green'));
 
+/** Setup: the marking changed (which autosave holds) and discarded: a toast says so while the bar stays. The pointer on
+ *  it keeps it there. */
+const discardedToast = async page => {
+  await autosaveHeld(page);
+  await page.locator('.tide-sticky-save').getByRole('button', { name: 'Discard', exact: true }).click();
+  await page.getByRole('button', { name: 'Discard changes', exact: true }).click();
+  const toast = page.locator('.tide-toast').first();
+  await toast.waitFor();
+  await toast.hover();
+  await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));   // where the bar sits highest
+  await idle(page);
+};
+
+/** The same with History open below the bar, scrolled so the bar is some way up the window: too little room under it for
+ *  a toast, or enough. */
+const discardedToastOverHistory = async page => {
+  await discardedToast(page);
+  await page.locator('.tide-sticky-save .tide-history-link').click();
+  await page.locator('.tide-history-compact .tide-history').waitFor();
+  await page.evaluate(() => {
+    const bar = document.querySelector('.tide-sticky-save');
+    scrollTo(0, document.documentElement.scrollHeight);
+    scrollBy(0, bar.getBoundingClientRect().bottom - (innerHeight - 60));
+  });
+  await page.locator('.tide-toast').first().hover();
+  await idle(page);
+};
+
+/** No toast shown is over the save bar. */
+const toastsClearOfSaveBar = holds('toasts clear of the save bar', () => {
+  const bar = document.querySelector('.tide-sticky-save')?.getBoundingClientRect();
+  const toasts = [...document.querySelectorAll('.tide-toast')].map(e => e.getBoundingClientRect()).filter(r => r.height > 0);
+  if (!bar?.height || !toasts.length) return [`nothing shown: ${bar?.height ? 'no toast' : 'no save bar'}`];
+  return toasts.filter(r => r.bottom > bar.top && r.top < bar.bottom)
+    .map(r => `a toast (${Math.round(r.top)}–${Math.round(r.bottom)}px) is over the save bar (${Math.round(bar.top)}–${Math.round(bar.bottom)}px)`);
+});
+
+/** Setup: wider letters, and a screenshot wider than any window in the article as the reviewer reads it. */
+const wideScreenshot = async page => {
+  await wideFont(page);
+  await page.locator('.tide-edition-article').evaluate(async el => {
+    const img = document.createElement('img');
+    img.alt = 'A wide capture';
+    img.src = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='2600' height='400'/%3E";
+    el.append(img);
+    await img.decode();
+  });
+};
+
+/** Setup: wider letters, and a triage excerpt that is one unbroken run (a hash list, a token). */
+const unbrokenExcerpt = async page => {
+  await wideFont(page);
+  await longWord('.tide-triage-excerpt')(page);
+};
+
 /** Setup: wider letters, then the review line's button pressed: its panel (asking, the comments) opens under the byline. */
 const openReview = async page => {
   await wideFont(page);
@@ -4520,6 +4575,12 @@ const pages = [
   { name: 'editor-autosaved', route: '/articles/{vpnArticle}', setup: autosaved, widths: [1920, 390],
     rules: [noSidewaysScroll, visible('.tide-sticky-save .tide-autosave'), says('.tide-sticky-save .tide-autosave', /^Saved at \d{1,2}:\d\d [AP]M$/),
       fits('.tide-sticky-save'), [1000, oneRow('.tide-sticky-save')], onTop('.tide-sticky-save .tide-autosave')] },
+  // A toast never covers the save bar's buttons, however many rows the bar wraps to.
+  { name: 'editor-toast', route: '/articles/{vpnArticle}', setup: discardedToast, widths: [1920, 1100, 390], rules: [toastsClearOfSaveBar] },
+  { name: 'editor-toast-history', route: '/articles/{vpnArticle}', setup: discardedToastOverHistory, widths: [1440, 390], rules: [toastsClearOfSaveBar] },
+  // What the reviewer reads: a screenshot is no wider than the article.
+  { name: 'review-wide-screenshot', route: '/articles/{vpnArticle}/review', setup: wideScreenshot, widths: [1440, 390],
+    rules: [noSidewaysScroll, fits('.tide-edition-article')] },
   { name: 'editor-autosave-held', route: '/articles/{vpnArticle}', setup: autosaveHeld, widths: [1920, 390],
     rules: [noSidewaysScroll, visible('.tide-sticky-save .tide-autosave-note'), says('.tide-sticky-save .tide-autosave-note', /Save to keep it\.$/),
       fits('.tide-sticky-save'), fits('.tide-sticky-save .tide-autosave-note'), wordsWhole('.tide-sticky-save .tide-autosave-note'),
@@ -4684,6 +4745,7 @@ const pages = [
   { name: 'triage-pull-all', route: '/triage?tab=sources', setup: wideFont, widths: [1920, 1440, 780],
     rules: [noSidewaysScroll, visible('.tide-pull-head .tide-pull-all > button'), fits('.tide-pull-head'), fits('.content .tide-card-scroll'), [1440, oneRow('.tide-pull-head')],
       oneLine('.tide-pull-head .tide-pull-all > button'), notSqueezed('.tide-pull-head .tide-pull-all > button')] },
+  { name: 'triage-unbroken-excerpt', route: '/triage', setup: unbrokenExcerpt, widths: [1300, 390], rules: [noSidewaysScroll, fits('.tide-triage-excerpt')] },
   { name: 'triage-narrow', route: '/triage', widths: [1300, 780], rules: [hidden('.tide-reading')] },
   { name: 'triage-account-menu-arrow', route: '/triage', setup: accountMenuArrow, widths: [1440], rules: [arrowIntoAccountMenu] },
   { name: 'account-theme-system', route: '/triage', setup: systemThemeTurnsDark, widths: [1440, [400, 800]], rules: [oneRow('.tide-profile .tide-seg'), inWindow('.tide-profile .tide-popover'), themeFollowsSystem] },

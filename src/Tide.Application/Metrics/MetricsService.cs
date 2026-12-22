@@ -227,7 +227,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         SaveAsync(metricId, day, value, null, keepNote: true, ct);
 
     /// <summary>Sets (or clears) only the note, leaving the number as it is saved now (a colleague's correction a moment ago
-    /// included). A note goes with a number, so one is refused once the number has been cleared.</summary>
+    /// included). A note goes with a number, so one is refused while there is none.</summary>
     public async Task SaveNoteAsync(Guid metricId, DateOnly day, string? note, CancellationToken ct = default)
     {
         RequireEntry(day);
@@ -238,7 +238,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         if (row is null)
         {
             if (cleanNote is null) return;
-            throw new InvalidOperationException($"{metric.Name} has no value for this day any more. Enter one to keep the note with it.");
+            throw new InvalidOperationException($"Enter a value for {metric.Name} to keep its note.");
         }
         SetNote(row, cleanNote);
         await db.SaveChangesAsync(ct);
