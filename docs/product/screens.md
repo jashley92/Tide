@@ -485,8 +485,8 @@ names our own systems. Analysts can see each article's and each brief's **Histor
 when. In the editor it's the **History** button at the end of the save bar, and the list opens below the bar. The rules are in [editions and TLP](../architecture/editions-and-tlp.md).
 
 Leaving the editor with unsaved changes asks whether to save, discard or stay. So does leaving other pages with
-something typed and not saved: an Email template's wording, copies or archive address; an action's comment, an edit
-to one, an update being recorded, or an outreach email changed from its fill; the brief's opening note and meeting
+something typed and not saved: an Email template's wording, copies or archive address; a new action half-written, or an
+action's Edit with changes; an action's comment, an edit to one, an update being recorded, or an outreach email changed from its fill; the brief's opening note and meeting
 details; a meeting note in present mode. Where there's no one thing to save (a comment that would be posted, an email
 not yet sent) it asks only whether to discard or stay.
 

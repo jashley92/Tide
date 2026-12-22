@@ -20,6 +20,10 @@
     /// <summary>Whether there's something unsaved, asked as a navigation starts; in place of Dirty.</summary>
     [Parameter] public Func<bool>? IsDirty { get; set; }
 
+    /// <summary>The page keeps what's unsaved while only its address's query changes (a tab kept there), so that isn't
+    /// leaving and doesn't ask.</summary>
+    [Parameter] public bool SamePageKeepsIt { get; set; }
+
     private bool Unsaved => IsDirty?.Invoke() ?? Dirty;
 
     /// <summary>What's unsaved, as the question's body: "You've changed this article since it was last saved."</summary>
@@ -72,8 +76,11 @@
         finally { turn.Gate.Release(); }
     }
 
-    private bool SameAddress(string target) => string.Equals(Nav.ToAbsoluteUri(target).GetLeftPart(UriPartial.Query),
-        Nav.ToAbsoluteUri(Nav.Uri).GetLeftPart(UriPartial.Query), StringComparison.Ordinal);
+    private bool SameAddress(string target)
+    {
+        var part = SamePageKeepsIt ? UriPartial.Path : UriPartial.Query;
+        return string.Equals(Nav.ToAbsoluteUri(target).GetLeftPart(part), Nav.ToAbsoluteUri(Nav.Uri).GetLeftPart(part), StringComparison.Ordinal);
+    }
 
     /// <summary>Where the navigation being asked about goes, while its question is open; null for a question asked before
     /// a change that leaves what's unsaved (MayLeave), which goes nowhere.</summary>

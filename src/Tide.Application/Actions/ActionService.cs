@@ -88,6 +88,19 @@ public sealed class ActionForm
         return true;
     }
 
+    /// <summary>A copy, to tell later what was changed (<see cref="ChangedFrom"/>).</summary>
+    public ActionForm Copy() => (ActionForm)MemberwiseClone();
+
+    /// <summary>Whether a field the editor shows differs from the form as it <paramref name="opened"/>. A box emptied again
+    /// is as good as never filled, and a hand-off's reason counts only with its change of team.</summary>
+    public bool ChangedFrom(ActionForm opened) =>
+        !SameText(Title, opened.Title) || !SameText(Description, opened.Description) || Kind != opened.Kind || Priority != opened.Priority
+        || TeamId != opened.TeamId || !SameText(AssigneeId, opened.AssigneeId) || DueDate != opened.DueDate
+        || !SameText(TicketRef, opened.TicketRef) || !SameText(TicketUrl, opened.TicketUrl)
+        || RaisedOn != opened.RaisedOn || PlaybookId != opened.PlaybookId;
+
+    private static bool SameText(string? a, string? b) => (a ?? "") == (b ?? "");
+
     private static bool Same<T>(T a, T b) => EqualityComparer<T>.Default.Equals(a, b);
 
     // Changed by the editor, and to something else meanwhile too.

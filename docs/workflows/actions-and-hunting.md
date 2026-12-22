@@ -1197,6 +1197,7 @@ Every one of these follows colleagues' saves live through the `actions` and `act
 | A ladder step's emails all fail | Nothing is changed or marked; the next poll tries the step again. |
 | Raise priority on a P1 | It stays P1; the history says "priority already P1". |
 | Back, Forward or a link to another action while one is still loading | The one it left is dropped, so the action shown, and the edit form, comments and steps on the page, are always the one in the address. |
+| Leaving a new action half-written (picked files included), or an Edit with changes | Asked first: *Discard and leave* or *Stay*; closing the tab gets the browser's own question. Another tool of the same action doesn't ask, as the edit stays open. |
 
 ## Where it lives in code
 

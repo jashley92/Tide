@@ -143,9 +143,29 @@
     </div>
 </div>
 
+@* Here rather than on the page, as a field changed redraws only this, and the browser's own question for a closing tab
+   follows the last draw. IsDirty, read as the navigation starts: Create goes on to the action it made in one step. *@
+<UnsavedGuard @ref="_guard" IsDirty="Unsaved" SamePageKeepsIt="!IsNew" Discard="Discard"
+              Message="@(IsNew ? "Your new action isn't created." : "Your changes to this action aren't saved.")" />
+
 @code {
+    private UnsavedGuard _guard = default!;
+
+    /// <summary>The leave question, for a test to ask as a navigation would.</summary>
+    internal UnsavedGuard Guard => _guard;
+
+    /// <summary>Whether leaving would lose what's in the form (and, on a new action, the files picked with it).</summary>
+    [Parameter, EditorRequired] public Func<bool> Unsaved { get; set; } = () => false;
+
+    /// <summary>Discard and leave: drops it.</summary>
+    [Parameter] public EventCallback Discard { get; set; }
+
     [Parameter, EditorRequired] public ActionForm Form { get; set; } = default!;
     [Parameter, EditorRequired] public IReadOnlyList<Team> Teams { get; set; } = [];
+
+    /// <summary>A new action's form as it opened, to tell what's been typed: a date suggested here is put in it too, as
+    /// nobody chose it.</summary>
+    [Parameter] public ActionForm? Opened { get; set; }
 
     [Parameter] public bool IsNew { get; set; }
 
@@ -223,7 +243,9 @@
 
     private async Task Suggest()
     {
-        if (IsNew && !_dueTouched) Form.DueDate = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind, Form.TeamId);
+        if (!IsNew || _dueTouched) return;
+        Form.DueDate = await ActionSvc.SuggestedDueAsync(Form.Priority, Form.Kind, Form.TeamId);
+        if (Opened is not null) Opened.DueDate = Form.DueDate;
     }
 
     private async Task PriorityChanged()
