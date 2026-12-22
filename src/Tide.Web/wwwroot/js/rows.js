@@ -40,6 +40,9 @@ window.tideRows = (function () {
         return opt ? document.getElementsByClassName(opt.row + ' selected')[0] || null : null;
     }
 
+    // An address's page, whichever way it was typed: its path, without case or a slash at the end.
+    function pageOf(address) { return address.pathname.toLowerCase().replace(/\/+$/, ''); }
+
     // The box that scrolls the row: a list scrolled within itself (triage's list beside its reading pane, on a wide
     // window), or else the window.
     function scroller(el) {
@@ -177,9 +180,12 @@ window.tideRows = (function () {
             row.scrollIntoView({ block: 'center' });
         },
         // This history entry's address becomes `url` (the page's own state is kept, and nothing is navigated), so a
-        // reload, a copied link or Back returns to the tab, filters, page and row it names.
+        // reload, a copied link or Back returns to the tab, filters, page and row it names. The server asks for it a
+        // moment after the selection moved: if a link has been followed since, this entry is the page it opened, and
+        // stays as it is.
         remember: function (url) {
-            history.replaceState(history.state, '', new URL(url, document.baseURI).href);
+            const to = new URL(url, document.baseURI);
+            if (pageOf(to) === pageOf(location)) history.replaceState(history.state, '', to.href);
         }
     };
 })();

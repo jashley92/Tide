@@ -581,7 +581,8 @@ The page styles `.tide-thing-row.selected` itself, and lists the keys for its ad
 - **`?row=` out.** `RowSelection.Query(row)` is the parameter for an address the page builds (`row=3`; nothing for the
   first row). Given `Address` (the page's address at a row), `RowKeys` keeps this history entry's address in step with
   the selection through `tideRows.remember` (`history.replaceState`: no navigation, no new entry), however the
-  selection moved. Triage instead writes its address as it leaves for the editor, so Back returns to the row.
+  selection moved. It writes only while the browser is still on that page: a link followed before the server's call
+  arrives keeps its own address. Triage instead writes its address as it leaves for the editor, so Back returns to the row.
 - **Keys.** `J` or `↓` is next, `K` or `↑` previous, and `Enter` with focus on a row opens it (`OnOpen`). None of them
   fires while typing in a field, with focus in a menu or dialog, under an open confirmation (`.tide-modal`), or with
   `Ctrl`, `Alt` or `⌘` held. `J` and `K` obey the letter-shortcut switch; the arrows and `Enter` don't. Letters match
