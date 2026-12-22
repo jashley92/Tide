@@ -415,6 +415,7 @@ else
     internal string? NewTitle { get; set; }
     private TlpLevel _newTlp = TlpLevel.Clear;
     private StoryPrefill? _prefill;
+    private readonly ReadSequence _prefills = new();
     private string? _find;
     internal IReadOnlyList<StoryCandidate> Candidates { get; private set; } = [];
     private readonly TypingPause _pause = new();
@@ -428,6 +429,7 @@ else
 
     private void StopAdding()
     {
+        _prefills.Drop();   // what a new article would copy, still being read, is for a panel now closed
         (_adding, NewTitle, _newTlp, _prefill, _find, Candidates) = (Adding.None, null, TlpLevel.Clear, null, null, []);
         _picking = false;
     }
@@ -457,15 +459,25 @@ else
         StopAdding();
         _adding = Adding.New;
         _focusNext = () => _newTitleBox.TryFocusAsync();
-        _prefill = await StoryArticles.PrefillAsync(Id!.Value, _newTlp);
+        await ReadPrefill();
     });
 
-    // Another marking: what the article would copy is read again for it.
-    internal Task NewTlpChanged(TlpLevel tlp) => Run(async () =>
+    // Another marking: what the article would copy is read again for it. Taken whatever else is running (not a step of
+    // Run's, which would drop it): the box shows it already, and the article must never start at a lower one.
+    internal async Task NewTlpChanged(TlpLevel tlp)
     {
         _newTlp = tlp;
-        _prefill = await StoryArticles.PrefillAsync(Id!.Value, tlp);
-    });
+        try { await ReadPrefill(); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
+    }
+
+    // What the article would copy at the marking chosen; a slower answer for one chosen before is dropped.
+    private async Task ReadPrefill()
+    {
+        var gone = _prefills.Begin();
+        var prefill = await StoryArticles.PrefillAsync(Id!.Value, _newTlp);
+        if (!gone()) _prefill = prefill;
+    }
 
     // What the new article starts with at the marking chosen, and what's left out above it.
     private string Copies
