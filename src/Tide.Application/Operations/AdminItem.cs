@@ -13,5 +13,5 @@ public static class AdminItem
     public static string Href(string page, Guid id) => Href(page, id.ToString());
 
     /// <summary>The address of a section by its key, on a page that lists its sections ("admin/access?item=roles").</summary>
-    public static string Href(string page, string item) => $"{page}?{Parameter}={item}";
+    public static string Href(string page, string item) => $"{page}?{Parameter}={Uri.EscapeDataString(item)}";
 }

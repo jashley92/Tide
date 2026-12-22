@@ -159,7 +159,7 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
         for (var attempt = 0; ; attempt++)
         {
             try { return await StoreOnceAsync(source, rules, problems, caller, file, ct); }
-            catch (DbUpdateException ex) when (attempt == 0 && ex is not DbUpdateConcurrencyException && ex.Entries.Any(e => e.State == EntityState.Added))
+            catch (DbUpdateException ex) when (attempt == 0 && ex.AddedMeanwhile())
             {
                 /* added meanwhile by the other push: read them and save again */
             }

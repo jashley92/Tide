@@ -4,15 +4,15 @@ using Tide.Domain.Enums;
 
 namespace Tide.Application.Mitre;
 
-/// <summary>
-/// The embedded MITRE ATT&amp;CK Enterprise catalog (v20.1), loaded once from a generated JSON
-/// resource. Backs the technique picker: exact-id lookup (<see cref="Find"/>) and a ranked
-/// type-ahead (<see cref="Search"/>). Pure reference data — no DB, no network (the app is
-/// on-prem / air-gapped); refresh by regenerating <c>Mitre/attack-techniques.json</c>.
-/// </summary>
 /// <summary>A revoked or deprecated technique, and the live one that replaced it, if any.</summary>
 public sealed record RetiredTechnique(string Id, string Name, AttackTechnique? ReplacedBy);
 
+/// <summary>
+/// The embedded MITRE ATT&amp;CK Enterprise catalog (v20.1), loaded once from a generated JSON
+/// resource. Backs the technique picker: exact-id lookup (<see cref="Find"/>) and a
+/// filter by id or name (<see cref="Matches"/>). Pure reference data — no DB, no network (the app is
+/// on-prem / air-gapped); refresh by regenerating <c>Mitre/attack-techniques.json</c>.
+/// </summary>
 public static class AttackCatalog
 {
     /// <summary>The ATT&amp;CK version the embedded catalog was generated from.</summary>
@@ -63,43 +63,8 @@ public static class AttackCatalog
         return null;
     }
 
-    /// <summary>
-    /// Type-ahead over the catalog: matches an id prefix or a name substring (case-insensitive),
-    /// ranked so the most useful hits come first (exact id → id-prefix → name-prefix → name/id
-    /// contains), capped at <paramref name="limit"/>. An empty query returns the top-level techniques.
-    /// </summary>
-    public static IReadOnlyList<AttackTechnique> Search(string? query, int limit = 20)
-    {
-        if (limit <= 0) return Array.Empty<AttackTechnique>();
-        var q = (query ?? string.Empty).Trim();
-        if (q.Length == 0)
-            return All.Where(t => !t.IsSubtechnique).Take(limit).ToList();
-
-        var ql = q.ToLowerInvariant();
-        return All
-            .Select(t => (t, score: MatchScore(t, ql)))
-            .Where(x => x.score < int.MaxValue)
-            .OrderBy(x => x.score)
-            .ThenBy(x => x.t.Id, StringComparer.OrdinalIgnoreCase)
-            .Take(limit)
-            .Select(x => x.t)
-            .ToList();
-    }
-
-    private static int MatchScore(AttackTechnique t, string ql)
-    {
-        var id = t.Id.ToLowerInvariant();
-        var name = t.Name.ToLowerInvariant();
-        if (id == ql) return 0;
-        if (id.StartsWith(ql, StringComparison.Ordinal)) return 1;
-        if (name.StartsWith(ql, StringComparison.Ordinal)) return 2;
-        if (name.Contains(ql, StringComparison.Ordinal)) return 3;
-        // What's left of a match is the id containing it.
-        return Matches(t, ql) ? 4 : int.MaxValue;
-    }
-
     /// <summary>Whether a technique matches <paramref name="filter"/>: its id or name contains it, ignoring case.
-    /// Everything matches an empty one. <see cref="Search"/> ranks these; the matrix picker (AttackMatrixView) shows them.</summary>
+    /// Everything matches an empty one. Search and the matrix picker (AttackMatrixView) use it.</summary>
     public static bool Matches(AttackTechnique t, string filter) =>
         filter.Length == 0
         || t.Id.Contains(filter, StringComparison.OrdinalIgnoreCase)

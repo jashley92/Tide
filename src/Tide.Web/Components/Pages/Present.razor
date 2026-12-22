@@ -939,7 +939,7 @@ else
                             <div class="tide-slide-presenter">
                                 @if (_noteEditing)
                                 {
-                                    <ChangedElsewhere By="@_noteChangedBy" What="team's opening note" Consequence="Saving now would be refused." OnReload="EditOpeningNote" />
+                                    <ChangedElsewhere By="@_noteChangedBy" What="team's opening note" OnReload="EditOpeningNote" />
                                     <label class="visually-hidden" for="slide-note-text">Opening note</label>
                                     <textarea id="slide-note-text" class="form-control" rows="3" maxlength="@BriefService.TeamNoteMax" @ref="_noteBox"
                                               aria-describedby="slide-note-hint" @bind="_noteDraft" @bind:event="oninput" @onkeydown="NoteBoxKey"></textarea>

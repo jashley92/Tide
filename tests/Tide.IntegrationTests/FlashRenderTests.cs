@@ -73,6 +73,48 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
         (await r.HtmlOnce("flash-team-checked")).Should().Contain("Flash: Flash next article").And.NotContain("Flash left article");
     }
 
+    // The dialog that would say why is gone with the article it was on: an urgent email that didn't go can't pass in silence.
+    [Fact]
+    public async Task AFlashRefusedAfterSteppingToAnotherArticle_IsToldInAToast()
+    {
+        Guid left = await ReadyAmber("Flash refused article"), next = await ReadyAmber("Flash stepped to article");
+        await using var r = await RenderAsync<ArticleEditorPanel>(app, $"/articles/{left}", new() { ["Id"] = left });
+        FlashDialog dialog = null!;
+        await r.Click(p => (dialog = (FlashDialog)typeof(ArticleEditorPanel).GetField("_flash", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(p)!).Open());
+        await r.HtmlOnce("flash-team-checked");
+        FlashPlan plan = null!;
+        await r.Click(async _ => plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(left, Edition.Team));
+        await r.Click(p => p.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = next })));
+
+        await r.Click(_ => dialog.Send(plan));   // refused: it was given no reason
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should()
+            .Contain(t => t.IsError && t.Message.StartsWith("“Flash refused article” wasn't flashed: "));
+    }
+
+    [Fact]
+    public async Task AFlashThatWent_IsntToldAsNotSent_WhenOnlyTheReadingAfterItFailed()
+    {
+        var id = await ReadyAmber("Flash that went");
+        await using var r = await RenderAsync<FlashDialog>(app, "/", new()
+        {
+            ["ArticleId"] = id, ["Title"] = "Flash that went",
+            ["Sent"] = EventCallback.Factory.Create<FlashSent>(new object(), _ => throw new InvalidOperationException("The article is gone.")),
+        });
+        await r.Click(d => d.Open());
+        await r.HtmlOnce("flash-team-checked");
+        await r.Click(async d =>
+        {
+            d.ReasonTyped("Exploited this morning.");
+            var plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(id, Edition.Team);
+            d.Dispose();   // the page went on to another article
+            await d.Send(plan);
+        });
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Select(t => t.Message).Should()
+            .Contain(m => m.StartsWith("Flashed to")).And.NotContain(m => m.Contains("wasn't flashed"));
+    }
+
     [Fact]
     public async Task AnEditionWithNoRecipients_LinksToTheRecipients()
     {

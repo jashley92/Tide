@@ -67,7 +67,7 @@ public interface IPresenterLookup
 /// cover on someone's behalf (still approved by the colleague taking it on), and can undo a change.
 /// </summary>
 public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user, OrgClock clock, IEmailSender email, IOptions<AppOptions> app, EmailTemplateStore? templates = null,
-    EmailBoundary? boundary = null)
+    EmailBoundary? boundary = null, Briefs.IMeetingsInProgress? meetings = null)
     : IPresenterLookup
 {
     public const string ManagerEmailsKey = "Rotation:ManagerEmails";
@@ -871,7 +871,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             if (b.AnalystId == m.ToId || (m.From is not null && b.AnalystId != m.From)) continue;
             b.AnalystId = m.ToId;
             b.AnalystName = m.ToName;
-            b.PresentedByName = null;   // a meeting started by mistake and left kept its starter, as SetDetailsAsync clears too
+            // A meeting started by mistake and left kept its starter, as SetDetailsAsync clears too. One running now is
+            // really being presented: who by stays, in case it's dropped without End.
+            if (meetings?.IsLive(b.Id) != true) b.PresentedByName = null;
             b.EditVersion = Guid.NewGuid();
         }
     }

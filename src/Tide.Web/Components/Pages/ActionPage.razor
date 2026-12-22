@@ -837,7 +837,7 @@ else
 
     protected override void OnInitialized()
     {
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == _topic, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == _topic, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
         _verbs = PaletteVerbs.Register(Verbs, StateHasChanged);
     }
 
@@ -882,7 +882,7 @@ else
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy || _detail is null) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_detail is null) return;
         var who = LiveChanges.Who(changes);
         var status = _detail.Action.Status;
         var editing = _editingComment;

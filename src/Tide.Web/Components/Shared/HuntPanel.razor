@@ -679,10 +679,7 @@
         _evidence = null;   // the input shows the new file: refused, the one before it doesn't go in its place
         try
         {
-            using var ms = new MemoryStream();
-            await using var stream = e.File.OpenReadStream(Shots.MaxBytes);
-            await stream.CopyToAsync(ms);
-            _evidence = new ScreenshotUpload(e.File.Name, ms.ToArray());
+            _evidence = new ScreenshotUpload(e.File.Name, (await BrowserFiles.ReadAsync(e.File, Shots.MaxBytes)).Bytes);
         }
         catch (IOException) { Toasts.Error("That file is too large."); }
     }

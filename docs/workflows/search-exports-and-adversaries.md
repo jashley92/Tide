@@ -260,7 +260,7 @@ first, then the other's aliases, then the merged one's, and the page says which 
 back takes the names and the MITRE id the merge gave off the profile it was merged into (and any that one was merged into
 since), so two live profiles don't go by them and a MITRE import updates the right one. A name or id that profile had
 before the merge (separate groups can share an alias), or that another profile merged into it has too, stays on it
-(`MergeGaveNames`, `MergeGaveMitreId`; a merge from before they were kept gives back all its names). Its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
+(`MergeGaveNames`, `MergeGaveMitreId`; a merge from before they were kept gives back all its names, and leaves the MITRE id, which may have been the other's own). Its tags stay where the merge put them. A merge, a tag, an untag and a link each run in one serializable transaction, so a colleague tagging an article with
 the old profile while it merges waits, and the tag lands on the profile it was merged into; a tag or link from a page
 still showing a merged profile goes there too, and an untag there takes the tag off the profile it was merged into. A profile's form opened before a colleague's save, a merge into it, watching it
 or a MITRE import that added its names is refused on save ("Someone else changed … since you opened it"), so the merged

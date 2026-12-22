@@ -234,7 +234,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         var cleanNote = Articles.ArticleService.CleanOrNull(note, 300);
         await using var db = await dbs.CreateAsync(ct);
         var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
-        if (metric.IsRetired) throw Retired();
+        if (metric.OutOfUse) throw Retired(metric);
         if (row is null)
         {
             if (cleanNote is null) return;
@@ -256,12 +256,14 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     {
         if (!user.Has(Permission.Administer) && await IsLockedAsync(db, day, ct))
             throw new InvalidOperationException("The brief for this day has been sent, so its numbers are fixed. An administrator can correct them.");
-        var metric = await db.MetricDefinitions.FirstOrDefaultAsync(m => m.Id == metricId, ct)
+        var metric = await db.MetricDefinitions.Include(m => m.Group).FirstOrDefaultAsync(m => m.Id == metricId, ct)
                      ?? throw new KeyNotFoundException("That metric no longer exists.");
         return (metric, await db.MetricValues.FirstOrDefaultAsync(x => x.DefinitionId == metricId && x.BriefDate == day, ct));
     }
 
-    private static InvalidOperationException Retired() => new("That metric is retired; bring it back to enter values.");
+    private static InvalidOperationException Retired(MetricDefinition metric) => new(metric.IsRetired
+        ? "That metric is retired; bring it back to enter values."
+        : $"{metric.Name} is in a retired group, {metric.Group!.Name}; bring the group back to enter values.");
 
     private static void SetNote(MetricValue row, string? cleanNote)
     {
@@ -285,7 +287,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
                 await SaveValueOnceAsync(metricId, day, value, cleanNote, keepNote, ct);
                 return;
             }
-            catch (DbUpdateException ex) when (attempt == 0 && ex is not DbUpdateConcurrencyException && ex.Entries.Any(e => e.State == EntityState.Added))
+            catch (DbUpdateException ex) when (attempt == 0 && ex.AddedMeanwhile())
             {
                 /* added by a colleague meanwhile: read it and save again */
             }
@@ -302,7 +304,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         }
         else
         {
-            if (metric.IsRetired) throw Retired();
+            if (metric.OutOfUse) throw Retired(metric);
             if (row is null) db.MetricValues.Add(row = new MetricValue { DefinitionId = metricId, BriefDate = day });
             var rounded = Math.Round(value.Value, 4);
             if (!keepNote) SetNote(row, cleanNote);

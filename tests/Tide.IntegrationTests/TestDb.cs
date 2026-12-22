@@ -615,7 +615,7 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
     public MeetingService Meetings(TimeProvider? time = null) => new(this, User, time ?? TimeProvider.System, Live, Clock, Actions());
 
     public RotationService Rotation(OrgClock? clock = null) =>
-        new(this, User, clock ?? Clock, Email, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), EmailTemplates, Boundary);
+        new(this, User, clock ?? Clock, Email, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), EmailTemplates, Boundary, Live);
 
     /// <summary>The organization's email boundary the services check addresses against: example.org (the sending
     /// address's domain) unless a test sets another.</summary>

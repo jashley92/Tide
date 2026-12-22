@@ -10,6 +10,7 @@
 @inject DistributionService Distribution
 @inject ICurrentUser CurrentUser
 @inject ToastService Toasts
+@implements IDisposable
 @inject OrgClock Clock
 
 @if (CanFlash)
@@ -127,7 +128,10 @@
     private readonly HashSet<Edition> _checked = [];
     private readonly Dictionary<Edition, string> _notes = [];
     private string? _reason;
-    private bool _busy;
+    private bool _busy, _gone;
+
+    /// <summary>The page went on to another article: a flash still going has no dialog left to say how it went.</summary>
+    public void Dispose() => _gone = true;
 
     // Someone who sends the brief, while email is on: a flash is an email.
     private bool CanFlash => CurrentUser.Has(Permission.PresentBriefs) && Distribution.EmailEnabled;
@@ -187,9 +191,11 @@
     {
         if (_busy) return;
         _busy = true;
+        var went = false;
         try
         {
             var sent = await Distribution.SendFlashAsync(plan, _reason);
+            went = true;
             _checked.Remove(plan.Edition);
             // As the brief's send says it: a partly refused flash never reads as wholly delivered.
             var (text, clean) = DistributePanel.Outcome("Flashed to", sent.Send.Status, sent.Send.RecipientCount, sent.Send.Error);
@@ -203,6 +209,12 @@
         {
             // Refused (it changed, or another flash is going): shown again as it is now, to check and tick again.
             _notes[plan.Edition] = UserFacingError.For(ex);
+            if (_gone)
+            {
+                // One that went, and only the reading after it failed, has been told as sent: said to have failed, it'd go twice.
+                if (!went) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
+                return;
+            }
             _checked.Remove(plan.Edition);
             try { await LoadPlans(); } catch (Exception) { /* the note says why; the old plan stays */ }
         }

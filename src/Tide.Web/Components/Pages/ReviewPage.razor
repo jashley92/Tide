@@ -158,10 +158,10 @@ else
     protected override void OnInitialized() =>
         _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Reviews, InvokeAsync, async _ =>
         {
-            if (_busy || _loadedFor == default) return;
+            if (_loadedFor == default) return;
             await Load();
             StateHasChanged();
-        });
+        }, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 

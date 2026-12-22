@@ -187,6 +187,22 @@ public class MetricsServiceTests : IDisposable
         MetricsService.ToCsv(await svc.HistoryAsync(Thu, Mon)).Split("\r\n")[1].Should().Contain(",3,Count,LowerIsBetter,yes,");
     }
 
+    [Fact]
+    public async Task ARetiredGroupsMetric_TakesNoNumberOrNote_FromAPageOpenedBefore_ButItsNumberCanBeCleared()
+    {
+        var id = await Metric();
+        var svc = _db.Metrics();
+        await svc.SaveValueAsync(id, Fri, 3, null);
+        await svc.SetGroupRetiredAsync((await svc.ListAsync()).Single().Id, true);
+
+        await svc.Invoking(s => s.SaveValueAsync(id, Fri, 4, null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
+        await svc.Invoking(s => s.SaveNoteAsync(id, Fri, "Late")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
+        await svc.SaveValueAsync(id, Fri, null, null);
+
+        await using var ctx = _db.Context();
+        (await ctx.MetricValues.AnyAsync()).Should().BeFalse();
+    }
+
     // The metric as the admin page's Edit fills its dialog, from the list it loaded.
     private async Task<MetricForm> EditForm() => MetricForm.From((await _db.Metrics().ListAsync()).SelectMany(g => g.Metrics).Single());
 
