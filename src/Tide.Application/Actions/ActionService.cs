@@ -2704,17 +2704,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     /// <summary>
     /// Adds a query from the team's saved ones (<see cref="SavedQueryService"/>): its <c>{{days}}</c> and <c>{{values}}</c>
     /// filled with the window and indicators a query generated from the action would have (<see cref="HuntInputsAsync"/>,
-    /// <see cref="HuntQueryBuilder.FromSaved"/>). It's recorded like a generated one, and names the saved query it came
+    /// <see cref="HuntQueryBuilder.FromSaved"/>), <paramref name="fromStory"/> and <paramref name="days"/> choosing them as
+    /// they do for <see cref="GenerateHuntAsync"/>. It's recorded like a generated one, and names the saved query it came
     /// from. A retired saved query isn't added.
     /// </summary>
     /// <remarks>Given the <paramref name="previewed"/> query the person saw (<see cref="PreviewSavedHuntAsync"/>), it's refused
     /// as stale when the action changed since (its edit version moved) or the query would now be filled differently (an
     /// indicator added), so what's added is what they saw. It's filled over the window the preview was, so a day count that
     /// rolled over since doesn't make it differ.</remarks>
-    public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, CancellationToken ct = default)
+    public async Task<HuntQuery> AddSavedHuntAsync(Guid actionId, Guid savedQueryId, SavedHuntPreview? previewed = null, bool fromStory = false, int? days = null,
+        CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, previewed?.Days, tracked: true, ct);
+        var (a, saved, d, text, _) = await SavedHuntAsync(db, actionId, savedQueryId, fromStory, previewed?.Days ?? days, tracked: true, ct);
         if (previewed is not null && (previewed.EditVersion != a.EditVersion || previewed.Text != text)) throw StalePreview();
         var hunt = new HuntQuery
         {
@@ -2732,7 +2734,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     public async Task<SavedHuntPreview> PreviewSavedHuntAsync(Guid actionId, Guid savedQueryId, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, null, tracked: false, ct);
+        var (a, _, _, text, days) = await SavedHuntAsync(db, actionId, savedQueryId, fromStory: false, days: null, tracked: false, ct);
         return new SavedHuntPreview(text, a.EditVersion, days);
     }
 
@@ -2743,7 +2745,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
     // window): what Add saves and its preview shows, and the window it was filled over. Tracked for Add, which moves the
     // action's version.
     private async Task<(ActionItem Action, SavedQuery Saved, IQueryDialect Dialect, string Text, int Days)> SavedHuntAsync(IAppDbContext db, Guid actionId,
-        Guid savedQueryId, int? days, bool tracked, CancellationToken ct)
+        Guid savedQueryId, bool fromStory, int? days, bool tracked, CancellationToken ct)
     {
         var a = await HuntActionAsync(db, actionId, tracked, ct);
         await RequireWork(db, user, a, ct);
@@ -2752,7 +2754,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
                     ?? throw new KeyNotFoundException("That saved query no longer exists.");
         if (saved.IsRetired) throw new InvalidOperationException($"{saved.Name} is retired. Restore it in the Library, on Saved queries, to use it.");
         var d = QueryDialects.Find(saved.Dialect) ?? throw new ArgumentException("That saved query's language isn't one TIDE knows.");
-        var inputs = Over(await HuntInputsAsync(db, a, fromStory: false, ct), days);
+        var inputs = Over(await HuntInputsAsync(db, a, fromStory, ct), days);
         // TIDE wrote all of it (the saved query is held to its own limit), so however long the indicators make it, it's added.
         var filled = HuntQueryBuilder.FromSaved(d, saved.Name, saved.Text, inputs.Days, inputs.Indicators);
         return (a, saved, d, HuntText(Filled(filled), filled.Length), inputs.Days);
