@@ -159,7 +159,8 @@ The indicators of an article, a day's brief (in running order) or a story downlo
 include.
 
 `GET /exports/{article|brief|story|lookup}/{key}?format=stix|csv&tlp=` (the key is the article's or story's id, the
-brief's `yyyy-MM-dd`, or a lookup's search as base64url; `tlp` is required, and the Export panel starts it at CLEAR;
+brief's `yyyy-MM-dd`, or a lookup's search as base64url, or, for an indicator too long for one segment of an address
+(IIS refuses one over 260 characters), its type and its value's hash, `Url~{ValueKey}`; `tlp` is required, and the Export panel starts it at CLEAR;
 no `format` is STIX, and another than stix or csv is refused):
 
 1. `ExportService.GatherAsync` loads the articles with their indicators, CVEs and techniques and leaves out every article
