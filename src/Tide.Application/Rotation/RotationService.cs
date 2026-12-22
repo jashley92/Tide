@@ -657,6 +657,11 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
             var members = await db.RotationMembers.AsNoTracking().Where(m => m.UserId == change.PartnerId || m.UserId == change.RequesterId).ToListAsync(ct);
             if (members.Find(m => !InCycle(m, m.UserId == change.PartnerId ? give : take)) is { } away)
                 throw new InvalidOperationException($"{away.DisplayName} isn't in the rotation for all of the days they'd take. Decline it, and ask again for other days if needed.");
+            // The requester would present the days taken: their role, as of their last sign-in, may have become read-only
+            // since. Someone who has never signed in has none on record, and isn't held to one.
+            if (take.Count > 0 && await db.Users.AsNoTracking().Where(u => u.Sid == change.RequesterId).Select(u => u.RolesCsv).FirstOrDefaultAsync(ct) is { } roles
+                && !StoredRoles.Has(roles, Permission.WriteArticles))
+                throw new InvalidOperationException($"{change.RequesterName}'s role can't present briefs any more, so they can't take your days on. Decline it, and offer to cover their days instead if needed.");
             var existing = await db.RotationOverrides.Where(o => give.Contains(o.Date) || take.Contains(o.Date)).ToDictionaryAsync(o => o.Date, ct);
             void Set(DateOnly d, string id2, string name)
             {

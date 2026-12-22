@@ -84,7 +84,7 @@ the audit log) says which.
 
 | Step | Who | Service | What it changes | Email |
 |---|---|---|---|---|
-| Approve | the partner only, while their role can still write briefs (`WriteArticles`) | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
+| Approve | the partner only, while their role can still write briefs (`WriteArticles`) | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks and, for a swap, that the requester's role (as of their last sign-in) can still write briefs, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
 | Decline | the partner only | `DeclineAsync` | status Declined, with the optional note | "declined" to the requester and whoever made it |
 | Withdraw | the requester, whoever made it, or an administrator | `CancelAsync` on a Pending change | status Cancelled | none |
 | Undo | an administrator | `CancelAsync` on an Approved change | days still to come go back (below), status Cancelled | none |
