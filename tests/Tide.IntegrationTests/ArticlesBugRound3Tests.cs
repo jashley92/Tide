@@ -169,8 +169,8 @@ public class ArticlesBugRound3Tests : IDisposable
         FeedItem racing, plain;
         await using (var ctx = _db.Context())
         {
-            racing = new FeedItem { SourceId = source, Title = "Old but promoted", Url = "https://news.example.com/1", UrlHash = "r3-1", FetchedAtUtc = old };
-            plain = new FeedItem { SourceId = source, Title = "Old and untouched", Url = "https://news.example.com/2", UrlHash = "r3-2", FetchedAtUtc = old };
+            racing = new FeedItem { SourceId = source, Title = "Old but promoted", Url = "https://news.example.com/1", UrlHash = "r3-1", PublishedAtUtc = old, FetchedAtUtc = old };
+            plain = new FeedItem { SourceId = source, Title = "Old and untouched", Url = "https://news.example.com/2", UrlHash = "r3-2", PublishedAtUtc = old, FetchedAtUtc = old };
             ctx.FeedItems.AddRange(racing, plain);
             ctx.FeedItemTexts.Add(new FeedItemText { FeedItemId = plain.Id, Text = "kept text", How = "auto", FetchedAtUtc = DateTimeOffset.UtcNow });
             await ctx.SaveChangesAsync();

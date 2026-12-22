@@ -720,7 +720,8 @@ to readers. It goes with its item.
 
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
 are still New, Dismissed or Duplicate. A New item put back in New within that time is kept until that long after it
-was put back. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
+was put back. An item the feed gave no date is kept, New or decided: with no date to keep it out, a feed still listing
+it would bring it back at the top of New. So is a dismissed or duplicate one dated when it was fetched. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
 shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
 its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.
@@ -750,7 +751,7 @@ its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the
 | A feed with a hostile DOCTYPE or bad characters | Parsed without the DTD; bad control characters become spaces. |
 | A redirect to an internal address | `AddressPolicy` is checked on every hop and connection. |
 | A long-dead feed | Interval doubles per failure, up to 16 times. |
-| A feed that still lists pruned items | Items published before the retention cutoff, or before the last prune's cutoff, aren't taken in. |
+| A feed that still lists pruned items | Items published before the retention cutoff, or before the last prune's cutoff, aren't taken in. Items with no date aren't pruned, so they're still known. |
 | Feed items kept raised after a prune | The last prune's cutoff still holds, so pruned items don't come back as New. |
 | A feed with impossible dates | A wrong day name is ignored, a date before 1995 is no date (so the item isn't dropped as old), and a date after the fetch becomes the fetch time. |
 | Two first proposals from one API caller at once | The unique source name; the loser reads the winner's source. |
