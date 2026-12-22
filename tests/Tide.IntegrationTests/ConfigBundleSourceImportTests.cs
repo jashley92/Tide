@@ -96,4 +96,86 @@ public sealed class ConfigBundleSourceImportTests : IDisposable
         await Service().PreviewAndImportAsync(Bundle(Feed(kind: "CisaKev")));
         Stored().OnlyCategories.Should().BeNull("the editor keeps filters only for feeds");
     }
+
+    private static BundleSource Api(string name = "SOAR (API)", string url = "https://api.invalid/SOAR", string tlp = "Clear") =>
+        new(name, "Api", url, tlp, "F", null, 1440, false, false, null, null, null, null);
+
+    private async Task SeedApi(params (string Name, string Url, bool Retired)[] sources)
+    {
+        await using var ctx = _db.Context();
+        ctx.Sources.AddRange(sources.Select(s => new Source
+        {
+            Name = s.Name, Kind = SourceKind.Api, Url = s.Url, DefaultTlp = TlpLevel.Red, PollMinutes = 1440, Enabled = false, IsRetired = s.Retired,
+        }));
+        await ctx.SaveChangesAsync();
+    }
+
+    private List<Source> Sources()
+    {
+        using var ctx = _db.Context();
+        return [.. ctx.Sources.OrderBy(s => s.Name)];
+    }
+
+    [Fact]
+    public async Task ABundlesApiSource_UnderItsFirstName_IsTheRenamedOneHere_WarnedOfALowerTlp()
+    {
+        // Matched by name only, it came in as a second source at the caller's address, with no warning, and took its proposals.
+        await SeedApi(("Playbook cases", "https://api.invalid/SOAR", false));
+
+        var change = (await Service().PreviewAndImportAsync(Bundle(Api()))).Changes.Single();
+
+        (change.Kind, change.Warning).Should().Be((BundleChangeKind.Update, true));
+        change.Detail.Should().Contain("Lowers its default TLP").And.Contain("Playbook cases");
+        var source = Sources().Should().ContainSingle().Subject;
+        (source.Name, source.DefaultTlp).Should().Be(("Playbook cases", TlpLevel.Clear));
+    }
+
+    [Theory]
+    [InlineData("Playbook cases")]
+    [InlineData("SOAR (API)")]
+    public async Task ARetiredApiSource_StaysRetired_WhateverTheBundleSays(string name)
+    {
+        await SeedApi((name, "https://api.invalid/SOAR", true));
+
+        var change = (await Service().PreviewAndImportAsync(Bundle(Api()))).Changes.Single();
+
+        change.Detail.Should().Contain("stays retired");
+        Sources().Should().ContainSingle().Which.IsRetired.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ABundleWithTwoSourcesForOneCaller_ChangesTheOneHereOnce_AndAddsNoSecond()
+    {
+        await SeedApi(("Playbook cases", "https://api.invalid/SOAR", false));
+
+        var done = await Service().PreviewAndImportAsync(Bundle(Api(tlp: "Green"), Api("Playbook cases", tlp: "Amber")));
+
+        done.Changes.Select(c => c.Kind).Should().Equal(BundleChangeKind.Skipped, BundleChangeKind.Update);
+        Sources().Should().ContainSingle().Which.DefaultTlp.Should().Be(TlpLevel.Amber);
+    }
+
+    [Fact]
+    public async Task TwoSourcesForOneCaller_EachMatchTheirOwnInTheBundle()
+    {
+        await SeedApi(("Playbook cases", "https://api.invalid/SOAR", false), ("SOAR (API)", "https://api.invalid/SOAR", false));
+
+        var done = await Service().PreviewAndImportAsync(await Service().ExportAsync());
+
+        done.Changes.Where(c => c.Area == "Sources").Should().HaveCount(2).And.OnlyContain(c => c.Kind == BundleChangeKind.Unchanged);
+    }
+
+    [Theory]
+    [InlineData("Api", "https://api.invalid/SIEM")]
+    [InlineData("Feed", "https://vendor.example.org/feed")]
+    public async Task ABundleSourceWithAnotherCallersName_LeavesTheApiSourceHereAsMade(string kind, string url)
+    {
+        // As the source's form does: the address and kind tie it to its caller.
+        await SeedApi(("SOAR (API)", "https://api.invalid/SOAR", false));
+
+        var change = (await Service().PreviewAndImportAsync(Bundle(Api(url: url) with { Kind = kind }))).Changes.Single();
+
+        change.Kind.Should().Be(BundleChangeKind.Skipped);
+        var source = Sources().Should().ContainSingle().Subject;
+        (source.Kind, source.Url, source.DefaultTlp).Should().Be((SourceKind.Api, "https://api.invalid/SOAR", TlpLevel.Red));
+    }
 }

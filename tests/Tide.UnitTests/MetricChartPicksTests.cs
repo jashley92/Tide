@@ -47,6 +47,21 @@ public class MetricChartPicksTests
     }
 
     [Fact]
+    public void ARetiredGroup_ChartsAllItsMetrics_FromTheLink_AndFromTheGroupsShown()
+    {
+        // Retiring a group marks only the group; its metrics, all out of use then, were filtered out, and the page fell
+        // back to the first current metric of another group.
+        var queue = new MetricGroup { Id = Guid.NewGuid(), Key = "alert-queue", Name = "Alert queue", IsRetired = true };
+        var (open, closed) = (M(queue, "open"), M(queue, "closed"));
+        IReadOnlyList<MetricDefinition> metrics = [.. All, open, closed];
+
+        MetricChartPicks.Resolve(metrics, "group:alert-queue").Should().Equal(open, closed);
+        MetricChartPicks.OfGroups(metrics, [queue.Id]).Should().Equal(open, closed);
+        MetricChartPicks.Resolve(metrics, MetricChartPicks.Query(metrics, [open, closed])).Should().Equal(open, closed);
+        MetricChartPicks.OfGroups(metrics, [Email.Id, queue.Id]).Should().Equal(Reported, Clicked, open, closed);
+    }
+
+    [Fact]
     public void AGroupsBox_AddsItsCurrentMetrics_OrWhenAllAreCharted_TakesTheGroupOff()
     {
         MetricChartPicks.ToggleGroup(All, [Clicked, Mttr], Email.Id).Should().Equal(Reported, Clicked, Mttr);
