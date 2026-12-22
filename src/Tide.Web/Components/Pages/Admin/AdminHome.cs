@@ -127,10 +127,10 @@ internal static class AdminHome
                 status.Running is { } running ? $"This server runs {running}." : "A newer release than this one.", "admin/system/updates", "See")
             : null;
 
-    /// <summary>Next year has no holidays yet, in December once any are kept (HolidayService.NextYearMissingAsync).</summary>
+    /// <summary>Next year's holidays aren't in yet, in December once any are kept (HolidayService.NextYearMissingAsync).</summary>
     public static Need? Holidays(bool nextYearMissing, int nextYear) =>
         nextYearMissing
-            ? new("bi-calendar-x", CheckLevel.Attention, $"{nextYear} has no holidays yet", "Its holidays would count as working days.",
+            ? new("bi-calendar-x", CheckLevel.Attention, $"{nextYear}'s holidays aren't in yet", "They would count as working days.",
                 ListSelection.HrefOf("admin/organization", OrganizationAdmin.HolidaysItem) + "#holidays-title", "Add")
             : null;
 

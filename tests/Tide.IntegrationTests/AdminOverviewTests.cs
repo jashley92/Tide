@@ -173,13 +173,20 @@ public class AdminOverviewTests(AdminOverviewApp app) : IClassFixture<AdminOverv
     {
         foreach (var h in await As<HolidayService, IReadOnlyList<Holiday>>(s => s.ListAsync()))
             await As<HolidayService, bool>(async s => { await s.RemoveAsync(h.Date); return true; });
-        (await OverviewAsync()).Should().NotContain("has no holidays yet", "none are kept, so none are missed");
+        (await OverviewAsync()).Should().NotContain("holidays aren't in yet", "none are kept, so none are missed");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2026, 12, 25), "Christmas Day"));
-        (await OverviewAsync()).Should().Contain("2027 has no holidays yet").And.Contain("href=\"admin/organization?item=holidays#holidays-title\"");
+        (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet").And.Contain("href=\"admin/organization?item=holidays#holidays-title\"");
 
         await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 1, 1), "New Year's Day"));
-        (await OverviewAsync()).Should().NotContain("has no holidays yet");
+        (await OverviewAsync()).Should().Contain("2027's holidays aren't in yet", "a calendar of 2026 often ends on January 1");
+        await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=holidays"))
+            (await page.Html()).Should().Contain("Copy 2026 to 2027", "the rest of 2026's can still be copied");
+
+        await As<HolidayService, Holiday>(s => s.AddAsync(new DateOnly(2027, 5, 31), "Memorial Day"));
+        (await OverviewAsync()).Should().NotContain("holidays aren't in yet");
+        await using (var page = await RenderAsync<OrganizationAdmin>(app, "/admin/organization?item=holidays"))
+            (await page.Html()).Should().Contain("Copy 2026 to 2027").And.Contain("Copy 2027 to 2028");
     }
 
     [Fact]

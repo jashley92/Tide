@@ -104,6 +104,18 @@ public class HolidayTests : IDisposable
     }
 
     [Fact]
+    public void AYearWithOnlyJanuarysHolidays_IsntFilledIn_UnlessJanuarysAreAllThatsKept()
+    {
+        DateOnly christmas = new(2026, 12, 25), newYear = new(2027, 1, 1), memorial = new(2027, 5, 31);
+
+        HolidayService.FilledIn([christmas], 2027).Should().BeFalse("it has none");
+        HolidayService.FilledIn([christmas, newYear], 2027).Should().BeFalse("a calendar of 2026 often ends on it");
+        HolidayService.FilledIn([christmas, newYear, memorial], 2027).Should().BeTrue();
+        HolidayService.FilledIn([new DateOnly(2026, 1, 1), newYear], 2027).Should().BeTrue("no year has more");
+        HolidayService.FilledIn([christmas, new DateOnly(2028, 5, 29)], 2027).Should().BeFalse("a later year's aren't its own");
+    }
+
+    [Fact]
     public async Task ABriefIsntHeldOnAHoliday_AndOneEndedBeforeIt_CarriesOverPastIt()
     {
         await Holidays().AddAsync(Thu, "Founders' Day");
