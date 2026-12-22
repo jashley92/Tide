@@ -70,7 +70,7 @@
                 <div class="small tide-muted" title="@SendConfirmation.FingerprintHelp">Checked version <span class="tide-recipients">@SendConfirmation.ShortFingerprint(plan.Fingerprint)</span><span class="visually-hidden">: @SendConfirmation.FingerprintHelp</span></div>
                 @if (plan.Recipients.Count == 0 && CurrentUser.Has(Permission.Administer))
                 {
-                    <div class="small mt-1"><a href="admin/access">Set the list</a></div>
+                    <div class="small mt-1"><a href="@Tide.Web.Components.Pages.Admin.AccessAdmin.RecipientsHref">Set the list</a></div>
                 }
                 @if (_copies.GetValueOrDefault(edition) is { } planned)
                 {

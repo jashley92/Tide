@@ -10,5 +10,8 @@ public static class AdminItem
     public const string Parameter = "item";
 
     /// <summary>The address of <paramref name="id"/>'s inspector on the page at <paramref name="page"/>.</summary>
-    public static string Href(string page, Guid id) => $"{page}?{Parameter}={id}";
+    public static string Href(string page, Guid id) => Href(page, id.ToString());
+
+    /// <summary>The address of a section by its key, on a page that lists its sections ("admin/access?item=roles").</summary>
+    public static string Href(string page, string item) => $"{page}?{Parameter}={item}";
 }

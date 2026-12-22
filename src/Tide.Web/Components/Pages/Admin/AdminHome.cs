@@ -112,7 +112,7 @@ internal static class AdminHome
     public static Need? Holidays(bool nextYearMissing, int nextYear) =>
         nextYearMissing
             ? new("bi-calendar-x", CheckLevel.Attention, $"{nextYear} has no holidays yet", "Its holidays would count as working days.",
-                "admin/organization#holidays-title", "Add")
+                $"admin/organization?{ListSelection.Parameter}={OrganizationAdmin.HolidaysItem}#holidays-title", "Add")
             : null;
 
     /// <summary>Diagnostics' other warnings and problems, with where each is fixed (else its checks).</summary>

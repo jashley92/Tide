@@ -632,7 +632,7 @@ internal static class AuditRecords
                     .ToDictionary(x => x.Id, x => (Setting(x.Key).Item1, (string?)"admin/system/server#secrets"));
             case nameof(AdGroupRoleMapping):
                 return (await db.RoleMappings.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.AdGroup, x.RoleName }).ToListAsync(ct))
-                    .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)"admin/access"));
+                    .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)AdminItem.Href("admin/access", "roles")));
             default:
                 return [];
         }
