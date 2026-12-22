@@ -357,7 +357,7 @@ public partial class FeedsTodayCountTests(FeedsApp app) : IClassFixture<FeedsApp
         {
             var html = System.Net.WebUtility.HtmlDecode(await r.Html());
             html.Should().Contain("class=\"tide-feeds-nudge\"")
-                .And.Contain("2 of 3 feeds not pulled since 8:00 AM (1 failing) · last pull 8:50 AM")
+                .And.Contain("2 of 3 feeds not pulled since 8:00 AM (1 failing) · last pull 6:00 PM yesterday")
                 .And.Contain(">Triage<", "it's Triage's word, beside its step")
                 .And.Contain(" Pull all</button>");
             html.IndexOf("tide-feeds-nudge", StringComparison.Ordinal).Should().BeGreaterThan(html.IndexOf("tide-steps", StringComparison.Ordinal))
