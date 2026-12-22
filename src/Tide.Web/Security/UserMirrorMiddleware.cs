@@ -24,7 +24,8 @@ public sealed class UserMirrorMiddleware
         _directoryLog = loggers.CreateLogger(DirectoryLog.Category);
     }
 
-    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, ICurrentUser currentUser, SecurityEventLog events)
+    public async Task InvokeAsync(HttpContext context, IUserDirectory directory, ICurrentUser currentUser, SecurityEventLog events,
+        IAccessBlocks blocks)
     {
         // The request's user and this host's access and error logs are ambient for the rest of the pipeline (a page
         // prerendering, an endpoint), for a refusal or a failure logged where it's shown.
@@ -39,7 +40,8 @@ public sealed class UserMirrorMiddleware
             // Not from a request whose groups weren't all named in time. Its roles are short (fail closed for the
             // request), and stored they'd stand for the person's roles until the next touch, 30 minutes on: the calendar feed
             // and the recipient fallback read them. Skipped, the next whole answer writes the row.
-            if (!string.IsNullOrWhiteSpace(userId) && !RoleClaimsTransformer.GroupsIncomplete(principal))
+            // Nor from someone blocked, who holds no role for now: what's recorded of them stays.
+            if (!string.IsNullOrWhiteSpace(userId) && !RoleClaimsTransformer.GroupsIncomplete(principal) && blocks.On(principal) is null)
             {
                 // Store the real display name (AD lookup for DOMAIN\sam), not the domain-qualified logon.
                 // Bounded, and awaited so a slow domain controller doesn't hold the request's thread. The bare username

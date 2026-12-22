@@ -4,6 +4,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Tide.Application.Abstractions;
 using Tide.Application.Security;
+using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
 
@@ -20,71 +21,78 @@ public sealed class RoleMappingOptions
 }
 
 /// <summary>
-/// Singleton cache of the AD-group→role mappings. Reads the database on <see cref="Invalidate"/> and
+/// Singleton cache of the AD-group→role mappings and the access blocks (<see cref="IAccessBlocks"/>), loaded together. Reads the database on <see cref="Invalidate"/> and
 /// answers sign-in lookups from memory, so resolving a user's permissions never costs a query per request. Roles and
 /// their permissions are fixed in code (<see cref="RoleDefinitions"/>). Empty until the first <see cref="Invalidate"/>, which
 /// startup makes once the schema is in place.
 /// </summary>
-public sealed class RoleDirectory : IRoleDirectory
+public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
 {
     private readonly IServiceScopeFactory _scopes;
     private readonly ILogger<RoleDirectory> _logger;
-    private volatile IReadOnlyDictionary<string, IReadOnlySet<string>> _groupRoles = new Dictionary<string, IReadOnlySet<string>>();
+    private readonly TimeProvider _time;
+    private volatile Snapshot _snapshot = new(new Dictionary<string, IReadOnlySet<string>>(), []);
+    // Blocks put in force before a load had read them, each with the number of the last load begun by then: a load begun
+    // later has it (or has seen it lifted), and an earlier one still running mustn't drop it.
+    private readonly Dictionary<Guid, (AccessBlock Block, long After)> _enforced = [];
     private readonly object _reload = new();
-    private Timer? _retry;
+    private bool _stale;   // the last load failed, or an older one landed after it
     // Each load is numbered when it starts; a read that finishes after a newer one was stored is dropped, so a slow
     // reload can't put back a mapping a later change removed.
     private long _requested;
     private long _applied;
 
-    /// <summary>How often a failed reload is tried again. Tests only set it, per instance, so a short one never reaches
-    /// another test's directory.</summary>
-    internal TimeSpan RetryEvery { get; init; } = TimeSpan.FromSeconds(30);
+    private sealed record Snapshot(IReadOnlyDictionary<string, IReadOnlySet<string>> GroupRoles, IReadOnlyList<AccessBlock> Blocks);
 
-    public RoleDirectory(IServiceScopeFactory scopes, ILogger<RoleDirectory>? logger = null)
+    public RoleDirectory(IServiceScopeFactory scopes, ILogger<RoleDirectory>? logger = null, TimeProvider? time = null)
     {
+        _time = time ?? TimeProvider.System;
         _scopes = scopes;
         _logger = logger ?? NullLogger<RoleDirectory>.Instance;
         // Nothing is read here: on a first run the schema isn't there until the startup migration, and reading it would
         // log a failed query. DatabaseInitializer calls Invalidate once the schema is in place.
     }
 
-    public bool IsCurrent => _retry is null;
+    public bool IsCurrent { get { lock (_reload) return !_stale; } }
 
     public void Invalidate()
     {
-        if (TryLoad(out var error))
-        {
-            ClearRetryIfCurrent();
-            return;
-        }
         // The change is saved, but sign-ins still resolve the previous mappings, so a revoked grant would stay in force
-        // with nothing said. Say so, and keep trying until it takes.
-        _logger.LogCritical(error, "The role directory couldn't reload from the database: role mapping changes aren't in " +
-            "effect yet. Retrying every {Seconds} s.", RetryEvery.TotalSeconds);
-        lock (_reload) _retry ??= new Timer(_ => Retry(), null, RetryEvery, RetryEvery);
+        // with nothing said. Say so; Refresh keeps trying until it takes.
+        if (!Reload(out var error))
+            _logger.LogCritical(error, "The role directory couldn't reload from the database: role mapping changes aren't in effect yet. It's tried again shortly.");
     }
 
-    private void Retry()
+    /// <summary>
+    /// The periodic reload (AccessReloadHostedService): it tries again after one that failed, and finds what this process
+    /// wasn't told of, another process's change or a row changed on the server (the break-glass). A failure is said once.
+    /// </summary>
+    public void Refresh()
     {
-        if (!TryLoad(out _)) return;
-        if (ClearRetryIfCurrent()) _logger.LogWarning("The role directory reloaded: role mapping changes are in effect.");
+        var wasCurrent = IsCurrent;
+        if (!Reload(out var error) && wasCurrent)
+            _logger.LogWarning(error, "Couldn't reload the role mappings and access blocks: those in memory stay in force, and it's tried again shortly.");
     }
 
-    private bool ClearRetryIfCurrent()
+    private bool Reload(out Exception? error)
     {
+        var loaded = TryLoad(out error);
         lock (_reload)
         {
-            if (_retry is null || _applied != Interlocked.Read(ref _requested)) return false;
-            _retry.Dispose();
-            _retry = null;
-            return true;
+            if (!loaded) _stale = true;
+            else if (_stale && _applied == Interlocked.Read(ref _requested))
+            {
+                _stale = false;
+                _logger.LogWarning("The role directory reloaded: role mapping changes are in effect.");
+            }
         }
+        return loaded;
     }
 
     private bool TryLoad(out Exception? error)
     {
         error = null;
+        var blocksChanged = false;
         var generation = Interlocked.Increment(ref _requested);
         try
         {
@@ -97,14 +105,20 @@ public sealed class RoleDirectory : IRoleDirectory
                 .ToDictionary(g => g.Key,
                     g => (IReadOnlySet<string>)g.Select(x => x.RoleName).ToHashSet(StringComparer.OrdinalIgnoreCase),
                     StringComparer.OrdinalIgnoreCase);
+            var blocks = db.AccessBlocks.AsNoTracking().Where(b => b.LiftedAtUtc == null).ToList();
             lock (_reload)
             {
                 if (generation > _applied)
                 {
-                    _groupRoles = groupRoles;
+                    foreach (var id in _enforced.Where(e => e.Value.After < generation).Select(e => e.Key).ToList()) _enforced.Remove(id);
+                    var read = blocks.Select(b => b.Id).ToHashSet();
+                    blocks.AddRange(_enforced.Values.Select(e => e.Block).Where(b => !read.Contains(b.Id)));
+                    blocksChanged = !blocks.Select(Key).ToHashSet().SetEquals(_snapshot.Blocks.Select(Key));
+                    _snapshot = new(groupRoles, blocks);
                     _applied = generation;
                 }
             }
+            if (blocksChanged) RaiseChanged();
             return true;
         }
         catch (Exception ex)
@@ -114,18 +128,57 @@ public sealed class RoleDirectory : IRoleDirectory
         }
     }
 
+    // What makes two loads' blocks the same to whoever they're on.
+    private static (Guid, string?, DateTimeOffset?) Key(AccessBlock b) => (b.Id, b.WindowsSid, b.ExpiresAtUtc);
+
+    public event Action? Changed;
+
+    public bool Any => _snapshot.Blocks.Count > 0;
+
+    public AccessBlock? Find(string? userId, string? windowsSid)
+    {
+        var now = _time.GetUtcNow();
+        return _snapshot.Blocks.FirstOrDefault(b => b.IsOf(userId, windowsSid) && b.IsLive(now));
+    }
+
+    public void Enforce(AccessBlock block)
+    {
+        lock (_reload)
+        {
+            _enforced[block.Id] = (block, Interlocked.Read(ref _requested));
+            _snapshot = _snapshot with { Blocks = [.. _snapshot.Blocks.Where(b => b.Id != block.Id), block] };
+        }
+        RaiseChanged();
+        Invalidate();
+    }
+
+    void IAccessBlocks.Reload() => Invalidate();
+
+    // Each subscriber re-checks someone else's session, so none runs on the flow of whoever made the change (their
+    // HttpContext would answer for the other person), and one that fails doesn't keep the rest from hearing.
+    private void RaiseChanged()
+    {
+        if (Changed is not { } changed) return;
+        ThreadPool.UnsafeQueueUserWorkItem(_ =>
+        {
+            foreach (var handler in changed.GetInvocationList().Cast<Action>())
+            {
+                try { handler(); }
+                catch (Exception ex) { _logger.LogWarning(ex, "A session couldn't be told that the access blocks changed; its own re-check will find it."); }
+            }
+        }, null);
+    }
+
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) =>
         RoleDefinitions.PermissionsForRoleNames(roleNames);
 
-    public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
-
     public IReadOnlySet<string> RolesMappedByName =>
-        _groupRoles.Where(g => !g.Key.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
+        _snapshot.GroupRoles.Where(g => !g.Key.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))
             .SelectMany(g => g.Value).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups)
     {
-        var snap = _groupRoles;
+        var snap = _snapshot.GroupRoles;
         var set = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var group in adGroups)
             if (snap.TryGetValue(group, out var roles))

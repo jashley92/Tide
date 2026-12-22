@@ -21,6 +21,7 @@ public interface IAppDbContext : IAsyncDisposable, IDisposable
     DbSet<UserPreference> UserPreferences { get; }
     DbSet<SavedActionView> SavedActionViews { get; }
     DbSet<AdGroupRoleMapping> RoleMappings { get; }
+    DbSet<AccessBlock> AccessBlocks { get; }
     DbSet<AuditLogEntry> AuditLog { get; }
     DbSet<AppSetting> Settings { get; }
     DbSet<StoredFile> Files { get; }
@@ -165,6 +166,13 @@ public interface ICurrentUser
     /// <summary>The teams an API token is held to (roadmap 22.6), whose actions it works as a member would; empty for a
     /// person, and for a token held to no team.</summary>
     IReadOnlyCollection<Guid> TokenTeams => [];
+
+    /// <summary>The account's real SID with a Windows sign-in (<see cref="UserId"/> is its name); null otherwise.</summary>
+    string? WindowsSid => null;
+
+    /// <summary>An access block is in force on them (ADR 0034): they hold no role and no permission, whatever their
+    /// sign-in says.</summary>
+    bool IsBlocked => false;
 }
 
 /// <summary>
@@ -176,10 +184,6 @@ public interface IRoleDirectory
     /// <summary>The union of permissions granted by the named roles (unknown names ignored).</summary>
     IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames);
 
-    /// <summary>Whether <paramref name="name"/> is a TIDE role, as opposed to, say, an AD group SID carried as a role
-    /// claim.</summary>
-    bool IsRole(string name);
-
     /// <summary>The role names granted to a user in the given AD security groups.</summary>
     IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups);
 
@@ -190,8 +194,8 @@ public interface IRoleDirectory
     /// <summary>Rebuilds the cached snapshot from the database (call after any mapping change).</summary>
     void Invalidate();
 
-    /// <summary>False while the last reload failed (and is being retried), so the snapshot still holds the mappings from
-    /// before the latest change.</summary>
+    /// <summary>False while the last reload failed (it's tried again every 30 seconds), so the snapshot may still hold the
+    /// mappings from before the latest change.</summary>
     bool IsCurrent { get; }
 }
 

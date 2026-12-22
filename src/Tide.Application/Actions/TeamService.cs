@@ -41,7 +41,7 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
     /// <summary>
     /// Every team with its members, in order; retired ones too when <paramref name="includeRetired"/>. With
     /// <paramref name="holdersOnly"/>, each team's members are only those an action may be given to, for the assignee
-    /// pickers: a member whose roles, as last seen at sign-in, don't let them work actions (a Reader or Viewer kept on a
+    /// pickers: a member who is blocked from TIDE, or whose roles, as last seen at sign-in, don't let them work actions (a Reader or Viewer kept on a
     /// team) stays on it, but isn't offered, as ActionService refuses them as holders (<see cref="TeamMemberRoles.CanHold"/>).
     /// </summary>
     public async Task<IReadOnlyList<Team>> ListAsync(bool includeRetired = false, bool holdersOnly = false, CancellationToken ct = default)
@@ -52,7 +52,8 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
             .Where(t => includeRetired || !t.IsRetired).ToListAsync(ct);
         var cant = holdersOnly
             ? (await db.Users.AsNoTracking().Where(u => db.TeamMembers.Any(m => m.UserId == u.Sid)).Select(u => new { u.Sid, u.RolesCsv }).ToListAsync(ct))
-                .Where(u => !TeamMemberRoles.HoldsActions(u.RolesCsv)).Select(u => u.Sid).ToHashSet()
+                .Where(u => !TeamMemberRoles.HoldsActions(u.RolesCsv)).Select(u => u.Sid)
+                .Concat(await BlockedPeople.IdsAsync(db, ct)).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : [];
         foreach (var t in teams) t.Members = t.Members.Where(m => !cant.Contains(m.UserId)).OrderByName(m => m.DisplayName).ToList();
         return teams.InOrder(t => t.SortOrder, t => t.Name).ToList();
@@ -412,25 +413,29 @@ public sealed class TeamService(IAppDbContextFactory dbs, ICurrentUser user, IOp
 }
 
 /// <summary>A team member as the actions rule reads them: the name the team has for them, and their roles as last seen at
-/// sign-in (null when TIDE has no record of them signing in).</summary>
-internal sealed record TeamMemberRoles(string Name, string? Roles)
+/// sign-in (null when TIDE has no record of them signing in), and whether they're blocked from TIDE.</summary>
+internal sealed record TeamMemberRoles(string Name, string? Roles, bool Blocked)
 {
     /// <summary>Whether actions may be given to them: their roles let them work actions (an analyst, an action owner or an
     /// administrator), as Take it asks of whoever takes one. A member with no sign-in on record isn't refused for want of
-    /// roles to read.</summary>
-    public bool CanHold => Roles is null || HoldsActions(Roles);
+    /// roles to read; one who's blocked is.</summary>
+    public bool CanHold => !Blocked && (Roles is null || HoldsActions(Roles));
 
     /// <summary>Why <see cref="CanHold"/> refuses them.</summary>
-    public string CantHold => $"{Name} can't work actions (their role doesn't allow it), so an action can't be given to them.";
+    public string CantHold => Blocked ? $"{Name} has no access to TIDE now, so an action can't be given to them."
+        : $"{Name} can't work actions (their role doesn't allow it), so an action can't be given to them.";
 
     /// <summary>Whether stored roles (<c>RolesCsv</c>) let their holder work actions.</summary>
     public static bool HoldsActions(string rolesCsv) => StoredRoles.Has(rolesCsv, Permission.WorkActions);
 
     /// <summary>The member <paramref name="userId"/> of <paramref name="teamId"/>, or null when they aren't on it.</summary>
-    public static Task<TeamMemberRoles?> OfAsync(IAppDbContext db, Guid teamId, string userId, CancellationToken ct) =>
-        db.TeamMembers.Where(m => m.TeamId == teamId && m.UserId == userId)
-            .Select(m => new TeamMemberRoles(m.DisplayName, db.Users.Where(u => u.Sid == m.UserId).Select(u => u.RolesCsv).FirstOrDefault()))
+    public static async Task<TeamMemberRoles?> OfAsync(IAppDbContext db, Guid teamId, string userId, CancellationToken ct)
+    {
+        var member = await db.TeamMembers.Where(m => m.TeamId == teamId && m.UserId == userId)
+            .Select(m => new { m.DisplayName, Roles = db.Users.Where(u => u.Sid == m.UserId).Select(u => u.RolesCsv).FirstOrDefault() })
             .FirstOrDefaultAsync(ct);
+        return member is null ? null : new(member.DisplayName, member.Roles, (await BlockedPeople.IdsAsync(db, ct)).Contains(userId));
+    }
 }
 
 /// <summary>An internal team's form on Teams &amp; SLA, saved whole by <see cref="TeamService.UpdateAsync(Guid, TeamForm, CancellationToken)"/>.</summary>

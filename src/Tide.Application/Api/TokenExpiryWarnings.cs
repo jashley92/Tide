@@ -34,8 +34,9 @@ public static class TokenExpiryWarnings
         if (fresh.Count == 0) return $"{due.Count} token(s) expiring soon, already warned";
         if (!email.Enabled) return $"{fresh.Count} token(s) expiring soon; email is off (Diagnostics shows them)";
 
+        var blocked = await BlockedPeople.IdsAsync(db, ct);
         var admins = (await db.Users.AsNoTracking().Where(u => u.Email != null && u.Email != "" && u.RolesCsv.Contains(nameof(AppRole.Admin))).ToListAsync(ct))
-            .Where(u => StoredRoles.Has(u.RolesCsv, Permission.Administer)).Select(u => u.Email!).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
+            .Where(u => StoredRoles.Has(u.RolesCsv, Permission.Administer) && !blocked.Contains(u.Sid)).Select(u => u.Email!).Distinct(StringComparer.OrdinalIgnoreCase).Order().ToList();
         if (admins.Count == 0) return $"{fresh.Count} token(s) expiring soon; no administrator has an email address";
 
         var result = await email.SendAsync(Compose(admins, fresh.Select(x => x.Token).ToList(), now), ct);

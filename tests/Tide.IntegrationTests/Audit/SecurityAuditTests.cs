@@ -34,8 +34,6 @@ file sealed class FakeRoleDirectory : IRoleDirectory
 
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) =>
         DenyAll ? new HashSet<Permission>() : RoleDefinitions.PermissionsForRoleNames(roleNames);
-    public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
-
     public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) =>
         adGroups.Where(Groups.ContainsKey).SelectMany(g => Groups[g]).ToHashSet(StringComparer.OrdinalIgnoreCase);
 

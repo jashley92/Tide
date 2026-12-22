@@ -538,6 +538,7 @@ erDiagram
     Users ||..o{ SavedActionViews : "UserId = Sid"
     Users ||..o{ TeamMembers : "UserId = Sid"
     RoleMappings ||..o{ Users : "grants roles, RolesCsv"
+    Users ||..o{ AccessBlocks : "UserId = Sid"
     StackProducts }o--o| Teams : "owner, set null"
 
     Users {
@@ -563,6 +564,13 @@ erDiagram
         uuid Id PK
         string AdGroup UK
         string RoleName UK
+    }
+    AccessBlocks {
+        uuid Id PK
+        string UserId "= Users.Sid"
+        string WindowsSid
+        datetimeoffset ExpiresAtUtc
+        datetimeoffset LiftedAtUtc
     }
     Settings {
         string Key PK
@@ -1508,6 +1516,25 @@ The C# class is `AdGroupRoleMapping`. Each row grants a built-in role to everyon
 RoleName)` is **unique**. `AdGroup` nvarchar(256) holds `DOMAIN\Group`, `Group` or a SID. `RoleName` nvarchar(64)
 holds an `AppRole` name. Also `UpdatedAtUtc` and `UpdatedBy`. Seeded from `RoleMapping:Groups` on first run, then
 written by `RoleMappingService` and `ConfigBundleService`. `RoleDirectory` caches a snapshot.
+
+### `AccessBlocks` (A)
+
+One person kept out of TIDE (ADR [0034](../decisions/0034-one-person-can-be-blocked.md)). Rows are never deleted: a block
+that ends is marked lifted. In force while `LiftedAtUtc` is null and `ExpiresAtUtc` is null or ahead. Index on
+`LiftedAtUtc`.
+
+| Column | Type | Null | Meaning |
+|---|---|---|---|
+| `UserId` | nvarchar(256) | no | Who (`Users.Sid`): `DOMAIN\sam` with Windows sign-in, compared ignoring case. The person needn't have a `Users` row. |
+| `WindowsSid` | nvarchar(184) | yes | The account's SID, which decides when the sign-in has one too. Null until AD or a sign-in has given it. |
+| `DisplayName` | nvarchar(256) | no | Their name as it was. |
+| `Reason` | nvarchar(400) | no | Why. |
+| `Origin` | int | no | `BlockOrigin`: 0 **Manual** (an administrator's), 1 **Directory** (TIDE's, for a disabled, expired or missing AD account). |
+| `BlockedAtUtc`, `BlockedBy` | datetimeoffset, nvarchar(256) | no | When, and by whom (`system` for TIDE's). |
+| `ExpiresAtUtc` | datetimeoffset | yes | When it ends by itself; null for until lifted. |
+| `LiftedAtUtc`, `LiftedBy` | datetimeoffset, nvarchar(256) | yes | When it ended, and by whom (`expiry`, or `system` when the account was enabled again). |
+
+Written by `AccessBlockService` and `AccessBlockUpkeep`. `RoleDirectory` caches the ones not lifted.
 
 ### `Settings` (A)
 

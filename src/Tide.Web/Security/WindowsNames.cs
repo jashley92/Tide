@@ -177,6 +177,14 @@ public sealed class WindowsNames
         return ResolveOnWindows(domainAndSam);
     }
 
+    // The account's own domain, not the server's. A trusted-domain user's sam looked up in the server's domain found a
+    // namesake there, whose name was shown and stored. A local account (the server's own name) is looked up on the machine.
+    [SupportedOSPlatform("windows")]
+    internal static PrincipalContext ContextFor(string domain) =>
+        string.Equals(domain, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
+            ? new PrincipalContext(ContextType.Machine)
+            : new PrincipalContext(ContextType.Domain, domain.Length == 0 ? null : domain);
+
     [SupportedOSPlatform("windows")]
     private static DirectoryPerson? ResolveOnWindows(string domainAndSam)
     {
@@ -186,13 +194,8 @@ public sealed class WindowsNames
             var domain = domainAndSam[..slash];
             var sam = domainAndSam[(slash + 1)..];
 
-            // The account's own domain, not the server's. A trusted-domain user's sam looked up in the server's
-            // domain found a namesake there, whose name was shown and stored. A local account (the server's own name)
-            // is looked up on the machine. An authenticated account can read display-name attributes. Kept
-            // short-lived; the result is cached by the caller.
-            using var ctx = string.Equals(domain, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-                ? new PrincipalContext(ContextType.Machine)
-                : new PrincipalContext(ContextType.Domain, domain.Length == 0 ? null : domain);
+            // An authenticated account can read display-name attributes. Kept short-lived; the caller caches the result.
+            using var ctx = ContextFor(domain);
             using var user = UserPrincipal.FindByIdentity(ctx, IdentityType.SamAccountName, sam);
             if (user is null) return null;
 

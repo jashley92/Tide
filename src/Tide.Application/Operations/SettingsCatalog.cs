@@ -31,6 +31,8 @@ public static class SettingsCatalog
     public static readonly IReadOnlyList<SettingInfo> Server =
     [
         new("Hosting", "Sign-in", "Auth:Mode"),
+        new("Hosting", "Blocks people disabled in Active Directory", "Access:DirectoryCheck"),
+        new("Hosting", "Checks Active Directory every (minutes)", "Access:DirectoryCheckMinutes"),
         new("Hosting", "Address readers reach TIDE at", "App:BaseUrl", SettingKind.Url),
         new("Hosting", "Path base (behind a proxy)", "App:PathBase"),
         new("Hosting", "Allowed host names", "AllowedHosts"),

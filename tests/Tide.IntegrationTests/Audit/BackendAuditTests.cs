@@ -586,7 +586,6 @@ public class BackendAuditTests : IDisposable
     {
         public int Invalidated;
         public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => new HashSet<Permission>();
-        public bool IsRole(string name) => Enum.TryParse<AppRole>(name, out _);
         public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) => new HashSet<string>();
         public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
         public void Invalidate() => Invalidated++;

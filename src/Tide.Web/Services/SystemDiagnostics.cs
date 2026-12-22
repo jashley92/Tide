@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Assist;
+using Tide.Application.Content;
 using Tide.Application.Intake;
 using Tide.Application.Operations;
 using Tide.Infrastructure.Notifications;
@@ -110,7 +111,8 @@ public sealed class SystemDiagnostics(
     IConfiguration config, IWebHostEnvironment env, IDbContextFactory<AppDbContext> contexts, IAppDbContextFactory dbs, JobMonitor jobs,
     IJobLease lease, IOptionsMonitor<EmailOptions> email, OutboundCircuit circuit, CveRunLog cveLog, IRoleDirectory roles, UpdateCheckService updates,
     TimeProvider time, ICurrentUser user, PresenceCircuit presenceCircuit, TransportCounts transportCounts,
-    Tide.Web.Security.SignInProtocols signIns, Tide.Web.Security.WindowsEventLogSink eventLog, IOptionsMonitor<AiOptions> ai, AiHostHealth aiHost)
+    Tide.Web.Security.SignInProtocols signIns, Tide.Web.Security.WindowsEventLogSink eventLog, IOptionsMonitor<AiOptions> ai, AiHostHealth aiHost,
+    IOptionsMonitor<Tide.Web.Security.AccessOptions> access, Tide.Web.Security.DirectoryCheck? directoryCheck = null)
 {
     public static readonly TimeSpan DatabaseTimeLimit = TimeSpan.FromSeconds(5);
 
@@ -487,6 +489,18 @@ public sealed class SystemDiagnostics(
         : new("Security events", development ? CheckLevel.Info : CheckLevel.Attention,
             $"To the app's log only: the {source} event source isn't registered, so a SOC's agent can't collect them. Run Upgrade-Tide.ps1, or elevated: New-EventLog -LogName Application -Source {source}, then restart the app.")) with { Part = HealthPart.SecurityEvents };
 
+    /// <summary>Whether AD answers about the people using TIDE, so a disabled account is blocked (ADR 0034).</summary>
+    internal static HealthItem DirectoryCheckItem(Tide.Web.Security.AccessOptions access, (int Checked, IReadOnlyList<string> Held, IReadOnlyList<string> Unanswered) status)
+    {
+        const string name = "Disabled AD accounts", href = "admin/access?item=blocked";
+        if (!access.DirectoryCheck) return new(name, CheckLevel.Info, "Not checked: Access:DirectoryCheck is off. Someone disabled in AD can keep using TIDE for a while; block them by hand.", href);
+        if (status.Held.Count > 0)
+            return new(name, CheckLevel.Problem, $"AD says an unusual share of people are disabled or gone, so they haven't been blocked: {Words.Few(status.Held)}. Block them by hand if it's right.", href);
+        if (status.Unanswered.Count > 0)
+            return new(name, CheckLevel.Attention, $"AD didn't say whether {Words.Few(status.Unanswered)} {(status.Unanswered.Count == 1 ? "is" : "are")} still enabled, so nothing was changed. Block someone by hand meanwhile.", href);
+        return new(name, CheckLevel.Ok, $"Checked every {access.Interval.TotalMinutes:0} min; {Words.Plural(status.Checked, "person", "people")} lately.");
+    }
+
     private List<HealthItem> Checks(DatabaseInfo db, EmailInfo mail, IReadOnlyList<StorageInfo> storage, SourceHealth sources)
     {
         var checks = new List<HealthItem>();
@@ -525,7 +539,8 @@ public sealed class SystemDiagnostics(
 
         Add(HealthPart.Access, roles.IsCurrent
             ? new("Role mappings", CheckLevel.Ok, "Loaded.")
-            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change.", Tide.Web.Components.Pages.Admin.AccessAdmin.RolesHref));
+            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change, and a lifted block still applies.", Tide.Web.Components.Pages.Admin.AccessAdmin.RolesHref));
+        if (directoryCheck is not null) Add(HealthPart.Access, DirectoryCheckItem(access.CurrentValue, directoryCheck.Status()));
 
         checks.Add(SecurityEventCheck(eventLog.Source, eventLog.Registered, OperatingSystem.IsWindows(), env.IsDevelopment()));
 

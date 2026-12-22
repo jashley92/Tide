@@ -250,8 +250,9 @@
         ]),
         new("People & distribution",
         [
-            new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, the editions' TLP ceilings, and who each edition goes to.",
-                [new("AD groups and roles", "active directory role mapping analyst reader action owner", "roles-title", Item: Tide.Web.Components.Pages.Admin.AccessAdmin.RolesItem)],
+            new("Access & distribution", "bi-shield-lock", "admin/access", "Which AD groups get which role, who is blocked, the editions' TLP ceilings, and who each edition goes to.",
+                [new("AD groups and roles", "active directory role mapping analyst reader action owner", "roles-title", Item: Tide.Web.Components.Pages.Admin.AccessAdmin.RolesItem),
+                 new("Blocked people", "block user person access lock out disable account unblock lift", "blocked-title", Item: Tide.Web.Components.Pages.Admin.AccessAdmin.BlockedItem)],
                 Tide.Web.Components.Pages.Admin.AccessAdmin.ItemOf),
             new("Email templates", "bi-envelope-paper", "admin/email-templates", "The wording of the reminder and rotation emails, with a preview and a test send.",
                 [new("Email wording", "reminder digest rotation preview test send")]),

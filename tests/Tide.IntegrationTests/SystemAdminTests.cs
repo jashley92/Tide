@@ -25,7 +25,6 @@ public sealed class CountingRoleDirectory : IRoleDirectory
 {
     public int Reloads { get; private set; }
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => new HashSet<Permission>();
-    public bool IsRole(string name) => true;
     public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) => new HashSet<string>();
     public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
     public void Invalidate() => Reloads++;
