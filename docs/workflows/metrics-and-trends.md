@@ -290,7 +290,8 @@ the brief's opening note is, and clearing the text and saving removes it. Leavin
   saved or cleared it meanwhile, theirs stands, the save is refused, and the page keeps what was typed and says who
   saved (`ChangedElsewhere`).
 - **Live.** Every save is published on the period's topic (`ChangeFeed.Report`, `report:2026-10`), so an open Reports
-  page shows a colleague's assessment without a reload; a box with unsaved changes keeps them.
+  page shows a colleague's assessment without a reload (one heard while this page is saving its own shows once that's
+  done); a box with unsaved changes keeps them.
 - **Marking.** The report's title shows the highest marking it holds: AMBER for the numbers, raised by any assessment
   marked above that (`ReportService.Marking`).
 - **Drafting one** ([ADR 0004](../decisions/0004-opt-in-ai-with-tlp-ceiling.md)). *Draft an assessment* under each box

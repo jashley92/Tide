@@ -200,6 +200,38 @@ public class ReportsOvertakenReadTests(HeldMeetingReadApp app) : IClassFixture<H
         html.Should().Contain("Headlines <span class=\"small tide-muted fw-normal ms-auto\">vs Aug 2024</span>", "the figures are September's").And.NotContain("vs Sep 2024");
     }
 
+    [Fact]
+    public async Task AColleaguesSave_HeardWhileThisPageIsSaving_ShowsOnceItHasSaved()
+    {
+        await using var r = await ComponentHarness.RenderAsync<Reports>(app, "/reports?p=2024-05");
+        app.Held.Arm("FROM \"ReportAssessments\"");
+        Task saving = Task.CompletedTask;
+        await r.Renderer.Dispatcher.InvokeAsync(() => { saving = r.Pressed(c => { c.Note("headlines", "May was steady"); return c.Save("headlines"); }); });
+        (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
+        try
+        {
+            // Robin saves another section, and this page hears of it (after LiveChanges' pause) with its own save still going.
+            Task robin;
+            using (ExecutionContext.SuppressFlow()) robin = Task.Run(RobinSavesMaysOutcomes);
+            await robin.WaitAsync(TimeSpan.FromSeconds(30));
+            await Task.Delay(Tide.Web.Services.LiveChanges.Pause * 2.5);
+        }
+        finally { app.Held.Release(); }
+        await saving.WaitAsync(TimeSpan.FromSeconds(30));
+
+        var html = System.Net.WebUtility.HtmlDecode(await r.HtmlOnce("Robin's outcomes for May".Replace("'", "&#x27;", StringComparison.Ordinal)));
+        html.Should().Contain("Robin's outcomes for May").And.Contain("Edited by Robin, ").And.Contain("May was steady");
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Select(t => t.Message)
+            .Should().Contain("Robin updated this report's assessments.");
+    }
+
+    private async Task RobinSavesMaysOutcomes()
+    {
+        await using var scope = ComponentHarness.SignedIn(app, new ComponentHarness.SignIn("dev:robin", "Robin", "Analyst"));
+        await scope.ServiceProvider.GetRequiredService<ReportService>()
+            .SaveAssessmentAsync(new Period(PeriodKind.Month, 2024, 5), "outcomes", "Robin's outcomes for May", TlpLevel.Amber, null);
+    }
+
     // In its own method, so its sign-in stays out of the test's flow, which the page's clicks run in.
     private async Task SaveOctober()
     {
