@@ -240,6 +240,25 @@ public class SearchServiceTests : IDisposable
         ind.Sightings.Items.Where(s => s.Related).Select(s => s.ArticleId).Should().BeEquivalentTo([sub, url, mail]);
     }
 
+    // Phishing and tracking URLs run long, and are kept whole up to 2,000 characters: a lookup asks for the whole one.
+    [Fact]
+    public async Task Lookup_AUrlLongerThanASearchTerm_FindsTheArticleCarryingIt_AndNotOneThatOnlyStartsTheSame()
+    {
+        var start = "https://lure.example.net/login?session=" + new string('a', SearchText.MaxTermLength);
+        var a = await Article("Long lure", indicators: [(IndicatorType.Url, start + "&id=1")]);
+        var other = await Article("Another long lure", indicators: [(IndicatorType.Url, start + "&id=2")]);
+
+        var ind = (await Search().SearchAsync((start + "&id=1").Replace("https", "hxxps").Replace(".net", "[.]net"))).Indicator!;
+
+        ind.Value.Should().Be(start + "&id=1");
+        ind.Sightings.Items.Where(s => !s.Related).Select(s => s.ArticleId).Should().Equal(a);
+        ind.Sightings.Items.Where(s => s.Related).Select(s => s.ArticleId).Should().Equal(other);
+        ind.Summary.Articles.Should().Be(1);
+
+        (await Search().SearchAsync($"{start}&id=1 {start}&id=2")).Indicator.Should().BeNull("two URLs are two terms, however alike they start");
+        (await Search().SearchAsync(start + new string('b', 2000))).Indicator.Should().BeNull("no indicator is kept that long");
+    }
+
     [Fact]
     public async Task Lookup_Cve_ShowsTheRecordAndArticleCount()
     {

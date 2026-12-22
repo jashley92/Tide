@@ -18,9 +18,8 @@ namespace Tide.IntegrationTests;
 [Trait(Areas.Trait, Areas.Articles)]
 public class IndicatorKeyTests
 {
-    // As long as a search term can be (SearchText.MaxTermLength); a stored value past what SQL Server could index is
-    // keyed the same way (MigrationFillTests).
-    private static readonly string LongUrl = "https://evil.example.net/" + new string('a', SearchText.MaxTermLength - 25);
+    // As long as an indicator can be, past what SQL Server could index, and mostly characters a LIKE pattern escapes.
+    private static readonly string LongUrl = "https://evil.example.net/" + new string('%', 1975);
 
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]

@@ -27,14 +27,19 @@ internal sealed record LookedUp(IndicatorType Type, string Value, List<Indicator
 /// </summary>
 internal static class Lookups
 {
-    /// <summary>The indicator <paramref name="term"/> (one search term, defanged or not) is looked up as, or null when it's
-    /// no indicator a lookup is made for.</summary>
+    // The longest value an indicator is stored with (AppDbContext). It also keeps a value's LIKE pattern, at most twice as
+    // long once escaped, within the 4,000 characters SQL Server takes.
+    private const int MaxValueLength = 2000;
+
+    /// <summary>The indicator <paramref name="term"/> (one search term, whole, defanged or not) is looked up as, or null when
+    /// it's no indicator a lookup is made for, or longer than any is stored.</summary>
     public static LookedUp? IndicatorOf(string term)
     {
         var live = IocObservable.Refang(term);
         var type = IocObservable.DetectType(live);
         if (type is IndicatorType.Other or IndicatorType.CommandLine) return null;
-        return new LookedUp(type, IocObservable.Normalize(type, live), [.. IocObservable.FamilyTypes(type), .. AlsoTypedAs(type)]);
+        var value = IocObservable.Normalize(type, live);
+        return value.Length > MaxValueLength ? null : new LookedUp(type, value, [.. IocObservable.FamilyTypes(type), .. AlsoTypedAs(type)]);
     }
 
     // A term is never detected as a Host or a Process, though an analyst types indicators so: dc01.corp.local reads as a
@@ -89,7 +94,7 @@ internal static class Lookups
     /// </summary>
     public static IQueryable<Guid>? ArticlesOf(IAppDbContext db, string? query)
     {
-        if (SearchText.Terms(query) is not [var term]) return null;
+        if (SearchText.OnlyTerm(query) is not { } term) return null;
         if (IocExtractor.NormalizeCve(term) is { } cveId) return About(db, cveId);
         return IndicatorOf(term) is { } looked ? Carrying(db, looked).Select(i => i.ArticleId).Distinct() : null;
     }
