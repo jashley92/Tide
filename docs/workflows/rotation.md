@@ -232,6 +232,7 @@ templates ([administration.md](administration.md#email-templates)).
 | Case | What happens |
 |---|---|
 | Two changes approved at once over the same days | `Deciding` serializes them; the second rechecks who holds the days and is refused if the first moved them. |
+| A week given by hand while the cycle is being refilled | The same semaphore: changes to the weeks and the cycle run one at a time (`OneAtATimeAsync`), so the week is set after the refill, as an exception. |
 | A holiday added inside a pending request | The day drops out (holidays have no presenter); a request left with no days is refused on approval. |
 | The partner leaves the rotation before deciding | They can still decline, or approve if the days they'd take are before they leave; otherwise approval is refused ("… isn't in the rotation for all of the days they'd take"). The same goes for a swap's requester. A new request can't give anyone days in a week they're out of the cycle. |
 | A swap partly in the past | Approval refuses it; decline and ask again. |

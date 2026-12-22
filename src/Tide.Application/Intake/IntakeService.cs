@@ -1970,8 +1970,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     // --- retention ------------------------------------------------------------------------------------------------
 
-    /// <summary>Deletes items older than <c>Intake:RetentionDays</c> that nobody shortlisted or promoted (or dismissed
-    /// without a date to keep them out, see <see cref="Prunable"/>). Works through them <see cref="PruneBatch"/> at a
+    /// <summary>Deletes items older than <c>Intake:RetentionDays</c> that nobody shortlisted or promoted, less those
+    /// without a date to keep them out (see <see cref="Prunable"/>). Works through them <see cref="PruneBatch"/> at a
     /// time, so a backlog of any size (retention lowered on a busy inbox, the job off for a while) stays within the
     /// database's limit on statement parameters and finishes.</summary>
     public async Task<int> PruneAsync(CancellationToken ct = default)
@@ -2009,11 +2009,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
 
     private const int PruneBatch = 500;
 
-    // A dismissal or duplicate mark on an item the feed gave no usable date for (none, or one after the fetch, which
-    // StoreAsync dates when it was fetched) is kept: only a past date keeps a pruned item from being stored again, so a
-    // feed still listing it would bring it back as New, the decision lost, every retention period.
+    // Only a past date keeps a pruned item from being stored again: a feed still listing one it gave no date would bring
+    // it back at the top of New every retention period, so an undated item is kept, decided or not. A dismissal or
+    // duplicate mark is kept on one dated after the fetch too (StoreAsync dates it when it was fetched), as the decision
+    // would be lost; a new one isn't, as its date (a clock ahead, a KEV entry listed that day) has nearly always passed by then.
     private static IQueryable<FeedItem> Prunable(IQueryable<FeedItem> items, DateTimeOffset cutoff) => items
-        .Where(i => i.FetchedAtUtc < cutoff && ((i.Status == FeedItemStatus.New && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff))
+        .Where(i => i.FetchedAtUtc < cutoff && ((i.Status == FeedItemStatus.New && i.PublishedAtUtc != null && (i.StatusAtUtc == null || i.StatusAtUtc < cutoff))
             || ((i.Status == FeedItemStatus.Dismissed || i.Status == FeedItemStatus.Duplicate) && i.PublishedAtUtc < i.FetchedAtUtc)));
 
     private DateTimeOffset RetentionCutoff(DateTimeOffset now) => now.AddDays(-RetentionDaysInForce(options.CurrentValue));

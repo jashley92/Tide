@@ -42,7 +42,7 @@ else if (_canSend)
                 undiscussed articles to the next brief.</div>
             <div class="d-flex gap-2 flex-wrap align-items-center mt-2">
                 <label class="small" for="send-held">Held at</label>
-                <TimeBox Id="send-held" Class="form-control form-control-sm w-auto" @bind-Value="_heldAt" Disabled="_busy" />
+                <TimeBox Id="send-held" Class="form-control form-control-sm w-auto" @bind-Value="HeldAt" Disabled="_busy" />
                 <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(_busy || BriefId is null)" @onclick="EndMeeting">End the meeting</button>
                 <div class="form-check mb-0">
                     @* A meeting running in present mode is one: the box waits for it to end (DistributionService.SendBlocked). *@
@@ -335,7 +335,17 @@ else if (_canSend)
     }
 
     private bool _withoutMeeting;
-    private TimeOnly _heldAt;
+    private TimeOnly? _heldAt;   // as typed
+
+    // When the meeting was held, until it's typed: the meeting time, or now while today's is still to come (it was held
+    // early). Read as it's used, since the dialog may have been open since before the meeting.
+    private TimeOnly HeldAt
+    {
+        get => _heldAt ?? (Date == Clock.Today && TimeOnly.FromDateTime(Clock.Now.DateTime) is var now && now < Clock.MeetingTime
+            ? new TimeOnly(now.Hour, now.Minute) : Clock.MeetingTime);
+        set => _heldAt = value;
+    }
+
     private bool BeforeItsDay => Clock.Today < Date;
     private bool MaySend => MaySendOn(Clock, Date, MeetingHeld || WithoutMeeting);
 
@@ -354,7 +364,7 @@ else if (_canSend)
         _busy = true;
         try
         {
-            var local = Date.ToDateTime(_heldAt, DateTimeKind.Unspecified);
+            var local = Date.ToDateTime(HeldAt, DateTimeKind.Unspecified);
             await Briefs.MarkPresentedAsync(id, new DateTimeOffset(local, Clock.Zone.GetUtcOffset(local)));
             Toasts.Show("Meeting ended. The brief can be sent.");
             await Ended.InvokeAsync();
@@ -647,7 +657,6 @@ else if (_canSend)
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_heldAt == default) _heldAt = Clock.MeetingTime;
         _canSend = CurrentUser.Has(Permission.PresentBriefs);
         if (Correct != _opened)
         {
