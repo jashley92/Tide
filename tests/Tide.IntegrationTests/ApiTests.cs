@@ -1412,6 +1412,37 @@ public class WebhookDeliveryTests : IDisposable
         (await _db.Webhooks().DeliverDueAsync()).Sent.Should().Be(0);
     }
 
+    [Fact]
+    public async Task AnActionThatFellDueWhileDeleted_IsPostedOnceAfterItsRestored_ButOneOverdueBeforeThatIsntPostedAgain()
+    {
+        await _db.Webhooks().AddAsync("https://xsoar.example.org/hooks/tide", [WebhookService.ActionOverdue]);
+        var team = await _db.Teams().AddAsync("Network", null, null);
+        var today = _db.Clock.Today;
+        var fellDue = await _db.Actions().CreateAsync(new ActionForm { Title = "Due while deleted", TeamId = team, DueDate = today.AddDays(-5) });
+        var overdueBefore = await _db.Actions().CreateAsync(new ActionForm { Title = "Overdue when deleted", TeamId = team, DueDate = today.AddDays(-20) });
+        // Both raised a month ago and deleted ten days ago; the passes since then ran, up to today's, and saw neither.
+        var longAgo = _db.Clock.StartOfDay(today.AddDays(-30));
+        var deletedAt = _db.Clock.StartOfDay(today.AddDays(-10)).AddHours(9);
+        List<Guid> ids;
+        await using (var ctx = _db.Context()) ids = await ctx.Actions.Select(a => a.Id).ToListAsync();
+        foreach (var id in ids) await _db.Actions().DeleteAsync(id, "A mistake");
+        await using (var ctx = _db.Context())
+        {
+            await ctx.Webhooks.ExecuteUpdateAsync(u => u.SetProperty(w => w.OverdueSentFor, today.AddDays(-1)));
+            await ctx.Actions.IgnoreQueryFilters().ExecuteUpdateAsync(u => u.SetProperty(a => a.CreatedAtUtc, longAgo).SetProperty(a => a.DueAfreshAtUtc, (DateTimeOffset?)null)
+                .SetProperty(a => a.DeletedAtUtc, deletedAt));
+        }
+
+        foreach (var id in ids) await _db.Actions().RestoreAsync(id);
+
+        var tomorrow = new ShiftedClock(TimeSpan.FromDays(1));
+        var tomorrowsDay = new OrgClock(Microsoft.Extensions.Options.Options.Create(new OrgOptions()), tomorrow);
+        (await _db.Webhooks(tomorrow, tomorrowsDay).DeliverDueAsync()).Sent.Should().Be(1);
+        JsonElement.Parse(_db.Posts.Posted.Should().ContainSingle().Which.Body).GetProperty("data").GetProperty("number").GetInt32()
+            .Should().Be(fellDue, $"A-{overdueBefore} was announced before it was deleted");
+        (await _db.Webhooks(tomorrow, tomorrowsDay).DeliverDueAsync()).Sent.Should().Be(0);
+    }
+
     [Theory]
     [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
     public async Task AnOverdueActionEditedYesterday_WithoutBeingReopenedOrRedated_IsntPostedAgain(string provider)

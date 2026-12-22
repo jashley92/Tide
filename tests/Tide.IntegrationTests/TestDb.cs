@@ -729,8 +729,8 @@ public sealed class TestDb : IAppDbContextFactory, IDisposable
 
     public FakeWebhookPoster Posts { get; } = new();
 
-    public Tide.Application.Api.WebhookService Webhooks(TimeProvider? time = null) =>
-        new(this, User, new FakeSecrets(), Posts, Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), time ?? TimeProvider.System,
+    public Tide.Application.Api.WebhookService Webhooks(TimeProvider? time = null, OrgClock? clock = null) =>
+        new(this, User, new FakeSecrets(), Posts, clock ?? Clock, Options.Create(new AppOptions { BaseUrl = "https://tide.example.org" }), time ?? TimeProvider.System,
             Settings(), Microsoft.Extensions.Logging.Abstractions.NullLogger<Tide.Application.Api.WebhookService>.Instance);
 
     public Tide.Application.Adversaries.AdversaryService Adversaries() => new(this, User, Clock, Http);
