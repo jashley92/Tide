@@ -255,15 +255,16 @@ them first.
 - **No other new settings, and no new outbound hosts.**
 
 **After upgrading**
-- **Check Diagnostics › Disabled AD accounts** says OK: it means the app pool's account can read them.
+- **Check Diagnostics › Disabled AD accounts** once people have signed in: OK with a count of people means the app
+  pool's account can read theirs.
 - **Replace a webhook address that may have been shared.** A Slack or Teams webhook's address is itself the secret. It's
   now left out of the logs, Diagnostics, the audit log and its exports, but ones written by an earlier version may still
   hold it.
 - **Check weeks set by hand more than 16 weeks ahead** on the brief rotation. v1.20.0's job could give them to someone
   else; this release stops that, but doesn't put back ones already changed.
 - **Register the backup tasks again** (`Backup-Tide.ps1 -Register`) if you use `-CopyOnly`: it now removes the log backup
-  task an earlier registration made, which broke another product's log chain. Run the restore drill once too, as it now
-  checks every stored file.
+  task an earlier registration made, which broke another product's log chain.
+- **Run the restore drill again.** It failed on a backup holding two or more stored files; it now checks them all.
 - **Rolling back** to an earlier version lets blocked people in again: check who should still be out.
 
 **Changed**
@@ -283,7 +284,9 @@ them first.
 - **Files on an action**: one file over the size limit refuses the whole pick.
 - **Today's warning about feeds not pulled** leaves out feeds that are on schedule, and goes once they've been pulled.
 - **The starter scorecard set** is offered once, so categories you delete stay deleted.
-- **Bugs fixed**, most of them where two people change the same thing at once: the later save is refused or keeps the
+- **Retired metrics**: imports skip a retired group's metrics, and `POST /metrics` answers 400, not 404, for a retired
+  one.
+- **Bugs fixed**, many of them where two people change the same thing at once: the later save is refused or keeps the
   other's change, rather than undoing it.
 
 ### v1.20.0

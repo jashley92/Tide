@@ -74,8 +74,8 @@ public class WhatsNewUpgradeTests(UpgradedApp app) : IClassFixture<UpgradedApp>
     {
         await using var scope = SignedIn(app, UpgradedApp.LongStandingViewer);
         var due = await scope.ServiceProvider.GetRequiredService<WhatsNewService>().DueAsync();
-        // v1.21.0 and v1.20.0 have nothing for viewers, so they aren't shown them.
-        due.Select(h => h.Version).Should().Equal(WithHighlights[2..]);
+        // v1.20.0 has nothing for viewers (its changes are to Administration and the rotation), so it isn't shown them.
+        due.Select(h => h.Version).Should().Equal(WithHighlights.Where(v => v != new ReleaseVersion(1, 20, 0)));
     }
 
     [Fact]
