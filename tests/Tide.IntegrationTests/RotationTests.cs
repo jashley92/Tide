@@ -396,6 +396,23 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ACover_CantBeApprovedBySomeoneWhoCanNoLongerPresent_OnlyDeclined()
+    {
+        await Roster();
+        await _db.Rotation().SetWeekAsync(_week1, Me);
+        As(Me);
+        var change = await _db.Rotation().RequestAsync(new RotationRequest { PartnerId = Robin, GiveFrom = _week1, GiveTo = _week1.AddDays(2) });
+
+        // Robin was moved to a read-only role since.
+        As(Robin, AppRole.Viewer);
+        await FluentActions.Invoking(() => _db.Rotation().ApproveAsync(change.Id)).Should().ThrowAsync<ForbiddenException>().WithMessage("*decline it*");
+        (await _db.Rotation().CalendarAsync(_week1, _week1.AddDays(4))).Should().OnlyContain(d => d.AnalystId == Me);
+
+        await _db.Rotation().DeclineAsync(change.Id);
+        (await _db.Rotation().ChangesAsync()).Single().Status.Should().Be(RotationChangeStatus.Declined);
+    }
+
+    [Fact]
     public async Task Swap_WholeWeeks_TradesEveryDay()
     {
         await Roster();

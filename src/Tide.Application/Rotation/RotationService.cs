@@ -630,6 +630,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         {
             change = await Pending(db, id, ct);
             if (change.PartnerId != user.UserId) throw new ForbiddenException($"Only {change.PartnerName} can approve this.");
+            // They'd present the days: someone moved to a read-only role since they were asked can only decline.
+            if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Your role can't present briefs any more, so you can't take these days on: decline it.");
             var allGive = BusinessDays(change.GiveFrom, change.GiveTo, clock.Days).ToList();
             var allTake = change.TakeFrom is { } tf && change.TakeTo is { } tt ? BusinessDays(tf, tt, clock.Days).ToList() : [];
             // Holidays added since the request may have taken every day on one side.
