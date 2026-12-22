@@ -66,8 +66,10 @@ Backs up one install as one set. A run:
 5. Keeps the newest `-Keep` (14) sets of this install. A failure removes the unfinished set and exits with code 1.
 
 `-Log` takes a transaction-log backup instead. The database is in the FULL recovery model (`Install-Database.ps1` sets
-it), so without log backups the log grows until the disk is full. `-Register` schedules both. The account it runs as,
-and the grants `Install-Database.ps1 -BackupAccount` gives it, are in [INSTALL.md](../INSTALL.md#6-back-up).
+it), so without log backups the log grows until the disk is full. `-Register` schedules both. With `-CopyOnly` or
+`-LogEveryMinutes 0` it schedules only the nightly set, and removes this site's log backup task if an earlier
+`-Register` made one, so another product's log chain isn't broken. The account it runs as, and
+the grants `Install-Database.ps1 -BackupAccount` gives it, are in [INSTALL.md](../INSTALL.md#6-back-up).
 
 A set is a folder `TIDE-<server>-<site folder>-<yyyyMMdd-HHmm>` (`lib/TideBackup.ps1`) holding `db\`, `files\files\`,
 `files\dp-keys\`, `files\site\` and `backup-set.json`. Log backups go to `log\<server>-<site folder>\`. The script's
