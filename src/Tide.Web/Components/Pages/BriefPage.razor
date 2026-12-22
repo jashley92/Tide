@@ -674,7 +674,8 @@ else
         StateHasChanged();
     }
 
-    // What was heard around the brief while one of the page's own actions ran, for when it's done.
+    // What was heard, on the brief or around it, while one of the page's own actions ran, for when it's done. The brief's
+    // are told from the rest by what the page follows now, so none from a day it has since stepped away from is told here.
     private List<Change> _heardWhileBusy = [];
 
     private async Task HearWhatWaited()
@@ -682,7 +683,11 @@ else
         if (_busy || _heardWhileBusy.Count == 0) return;
         var heard = _heardWhileBusy;
         _heardWhileBusy = [];
-        await OnAroundChanged(heard);
+        var onBrief = heard.Where(c => _follow.Contains(c.Topic)).ToList();
+        if (onBrief.Count < heard.Count) await OnAroundChanged(heard);
+        if (onBrief.Count == 0) return;
+        try { await OnChangedElsewhere(onBrief); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
     private bool NoteDirty => _brief is not null && !SameNote(_teamNote, _brief.TeamNote);
@@ -777,7 +782,13 @@ else
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_busy)
+        {
+            // The page's own action reads the brief when it's done, but then what's around it: a save heard after that
+            // first read is in neither, so it's heard once the action is over (HearWhatWaited).
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         if (changes.All(c => ChangeFeed.IsMetricsOf(c, _date) || c.Topic == ChangeFeed.Actions))
         {
             await OnNumbersOrActions(changes);
