@@ -76,6 +76,9 @@
     private string _bodyId => _id + "-body";
     private string _contentId => _id + "-content";
     private bool _open, _danger, _busy;
+
+    /// <summary>Whether it's showing.</summary>
+    internal bool IsOpen => _open;
     private string _title = "", _message = "", _confirmLabel = "", _cancelLabel = "Cancel";
     private TaskCompletionSource<bool>? _answer;
     private ElementReference _cancel;

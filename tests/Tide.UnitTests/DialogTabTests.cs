@@ -50,9 +50,9 @@ public class DialogTabTests
         vm.runInThisContext(fs.readFileSync(process.argv[2], 'utf8'));
         // A key on the focused element: where focus is after dialog.js has handled it ("browser" when dialog.js left the
         // key to the browser's own Tab).
-        function press(target, key, shift) {
+        function press(target, key, shift, repeat) {
             document.activeElement = target;
-            const e = { key, shiftKey: !!shift, target, prevented: false, preventDefault() { this.prevented = true; } };
+            const e = { key, shiftKey: !!shift, repeat: !!repeat, target, prevented: false, preventDefault() { this.prevented = true; } };
             listeners.forEach(f => f(e));
             return e.prevented ? document.activeElement.id : 'browser';
         }
@@ -84,6 +84,7 @@ public class DialogTabTests
             tabIntoConfirmation: press(outside, 'Tab'),
             escapeInDialog: press(ok, 'Escape'),
             heardFromInside: modal.heard.length,
+            escapeHeld: press(page, 'Escape', false, true),
             escapeFromBody: press(page, 'Escape'),
             heardFromBody: modal.heard.join(),
         };
@@ -96,6 +97,9 @@ public class DialogTabTests
         apply.focus();                           // A's Apply opens B
         window.tideDialog.open(ok);
         ok.isConnected = false;                  // B closes
+        modal.heard = [];
+        out.escapeAsInnerCloses = press(page, 'Escape');
+        out.heardAsInnerCloses = modal.heard.length;
         window.tideDialog.close();
         out.afterInnerClose = document.activeElement.id;
         box.isConnected = false;                 // A closes
@@ -164,6 +168,9 @@ public class DialogTabTests
                 At("tabIntoConfirmation").Should().Be("ok", "Tab from behind an open confirmation goes to its first control that can take focus, not to a rail under it");
                 At("escapeInDialog").Should().Be("browser", "Escape pressed in a dialog is the dialog's own to hear");
                 said.GetProperty("heardFromInside").GetInt32().Should().Be(0, "so it isn't pressed twice");
+                At("escapeHeld").Should().Be("browser", "one Escape held down closes one dialog");
+                At("escapeAsInnerCloses").Should().Be("browser", "an Escape before focus is back in the outer dialog was for the inner one");
+                said.GetProperty("heardAsInnerCloses").GetInt32().Should().Be(0);
                 At("escapeFromBody").Should().Be("modal", "Escape with focus dropped to the body (a pressed button disabled as it sends) puts focus back in the dialog on top");
                 At("heardFromBody").Should().Be("keydown Escape bubbles", "and the dialog hears it");
                 At("afterInnerClose").Should().Be("apply", "a dialog opened over another gives focus back to the control in the outer one that opened it");

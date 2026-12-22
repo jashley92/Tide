@@ -15,8 +15,8 @@
 
 @if (CanFlash)
 {
-    @* Not disabled while it loads (Open ignores a second press): a disabled button loses focus, and the dialog gives it back here. *@
-    <button type="button" class="btn btn-outline-danger" id="flash-open" @onclick="Open">
+    @* Drawn as disabled while busy (Open ignores a press then), but not disabled: that would lose it focus, which the dialog gives back here. *@
+    <button type="button" class="btn btn-outline-danger @(_busy ? "disabled" : null)" id="flash-open" aria-disabled="@(_busy ? "true" : null)" @onclick="Open">
         <span class="bi bi-lightning-charge" aria-hidden="true"></span> Send as flash…
     </button>
 }
@@ -210,12 +210,10 @@
         {
             // Refused (it changed, or another flash is going): shown again as it is now, to check and tick again.
             _notes[plan.Edition] = UserFacingError.For(ex);
-            if (_gone)
-            {
-                // One that went, and only the reading after it failed, has been told as sent: said to have failed, it'd go twice.
-                if (!went) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
-                return;
-            }
+            // No dialog left to say so in: in a toast. One that went, and only the reading after it failed, has been told as
+            // sent: said to have failed, it'd go twice.
+            if (!went && (_gone || !_dialog.IsOpen)) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {UserFacingError.For(ex)}");
+            if (_gone) return;
             _checked.Remove(plan.Edition);
             try { await LoadPlans(); } catch (Exception) { /* the note says why; the old plan stays */ }
         }

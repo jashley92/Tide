@@ -93,6 +93,22 @@ public class FlashRenderTests(TideApp app) : IClassFixture<TideApp>
     }
 
     [Fact]
+    public async Task AFlashRefusedAfterItsDialogWasClosed_IsToldInAToast()
+    {
+        var id = await ReadyAmber("Flash closed article");
+        await using var r = await RenderAsync<FlashDialog>(app, $"/articles/{id}", new() { ["ArticleId"] = id, ["Title"] = "Flash closed article" });
+        await r.Click(d => d.Open());
+        FlashPlan plan = null!;
+        await r.Click(async _ => plan = await r.Scope.ServiceProvider.GetRequiredService<DistributionService>().FlashPlanAsync(id, Edition.Team));
+        await r.Click(d => ((ConfirmDialog)typeof(FlashDialog).GetField("_dialog", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(d)!).Cancel());
+
+        await r.Click(d => d.Send(plan));   // refused: it was given no reason
+
+        r.Scope.ServiceProvider.GetRequiredService<Tide.Web.Services.ToastService>().Toasts.Should()
+            .Contain(t => t.IsError && t.Message.StartsWith("“Flash closed article” wasn't flashed: "));
+    }
+
+    [Fact]
     public async Task AFlashThatWent_IsntToldAsNotSent_WhenOnlyTheReadingAfterItFailed()
     {
         var id = await ReadyAmber("Flash that went");
