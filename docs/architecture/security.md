@@ -315,7 +315,8 @@ refusal inside the circuit with the user; the status-code handler logs one outsi
 `WorkActions` nor `WriteArticles`. Every write the team edition opens also asks for one of those two (as
 `ActionService.CanComment` does), so a Viewer opens every read page and every action and writes nothing but their own
 meeting notes and raised hand. A file a person added stays theirs to remove only while they can still work the action,
-so moving someone to Viewer takes that away too.
+so moving someone to Viewer takes that away too. The one other write left to them is declining a cover or swap they were
+asked for before the move; they can't approve it.
 
 **A Visitor** holds `ReadPublished` and `JoinMeetings` only. They read the published archive and, from a seat in a
 live meeting, only that meeting:
