@@ -165,6 +165,16 @@ is one, else the code default). **Where** is "Server" (file or environment varia
 | `DataProtection:CertificateThumbprint` | blank (machine DPAPI) | An option for a key ring another server can read (a warm standby, a restore to a new server): new keys are protected with this certificate from `LocalMachine\My`, which needs its private key, readable by the app pool. A certificate that's missing or has no private key stops start-up with why; one that expires within 30 days, or has, is a warning on Diagnostics (keys still read). See [backup-and-recovery.md](backup-and-recovery.md#a-warm-standby-optional). | Server | Start-up |
 | `DataProtection:PreviousThumbprints` | blank | After a renewal: the older certificates (comma-separated) whose keys may still be read. | Server | Start-up |
 
+### Access
+
+| Key | Default | Allowed values | Where | Effect |
+|---|---|---|---|---|
+| `Access:DirectoryCheck` | `true` | With Windows sign-in, whether TIDE asks AD about the people using it and blocks anyone whose account is disabled, expired or gone, until it's enabled again. `false` stops asking; blocks it already set stay until lifted. | Server | Next check |
+| `Access:DirectoryCheckMinutes` | `2` | How often, 1 to 60 (held to that range). Someone arriving in between is asked about at once. | Server | Next check |
+
+What each answer does is in [security.md](../architecture/security.md#blocked-people). Blocking someone by hand is on
+**Administration › Access & distribution**, whatever these say.
+
 ### Role mapping
 
 | Key | Default | Allowed values | Where | Effect |

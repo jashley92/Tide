@@ -139,6 +139,8 @@ list's default order. Saved queries, outreach templates and playbooks, libraries
 | Service | File | Owns | Main methods | Checks |
 |---|---|---|---|---|
 | `RoleMappingService` | `Admin/RoleMappingService.cs` | Which AD groups hold which role | `ListAsync`, `AddAsync`, `RemoveAsync` | Administer |
+| `AccessBlockService` | `Admin/AccessBlockService.cs` | Who is blocked from TIDE | `ListAsync`, `BlockAsync`, `LiftAsync` | Administer, and not blocked |
+| `AccessBlockUpkeep` | `Admin/AccessBlockUpkeep.cs` | The blocks TIDE sets, ends and completes itself | `CloseExpiredAsync`, `BlockFromDirectoryAsync`, `LiftFromDirectoryAsync`, `FillSidAsync` | none (the system's) |
 | `AuditLogService` | `History/AuditLogService.cs` | Administration › System › Audit log, and its CSV | `PageAsync`, `ExportAsync`, `PeopleAsync`, `NameAsync` | Administer |
 | `OperationalSettingsService` | `Settings/SavedSettings.cs` | Settings saved in Administration that override the server's | `SaveAsync` | Administer |
 | `SavedSettings` (singleton) | `Settings/SavedSettings.cs` | The saved settings in memory, laid over the options | `RefreshAsync` | none |
@@ -303,6 +305,11 @@ flowchart LR
 loop and no lease. It closes the attendance of each meeting `LiveMeetings` drops empty, through `AttendanceCloser`
 (internal to the web project and not in DI, so no page can use it: it asks no permission, as no one is signed in).
 See [collaboration.md](collaboration.md#livemeetings). A failure is logged.
+
+Nor are the two that keep people out ([security.md](security.md#blocked-people)), which run in every process, lease or
+no lease, as each has its own sessions: `AccessReloadHostedService` closes expired access blocks and reads the role
+mappings and blocks again every 30 seconds, and `DirectoryCheckHostedService` (Windows sign-in only) asks AD about the
+people using TIDE every `Access:DirectoryCheckMinutes`.
 
 Every job but the upkeep runs only in the process holding the job lease. A run past its job's limit (30 minutes for
 most, 2 hours for the CVE refresh, 10 minutes for the update check, 15 for webhooks, 1 hour for the prune) is hung,

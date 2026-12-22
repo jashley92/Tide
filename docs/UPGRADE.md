@@ -195,7 +195,8 @@ migration list from the source; `-AppSource <folder>` takes an app already publi
 
 **Rolling back by hand**, if the automatic rollback couldn't: stop the pool, copy `site-rollback` from the backup folder
 over the site folder (leave `appsettings.Production.json`, `logs` and `App_Data`), restore the pre-upgrade database
-backup if the new build migrated, and start the pool. After a failed upgrade that migrated, restore the database before
+backup if the new build migrated, and start the pool. A version without the `AccessBlocks` table ignores blocks on people,
+and a restored database has only those made before the backup: check who should still be out. After a failed upgrade that migrated, restore the database before
 running the upgrade again; a re-run's own backup is taken after those migrations.
 
 ### A first install from a bundle

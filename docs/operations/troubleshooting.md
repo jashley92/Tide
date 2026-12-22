@@ -156,6 +156,8 @@ about 15 seconds of the minute's end (or as TIDE stops).
 | 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN is sent |
 | 7308 | FileDownloaded | A stored file (a screenshot, an action's file) is downloaded |
 | 7309 | CircuitOriginRefused | A page of another site asks for a circuit ([below](#the-page-goes-grey-with-a-reconnect-message-or-refused-a-circuit-request--from-origin--in-the-log)) |
+| 7310 | UserBlocked | A person is blocked from TIDE, by an administrator or because their AD account is disabled, expired or gone |
+| 7311 | UserUnblocked | A block ends: lifted, expired, or the AD account enabled again |
 
 - **Nothing under `TIDE` in the Application log:** Diagnostics › "Security events" says why. Usually the source
   isn't registered: run `Upgrade-Tide.ps1` (or, elevated, `New-EventLog -LogName Application -Source TIDE`) and
@@ -188,6 +190,21 @@ about 15 seconds of the minute's end (or as TIDE stops).
   {Operation}: {Reason}" (inside a page). **Access & distribution** lists the mappings. What each role can do is in
   [INSTALL.md](../INSTALL.md#what-each-role-can-do).
 - **Fix:** map the group. A change reaches open pages within 2 minutes; no sign-out needed.
+- **Or they're blocked.** The page doesn't say so. The security event (7301) ends "the person is blocked", and
+  **Access & distribution › Blocked people** lists them with why. A block "by TIDE" follows their AD account: enable
+  the account, and it's lifted at the next check. Lifted by hand while the account is disabled, it comes back.
+
+### Diagnostics says AD "didn't say whether" people are still enabled, or holds blocks back
+
+- **Cause:** TIDE asks AD every `Access:DirectoryCheckMinutes` whether each person using it is enabled. "Didn't say":
+  no domain controller answered within 5 seconds, or the app pool's account can't read `userAccountControl`. "An
+  unusual share of people are disabled or gone": three or more, and over a quarter of those checked in 10 minutes, which looks like a fault,
+  so nobody was blocked.
+- **Where to look:** the log: "Active Directory didn't say whether…", "Active Directory says … are disabled or gone". On
+  the web server, as the app pool's account: `([adsisearcher]"(sAMAccountName=jdoe)").FindOne().Properties.useraccountcontrol`
+  prints a number (its 2 bit is "disabled") when the flag can be read.
+- **Fix:** fix DC reachability, or give the account read access to the users. Meanwhile block a leaver by hand. If the
+  many disabled accounts are right, block those people by hand.
 
 ### Signed in, but a group grants nothing
 
