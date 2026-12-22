@@ -450,7 +450,7 @@ change who uses TIDE or widen what leaves the organization:
 | Change | Warning, for example |
 |---|---|
 | An AD group mapping that gives Admin, or maps a group everyone is in (Everyone, Authenticated Users, Domain Users and their SIDs) | "Check this: members of CONTOSO\Ops would administer this TIDE." |
-| `Distribution:TeamMaxTlp` or `Distribution:PublicMaxTlp` raised | "Raises the team edition's ceiling from TLP:AMBER to TLP:RED." |
+| `Distribution:TeamMaxTlp` or `Distribution:PublicMaxTlp` raised | "Raises the team edition's ceiling from TLP:AMBER to TLP:RED." A company-wide ceiling saved above the team's is held down to it, so raising the team's can lift it too: the team's row then says both. |
 | New addresses in `Distribution:TeamRecipients`, `Distribution:PublicRecipients`, `Notifications:BriefNotReady:Recipients` or `Rotation:ManagerEmails` | "Adds 2 recipients to the company-wide edition: a@x.org, b@x.org." (five named, then how many more) |
 | An existing source's default TLP lowered | "Lowers its default TLP from TLP:AMBER to TLP:CLEAR: its items can go in a wider edition, and to the AI provider." |
 | `Notifications:ExternalReminders:Enabled` or `Notifications:Escalation:Enabled` turned on | "Turns on reminders to external teams, emailed to their contacts outside TIDE." |

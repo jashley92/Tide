@@ -70,9 +70,11 @@ public sealed class DistributionSettings(IAppDbContextFactory dbs, ICurrentUser 
     private async Task<(TlpLevel Public, TlpLevel Team)> CeilingsIn(IAppDbContext db, CancellationToken ct)
     {
         var (pub, team) = await StoredCeilingsIn(db, ct);
-        // The public edition never carries more than the team one.
-        return (pub > team ? team : pub, team);
+        return (HeldPublic(pub, team), team);
     }
+
+    /// <summary>The public ceiling in force: the public edition never carries more than the team one.</summary>
+    internal static TlpLevel HeldPublic(TlpLevel pub, TlpLevel team) => pub > team ? team : pub;
 
     // The ceilings as saved (else configured), the public one not yet held to the team's.
     private async Task<(TlpLevel Public, TlpLevel Team)> StoredCeilingsIn(IAppDbContext db, CancellationToken ct)
