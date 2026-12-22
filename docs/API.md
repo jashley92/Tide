@@ -1039,8 +1039,8 @@ sequenceDiagram
   error, so Diagnostics and `/health/jobs` show it; a run's "N sent" counts only posts that got a 2xx.
 - **At least once.** A run that stopped between posting and saving its watermark posts the event again. Deduplicate
   on `id`.
-- **What isn't posted.** Test sends of a brief; corrections; actions above the team edition's ceiling; anything that
-  happened while the webhook was off.
+- **What isn't posted.** Test sends of a brief; corrections; a send a TLP slip covered before it was posted;
+  actions above the team edition's ceiling; anything that happened while the webhook was off.
 - **Network.** Posts use their own HTTP client (`HttpWebhookPoster`, the `webhooks` named client) with redirects off,
   not `Intake:Proxy`; the address must be https.
 - **Addresses.** Posts go through the same address rule as outbound fetches (`AddressPolicy`), checked on the address

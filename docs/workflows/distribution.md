@@ -512,7 +512,9 @@ An administrator's webhook subscribed to `brief.sent` is posted each real send t
 sent later (posted as of when it was marked). A flash is posted too, with `flash` true and its `articleId`. The webhook job stops its watermark short of a send still `Sending`, so it
 posts it once it's Sent. A send the relay took after the point a run reads up to (it took a few seconds) is posted by
 the next run, as of when it was marked, and not by both. A send marked above the webhook's own ceiling is posted with
-the day and edition but not the subject, or not at all, as the webhook is set. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md#tlp).
+the day and edition but not the subject, or not at all, as the webhook is set. A send a
+TLP slip covers before it's posted (the receiver was down, or the webhook had a backlog) is never posted; one sent after
+the slip is. See [operations/integrations.md](../operations/integrations.md) and [API.md](../API.md#tlp).
 
 ## Permissions
 
