@@ -242,6 +242,26 @@ public class RotationServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TheFirstFill_KeepsWeeksSetFurtherAheadThanItFills_AsExceptions()
+    {
+        // A year filled in the roster's order before the upgrade, with a far week given by hand to Robin in Sam's turn.
+        const int far = RotationService.CycleWeeks + 4;
+        string[] order = [Me, Robin, Sam];
+        var weeks = Enumerable.Range(0, 52).Select(i => order[i % 3]).ToArray();
+        weeks[far] = Robin;
+        await Upgraded(weeks);
+
+        await _db.Rotation().KeepFilledAsync();
+
+        // Five weeks on, the far week has come within the weeks the cycle fills.
+        var later = _db.Rotation(Later(days: 28));
+        (await later.KeepFilledAsync()).Should().Be(0, "every week is the cycle's or an exception");
+        var rota = await later.RotaAsync(RotationService.WeekStart(_db.Clock.Today), 52);
+        rota[far].Should().Match<RotaWeek>(w => w.AnalystName == "Robin" && w.IsException && w.CycleName == "Sam");
+        rota.Should().ContainSingle(w => w.IsException, "the far weeks in step with the cycle follow it");
+    }
+
+    [Fact]
     public async Task TheCyclesFirstChange_KeepsTheRotaAsItWas_NotAsExceptionsAgainstTheChange()
     {
         await Upgraded(Me, Robin, Sam);

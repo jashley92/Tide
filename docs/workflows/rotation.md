@@ -190,7 +190,7 @@ leaving week set ahead takes effect.
 **Exceptions.** A week given by hand to someone other than the cycle gives is an exception. A coming week can't be left empty ("The cycle fills every coming week…"); a week gone by can
 (`RotationWeek.IsException`); given to whoever the cycle gives, it isn't. A week gone by set by hand is always one. The
 first time the cycle starts (before its first change, or the job's first pass) (the `Rotation:CycleSince` setting records when), weeks already set to someone the
-cycle wouldn't give become exceptions rather than being given away. Giving this week, or one gone by, to someone else
+cycle wouldn't give, however far ahead, become exceptions rather than being given away. Giving this week, or one gone by, to someone else
 keeps whom the cycle had given it (`RotationWeek.CycleAnalystId`), so the coming weeks still follow on from them, even
 when the cycle has changed since (the week's analyst left from now, or the order moved); *Back to the cycle* gives this
 week back to them. Approved swaps and cover change single days on top

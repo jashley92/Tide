@@ -365,7 +365,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     }
 
     // The first time there's a cycle (someone in it), the coming weeks already set to someone it wouldn't give become
-    // its exceptions, rather than being given away: an upgrade keeps the rota it had. Before any change to the cycle, so
+    // its exceptions, rather than being given away: an upgrade keeps the rota it had. Every one, however far ahead: those
+    // past the weeks it fills come within them later, when this has run. Before any change to the cycle, so
     // that's the cycle as it was. Marks it started (the Rotation:CycleSince setting), and remembers that.
     private bool _cycleStarted;
 
@@ -379,8 +380,9 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         }
         if (!await db.RotationMembers.AnyAsync(ct)) return;
         var thisWeek = WeekStart(clock.Today);
-        var cycle = await CycleAsync(db, thisWeek, CycleWeeks, ct);
-        foreach (var row in await WeeksOf(db.RotationWeeks, thisWeek, CycleWeeks).ToListAsync(ct))
+        var rows = await db.RotationWeeks.Where(w => w.WeekStart >= thisWeek).OrderBy(w => w.WeekStart).ToListAsync(ct);
+        var cycle = rows.Count == 0 ? [] : await CycleAsync(db, thisWeek, WeeksFrom(thisWeek, rows[^1].WeekStart) + 1, ct);
+        foreach (var row in rows)
             row.IsException |= row.AnalystId != cycle[WeeksFrom(thisWeek, row.WeekStart)]?.UserId;
         var now = DateTimeOffset.UtcNow;
         await SystemStamps.WriteAsync(db, CycleSinceKey, now, now, ct);
