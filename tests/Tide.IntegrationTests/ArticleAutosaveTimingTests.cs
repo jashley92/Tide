@@ -198,35 +198,4 @@ public class ArticleAutosaveTimingTests(AutosaveClockApp app) : IClassFixture<Au
         (await Saved(id)).Screenshots.Should().ContainSingle();
         r.Component.Dirty.Should().BeFalse();
     }
-
-    /// <summary>A file picked for upload whose bytes arrive only when the test says (<see cref="Arrive"/>): a big
-    /// screenshot on a slow connection.</summary>
-    private sealed class HeldFile(string name, byte[] bytes) : IBrowserFile
-    {
-        private readonly TaskCompletionSource _arrived = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void Arrive() => _arrived.TrySetResult();
-
-        public string Name => name;
-        public DateTimeOffset LastModified => DateTimeOffset.UtcNow;
-        public long Size => bytes.Length;
-        public string ContentType => "image/png";
-
-        public Stream OpenReadStream(long maxAllowedSize = 512000, CancellationToken cancellationToken = default) => new Held(bytes, _arrived.Task);
-
-        private sealed class Held(byte[] bytes, Task arrived) : MemoryStream(bytes)
-        {
-            public override async Task CopyToAsync(Stream destination, int bufferSize, CancellationToken cancellationToken)
-            {
-                await arrived;
-                await base.CopyToAsync(destination, bufferSize, cancellationToken);
-            }
-
-            public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-            {
-                await arrived;
-                return await base.ReadAsync(buffer, cancellationToken);
-            }
-        }
-    }
 }

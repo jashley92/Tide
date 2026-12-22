@@ -343,6 +343,9 @@ Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` ha
 4. stamps `Article.ScreenshotsChangedAtUtc`, before the save, so a failed save leaves an approval out of date rather
    than one standing that shouldn't.
 
+Stepping to another article doesn't wait for an upload or stop it: the images are saved on the article they were pasted
+into, marked from its TLP, and the toast names it with a link back.
+
 A failure deletes the files already written. Captions and per-screenshot TLP are saved with the form. Removing a
 screenshot deletes its row, its `StoredFile` and the file. A frozen send keeps its own copy, so the archive is
 unaffected (ADR [0007](../decisions/0007-frozen-sends-and-cid-email.md)). The inline image endpoint
