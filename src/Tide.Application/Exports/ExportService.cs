@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Tide.Application.Abstractions;
 using Tide.Application.Content;
 using Tide.Application.Security;
+using Tide.Domain.Common;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Domain.Observables;
@@ -75,6 +76,12 @@ public sealed class ExportService(IAppDbContextFactory dbs, ICurrentUser user)
                 rows = await articles.Where(a => on.Contains(a.Id)).OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.Id).ToListAsync(ct);
                 stem = "lookup-" + Slug(term);
                 break;
+            case ExportScope.Lookup when Hashed(key) is { } hashed:
+                rows = await articles.Where(a => Search.Lookups.Carrying(db, hashed.Type, hashed.ValueKey).Any(i => i.ArticleId == a.Id))
+                    .OrderByDescending(a => a.CreatedAtUtc).ThenBy(a => a.Id).ToListAsync(ct);
+                // Named for the value as the articles have it: the key holds only its hash.
+                stem = "lookup-" + Slug(rows.SelectMany(a => a.Indicators).FirstOrDefault(i => i.ValueKey == hashed.ValueKey)?.Value ?? hashed.Type.ToString());
+                break;
             default:
                 return null;
         }
@@ -85,9 +92,23 @@ public sealed class ExportService(IAppDbContextFactory dbs, ICurrentUser user)
 
     /// <summary>
     /// A search's words as a lookup export's key: base64url of their UTF-8, so a URL, a path or a Windows file name (with
-    /// its slashes, dots and question marks) is one segment of the export's address and comes back as it was typed.
+    /// its slashes, dots and question marks) is one segment of the export's address and comes back as it was typed. An
+    /// indicator too long for that (<see cref="MaxTypedKey"/>) is keyed by its type and the hash its rows are found by.
     /// </summary>
-    public static string LookupKey(string query) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(query));
+    public static string LookupKey(string query)
+    {
+        var typed = Base64Url.EncodeToString(Encoding.UTF8.GetBytes(query));
+        return typed.Length > MaxTypedKey && Search.SearchText.OnlyTerm(query) is { } term && Search.Lookups.IndicatorOf(term) is { } looked
+            ? $"{looked.Type}~{IndicatorKey.ValueOf(looked.Value)}"
+            : typed;
+    }
+
+    // IIS (HTTP.sys) refuses an address with a segment over 260 characters, before TIDE sees it.
+    private const int MaxTypedKey = 250;
+
+    // The indicator a long lookup's key holds, or null when it's no such key ('~' is never in base64url).
+    private static (IndicatorType Type, string ValueKey)? Hashed(string key) =>
+        key.Split('~') is [var type, { Length: 64 } hash] && EnumNames.TryParse<IndicatorType>(type, out var t) ? (t, hash) : null;
 
     // The words a lookup export's key holds, or null when it's no key LookupKey wrote.
     private static string? Term(string key)

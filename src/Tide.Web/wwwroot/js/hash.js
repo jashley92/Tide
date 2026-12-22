@@ -18,9 +18,10 @@
             el.scrollIntoView({ block: 'start' });
             if (el !== marked) control = mark(marked = el);
         };
-        // The new page's heading takes focus as it's drawn (FocusOnNavigate): the setting keeps it.
+        // The new page's heading takes focus as it's drawn (FocusOnNavigate), or the name of the item the setting is in
+        // (inspector.js): the setting keeps it.
         const keep = function (e) {
-            if (control && control !== e.target && e.target.matches('h1')) control.focus({ preventScroll: true });
+            if (control && control !== e.target && e.target.matches('h1, .tide-li-inspect-name')) control.focus({ preventScroll: true });
         };
         const watcher = new ResizeObserver(show);
         watcher.observe(document.body);

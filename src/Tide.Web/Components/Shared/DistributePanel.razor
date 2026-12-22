@@ -42,7 +42,7 @@ else if (_canSend)
                 undiscussed articles to the next brief.</div>
             <div class="d-flex gap-2 flex-wrap align-items-center mt-2">
                 <label class="small" for="send-held">Held at</label>
-                <TimeBox Id="send-held" Class="form-control form-control-sm w-auto" @bind-Value="_heldAt" Disabled="_busy" />
+                <TimeBox Id="send-held" Class="form-control form-control-sm w-auto" @bind-Value="HeldAt" Disabled="_busy" />
                 <button type="button" class="btn btn-outline-primary btn-sm" disabled="@(_busy || BriefId is null)" @onclick="EndMeeting">End the meeting</button>
                 <div class="form-check mb-0">
                     @* A meeting running in present mode is one: the box waits for it to end (DistributionService.SendBlocked). *@
@@ -132,7 +132,7 @@ else if (_canSend)
                 <SendConfirmation Plan="plan" />
                 @if (plan.Recipients.Count == 0 && CurrentUser.Has(Permission.Administer))
                 {
-                    <div class="small mt-1"><a href="admin/access">Set the list</a></div>
+                    <div class="small mt-1"><a href="@Tide.Web.Components.Pages.Admin.AccessAdmin.RecipientsHref">Set the list</a></div>
                 }
                 @if (_copies.GetValueOrDefault(edition) is { } copy)
                 {
@@ -335,7 +335,17 @@ else if (_canSend)
     }
 
     private bool _withoutMeeting;
-    private TimeOnly _heldAt;
+    private TimeOnly? _heldAt;   // as typed
+
+    // When the meeting was held, until it's typed: the meeting time, or now while today's is still to come (it was held
+    // early). Read as it's used, since the dialog may have been open since before the meeting.
+    private TimeOnly HeldAt
+    {
+        get => _heldAt ?? (Date == Clock.Today && TimeOnly.FromDateTime(Clock.Now.DateTime) is var now && now < Clock.MeetingTime
+            ? new TimeOnly(now.Hour, now.Minute) : Clock.MeetingTime);
+        set => _heldAt = value;
+    }
+
     private bool BeforeItsDay => Clock.Today < Date;
     private bool MaySend => MaySendOn(Clock, Date, MeetingHeld || WithoutMeeting);
 
@@ -348,13 +358,13 @@ else if (_canSend)
     /// <summary>"Sent without a meeting", as the box sets it (a test sets it directly).</summary>
     internal void SendWithoutMeeting(bool on) => _withoutMeeting = on;
 
-    private async Task EndMeeting()
+    internal async Task EndMeeting()
     {
         if (_busy || BriefId is not { } id) return;
         _busy = true;
         try
         {
-            var local = Date.ToDateTime(_heldAt, DateTimeKind.Unspecified);
+            var local = Date.ToDateTime(HeldAt, DateTimeKind.Unspecified);
             await Briefs.MarkPresentedAsync(id, new DateTimeOffset(local, Clock.Zone.GetUtcOffset(local)));
             Toasts.Show("Meeting ended. The brief can be sent.");
             await Ended.InvokeAsync();
@@ -398,12 +408,8 @@ else if (_canSend)
     // A correction went to the relay: say how it went, and show the log with it.
     internal async Task Corrected(BriefCorrection c)
     {
-        var (done, clean) = Outcome($"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to", c.Status, c.RecipientCount, c.Error);
-        // A slip withdraws the day's sends so far whatever became of its email.
-        if (c.IsTlpSlip)
-            done += c.Status == SendStatus.Sent
-                ? " The day's sends so far are withdrawn from the published briefs: send the edition again to publish the corrected version."
-                : " The day's sends so far are withdrawn from the published briefs all the same; send the slip again to reach the recipients.";
+        var (done, clean) = CorrectionOutcome(c, "The day's sends so far are withdrawn from the published briefs",
+            ": send the edition again to publish the corrected version");
         Toast(done, clean);
         _correcting = null;
         await Load();
@@ -467,6 +473,17 @@ else if (_canSend)
     // address refused. Anything else is shown as an error, so a partly refused send never toasts as a success.
     internal static (string Text, bool Clean) Outcome(string lead, SendStatus status, int recipients, string? error) =>
         status == SendStatus.Sent ? (WentTo(lead, recipients, error), error is null) : (error ?? "The relay didn't take the message.", false);
+
+    // What a correction says (Outcome), here and in an article's flash log. A slip withdraws what it covers whatever became
+    // of its email, so it says that too ("withdrawn"), with what to do next: "next" once the relay took it, and otherwise
+    // to send the slip again.
+    internal static (string Text, bool Clean) CorrectionOutcome(BriefCorrection c, string withdrawn, string next = "")
+    {
+        var (text, clean) = Outcome($"{(c.IsTlpSlip ? "Slip notice" : "Correction")} sent to", c.Status, c.RecipientCount, c.Error);
+        if (c.IsTlpSlip)
+            text += $" {withdrawn}" + (c.Status == SendStatus.Sent ? $"{next}." : " all the same; send the slip again to reach the recipients.");
+        return (text, clean);
+    }
 
     private void Toast(string text, bool clean)
     {
@@ -647,7 +664,6 @@ else if (_canSend)
 
     protected override async Task OnParametersSetAsync()
     {
-        if (_heldAt == default) _heldAt = Clock.MeetingTime;
         _canSend = CurrentUser.Has(Permission.PresentBriefs);
         if (Correct != _opened)
         {

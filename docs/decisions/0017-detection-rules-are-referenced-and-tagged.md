@@ -20,7 +20,8 @@ what it's for.
 - **Each import refreshes its source.** Known rules (by id) are updated, new ones added; a rule missing from the latest
   import of its source is kept, marked "not in the last import", and stops counting.
 - **"Covered" means a current, enabled rule is tagged with the technique**, its parent or one of its sub-techniques.
-  Every page says "tagged", because a tag isn't proof a rule fires on that behaviour.
+  Every page says "tagged", because a tag isn't proof a rule fires on that behaviour. A retired ATT&CK id counts as
+  the technique that replaced it.
 - **Coverage lists what was briefed with no rule**: techniques on articles in a brief in the last 90 days, the watched
   adversaries whose tagged articles show each, ranked gaps first. A gap becomes an ordinary action (kind Config change)
   for the team chosen, linked to the latest article, and the row shows it until it's closed.

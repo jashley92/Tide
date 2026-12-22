@@ -206,12 +206,12 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         await using var db = await dbs.CreateAsync(ct);
         IndicatorLookup? indicator = null;
         CveLookup? cve = null;
-        if (terms.Count == 1)
+        if (SearchText.OnlyTerm(q) is { } only)
         {
             // Triage's inbox is only for those who triage (who write articles); anyone else is told nothing of it.
             var triages = user.Has(Permission.WriteArticles);
-            if (IocExtractor.NormalizeCve(terms[0]) is { } cveId) cve = await CveAsync(db, cveId, triages, ct);
-            else indicator = await IndicatorAsync(db, terms[0], triages, ct);
+            if (IocExtractor.NormalizeCve(only) is { } cveId) cve = await CveAsync(db, cveId, triages, ct);
+            else indicator = await IndicatorAsync(db, only, triages, ct);
         }
         // A lone digit is an action's number; as text it would match nearly everything, so only actions are looked in.
         var numberOnly = terms is [{ Length: 1 }];
@@ -272,8 +272,9 @@ public sealed class SearchService(IAppDbContextFactory dbs, ICurrentUser user, I
         var adversaryTags = db.ArticleAdversaries;
         foreach (var term in terms)
         {
-            // A term that names ATT&CK techniques ("phishing", "T1566") also finds the articles tagged with them.
-            var techniques = term.Length >= 4 ? AttackCatalog.Search(term, 30).Select(t => t.Id).ToArray() : [];
+            // A term that names ATT&CK techniques ("phishing", "T1566") also finds the articles tagged with them: with any
+            // it names, however many (the broadest four letters name under 200 of them).
+            var techniques = term.Length >= 4 ? AttackCatalog.All.Where(t => AttackCatalog.Matches(t, term)).Select(t => t.Id).ToArray() : [];
             Expression<Func<Article, bool>>? tagged = techniques.Length == 0 ? null : a => a.Techniques.Any(t => techniques.Contains(t.TechniqueId));
             // So do the adversary profiles it's tagged with, by any of their names (the threat actors it's about): the
             // profiles are a short list, matched first, and an article then by its tags' ids.

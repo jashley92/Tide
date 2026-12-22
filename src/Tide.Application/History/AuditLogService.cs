@@ -5,6 +5,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Query;
 using Tide.Application.Abstractions;
+using Tide.Application.Api;
 using Tide.Application.Content;
 using Tide.Application.Operations;
 using Tide.Application.Org;
@@ -34,7 +35,7 @@ public sealed record AuditChip(string Label, AuditFilter Without, string Key);
 /// </summary>
 public sealed record AuditFilter
 {
-    /// <summary>Who saved it: the user id the log keeps ("system" for the background jobs).</summary>
+    /// <summary>Who saved it: the user id the log keeps ("system" for the background jobs, "api:…" for an API token).</summary>
     public string? Person { get; init; }
 
     /// <summary>The kind of record, by its type's name ("Article", "AppSetting").</summary>
@@ -267,12 +268,15 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
         return await DescribeAsync(db, await Newest(query).Take(MaxExport).ToListAsync(ct), ct);
     }
 
-    /// <summary>The people the log can be narrowed to: everyone who has signed in, and the background jobs.</summary>
+    /// <summary>The people the log can be narrowed to: everyone who has signed in, each API token (revoked and expired
+    /// ones too: their changes stay), and the background jobs. A renewed token keeps its name, so each says how it ends.</summary>
     public async Task<IReadOnlyList<AuditPerson>> PeopleAsync(CancellationToken ct = default)
     {
         RequireAdministrator();
         await using var db = await dbs.CreateAsync(ct);
         var people = await db.Users.AsNoTracking().Select(u => new AuditPerson(u.Sid, u.DisplayName)).ToListAsync(ct);
+        var tokens = await db.ApiTokens.AsNoTracking().Select(t => new { t.Id, t.Name, t.Hint }).ToListAsync(ct);
+        people.AddRange(tokens.Select(t => new AuditPerson(ApiTokenService.UserId(t.Id), $"{t.Name} (API token ending ····{t.Hint})")));
         return [.. people.OrderBy(p => p.Name, StringComparer.CurrentCultureIgnoreCase), new AuditPerson(SystemUser, "System (background jobs)")];
     }
 
@@ -350,17 +354,18 @@ public sealed class AuditLogService(IAppDbContextFactory dbs, ICurrentUser user,
         if (!string.IsNullOrWhiteSpace(filter.Search))
         {
             // The values are kept as JSON, so the words are looked for as JSON writes them (an apostrophe is '). A
-            // secret setting's row is matched by its key only: its value is masked when it's written and shown, and a
-            // match on it would tell what it is.
+            // secret setting's row, or a webhook's (its address is one), is matched by its key only: its value is masked
+            // when it's written and shown, and a match on it would tell what it is.
             var words = filter.Search.Trim();
             var pattern = "%" + Escape(JsonText(words)) + "%";
             var (folds, folded) = Folds(words);
             var changesPattern = "%" + Escape(folded) + "%";
             var settingType = nameof(AppSetting);
+            var webhookType = nameof(Webhook);
             var settingKeys = await db.AuditLog.AsNoTracking().Where(e => e.EntityType == settingType).Select(e => e.EntityKey).Distinct().ToListAsync(ct);
             var secret = settingKeys.Where(SettingsCatalog.IsSecret).ToList();
             Expression<Func<AuditLogEntry, string, bool>> match = (e, changes) => EF.Functions.Like(e.EntityKey, pattern, LikeEscape)
-                || (e.ChangesJson != null && EF.Functions.Like(changes, changesPattern, LikeEscape)
+                || (e.ChangesJson != null && EF.Functions.Like(changes, changesPattern, LikeEscape) && e.EntityType != webhookType
                     && !(e.EntityType == settingType && secret.Contains(e.EntityKey)));
             var row = match.Parameters[0];
             Expression changesText = Expression.Property(row, nameof(AuditLogEntry.ChangesJson));
@@ -628,9 +633,9 @@ internal static class AuditRecords
                     .ToDictionary(x => x.Id, x => (Setting(x.Key).Item1, (string?)"admin/system/server#secrets"));
             case nameof(AdGroupRoleMapping):
                 return (await db.RoleMappings.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.AdGroup, x.RoleName }).ToListAsync(ct))
-                    .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)"admin/access"));
+                    .ToDictionary(x => x.Id, x => ($"{x.AdGroup} as {x.RoleName}", (string?)AdminItem.Href("admin/access", "roles")));
             case nameof(AccessBlock):
-                return Named(await db.AccessBlocks.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.DisplayName }).ToListAsync(ct), x => x.Id, x => x.DisplayName, _ => "admin/access?item=blocked");
+                return Named(await db.AccessBlocks.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.DisplayName }).ToListAsync(ct), x => x.Id, x => x.DisplayName, _ => AdminItem.Href("admin/access", "blocked"));
             default:
                 return [];
         }

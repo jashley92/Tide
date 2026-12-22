@@ -16,7 +16,7 @@ namespace Tide.IntegrationTests;
 [Trait(Areas.Trait, Areas.Metrics)]
 public class MetricImportTests : IDisposable
 {
-    private readonly TestDb _db = new();
+    private TestDb _db = new();
     private static readonly DateOnly Thu = new(2026, 10, 22), Fri = new(2026, 10, 23), Sat = new(2026, 10, 24), Mon = new(2026, 10, 26);
 
     public MetricImportTests() => _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
@@ -93,6 +93,39 @@ public class MetricImportTests : IDisposable
         overridden.IsOverride.Should().BeTrue();
         overridden.Source.Should().Be(MetricSource.Manual);
         (await Value(open, Fri)).Should().BeNull();
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task ANumberCorrectedWhileAFileIsImported_StaysThePersons(string provider)
+    {
+        _db.Dispose();
+        _db = new TestDb(connectionPerContext: true).On(provider);
+        _db.User.Roles = new HashSet<AppRole> { AppRole.Analyst, AppRole.Admin };
+        var (open, _) = await Metrics();
+        await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-22,open,42,"));
+
+        // An analyst corrects it once the import has read the values and is about to save. Their save goes in now, or waits
+        // for the import's to finish.
+        Task? correction = null;
+        _db.BeforeSave = ctx =>
+        {
+            if (!ctx.ChangeTracker.Entries<MetricImport>().Any()) return;
+            _db.BeforeSave = null;
+            // In a flow of its own, as a colleague's page is: in the import's, EF takes it for part of the import's retries
+            // and wouldn't retry it itself when SQL Server picks it as the deadlock victim.
+            using (ExecutionContext.SuppressFlow()) correction = Task.Run(() => _db.Metrics().SaveValueAsync(open, Thu, 41, "recounted"));
+            correction.Wait(TimeSpan.FromMilliseconds(500));
+        };
+        await _db.MetricImports().UploadAsync("queue-2.csv", Csv("2026-10-22,open,40,"));
+        await correction!;
+
+        var v = (await Value(open, Thu))!;
+        v.Value.Should().Be(41, "a person's number wins over a file's");
+        v.Note.Should().Be("recounted");
+        v.Source.Should().Be(MetricSource.Manual);
+        v.IsOverride.Should().BeTrue();
+        v.EnteredByName.Should().Be("Test Analyst");
     }
 
     [Fact]
@@ -184,6 +217,20 @@ public class MetricImportTests : IDisposable
             "Row 10: Open on 2026-10-26 is also in row 9, which was used.");
         (await Value(open, Mon))!.Value.Should().Be(5);
         _ = Sat;
+    }
+
+    [Fact]
+    public async Task ARetiredGroupsMetrics_AreSkipped_AsARetiredMetricIs()
+    {
+        var (open, _) = await Metrics();
+        await _db.Metrics().SaveValueAsync(open, Thu, 4, null);   // kept, so retiring keeps the group
+        await _db.Metrics().SetGroupRetiredAsync((await _db.Metrics().ListAsync()).Single().Id, true);
+
+        var result = await _db.MetricImports().UploadAsync("queue.csv", Csv("2026-10-23,open,5,"));
+
+        result.Should().BeEquivalentTo(new { Applied = 0, Skipped = 1 });
+        result.Problems.Should().Be("Row 2: Open is in a retired group, Alert queue.");
+        (await Value(open, Fri)).Should().BeNull("nobody sees the group's numbers any more");
     }
 
     [Fact]

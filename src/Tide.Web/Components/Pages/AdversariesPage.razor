@@ -68,7 +68,8 @@
         <DataTable TItem="AdversaryRow" Items="Shown" Columns="Columns" Key="r => r.Adversary.Id" One="profile" Many="profiles" Caption="Adversaries" PageInAddress="true"
                    FilterLabel="Filter profiles" FilterPlaceholder="Filter by name, other name or MITRE id"
                    RowClass="@(r => r.Adversary.IsRetired ? RetiredRowClass : RowClass)"
-                   Selected="r => r.Adversary.Id == selectedRow?.Adversary.Id" OnSelect="SelectRow" OnView="Viewed">
+                   Selected="r => r.Adversary.Id == selectedRow?.Adversary.Id" OnSelect="SelectRow" OnView="Viewed"
+                   Filter="@_query.Filter" DefaultSort="_query.Sort" OnQuery="q => _query = q">
             <Toolbar>
                 @if (_list is not null)
                 {
@@ -311,10 +312,16 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
-        if (Id is null) _selected = RowSelection.From(RowParam);
+        if (Id is null) (_selected, _cameFrom) = (RowSelection.From(RowParam), _shownId ?? _cameFrom);
         else _view = null;   // the list's table goes: its rows are told afresh when it's back
         // Another page of the list (?page=) is the same list, already read: only a profile, or the list after one, reads afresh.
         if (_loaded && Id is null && _shownId is null) return;
+        if (_shownId != Id)
+        {
+            // A merge chosen, or being asked about, was the last profile's.
+            _confirm?.Cancel();
+            MergeInto = null;
+        }
         _shownId = Id;
         await Load();
     }
@@ -338,16 +345,17 @@ else
     internal string? ChangedBy => _changedBy;
     internal AdversaryForm? Form => _form;
     internal AdversaryDetail? Detail => _detail;
+    internal ConfirmDialog Confirmer => _confirm;
     internal Guid? MergeInto { get; set; }
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Adversaries, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy || !_loaded) return;   // a step is under way, and it reads theirs when it's done
+        if (!_loaded) return;
         var who = LiveChanges.Who(heard);
         try
         {
@@ -361,12 +369,12 @@ else
                 else if (now.EditVersion != _form.EditVersion) _changedBy = who;
                 // The topic is every profile's: only a change to this one is told.
                 if (before is not null && (now is null || now.EditVersion != before.EditVersion || now.IsRetired != before.IsRetired))
-                    Toasts.Show($"{who} updated this profile.");
+                    Toasts.Tell($"{who} updated this profile.");
             }
             else
             {
                 await ReadList();
-                Toasts.Show($"{who} updated Adversaries.");
+                Toasts.Tell($"{who} updated Adversaries.");
             }
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
@@ -443,6 +451,8 @@ else
     private IReadOnlyList<AdversaryRow>? _view;
     private AdversaryRowRail? _rail;
     private int _selected;
+    private Guid? _cameFrom;   // the profile just left for the list, until the list's rows are told
+    private TableQuery _query = new("", null);   // the table's filter and sort, kept while a profile is shown in its place
 
     internal AdversaryRowRail? Rail => _rail;
 
@@ -462,11 +472,14 @@ else
 
     // The table shows other rows (the list read again, a filter, a sort, another page): the selected profile stays
     // selected wherever it now sits (watched, it moves up); one no longer shown gives way to the first row. The first
-    // rows told keep the place the address named.
+    // rows told have the profile just come back from selected, or else keep the place the address named.
     private void Viewed(IReadOnlyList<AdversaryRow> view)
     {
-        if (_view is not null) _selected = (SelectedRow is { } row ? PlaceOf(view, row.Adversary.Id) : null) ?? 0;
+        var row = SelectedRow;
+        if ((row?.Adversary.Id ?? _cameFrom) is { } id && PlaceOf(view, id) is { } at) _selected = at;
+        else if (row is not null) _selected = 0;
         _view = view;
+        if (view.Count > 0) _cameFrom = null;
     }
 
     private static int? PlaceOf(IReadOnlyList<AdversaryRow> view, Guid id)
@@ -539,29 +552,33 @@ else
         await Load();
     });
 
-    private Task Watch(bool on) => Run(async () =>
+    internal Task Watch(bool on) => Run(async () =>
     {
-        await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
+        var versions = await Adversaries.SetWatchedAsync(_detail!.Adversary.Id, on);
         Toasts.Show(on ? "Watched: triage marks new items that name it." : "No longer watched.");
+        // Watch moves the edit version: a form up to date until then follows it, so it can still be saved. One from
+        // before a colleague's save keeps its own.
+        if (_form is { } form && form.EditVersion == versions.Before) form.EditVersion = versions.After;
         await ReadKeepingTyped();
     });
 
-    private Task Retire(bool retired) => Run(async () =>
+    internal Task Retire(bool retired) => Run(async () =>
     {
         await Adversaries.SetRetiredAsync(_detail!.Adversary.Id, retired);
         await ReadKeepingTyped();
     });
 
-    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it (and who saved
-    // meanwhile). Watch changes the edit version and Watched, which the form carries: a form up to date before takes both.
+    // After the page's own Watch or Retire: the profile read again, and the form keeps what's typed in it, the edit version
+    // it's from and who saved meanwhile. A colleague's save this read is the first to show is said too, and saving the
+    // form over it is refused. Watched, which the form carries, is as it is now.
     private async Task ReadKeepingTyped()
     {
         var (typed, before, changedBy) = (_form, _detail?.Adversary, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Adversary is not { } now) return;
-        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
+        if (now.Id != before.Id) return;   // the page moved on to another profile meanwhile: the form is that one's
         typed.Watched = now.Watched;
-        (_form, _changedBy) = (typed, changedBy);
+        (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 
     internal Task LinkAll() => Run(async () =>
@@ -573,7 +590,7 @@ else
 
     internal async Task Merge()
     {
-        if (MergeInto is not { } into || _detail is null) return;
+        if (MergeInto is not { } into || _detail?.Adversary is not { } from) return;
         // A colleague retired or merged the one chosen since: it's gone from the list, and Merge waits for another choice.
         if (_others.FirstOrDefault(o => o.Adversary.Id == into)?.Adversary.Name is not { } name)
         {
@@ -581,10 +598,12 @@ else
             Toasts.Error("The profile chosen has been retired or merged meanwhile. Choose another profile to merge into.");
             return;
         }
-        if (!await _confirm.Ask($"Merge {_detail.Adversary.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge")) return;
+        // The profile the question was asked about: one left open while the address moved to another merges nothing.
+        if (!await _confirm.Ask($"Merge {from.Name} into {name}?", "Its tags move, its names become the other's, and it's retired. This can't be undone in one step.", "Merge") || Id != from.Id) return;
         await Run(async () =>
         {
-            await Adversaries.MergeAsync(_detail.Adversary.Id, into);
+            var left = await Adversaries.MergeAsync(from.Id, into);
+            if (left.Count > 0) Toasts.Warn($"Merged, but {name} can't hold every name. Left out: {string.Join("; ", left)}.");
             Nav.NavigateTo($"adversaries/{into}");
         });
     }
@@ -592,7 +611,7 @@ else
     internal Task Fetch() => Run(async () =>
     {
         var r = await Adversaries.ImportFromMitreAsync();
-        Toasts.Show($"Imported from MITRE: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated).");
+        Toasts.Show($"Imported from MITRE: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated, or retired here).");
         await Load();
     });
 
@@ -603,7 +622,7 @@ else
         await stream.CopyToAsync(copy);
         copy.Position = 0;
         var r = await Adversaries.ImportMitreAsync(copy);
-        Toasts.Show($"Imported: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated).");
+        Toasts.Show($"Imported: {r.Added} added, {r.Updated} gained names, {r.Skipped} skipped (revoked or deprecated, or retired here).");
         await Load();
     });
 }

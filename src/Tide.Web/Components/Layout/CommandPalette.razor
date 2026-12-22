@@ -40,7 +40,7 @@
                        aria-expanded="@(shown.Count > 0 ? "true" : "false")" aria-controls="@(_id)-list" aria-autocomplete="list"
                        aria-activedescendant="@(shown.Count > 0 ? OptionId(_active) : null)"
                        aria-label="@BoxName" placeholder="@BoxHint"
-                       autocomplete="off" spellcheck="false" maxlength="200"
+                       autocomplete="off" spellcheck="false" maxlength="2000"
                        @bind="_query" @bind:event="oninput" @bind:after="OnQueryChanged" />
             </div>
             <ul class="tide-palette-list" id="@(_id)-list" role="listbox" aria-label="Results" data-palette-list>

@@ -586,14 +586,15 @@ Each set is a folder `TIDE-<server>-<site folder>-<yyyyMMdd-HHmm>` holding the d
 sets are kept (`-Keep`), so production and a test install can share one destination: neither prunes the other's sets,
 and the restore drill takes only its own. Log backups go to `log\<server>-<site folder>\`.
 A failed run removes its unfinished set and exits with code 1, so the scheduled task shows it failed. Beside another
-product, add `-CopyOnly` (and no `-Log`) so its backup chain isn't disturbed. The set holds the key ring: lock the
+product, add `-CopyOnly` (and no `-Log`) so its backup chain isn't disturbed; if the tasks are already registered, run
+`-Register` again with `-CopyOnly`, which also removes the log backup task. The set holds the key ring: lock the
 destination down as tightly as the data root. The tasks run the copy of the scripts kept beside the site
 (`<site folder>-deploy`), which each upgrade refreshes.
 
 `Test-TideRestore.ps1` restores the newest set (or `-BackupSet`) into a scratch database (`Tide_RestoreDrill_<server>_<site folder>`, on
-`-SqlInstance` if you want to test a recovery server), runs `DBCC CHECKDB`, checks every screenshot the database
-lists is in the set at its recorded size and that a sample of 200 (`-HashAll` for all) match their SHA-256, then drops
-the scratch database. Its findings are saved in the set as `restore-check-<time>.json`, and a failure exits with code 2.
+`-SqlInstance` if you want to test a recovery server), runs `DBCC CHECKDB`, checks every stored file the database
+lists (but for removed ones purged under `Files:PurgeRemovedAfterDays`) is in the set at its recorded size and that a
+sample of 200 (`-HashAll` for all) match their SHA-256, then drops the scratch database. Its findings are saved in the set as `restore-check-<time>.json`, and a failure exits with code 2.
 
 To restore for real: restore the `.bak` (and the log backups after it) over the database, copy `files\files` and
 `files\dp-keys` back to the data root's `files` and `dp-keys`, and start the app pool.

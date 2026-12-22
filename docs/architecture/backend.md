@@ -186,8 +186,8 @@ correctly (`ExportEndpoints.CsvFile`).
 | GET `/rotation/my.ics` | `RotationService.MyCalendarAsync` | `AsExport` | `exports` | `private, no-store` | The signed-in person's brief days, `text/calendar`. |
 | GET `/metrics/export.csv?from=&to=` | `MetricsService.HistoryAsync`, `ToCsv` | `AsExport` | `exports` | `private, no-store` | Defaults to the 30 days to the current brief date. |
 | GET `/trends/export.csv?p=&subs=&n=` | `TrendsService.ReportAsync`, `ToCsv` | `AsExport` | `exports` | `private, no-store` | The trend table ending at period `p` (`2026-09`, `2026-Q3`). |
-| GET `/trends/articles.csv?p=&line=&subs=` | `TrendsService.ArticlesAsync` | `AsExport` | `exports` | `private, no-store` | The articles one trend line counted. |
-| GET `/reports/export.csv?p=` | `ReportService.BuildAsync` | `AsExport` | `exports` | `private, no-store` | The period report. |
+| GET `/trends/articles.csv?p=&line=&subs=` | `TrendsService.ArticlesAsync` | `AsExport` | `exports` | `private, no-store` | The articles one trend line counted. Each download is in the audit log, with the highest TLP in the file. |
+| GET `/reports/export.csv?p=` | `ReportService.BuildAsync` | `AsExport` | `exports` | `private, no-store` | The period report. Each download is in the audit log, with the highest TLP in the file. |
 | GET `/reports/teams/export.csv?days=&parts=&external=` | `TeamScorecardService.BuildAsync`, `ToCsv` | `AsExport(ReadActions)` | `exports` | `private, no-store` | The team commitments scorecard, a row per team. |
 | GET `/exports/{scope}/{key}?format=&tlp=` | `ExportService.GatherAsync`, `Stix.Write`, `IndicatorCsv.Write` | `AsExport` | `exports` | `private, no-store` | `scope` is `article`, `brief`, `story` or `lookup`; STIX 2.1 (`application/stix+json;version=2.1`, no `format` or `format=stix`) or `format=csv`, any other 400; `tlp` is the ceiling, required (400 without it). |
 | GET `/admin/system/tide.config.psd1` | `InstallAnswers.Write` | Administer | none | `no-store` | The install answers file for this server. No secrets. |

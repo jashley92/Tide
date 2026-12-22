@@ -104,10 +104,11 @@ else
         @if (_article.Status != ArticleStatus.Draft && !_dirty)
         {
             @* A ready article that can't wait for the next brief (ADR 0032): saved first, as a send reads what's saved. *@
-            <FlashDialog ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
+            <FlashDialog @key="Id" @ref="_flash" ArticleId="Id" Title="@_article.Title" Sent="Flashed" />
         }
     </div>
-    <HandToDialog @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
+    @* These two are keyed by the article: left open on one, they close with it rather than act on the next. *@
+    <HandToDialog @key="Id" @ref="_handTo" Article="_article" Done="() => Reload(keepEdits: true)" />
     <FlashLog @ref="_flashLog" ArticleId="Id" />
 
     var (checks, why) = Checks();
@@ -264,7 +265,9 @@ else
 
             @if (_canWrite)
             {
-                <DraftAssist ArticleId="Id" Form="_form" OnEdited="Touch" />
+                @* A pane for each article: a draft or a page's text can take many seconds, and one that comes back once the
+                   editor has moved to the next article goes with the pane it was asked from. *@
+                <DraftAssist @key="_article.Id" ArticleId="_article.Id" Form="_form" OnEdited="Touch" />
             }
 
             <section class="tide-card tide-section" aria-labelledby="sec-bluf">
@@ -445,7 +448,8 @@ else
                 }
                 @if (_canWrite)
                 {
-                    <IndicatorAdd @ref="_indicatorBox" InputId="f-indicator" Have="_form.Indicators" HaveCves="_form.Cves" Adding="AddIndicators" />
+                    @* Keyed by the article: what's typed, pasted or found for one isn't there on the next. *@
+                    <IndicatorAdd @key="Id" @ref="_indicatorBox" InputId="f-indicator" Have="_form.Indicators" HaveCves="_form.Cves" Adding="AddIndicators" />
                 }
             </section>
 
@@ -727,10 +731,18 @@ else
 
     // In today's running order: the stepper shows, and the bar says so in place of "Add to today's brief".
     private bool OnTodaysBrief => _briefDates.Contains(Briefs.CurrentDate);
-    private bool _notFound, _dirty, _busy, _uploading, _canWrite, _showPasteBullets;
+    private bool _notFound, _dirty, _busy, _canWrite, _showPasteBullets;
+
+    // The articles screenshots are uploading to, once for each upload under way: a slow one carries on for its article when
+    // the editor steps to another, which isn't held up by it.
+    private readonly List<Guid> _uploadingTo = [];
+    private bool _uploading => _uploadingTo.Contains(Id);
+    // The article read after each upload: of two that end together, the later read has both and the earlier is dropped.
+    private readonly ReadSequence _uploadReads = new();
 
     // "Hand to…": whoever may edit the article may hand it on, while it's still being written (ADR 0031).
     private HandToDialog _handTo = default!;
+    private FlashDialog? _flash;
     private bool CanHandOn => _canWrite && _article is { Status: ArticleStatus.Draft or ArticleStatus.Ready };
 
     // A flash went: its log reads again, and the article (put on the next brief) reloads, keeping what's typed.
@@ -848,7 +860,7 @@ else
         }
         if (CanHandOn)
             yield return new("Hand this draft to…", "hand off over writer colleague", Permission.WriteArticles, "This article",
-                _handTo.OpenAsync, "bi-person-up");
+                () => _handTo.OpenAsync(), "bi-person-up");
     }
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
@@ -899,6 +911,10 @@ else
         // A question still open about the article before (Discard's, Delete's, a screenshot's) is answered Cancel: it was
         // about that one, and Discard's would otherwise hold this one's autosave until it was answered.
         _confirm?.Cancel();
+        // Lines or a report half-entered for the article before, or techniques ticked, were for that one: the boxes are
+        // closed and empty here, and the picker's closed. So is a screenshot of its.
+        (_showPasteBullets, _pasteBullets, _addingLink, _linkUrl, _linkSource, _linkError) = (false, null, false, null, null, null);
+        (_techniquesOpen, _shot) = (false, null);
         _topic = ChangeFeed.Article(Id);
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
         // The first interactive draw starts from what the prerender read, so a reload doesn't flash "Loading" over the
@@ -970,7 +986,7 @@ else
 
     // Screenshots are saved as they're added or removed, without moving the edit version: the form takes on a colleague's
     // (added at the end, captions blank) and lets go of those they removed, keeping the captions typed here for the rest.
-    // Not mid-upload, when the form is about to add this person's own.
+    // Not mid-upload: the upload does it when it's done.
     private void KeepScreenshotsAsSaved(Article article)
     {
         var saved = article.Screenshots.Select(s => s.Id).ToHashSet();
@@ -1387,33 +1403,43 @@ else
         return Touch();
     }
 
+    // The files go to the article they were picked for, even when the editor has stepped to another by the time they've
+    // been read: that one's form isn't touched, and the toast says where they went.
     internal async Task OnFiles(InputFileChangeEventArgs e)
     {
-        _uploading = true;
+        var (id, title) = (Id, _form!.Title);
+        _uploadingTo.Add(id);
         try
         {
-            var room = Article.MaxScreenshots - _form!.Screenshots.Count;
+            var room = Article.MaxScreenshots - _form.Screenshots.Count;
             var files = e.GetMultipleFiles(Article.MaxScreenshots);
             if (files.Count > room) throw new ArgumentException($"Only {Ui.Plural(room, "more screenshot")} fit on this article.");
-            var uploads = new List<ScreenshotUpload>();
-            foreach (var f in files)
-            {
-                if (f.Size > Shots.MaxBytes) throw new ArgumentException($"'{f.Name}' is over the {Shots.MaxBytes / 1024 / 1024} MB limit.");
-                await using var stream = f.OpenReadStream(Shots.MaxBytes);
-                using var ms = new MemoryStream();
-                await stream.CopyToAsync(ms);
-                uploads.Add(new ScreenshotUpload(f.Name, ms.ToArray()));
-            }
-            var added = await Shots.AddAsync(Id, uploads);
-            foreach (var s in added) _form.Screenshots.Add(ScreenshotForm.From(s));
-            // The saved article has the new screenshots: the review card reads from it (a new image needs review too).
-            _article = await ArticleSvc.GetAsync(Id) ?? _article;
+            if (files.FirstOrDefault(f => f.Size > Shots.MaxBytes) is { } big) throw new ArgumentException($"'{big.Name}' is over the {Shots.MaxBytes / 1024 / 1024} MB limit.");
+            var read = await BrowserFiles.ReadAllAsync(files, Shots.MaxBytes);
+            var added = await Shots.AddAsync(id, [.. files.Zip(read, (f, r) => new ScreenshotUpload(f.Name, r.Bytes))]);
             var marking = Tlp.Label(added[0].Tlp);
+            var overtaken = id == Id ? _uploadReads.Begin() : () => true;
+            var saved = await ArticleSvc.GetAsync(id);
+            if (id != Id || id != _form.Id)
+            {
+                Toasts.Show($"{Ui.Plural(added.Count, "screenshot")} added at {marking} to “{Ui.Clip(title)}”.",
+                    new ToastService.ToastLink($"/articles/{id}", "Open it"));
+                return;
+            }
+            if (saved is not null && !overtaken())
+            {
+                // The review card reads from the saved article (a new image needs review too).
+                _article = saved;
+                KeepScreenshotsAsSaved(saved);
+            }
             Toasts.Show(added.Count == 1 ? $"Screenshot added at {marking}. Give it a caption." : $"{added.Count} screenshots added at {marking}.");
             await OnFormChanged.InvokeAsync(_form);
         }
-        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
-        finally { _uploading = false; }
+        catch (Exception ex)
+        {
+            Toasts.Error(id == Id ? UserFacingError.For(ex) : $"Screenshots not added to “{Ui.Clip(title)}”: {UserFacingError.For(ex)}");
+        }
+        finally { _uploadingTo.Remove(id); }
     }
 
     private async Task RemoveShot(ScreenshotForm s)

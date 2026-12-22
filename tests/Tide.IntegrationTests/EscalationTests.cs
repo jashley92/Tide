@@ -680,9 +680,14 @@ public class EscalationTests : IDisposable
 
         form.UseDefaults();
         form.StepsText().Should().Be(EscalationLadder.DefaultText);
-        form.Steps[0].Days = -1;
-        var negative = () => form.StepsText();
-        negative.Should().Throw<ArgumentException>().WithMessage("Step 1:*");
+        foreach (var when in new[] { StepWhen.Before, StepWhen.After })
+        {
+            (form.Steps[0].When, form.Steps[0].Days) = (when, -1);
+            var negative = () => EscalationLadder.Normalize(form.StepsText());
+            negative.Should().Throw<ArgumentException>("written as typed, the setting's check refuses it").WithMessage("Step 1: a step is 0 to 60*");
+        }
+        form.Steps[0].When = StepWhen.Due;
+        form.StepsText().Should().StartWith("due: remind;", "the due day has no number of days to be wrong");
         EscalationForm.From(new EscalationOptions { Steps = "nonsense" }).Steps.Should().BeEmpty();
         EscalationForm.Scopes.Select(s => s.Scope).Should().Equal(Enum.GetValues<EscalationScope>());
     }

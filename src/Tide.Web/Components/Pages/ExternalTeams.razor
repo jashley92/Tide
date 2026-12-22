@@ -128,13 +128,12 @@
     private LiveChanges? _live;
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Teams, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Teams, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy) return;   // a step is under way, and it reads theirs when it's done
         var who = LiveChanges.Who(heard);
         try
         {
@@ -143,14 +142,14 @@
             if (_editing is { } id && !_teams.Any(t => t.Id == id) && before.Any(t => t.Id == id))
             {
                 (_editing, _changedBy) = (null, null);
-                Toasts.Show($"{who} retired or removed the team you were editing.");
+                Toasts.Tell($"{who} retired or removed the team you were editing.");
             }
             else
             {
                 // The team being edited changed under the form: it stays as typed, saying who, and its save is refused.
                 if (_editing is { } editing && _teams.FirstOrDefault(t => t.Id == editing) is { } now && now.EditVersion != _form.EditVersion)
                     _changedBy = who;
-                Toasts.Show($"{who} updated External teams.");
+                Toasts.Tell($"{who} updated External teams.");
             }
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }

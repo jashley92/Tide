@@ -6,6 +6,7 @@ using Tide.Application.Org;
 using Tide.Application.Preferences;
 using Tide.Application.Rotation;
 using Tide.Application.Security;
+using Tide.Application.Settings;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using static Tide.Application.Preferences.UserPreferences;
@@ -37,6 +38,9 @@ public class NotificationPreferenceTests : IDisposable
     // 09:45 local (America/New_York) on the day given, in October 2026: the 26th is a Monday.
     private static OrgClock At(int day, int hourUtc = 13, int minuteUtc = 45) =>
         new(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 10, day, hourUtc, minuteUtc, 0, TimeSpan.Zero)));
+
+    // Monday November 2, 09:00 local (standard time by then).
+    private static OrgClock NextMonday => new(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 14, 0, 0, TimeSpan.Zero)));
 
     public NotificationPreferenceTests() => As("S-ADMIN", AppRole.Analyst, AppRole.Admin);
 
@@ -378,6 +382,7 @@ public class NotificationPreferenceTests : IDisposable
         await svc.CreateAsync(new ActionForm { Title = "Robin soon one", TeamId = mine, DueDate = monday.AddDays(1), AssigneeId = Robin, AssigneeName = "robin" });
         await svc.CreateAsync(new ActionForm { Title = "Team later one", TeamId = mine, DueDate = monday.AddDays(20) });
         await svc.CreateAsync(new ActionForm { Title = "Sam one", TeamId = theirs, DueDate = monday, AssigneeId = Sam, AssigneeName = "sam" });
+        _db.RecordedAt = At(20).Now;
         await Choose(Robin, NotifyDigest, Daily);
         var options = new ReminderOptions { ReminderTime = "09:00" };
 
@@ -408,6 +413,7 @@ public class NotificationPreferenceTests : IDisposable
         await Person(Robin, "robin@example.org");
         var team = await TeamWith(null, Robin);
         await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, DueDate = new DateOnly(2026, 10, 27), AssigneeId = Robin, AssigneeName = "robin" });
+        _db.RecordedAt = At(20).Now;
         await Choose(Robin, NotifyDigest, Weekly);
         var options = new ReminderOptions { Digest = { Day = DayOfWeek.Tuesday, Time = "09:00" } };
 
@@ -424,6 +430,7 @@ public class NotificationPreferenceTests : IDisposable
     [Fact]
     public async Task WeeklyDigests_MissedOnTheDigestDay_GoLaterThatWeek_ButNotBeforeTheDayNextWeek()
     {
+        _db.RecordedAt = At(20).Now;
         await Person(Robin, "robin@example.org");
         var team = await TeamWith("defense@example.org", Robin);
         await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, DueDate = new DateOnly(2026, 10, 27), AssigneeId = Robin, AssigneeName = "robin" });
@@ -442,6 +449,46 @@ public class NotificationPreferenceTests : IDisposable
         // The next Monday at 06:00, before the digest's time.
         await _db.Reminders(options, new OrgClock(Options.Create(new OrgOptions()), new TestClock(new DateTimeOffset(2026, 11, 2, 11, 0, 0, TimeSpan.Zero)))).RunDueAsync();
         _db.Email.Sent.Should().HaveCount(2, "next week's aren't due until Monday 08:00");
+    }
+
+    // The team digest's time is Monday 08:00 and the reminder time 08:00; the 28th is a Wednesday.
+    [Theory]
+    [InlineData(Weekly)]
+    [InlineData(Daily)]
+    public async Task APersonalDigest_ChosenAfterItsTime_FirstGoesAtTheNextOne(string cadence)
+    {
+        await Person(Robin, "robin@example.org");
+        var team = await TeamWith(null, Robin);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, AssigneeId = Robin, AssigneeName = "robin" });
+        _db.RecordedAt = At(28).Now;
+        await Choose(Robin, NotifyDigest, cadence);
+
+        await _db.Reminders(new ReminderOptions(), At(28, 13, 50)).RunDueAsync();
+        _db.Email.Sent.Should().BeEmpty("its time had passed before they chose it");
+
+        await _db.Reminders(new ReminderOptions(), cadence == Daily ? At(29) : NextMonday).RunDueAsync();
+        _db.Email.Sent.Should().ContainSingle().Which.Subject.Should()
+            .Be(cadence == Daily ? "TIDE: your actions, Thursday, October 29" : "TIDE: your actions, the week of November 2");
+    }
+
+    // Everyone's at once: an administrator offers it again, or moves the digest day, on Wednesday the 28th.
+    [Theory]
+    [InlineData(OperationalSettings.PersonalDigest, "true")]
+    [InlineData(OperationalSettings.DigestDay, "Monday")]
+    public async Task AWeeklyPersonalDigest_OfferedAgain_OrItsDayMovedToOnePast_FirstGoesOnTheNextDigestDay(string setting, string value)
+    {
+        await Person(Robin, "robin@example.org");
+        var team = await TeamWith(null, Robin);
+        await _db.Actions().CreateAsync(new ActionForm { Title = "Robin one", TeamId = team, AssigneeId = Robin, AssigneeName = "robin" });
+        _db.RecordedAt = At(20).Now;
+        await Choose(Robin, NotifyDigest, Weekly);
+        await new OperationalSettingsService(_db, _db.User, new SavedSettings(), new TestClock(At(28).Now)).SaveAsync(new Dictionary<string, string?> { [setting] = value });
+
+        await _db.Reminders(new ReminderOptions(), At(28, 13, 50)).RunDueAsync();
+        _db.Email.Sent.Should().BeEmpty();
+
+        await _db.Reminders(new ReminderOptions(), NextMonday).RunDueAsync();
+        _db.Email.Sent.Should().ContainSingle();
     }
 
     [Fact]

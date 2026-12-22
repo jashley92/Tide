@@ -21,14 +21,20 @@ public static partial class SearchText
     /// The terms of <paramref name="query"/>: words, or "quoted phrases", each at least two characters, without
     /// repeats. Every term must match somewhere for a hit. A lone digit is kept too, as the number of one of the first nine actions.
     /// </summary>
-    public static IReadOnlyList<string> Terms(string? query)
+    public static IReadOnlyList<string> Terms(string? query) => Terms(query, MaxTermLength);
+
+    /// <summary>The one term of <paramref name="query"/>, whole, for the exact lookup (<see cref="Terms(string?)"/> cuts one
+    /// to <see cref="MaxTermLength"/> for its LIKE patterns, and a URL can be longer); null when it has none, or several.</summary>
+    public static string? OnlyTerm(string? query) => Terms(query, int.MaxValue) is [var only] ? only : null;
+
+    private static List<string> Terms(string? query, int maxLength)
     {
         var terms = new List<string>();
         foreach (Match m in TermRx().Matches(query ?? ""))
         {
             var t = (m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value).Trim();
             if (t.Length < 2 && ActionNumber(t) is null) continue;
-            if (t.Length > MaxTermLength) t = t[..MaxTermLength];
+            if (t.Length > maxLength) t = t[..maxLength];
             if (terms.Contains(t, StringComparer.OrdinalIgnoreCase)) continue;
             terms.Add(t);
             if (terms.Count == MaxTerms) break;

@@ -43,7 +43,7 @@ else
                         @onclick="() => Select(v.Template.Id)" disabled="@_busy">
                     <span>@v.Template.Title</span>
                     @if (Templates.Copies(v.Template.Id).Any) { <span class="bi bi-people small tide-muted" title="Copied to standing addresses" aria-label="Has copies"></span> }
-                    @if (_drafts.ContainsKey(v.Template.Id) || (current && Unsaved)) { <Badge Tone="BadgeTone.Warn">Unsaved</Badge> }
+                    @if (_drafts.ContainsKey(v.Template.Id) || _copyDrafts.ContainsKey(v.Template.Id) || (current && (Unsaved || CopiesUnsaved))) { <Badge Tone="BadgeTone.Warn">Unsaved</Badge> }
                     else if (v.IsCustomized) { <Badge Tone="BadgeTone.Ok">Customized</Badge> }
                 </button>
             }
@@ -53,8 +53,9 @@ else
         {
             <div class="tide-etpl-main tide-admin-flat">
                 @* Its boxes take a value as an outreach template's do (js/placeholder-editor.js): a button puts it where the cursor
-                   was, flashing so the eye finds it, and typing {{ lists the names that fit. *@
-                <section class="tide-card" aria-labelledby="etpl-title" data-submit-scope data-oi data-oi-names="@NamesOf(sel.Template)">
+                   was, flashing so the eye finds it, and typing {{ lists the names that fit. Keyed by its template: the script
+                   keeps the names and each box's cursor on the elements, and another template's aren't its own. *@
+                <section @key="sel.Template.Id" class="tide-card" aria-labelledby="etpl-title" data-submit-scope data-oi data-oi-names="@NamesOf(sel.Template)">
                     <h2 id="etpl-title">@sel.Template.Title @if (sel.IsCustomized) { <Badge Tone="BadgeTone.Ok">Customized</Badge> }</h2>
                     <p class="small tide-muted">@sel.Template.Description</p>
 
@@ -162,20 +163,20 @@ else
     private ConfirmDialog _confirm = default!;
 
     // The copies' boxes or the archive address, typed and not saved, read as the save reads them (text it would refuse is
-    // unsaved too).
+    // unsaved too). Judged against what the page loaded, not what's in force now: a colleague's save isn't typing here.
     private static bool Differs(string? typed, IEnumerable<string> saved, int max = EmailCopyRules.MaxPerList)
     {
         try { return !EmailCopyRules.Parse(typed, "", max).SequenceEqual(saved, StringComparer.OrdinalIgnoreCase); }
         catch (ArgumentException) { return true; }
     }
 
-    internal bool CopiesUnsaved => _id.Length > 0 && Templates.Copies(_id) is var c && (Differs(_cc, c.Cc) || Differs(_bcc, c.Bcc));
+    internal bool CopiesUnsaved => _copiesLoaded is { } c && (Differs(_cc, c.Cc) || Differs(_bcc, c.Bcc));
 
-    internal bool ArchiveUnsaved => Differs(_archive, Templates.Archive is { } a ? [a] : [], max: 1);
+    internal bool ArchiveUnsaved => Differs(_archive, _archiveLoaded is { } a ? [a] : [], max: 1);
 
-    /// <summary>Whether leaving would lose anything: a template's wording (this one's, or a draft kept for another), its
-    /// copies, or the archive address.</summary>
-    internal bool AnyUnsaved => _views is not null && (Unsaved || _drafts.Count > 0 || CopiesUnsaved || ArchiveUnsaved);
+    /// <summary>Whether leaving would lose anything: a template's wording or copies (this one's, or a draft kept for
+    /// another), or the archive address.</summary>
+    internal bool AnyUnsaved => _views is not null && (Unsaved || _drafts.Count > 0 || CopiesUnsaved || _copyDrafts.Count > 0 || ArchiveUnsaved);
 
     private string UnsavedMessage
     {
@@ -184,7 +185,8 @@ else
             var parts = new List<string>();
             var wording = _drafts.Count + (Unsaved ? 1 : 0);   // the one shown is never among the drafts
             if (wording > 0) parts.Add(wording == 1 ? "a template's wording" : $"{wording} templates' wording");
-            if (CopiesUnsaved) parts.Add("this template's copies");
+            var copies = _copyDrafts.Count + (CopiesUnsaved ? 1 : 0);
+            if (copies > 0) parts.Add(copies == 1 ? "a template's copies" : $"{copies} templates' copies");
             if (ArchiveUnsaved) parts.Add("the archive address");
             return $"You've changed {string.Join(" and ", parts)}, and not saved it.";
         }
@@ -194,12 +196,14 @@ else
     private void DiscardAll()
     {
         _drafts.Clear();
+        _copyDrafts.Clear();
         if (Selected is { } v) (_subject, _heading, _body, _stamp) = (v.Subject, v.Heading, v.Body, v.Stamp);
-        _archive = Templates.Archive;
+        ShowArchive();
         ShowCopies();
     }
     private string? _cc, _bcc, _archive, _copyError, _archiveError;
     private TemplateCopies? _copiesLoaded;   // the copies as shown when loaded: a save changes only the list changed here, and refuses one changed since
+    private string? _archiveLoaded;   // the archive address as shown when loaded, for the same check
 
     /// <summary>The standing copies every email from <paramref name="v"/> carries, as saved: "CC a@x; BCC b@x (archive)".</summary>
     internal string? AlsoSentTo(EmailTemplateView v)
@@ -211,6 +215,9 @@ else
         if (Templates.Archive is { } archive) parts.Add($"BCC {archive} (archive)");
         return parts.Count == 0 ? null : string.Join(" · ", parts);
     }
+
+    // The archive address, as saved.
+    private void ShowArchive() => _archive = _archiveLoaded = Templates.Archive;
 
     // The copies' boxes, as saved for the template shown.
     private void ShowCopies()
@@ -245,8 +252,8 @@ else
         _archiveError = null;
         try
         {
-            await Templates.SaveArchiveAsync(_archive);
-            _archive = Templates.Archive;
+            await Templates.SaveArchiveAsync(_archive, _archiveLoaded);
+            ShowArchive();
             Toasts.Show(_archive is null ? "No archive copy." : $"Every email TIDE sends is now blind-copied to {_archive}.");
         }
         catch (Exception ex) { _archiveError = UserFacingError.For(ex); }
@@ -264,6 +271,7 @@ else
 
     // What was typed into a template not yet saved, so moving to another one doesn't lose it.
     private readonly Dictionary<string, (string Subject, string Heading, string Body, string Stamp)> _drafts = new();
+    private readonly Dictionary<string, (string? Cc, string? Bcc, TemplateCopies? Loaded)> _copyDrafts = new();
 
     private EmailTemplateView? Selected => _views?.FirstOrDefault(v => v.Template.Id == _id);
 
@@ -276,7 +284,7 @@ else
     protected override async Task OnInitializedAsync()
     {
         _views = await Templates.GetAllAsync();
-        _archive = Templates.Archive;
+        ShowArchive();
         _to = await Templates.TestAddressAsync();
         if (_views.Count > 0) Select(_views[0].Template.Id);
     }
@@ -286,11 +294,13 @@ else
         if (_busy) return;
         if (Unsaved) _drafts[_id] = (_subject, _heading, _body, _stamp);
         else _drafts.Remove(_id);
+        if (CopiesUnsaved) _copyDrafts[_id] = (_cc, _bcc, _copiesLoaded);
         _id = id;
         _error = null;
         if (Selected is not { } v) return;
         (_subject, _heading, _body, _stamp) = _drafts.Remove(id, out var draft) ? draft : (v.Subject, v.Heading, v.Body, v.Stamp);
         ShowCopies();
+        if (_copyDrafts.Remove(id, out var copies)) (_cc, _bcc, _copiesLoaded) = copies;
         UpdatePreview();
     }
 
@@ -348,7 +358,7 @@ else
         _error = null;
         try
         {
-            await Templates.ResetAsync(_id);
+            await Templates.ResetAsync(_id, _stamp);
             await Reload();
             Toasts.Show("Reset to default.");
         }

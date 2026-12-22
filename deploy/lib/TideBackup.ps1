@@ -164,6 +164,20 @@ function Get-TideBackupSetPrefix($Site) {
     return 'TIDE-' + (Get-TideInstallTag $Site) + '-'
 }
 
+# A task's name for its site: "TIDE nightly backup (tide)".
+function Get-TideTaskName([string] $Name, [string] $SitePath) {
+    return "TIDE $Name ($(Split-Path -Leaf $SitePath))"
+}
+
+# Removes the scheduled task of this name, if there is one and it runs for this site: another site's is left alone.
+function Unregister-TideTask([string] $TaskName, [string] $SitePath) {
+    $task = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
+    if ($task -and "$(@($task.Actions)[0].Arguments)" -match ('-SitePath "' + [regex]::Escape($SitePath.TrimEnd([char]92)) + '\\*"')) {
+        Unregister-ScheduledTask -TaskName $TaskName -Confirm:$false -ErrorAction Stop
+        Write-Host "Removed this site's scheduled task '$TaskName'." -ForegroundColor Gray
+    }
+}
+
 # Registers (or replaces) a Windows scheduled task that runs a deploy script as the account given. The task is named
 # for its site ("TIDE nightly backup (tide)"), so a second site on the server registers tasks of its own instead of
 # replacing the first site's; this site's task of the old, unnamed form ("TIDE nightly backup") is removed. An account
@@ -182,12 +196,8 @@ function Register-TideTask {
     $taskName = "TIDE $Name"
     if ($SitePath) {
         $site = $SitePath.TrimEnd([char]92)
-        $taskName = "TIDE $Name ($(Split-Path -Leaf $site))"
-        $older = Get-ScheduledTask -TaskName "TIDE $Name" -ErrorAction SilentlyContinue
-        if ($older -and "$(@($older.Actions)[0].Arguments)" -match ('-SitePath "' + [regex]::Escape($site) + '\\*"')) {
-            Unregister-ScheduledTask -TaskName "TIDE $Name" -Confirm:$false
-            Write-Host "Removed this site's task 'TIDE $Name' (it's '$taskName' now)." -ForegroundColor Gray
-        }
+        $taskName = Get-TideTaskName $Name $site
+        Unregister-TideTask "TIDE $Name" $site
         $keptDir = Join-Path (Split-Path -Parent $site) "$(Split-Path -Leaf $site)-deploy"
         if ($Account -ne 'SYSTEM' -and (Test-Path $keptDir)) { Grant-TideTaskAccountRead -KeptDir $keptDir -Account $Account }
         $kept = Join-Path $keptDir (Split-Path -Leaf $Script)

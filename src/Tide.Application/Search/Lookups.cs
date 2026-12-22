@@ -27,15 +27,23 @@ internal sealed record LookedUp(IndicatorType Type, string Value, List<Indicator
 /// </summary>
 internal static class Lookups
 {
-    /// <summary>The indicator <paramref name="term"/> (one search term, defanged or not) is looked up as, or null when it's
-    /// no indicator a lookup is made for.</summary>
+    // The longest value an indicator is stored with (AppDbContext). It also keeps a value's LIKE pattern, at most twice as
+    // long once escaped, within the 4,000 characters SQL Server takes.
+    private const int MaxValueLength = 2000;
+
+    /// <summary>The indicator <paramref name="term"/> (one search term, whole, defanged or not) is looked up as, or null when
+    /// it's no indicator a lookup is made for, or longer than any is stored.</summary>
     public static LookedUp? IndicatorOf(string term)
     {
         var live = IocObservable.Refang(term);
         var type = IocObservable.DetectType(live);
         if (type is IndicatorType.Other or IndicatorType.CommandLine) return null;
-        return new LookedUp(type, IocObservable.Normalize(type, live), [.. IocObservable.FamilyTypes(type), .. AlsoTypedAs(type)]);
+        var value = IocObservable.Normalize(type, live);
+        return value.Length > MaxValueLength ? null : new LookedUp(type, value, FamilyOf(type));
     }
+
+    // The types an indicator detected as this one may be stored under.
+    private static List<IndicatorType> FamilyOf(IndicatorType detected) => [.. IocObservable.FamilyTypes(detected), .. AlsoTypedAs(detected)];
 
     // A term is never detected as a Host or a Process, though an analyst types indicators so: dc01.corp.local reads as a
     // domain and mimikatz.exe as a file name, so those are looked for under either type.
@@ -52,6 +60,14 @@ internal static class Lookups
     /// before the key was kept.
     /// </summary>
     public static IQueryable<ArticleIndicator> Carrying(IAppDbContext db, LookedUp looked) => Carrying(db.ArticleIndicators, looked);
+
+    /// <summary>The article indicators looked up as <paramref name="detected"/> whose <see cref="ArticleIndicator.ValueKey"/>
+    /// is this, for a lookup known by its value's hash alone: a row not yet keyed isn't found.</summary>
+    public static IQueryable<ArticleIndicator> Carrying(IAppDbContext db, IndicatorType detected, string valueKey)
+    {
+        var family = FamilyOf(detected);
+        return db.ArticleIndicators.AsNoTracking().Where(i => family.Contains(i.Type) && i.ValueKey == valueKey);
+    }
 
     /// <summary>The action indicators that are <paramref name="looked"/> itself, found as an article's are.</summary>
     public static IQueryable<ActionIndicator> ActionsCarrying(IAppDbContext db, LookedUp looked) => Carrying(db.ActionIndicators, looked);
@@ -89,7 +105,7 @@ internal static class Lookups
     /// </summary>
     public static IQueryable<Guid>? ArticlesOf(IAppDbContext db, string? query)
     {
-        if (SearchText.Terms(query) is not [var term]) return null;
+        if (SearchText.OnlyTerm(query) is not { } term) return null;
         if (IocExtractor.NormalizeCve(term) is { } cveId) return About(db, cveId);
         return IndicatorOf(term) is { } looked ? Carrying(db, looked).Select(i => i.ArticleId).Distinct() : null;
     }

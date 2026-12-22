@@ -17,4 +17,12 @@ public static class BrowserFiles
         var bytes = ms.Length == ms.Capacity ? ms.GetBuffer() : ms.ToArray();
         return (bytes, string.IsNullOrWhiteSpace(file.ContentType) ? null : file.ContentType);
     }
+
+    /// <summary>
+    /// The files of one pick, drop or paste, read as <see cref="ReadAsync"/> reads one, in their order. They're all started at
+    /// once: the browser's input forgets a file whose reading hasn't started when others are picked. Each is read as it's
+    /// opened, since one left waiting for the others would time out.
+    /// </summary>
+    public static Task<(byte[] Bytes, string? DeclaredType)[]> ReadAllAsync(IEnumerable<IBrowserFile> files, long maxBytes) =>
+        Task.WhenAll(files.Select(f => ReadAsync(f, maxBytes)));
 }

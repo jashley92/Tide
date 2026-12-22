@@ -239,7 +239,7 @@
                     <label class="tide-field-label" for="holiday-ics">Import a calendar (.ics) or a list (.csv)</label>
                     <InputFile id="holiday-ics" OnChange="Import" accept=".ics,text/calendar,.csv,text/csv" disabled="@_busy" class="form-control form-control-sm" />
                 </div>
-                @if (_copyFrom is { } year)
+                @foreach (var year in _copyFrom)
                 {
                     <button type="button" class="btn btn-outline-secondary btn-sm align-self-end" disabled="@_busy" @onclick="() => Copy(year)">Copy @year to @(year + 1)</button>
                 }
@@ -311,11 +311,11 @@
     internal string MeetingMinutes { get; set; } = "";
     private bool _busy;
 
-    // The holidays from this year on, how many are older, and the latest year to copy to the next (when that's empty).
+    // The holidays from this year on, how many are older, and the years that can be copied to the next.
     private IReadOnlyList<Holiday> _shown = [];
     private int _earlier;
     private int _thisYear;
-    private int? _copyFrom;
+    private IReadOnlyList<int> _copyFrom = [];
     private DateOnly _newDate;
     private string _newName = "";
     private IReadOnlyList<string> _skipped = [];
@@ -484,8 +484,11 @@
         _thisYear = Clock.Today.Year;
         _shown = all.Where(h => h.Date.Year >= _thisYear).ToList();
         _earlier = all.Count - _shown.Count;
-        var latest = all.Count == 0 ? (int?)null : all.Max(h => h.Date.Year);
-        _copyFrom = latest is { } y && y >= _thisYear - 1 ? y : null;
+        // Each year kept from this one on, whatever the next has (a copy skips the days already there), and last year
+        // while this year's aren't in.
+        var dates = all.Select(h => h.Date).ToList();
+        var from = HolidayService.FilledIn(dates, _thisYear) ? _thisYear : _thisYear - 1;
+        _copyFrom = [.. dates.Select(d => d.Year).Where(y => y >= from).Distinct()];
     }
 
     internal Task Add() => Change(async () =>

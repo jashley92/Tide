@@ -539,7 +539,7 @@ public sealed class SystemDiagnostics(
 
         Add(HealthPart.Access, roles.IsCurrent
             ? new("Role mappings", CheckLevel.Ok, "Loaded.")
-            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change, and a lifted block still applies.", "admin/access"));
+            : new("Role mappings", CheckLevel.Attention, "The last reload failed; sign-ins use the mappings from before the latest change, and a lifted block still applies.", Tide.Web.Components.Pages.Admin.AccessAdmin.RolesHref));
         if (directoryCheck is not null) Add(HealthPart.Access, DirectoryCheckItem(access.CurrentValue, directoryCheck.Status()));
 
         checks.Add(SecurityEventCheck(eventLog.Source, eventLog.Registered, OperatingSystem.IsWindows(), env.IsDevelopment()));

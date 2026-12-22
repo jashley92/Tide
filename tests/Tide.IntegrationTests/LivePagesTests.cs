@@ -7,6 +7,7 @@ using Tide.Application.Org;
 using Tide.Application.Rotation;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
+using Tide.TestSupport;
 using Tide.Web.Components.Pages;
 using Tide.Web.Components.Shared;
 using Tide.Web.Services;
@@ -115,7 +116,11 @@ public class LivePagesTests(TideApp app) : IClassFixture<TideApp>
         await using (var g = ComponentHarness.SignedIn(app, giver))
             change = await g.ServiceProvider.GetRequiredService<RotationService>().RequestAsync(new RotationRequest { PartnerId = taker.UserId, GiveFrom = day, GiveTo = day });
 
+        await using (var readOnly = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker with { Roles = ["Viewer"] }))
+            (await readOnly.Html()).Should().Contain(">Decline</button>").And.NotContain(">Approve</button>", "a read-only role can't take the days on");
+
         await using var page = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker);
+        (await page.Html()).Should().Contain(">Approve</button>");
         await page.Click(c => c.Decide(change.Id, approve: true));
 
         var toasts = page.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Select(t => t.Message).ToList();
@@ -171,9 +176,17 @@ public class RotationHeardTests
     }
 }
 
+/// <summary><see cref="HeldMeetingReadApp"/> on a fixed clock, so the rotation's weeks and the holidays that bound them
+/// don't move with the calendar the suite runs on.</summary>
+public sealed class HeldMeetingFixedDateApp : HeldMeetingReadApp
+{
+    // A Wednesday, well clear of holidays two weeks out, so "today" is a working day and the cover week is a clean Mon-Fri.
+    protected override TimeProvider? Time { get; } = new TestClock(new DateTimeOffset(2026, 6, 10, 15, 0, 0, TimeSpan.Zero));
+}
+
 /// <summary>A rotation decision heard while Today is busy with its own save is shown once the save is done, not lost.</summary>
 [Trait(Areas.Trait, Areas.Briefs)]
-public class TodayBusyRotationTests(HeldMeetingReadApp app) : IClassFixture<HeldMeetingReadApp>
+public class TodayBusyRotationTests(HeldMeetingFixedDateApp app) : IClassFixture<HeldMeetingFixedDateApp>
 {
     [Fact]
     public async Task ACoverRequestApproved_WhileTodayIsAddingAnArticle_IsToldAndShown_OnceTheAddIsDone()
@@ -184,10 +197,18 @@ public class TodayBusyRotationTests(HeldMeetingReadApp app) : IClassFixture<Held
         await using (var admin = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
         {
             var rotation = admin.ServiceProvider.GetRequiredService<RotationService>();
-            await rotation.AddMemberAsync(asker.UserId, asker.Name);
-            await rotation.AddMemberAsync(partner.UserId, partner.Name);
             week = RotationService.WeekStart(rotation.Today).AddDays(14);
+            // The asker joins the active cycle well past the weeks this page shows, so the cycle gives them no weeks of
+            // their own: the asker presents only the one week set by hand below, which is the whole of what the cover
+            // request gives away — so "Coming up for you" shows just that week, then nothing once it's covered. The
+            // partner joins now, since a cover's taker must already be in the rotation for the days they take.
+            await rotation.AddMemberAsync(asker.UserId, asker.Name, week.AddDays(365));
+            await rotation.AddMemberAsync(partner.UserId, partner.Name);
             await rotation.SetWeekAsync(week, asker.UserId);
+            // The weeks either side are the partner's: the cycle, which moves with the date, could give the asker one of them,
+            // and Today would say the two as one run.
+            await rotation.SetWeekAsync(week.AddDays(-7), partner.UserId);
+            await rotation.SetWeekAsync(week.AddDays(7), partner.UserId);
         }
         RotationChange cover;
         Guid ready;

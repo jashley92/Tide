@@ -65,7 +65,17 @@ public sealed class AuditFeedService(IAppDbContextFactory dbs, ICurrentUser user
     }
 
     internal static ApiAuditRow Row(AuditLogEntry e) =>
-        new(e.Id, e.AtUtc, e.UserId, e.UserName, e.Action, AuditKinds.Name(e.EntityType), e.EntityType, e.EntityKey, Fields(e.ChangesJson));
+        new(e.Id, e.AtUtc, e.UserId, e.UserName, e.Action, AuditKinds.Name(e.EntityType), e.EntityType, RecordKey(e), Fields(e.ChangesJson));
+
+    // The stored key, without the content some keys hold: a CVE or technique on an article is keyed by the article's id and
+    // the CVE or technique itself, and the download of a lookup by the indicator looked up. The token's TLP ceiling can't be
+    // applied to a key, so the article's id, or "lookup", is all that's given. The audit log page shows the whole key.
+    private static string RecordKey(AuditLogEntry e) => e.EntityType switch
+    {
+        nameof(ArticleCve) or nameof(ArticleTechnique) => e.EntityKey.Split('/')[0],
+        DownloadAudit.EntityType when e.EntityKey.StartsWith("lookup/", StringComparison.OrdinalIgnoreCase) => "lookup",
+        _ => e.EntityKey,
+    };
 
     // The names of the fields a change touched, from its {"Field": [before, after]} JSON; never the values.
     internal static IReadOnlyList<string> Fields(string? changesJson)

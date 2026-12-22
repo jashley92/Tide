@@ -58,8 +58,8 @@ else
                     <a class="small" href="">Today's</a>
                 }
             </div>
-            <ChangedElsewhere By="@_changedBy" What="brief's presenter or title slide line" Consequence="Saving now would replace theirs." OnReload="ReloadTheirs" />
-            <ChangedElsewhere By="@_noteChangedBy" What="team's opening note" Consequence="Saving now would replace theirs." OnReload="ReloadTheirs" />
+            <ChangedElsewhere By="@_changedBy" What="brief's presenter or title slide line" OnReload="ReloadTheirs" />
+            <ChangedElsewhere By="@_noteChangedBy" What="team's opening note" OnReload="ReloadTheirs" />
             <h1>@(AsToday ? "Today, " : "Brief for ")@Ui.Day(_date)</h1>
             <GuideLink />
             @if (AsToday && Clock.Days.HolidayOn(Clock.Today) is { } holiday)
@@ -285,8 +285,8 @@ else
 <UnsavedGuard Dirty="Unsaved" Message="@UnsavedMessage" Save="SaveUnsaved" Discard="DiscardUnsaved" />
 @* The Send step: the test copy and each edition's confirmation, in a dialog; only the send log for someone who can't send. *@
 <ConfirmDialog @ref="_send" CloseOnly="true" Wide="true" Title="@SendTitle">
-    <DistributePanel Date="_date" Sent="Load" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
-                     BriefId="_brief?.Id" Ended="Load" Brief="_brief" />
+    <DistributePanel Date="_date" Sent="SendDialogActed" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
+                     BriefId="_brief?.Id" Ended="SendDialogActed" Brief="_brief" />
 </ConfirmDialog>
 
 @code {
@@ -339,8 +339,10 @@ else
     private string _analystId = "";
     private string? _intro;
     private string? _teamNote;   // the team's opening note as typed
+    private Brief? _noteFrom;   // the brief as read with the note the typing started from: a save over a newer note is refused
     private string? _noteChangedBy;   // a colleague who saved the note while this page had unsaved changes to it
     private TlpLevel _introTlp;
+    private BriefDetails _detailsFrom = new("", null, TlpLevel.Clear);   // the presenter and title slide line as saved, which the form's started from
     private int _tab;
     private Edition _shown = Edition.Team;   // the edition the preview shows on a narrow screen
     private TlpLevel _publicMax = TlpLevel.Green, _teamMax = TlpLevel.AmberStrict;
@@ -672,7 +674,8 @@ else
         StateHasChanged();
     }
 
-    // What was heard around the brief while one of the page's own actions ran, for when it's done.
+    // What was heard, on the brief or around it, while one of the page's own actions ran, for when it's done. The brief's
+    // are told from the rest by what the page follows now, so none from a day it has since stepped away from is told here.
     private List<Change> _heardWhileBusy = [];
 
     private async Task HearWhatWaited()
@@ -680,13 +683,16 @@ else
         if (_busy || _heardWhileBusy.Count == 0) return;
         var heard = _heardWhileBusy;
         _heardWhileBusy = [];
-        await OnAroundChanged(heard);
+        var onBrief = heard.Where(c => _follow.Contains(c.Topic)).ToList();
+        if (onBrief.Count < heard.Count) await OnAroundChanged(heard);
+        if (onBrief.Count == 0) return;
+        try { await OnChangedElsewhere(onBrief); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
-    private bool NoteDirty => _brief is not null && (_teamNote ?? "").Trim() != (_brief.TeamNote ?? "").Trim();
+    private bool NoteDirty => _brief is not null && !SameNote(_teamNote, _brief.TeamNote);
 
-    private bool DetailsDirty => _brief is not null && (_analystId != _brief.AnalystId
-        || (_intro ?? "").Trim() != (_brief.Intro ?? "").Trim() || _introTlp != _brief.IntroTlp);
+    private bool DetailsDirty => _brief is not null && BriefDetails.Changed(_brief, _analystId, _intro, _introTlp);
 
     /// <summary>Whether leaving would lose the opening note or the meeting's details as typed (only while they can be edited).</summary>
     internal bool Unsaved => _canWrite && _brief is { Status: not BriefStatus.Sent } && (NoteDirty || DetailsDirty);
@@ -703,18 +709,15 @@ else
     {
         try
         {
-            if (NoteDirty) await BriefSvc.SetTeamNoteAsync(_brief!.Id, _teamNote);
-            if (DetailsDirty)
-            {
-                var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-                await BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp);
-            }
+            if (NoteDirty) await SetNote(_teamNote);
+            if (DetailsDirty) await WriteDetails();
             Toasts.Show("Saved.");
             return true;
         }
         catch (Exception ex)
         {
             Toasts.Error(UserFacingError.For(ex));
+            StateHasChanged();   // the guard asked, not a button here: a colleague's note read since is said beside the form
             return false;
         }
     }
@@ -723,7 +726,45 @@ else
     private void DiscardUnsaved()
     {
         if (_brief is null) return;
-        (_analystId, _intro, _introTlp, _teamNote) = (_brief.AnalystId, _brief.Intro, _brief.IntroTlp, _brief.TeamNote);
+        ShowDetails(_brief);
+        TakeNote();
+    }
+
+    // The note's box as the brief on the page has it.
+    private void TakeNote() => (_teamNote, _noteFrom, _noteChangedBy) = (_brief?.TeamNote, _brief, null);
+
+    private static bool SameNote(string? a, string? b) => (a ?? "").Trim() == (b ?? "").Trim();
+
+    // Saves the note, unless a colleague has saved another since the one the typing started from (or the one kept). Only
+    // the rest of the brief having changed, unheard as yet, doesn't stop it: the brief is read again and the note saved.
+    private async Task SetNote(string? text)
+    {
+        var from = _noteFrom!;
+        try { await BriefSvc.SetTeamNoteAsync(from.Id, text, from.EditVersion); }
+        catch (StaleEditException)
+        {
+            await LoadKeeping(TypedNow());
+            if (_brief?.Id != from.Id || !(SameNote(_brief.TeamNote, from.TeamNote) || SameNote(_brief.TeamNote, text))) throw;
+            await BriefSvc.SetTeamNoteAsync(from.Id, text, _brief.EditVersion);
+        }
+    }
+
+    // The meeting's form as the brief is saved, with nothing changed in it.
+    private void ShowDetails(Brief brief)
+    {
+        _detailsFrom = BriefDetails.Of(brief);
+        (_analystId, _intro, _introTlp) = _detailsFrom;
+        _changedBy = null;
+    }
+
+    // The meeting's form with a newer read of the brief under it: what wasn't changed here shows what's saved now, and
+    // what a colleague changed too stays as typed and is flagged (ChangedElsewhere), its save refused until Reload.
+    private void KeepDetails(Brief brief)
+    {
+        var (now, stale) = (BriefDetails.Of(brief), false);
+        (_analystId, _intro, _introTlp) = new BriefDetails(_analystId, _intro, _introTlp).Merge(_detailsFrom, now, ref stale);
+        if (!stale) _detailsFrom = now;
+        _changedBy = stale ? _changedBy ?? "Someone else" : null;
     }
 
     // What else this page follows, beyond the brief it shows.
@@ -740,7 +781,13 @@ else
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_busy)
+        {
+            // The page's own action reads the brief when it's done, but then what's around it: a save heard after that
+            // first read is in neither, so it's heard once the action is over (HearWhatWaited).
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         if (changes.All(c => ChangeFeed.IsMetricsOf(c, _date) || c.Topic == ChangeFeed.Actions))
         {
             await OnNumbersOrActions(changes);
@@ -748,14 +795,14 @@ else
         }
         var who = LiveChanges.Who(changes);
         // What's typed and not saved stays as it is, typing that goes on while the brief is read again included: the
-        // fields aren't read back over it. If the colleague changed them too, ChangedElsewhere says so.
+        // fields aren't read back over it. If the colleague changed them too, ChangedElsewhere says so (KeepDetails).
         var (keepDetails, keepNote) = (DetailsDirty, NoteDirty);
-        var theirsBefore = (_brief?.AnalystId, _brief?.Intro, _brief?.IntroTlp);
-        var noteBefore = _brief?.TeamNote;
-        await Load(keepDetails, keepNote);
-        if (keepDetails && _brief is not null && (_brief.AnalystId, _brief.Intro, _brief.IntroTlp) != theirsBefore) _changedBy = who;
-        if (keepNote && _brief is not null && _brief.TeamNote != noteBefore) _noteChangedBy = who;
-        if (_changedBy is null && _noteChangedBy is null) Toasts.Tell($"{who} updated this brief.");
+        var theirsBefore = _brief is null ? null : BriefDetails.Of(_brief);
+        var saidBefore = _noteChangedBy;
+        await Load(keepDetails, keepNote, who);
+        var clash = _changedBy is not null && _brief is not null && BriefDetails.Of(_brief) != theirsBefore;
+        if (clash) _changedBy = who;
+        if (!clash && _noteChangedBy == saidBefore) Toasts.Tell($"{who} updated this brief.");
         StateHasChanged();
     }
 
@@ -821,7 +868,7 @@ else
     {
         (_publicMax, _teamMax, _people, _recent, _upcoming) = (p._publicMax, p._teamMax, p._people, p._recent, p._upcoming);
         (_brief, _follow, _rotaDay, _presenter, _mine, _queue) = (p._brief, p._follow, p._rotaDay, p._presenter, p._mine, p._queue);
-        (_readiness, _analystId, _intro, _introTlp, _teamNote) = (p._readiness, p._analystId, p._intro, p._introTlp, p._teamNote);
+        (_readiness, _analystId, _intro, _introTlp, _detailsFrom, _teamNote, _noteFrom) = (p._readiness, p._analystId, p._intro, p._introTlp, p._detailsFrom, p._teamNote, p._noteFrom);
         (_candidates, _shortlist, _actions, _meeting, _carried, _newInFeed, _newOnKev) = (p._candidates, p._shortlist, p._actions, p._meeting, p._carried, p._newInFeed, p._newOnKev);
         (_sends, _nothingToSend, _asSent, _copies, _missingNumbers, _sendBoth) = (p._sends, p._nothingToSend, p._asSent, p._copies, p._missingNumbers, p._sendBoth);
         _loading = false;
@@ -837,19 +884,32 @@ else
 
     private Task LoadKeeping(Typed keep) => Load(keepDetails: keep.HasFlag(Typed.Details), keepNote: keep.HasFlag(Typed.Note));
 
+    // The Send dialog ended the meeting, sent (or tried to), settled a send or finished the brief: read again as after the
+    // page's own actions (Run). Once it's Sent what's typed can't be saved, so the page shows what was.
+    private async Task SendDialogActed()
+    {
+        await LoadKeeping(TypedNow());
+        if (_brief?.Status == BriefStatus.Sent) DiscardUnsaved();
+    }
+
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
-    // opening note, as typed (a colleague's save heard while they're unsaved). A read the page has moved on from (a step
-    // to another day, or a newer read, while it was still loading) stops at its next await and keeps nothing more.
-    private async Task Load(bool keepDetails, bool keepNote)
+    // opening note, as typed (a colleague's save heard while they're unsaved). Where the note kept didn't start from the
+    // one saved now, the page says who changed it, until that's reloaded or the edit is cancelled. A read the page has
+    // moved on from (a step to another day, or a newer read, while it was still loading) stops at its next await and
+    // keeps nothing more.
+    private async Task Load(bool keepDetails, bool keepNote, string who = "Someone else")
     {
         var gone = _reads.Begin();
         _loading = true;
-        (_changedBy, _noteChangedBy) = (null, null);
+        if (!keepDetails) _changedBy = null;   // else KeepDetails says whether theirs still stands against what's typed
         _justReady = false;   // a stamp is for marking it ready here (MarkReady), not for any status a reload brings
         var date = _date;
         var brief = await BriefSvc.GetAsync(date);
         if (gone()) return;
         _brief = brief;
+        if (!keepNote || brief is null) TakeNote();
+        else if (SameNote(brief.TeamNote, _noteFrom?.TeamNote) || SameNote(brief.TeamNote, _teamNote)) (_noteFrom, _noteChangedBy) = (brief, null);
+        else _noteChangedBy ??= who;
         _follow = Followed();
         var rotaDay = (await Rotation.CalendarAsync(date, date)).FirstOrDefault();
         var presenter = brief is not null ? await Rotation.PresenterOfAsync(brief) : ((string, string)?)null;
@@ -864,8 +924,8 @@ else
             var flashed = await Sends.FlashedAsync(brief.Items.Select(i => i.ArticleId).ToList());
             if (gone()) return;
             _flashed = flashed;
-            if (!keepDetails) (_analystId, _intro, _introTlp) = (brief.AnalystId, brief.Intro, brief.IntroTlp);
-            if (!keepNote) _teamNote = brief.TeamNote;
+            if (keepDetails) KeepDetails(brief);
+            else ShowDetails(brief);
             if (_canWrite)
             {
                 var candidates = await BriefSvc.CandidatesAsync(brief.Id);
@@ -926,12 +986,30 @@ else
     {
         var picked = await _add.PickAsync();
         if (picked.Count == 0) return;
-        await Run(async () =>
+        await Add(picked, picked.Count == 1 ? "Added to the end of the running order." : $"Added {picked.Count} articles to the end of the running order.");
+    }
+
+    // Puts the articles on the end of the running order, on the brief this starts if there's none yet. Each is its own
+    // save: one refused (deleted meanwhile) doesn't stop the rest, and the page shows what was added and says what wasn't.
+    private Task Add(IReadOnlyList<BriefCandidate> articles, string done)
+    {
+        var refused = new List<(string Title, string Why)>();
+        return Run(async () =>
         {
-            // From Not on a brief yet before today's brief is started: Add starts it.
             var briefId = await BriefIdOrStartAsync();
-            foreach (var id in picked) await BriefSvc.AddArticleAsync(briefId, id);
-        }, picked.Count == 1 ? "Added to the end of the running order." : $"Added {picked.Count} articles to the end of the running order.");
+            foreach (var a in articles)
+            {
+                try { await BriefSvc.AddArticleAsync(briefId, a.Id); }
+                catch (Exception ex) { refused.Add((a.Title, UserFacingError.For(ex))); }
+            }
+        }, null, () =>
+        {
+            var why = string.Join(" ", refused.GroupBy(r => r.Why, r => $"“{r.Title}”")
+                .Select(g => $"{string.Join(", ", g)} {(g.Count() == 1 ? "wasn't" : "weren't")} added: {g.Key}"));
+            if (refused.Count == 0) Toasts.Show(done);
+            else if (refused.Count == articles.Count) Toasts.Error(why);
+            else Toasts.Warn($"Added {articles.Count - refused.Count} of {articles.Count} articles to the end of the running order. {why}");
+        });
     }
 
     // Taken off with an Undo that puts it back where it was: on the brief it came off, even if the page has moved on to
@@ -1132,7 +1210,7 @@ else
         var typed = TypedNow();
         try
         {
-            await ActionSvc.TakeAsync(r.Id, onlyIfNobodys: true);
+            await ActionSvc.TakeAsync(r.Id);
             await LoadKeeping(typed);
             Toasts.Show($"You took {label} on.");
         }
@@ -1168,17 +1246,26 @@ else
 
     private Task RecordCover() => Run(() => Rotation.RecordPastCoverAsync(_date), "Recorded in the brief rotation.");
 
-    private Task SaveDetails()
+    private Task SaveDetails() => Run(WriteDetails, "Saved.", () => _meetingOpen = false, Typed.Details);
+
+    // Refused because a colleague changed the same detail: the brief is read again, so the form flags it.
+    private async Task WriteDetails()
     {
         var name = _people.FirstOrDefault(p => p.Sid == _analystId)?.DisplayName ?? _brief!.AnalystName;
-        return Run(() => BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp), "Saved.", () => _meetingOpen = false, Typed.Details);
+        try { await BriefSvc.SetDetailsAsync(_brief!.Id, _analystId, name, _intro, _introTlp, _detailsFrom); }
+        catch (StaleEditException)
+        {
+            await LoadKeeping(TypedNow());
+            throw;
+        }
     }
 
     // Cancel in the meeting's form: back to the presenter and line as saved, and the form closes.
     private void CancelDetails()
     {
         if (_brief is null) return;
-        (_analystId, _intro, _introTlp, _meetingOpen, _changedBy) = (_brief.AnalystId, _brief.Intro, _brief.IntroTlp, false, null);
+        ShowDetails(_brief);
+        _meetingOpen = false;
     }
 
     // The line under the title, after the status: who presents, then when it met (and how much was discussed, and when it
@@ -1195,14 +1282,15 @@ else
         else yield return $"meets at {MeetsAt} {ZoneLabel}".TrimEnd();
     }
 
-    private Task SaveTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _teamNote),
+    private Task SaveTeamNote() => Run(() => SetNote(_teamNote),
         string.IsNullOrWhiteSpace(_teamNote) ? "Opening note cleared." : "Opening note saved.", () => (_noteOpen, _noteFocus) = (false, NoteFocus.Edit), Typed.Note);
 
     // Cancel in the note's editor: back to the note as saved, and the editor closes.
     private void CancelTeamNote()
     {
         if (_brief is null) return;
-        (_teamNote, _noteOpen, _noteChangedBy, _noteFocus) = (_brief.TeamNote, false, null, NoteFocus.Edit);
+        TakeNote();
+        (_noteOpen, _noteFocus) = (false, NoteFocus.Edit);
     }
 
     // Where focus goes once the note's card is drawn again: into the editor Edit opened, or back to Edit once it closes.
@@ -1220,7 +1308,7 @@ else
     }
 
     /// <summary>Keeps the last brief's opening note as it is for this one: it's reviewed, and no longer flagged.</summary>
-    internal Task KeepTeamNote() => Run(() => BriefSvc.SetTeamNoteAsync(_brief!.Id, _brief.TeamNote), "Opening note kept as it is.",
+    internal Task KeepTeamNote() => Run(() => SetNote(_brief!.TeamNote), "Opening note kept as it is.",
         () => _noteFocus = NoteFocus.Edit);   // the button goes with the flag: focus to Edit beside it
 
     // The brief is read again after the action. What's typed and not saved in the note or the meeting's form stays as
@@ -1536,7 +1624,7 @@ else
 
     // One article onto the end of today's running order, from the card: with no brief yet, Add starts it, as Start the
     // brief does.
-    internal Task AddFromCard(BriefCandidate c) => Run(async () => await BriefSvc.AddArticleAsync(await BriefIdOrStartAsync(), c.Id),
+    internal Task AddFromCard(BriefCandidate c) => Add([c],
         _brief is null ? $"Brief started, with “{c.Title}”." : $"Added “{c.Title}” to the end of the running order.");
 
     // Today's brief to add to, started if there's none yet (Not on a brief yet's Add), as Start the brief starts it.

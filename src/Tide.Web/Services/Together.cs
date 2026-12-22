@@ -201,7 +201,8 @@ public sealed class PresenceCircuit(Presence presence, BoardDrags? drags = null,
 /// One page's ear on the <see cref="ChangeFeed"/>: keeps the changes it cares about, skips its own circuit's (its own
 /// save already shows), and after a short pause hands the page everything heard, on the page's circuit, so a burst of
 /// saves is one reload. One reload at a time: a change heard while the page is still reading waits for that read and
-/// is then read, so a slow read from before it can't finish last and leave the page on the older state. Dispose with the page.
+/// is then read, so a slow read from before it can't finish last and leave the page on the older state. One heard while the
+/// page's own step is under way waits for that too: the step may be refused, or have read before the change. Dispose with the page.
 /// </summary>
 public sealed class LiveChanges : IDisposable
 {
@@ -213,6 +214,7 @@ public sealed class LiveChanges : IDisposable
     private readonly Func<Change, bool> _wanted;
     private readonly Func<Func<Task>, Task> _dispatch;
     private readonly Func<IReadOnlyList<Change>, Task> _apply;
+    private readonly Func<bool>? _busy;
     private readonly TimeSpan _pause;
     private readonly ITimer _timer;
     private readonly Lock _gate = new();
@@ -226,14 +228,17 @@ public sealed class LiveChanges : IDisposable
     /// <param name="apply">Reloads for the changes heard, on the circuit.</param>
     /// <param name="pause">How long a burst may run; <see cref="Pause"/> unless a test says otherwise.</param>
     /// <param name="time">The clock the pause runs on.</param>
+    /// <param name="busy">Whether the page's own step is under way (read on the circuit): the changes wait, and are tried
+    /// again after another pause. Null when the page takes them at any time.</param>
     public LiveChanges(ChangeFeed feed, ChangeOrigin origin, Func<Change, bool> wanted, Func<Func<Task>, Task> dispatch,
-        Func<IReadOnlyList<Change>, Task> apply, TimeSpan? pause = null, TimeProvider? time = null)
+        Func<IReadOnlyList<Change>, Task> apply, TimeSpan? pause = null, TimeProvider? time = null, Func<bool>? busy = null)
     {
         _feed = feed;
         _origin = origin.Id;
         _wanted = wanted;
         _dispatch = dispatch;
         _apply = apply;
+        _busy = busy;
         _pause = pause ?? Pause;
         _timer = (time ?? TimeProvider.System).CreateTimer(_ => Fire(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
         feed.Changed += OnChanged;
@@ -279,7 +284,7 @@ public sealed class LiveChanges : IDisposable
 
     private async Task Run(IReadOnlyList<Change> heard)
     {
-        try { await _dispatch(() => _apply(heard)); }
+        try { await _dispatch(() => _busy?.Invoke() == true ? Wait(heard) : _apply(heard)); }
         catch (Exception) { /* the page closed as it reloaded; nothing to tell */ }
         bool again;
         lock (_gate)
@@ -289,6 +294,18 @@ public sealed class LiveChanges : IDisposable
             _dueMeanwhile = false;
         }
         if (again) Fire();
+    }
+
+    // Back in front of what's been heard since, for another pause.
+    private Task Wait(IReadOnlyList<Change> heard)
+    {
+        lock (_gate)
+        {
+            if (_disposed) return Task.CompletedTask;
+            _heard.InsertRange(0, heard);
+            _timer.Change(_pause, Timeout.InfiniteTimeSpan);
+        }
+        return Task.CompletedTask;
     }
 
     public void Dispose()

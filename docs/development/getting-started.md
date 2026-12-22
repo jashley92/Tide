@@ -66,7 +66,7 @@ flowchart TD
     E -- "no" --> G
     D --> G["Load holidays into OrgClock"]
     G --> H["Seed AD group mappings<br/>from RoleMapping:Groups<br/>(only when none exist)"]
-    H --> I["Seed scorecard starter set<br/>(only when none exist)"]
+    H --> I["Seed scorecard starter set<br/>(once, only when none exist)"]
     I --> J["One-time indicator<br/>canonicalization pass"]
     J --> K{"Development?"}
     K -- "yes" --> L["Seed sample data<br/>(only when no articles exist)"]
@@ -114,7 +114,7 @@ database with no articles (`DatabaseInitializer.SeedSamplesAsync`).
 | Seeded | When | What |
 |---|---|---|
 | AD group mappings | Every install, when the table is empty | From `RoleMapping:Groups`. In development every list is empty, so no mappings exist; the dev sign-in doesn't need them. |
-| Scorecard starter set | Every install, when there are no categories | Categories and tags from `ScorecardService.StarterSet`. |
+| Scorecard starter set | Every install, once, when there are no categories | Categories and tags from `ScorecardService.StarterSet`. |
 | Articles | Development | "Edge VPN appliance zero-day…" (TLP:CLEAR, P1 threat, Ready, with one AMBER bullet, two indicators, CVE-2026-0001, two techniques); "Invoice-themed phishing wave…" (GREEN, informational, Ready); "Partner reports targeting of shared payment processor" (AMBER, P2 threat, Draft). |
 | Today's brief | Development | All three articles, for `OrgClock.CurrentBriefDate`. The AMBER article shows how the company-wide edition leaves an article out. |
 | Teams and actions | Development | Teams "Vulnerability Management" and "Cyber Defense". A-1 (IOC sweep, P1, Cyber Defense) and A-2 (patch, P1, in progress, Vulnerability Management), both from the VPN article, due the next business day. |

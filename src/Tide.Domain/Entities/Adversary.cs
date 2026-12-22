@@ -48,6 +48,13 @@ public class Adversary : AuditableEntity
     /// <summary>The profile this one was merged into, when it was.</summary>
     public Guid? MergedIntoId { get; set; }
 
+    /// <summary>The names that merge added to the other profile, separated by semicolons (empty when it had them all), so
+    /// bringing this one back takes only those off it. Null when it isn't merged, or was before this was kept.</summary>
+    public string? MergeGaveNames { get; set; }
+
+    /// <summary>The MITRE id that merge gave the other profile, when it had none.</summary>
+    public string? MergeGaveMitreId { get; set; }
+
     /// <summary>Moved by every change to what the profile's form edits (a save, watching, a merge into it, a MITRE import's
     /// names), so a form opened before one of those can't save over it.</summary>
     public Guid EditVersion { get; set; } = Guid.NewGuid();

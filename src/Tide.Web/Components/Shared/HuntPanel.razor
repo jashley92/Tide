@@ -3,7 +3,7 @@
    The language last used is remembered in the browser. A sweep or hunt whose query came back clean closes in one step,
    "No hits, close": only once the query was copied here (or written by hand), saying how many days it searched, and
    with the values it left out acknowledged. A query can also come from the team's saved ones (in the chosen language,
-   or any), its window and indicators filled in; and any query here can be saved for the team (one added from a saved
+   or any), the card's window and indicators filled in; and any query here can be saved for the team (one added from a saved
    query offers that query's own text, its placeholders kept). Indicators
    can be added here too: to the article the action was raised from (for an analyst), or, with no article, to the action.
    An open sweep or hunt with indicators and no query yet shows the generated one straight away, as a preview, to whoever
@@ -137,7 +137,7 @@
             {
                 <pre id="@id" class="tide-query">@h.Text</pre>
                 <div class="d-flex gap-2 align-items-center flex-wrap">
-                    <button type="button" class="btn @(h.Result == HuntResult.NotRun ? "btn-primary" : "btn-outline-secondary") btn-sm" data-copy-target="@id" data-copy-status="@(id + "-status")" @onclick="() => _copied.Add(h.Id)"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy</button>
+                    <button type="button" class="btn @(h.Result == HuntResult.NotRun ? "btn-primary" : "btn-outline-secondary") btn-sm" data-copy-target="@id" data-copy-status="@(id + "-status")" @onclick="() => MarkCopied(h)"><span class="bi bi-clipboard" aria-hidden="true"></span> Copy</button>
                     @if (addersOnHunt == h.Id) { @Adders }
                     @if (CanWork)
                     {
@@ -512,7 +512,7 @@
             }
             if (copied)
             {
-                _copied.Add(hunt.Id);
+                MarkCopied(hunt);
                 _previewSaved = "The query is now on the action.";
             }
             else Toasts.Show("Query kept on the action.");
@@ -540,11 +540,16 @@
 
     private readonly Dictionary<Guid, CloseDraft> _drafts = [];
 
-    // Queries copied from this panel: only one of those (or a hand-written one) can close the action as clean.
-    private readonly HashSet<Guid> _copied = [];
+    // Queries copied from this panel, each with the text copied: only one of those (or a hand-written one) can close the
+    // action as clean, and not once its text has changed since, as what ran isn't what the action would say was run.
+    private readonly Dictionary<Guid, string> _copied = [];
 
-    /// <summary>A query copied from outside the panel (the command palette's Copy hunt query): it counts as copied here.</summary>
-    internal void MarkCopied(Guid huntId) => _copied.Add(huntId);
+    /// <summary>Counts a query as copied, as it is now: here, or from outside the panel (the command palette's Copy hunt query).</summary>
+    internal void MarkCopied(HuntQuery h) => _copied[h.Id] = h.Text;
+
+    private bool ChangedSinceCopied(HuntQuery h) => _copied.TryGetValue(h.Id, out var copied) && copied != h.Text;
+
+    private bool NeedsCopy(HuntQuery h) => ChangedSinceCopied(h) || h.GeneratedText.Length > 0 && !_copied.ContainsKey(h.Id);
 
     private CloseDraft Draft(HuntQuery h)
     {
@@ -556,10 +561,11 @@
         CanWork && h.Result == HuntResult.NotRun && Action.IsOpen && ActionGuide.IsHunt(Action.Kind);
 
     private bool Ready(HuntQuery h, CloseDraft d, int leftOut) =>
-        (h.GeneratedText.Length == 0 || _copied.Contains(h.Id)) && d.Window is >= 1 and <= 3650 && (leftOut == 0 || d.Checked);
+        !NeedsCopy(h) && d.Window is >= 1 and <= 3650 && (leftOut == 0 || d.Checked);
 
     private string Why(HuntQuery h, CloseDraft d, int leftOut) =>
-        h.GeneratedText.Length > 0 && !_copied.Contains(h.Id) ? "Copy the query and run it first."
+        ChangedSinceCopied(h) ? "The query changed since you copied it. Copy it and run it again first."
+        : NeedsCopy(h) ? "Copy the query and run it first."
         : d.Window is >= 1 and <= 3650 ? (leftOut > 0 && !d.Checked ? "Tick that you've checked the values it left out." : "")
         // TIDE wrote the query but the query sets no range (its language leaves that to the console): only the analyst
         // knows what was searched, so the days start blank and this says what to enter.
@@ -570,7 +576,7 @@
     private Task CloseClean(HuntQuery h) => Run(async () =>
     {
         var d = Draft(h);
-        await ActionSvc.CloseWithNoHitsAsync(h.Id, d.Window ?? 0, d.Checked);
+        await ActionSvc.CloseWithNoHitsAsync(h.Id, d.Window ?? 0, d.Checked, h.Text);
         Toasts.Show($"No hits recorded; {Ui.ActionLabel(Action.Number)} is done.");
     });
 
@@ -639,7 +645,8 @@
         await ReadPreview();
         PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
     }
-    private Guid? _editingHunt, _recording;
+    private Guid? _editingHunt;
+    private HuntQuery? _recording;   // as it was when Record the result was opened, or when a save was refused as stale
     private ConfirmDialog _record = default!;
     private string? _huntText, _huntOpened, _notes;
     private HuntResult _result;
@@ -653,9 +660,9 @@
         _huntText = _huntOpened = h.Text;
     }
 
-    private async Task StartRecord(HuntQuery h)
+    internal async Task StartRecord(HuntQuery h)
     {
-        _recording = h.Id;
+        _recording = h;
         _result = HuntResult.NotRun;
         _count = null;
         _notes = null;
@@ -664,14 +671,15 @@
         _recording = null;
     }
 
-    private async Task PickEvidence(InputFileChangeEventArgs e)
+    /// <summary>The result chosen in the dialog, for a test to set.</summary>
+    internal void Found(HuntResult result) => _result = result;
+
+    internal async Task PickEvidence(InputFileChangeEventArgs e)
     {
+        _evidence = null;   // the input shows the new file: refused, the one before it doesn't go in its place
         try
         {
-            using var ms = new MemoryStream();
-            await using var stream = e.File.OpenReadStream(Shots.MaxBytes);
-            await stream.CopyToAsync(ms);
-            _evidence = new ScreenshotUpload(e.File.Name, ms.ToArray());
+            _evidence = new ScreenshotUpload(e.File.Name, (await BrowserFiles.ReadAsync(e.File, Shots.MaxBytes)).Bytes);
         }
         catch (IOException) { Toasts.Error("That file is too large."); }
     }
@@ -700,19 +708,32 @@
 
     // The dialog's button: it closes once the result is recorded, and stays open on what was entered if that's refused.
     // The screenshot is stored first (the recording names it); a refused recording deletes it again, so neither the
-    // refusal nor a retry leaves a file nothing holds.
-    private Task<bool> Record() => Run(async () =>
+    // refusal nor a retry leaves a file nothing holds. Refused because the query changed, the person is told to check it
+    // and record again: the retry is against the text the card shows by then, not the one just refused.
+    internal async Task<bool> Record()
     {
-        Guid? evidence = _evidence is null ? null : await Shots.StoreEvidenceAsync(_evidence);
-        try { await ActionSvc.RecordHuntResultAsync(_recording!.Value, _result, _count, _notes, evidence); }
-        catch when (evidence is not null)
+        var stale = false;
+        var recorded = await Run(async () =>
         {
-            try { await Shots.DiscardEvidenceAsync(evidence.Value); }
-            catch (Exception) { /* the refusal is what the person needs to hear; an orphan file is harmless */ }
-            throw;
-        }
-        Toasts.Show("Result recorded.");
-    });
+            Guid? evidence = _evidence is null ? null : await Shots.StoreEvidenceAsync(_evidence);
+            try { await ActionSvc.RecordHuntResultAsync(_recording!.Id, _result, _count, _notes, evidence, _recording.Text); }
+            catch (Exception ex)
+            {
+                stale = ex is StaleEditException;
+                if (evidence is { } stored)
+                {
+                    try { await Shots.DiscardEvidenceAsync(stored); }
+                    catch (Exception) { /* the refusal is what the person needs to hear; an orphan file is harmless */ }
+                }
+                throw;
+            }
+            Toasts.Show("Result recorded.");
+        });
+#pragma warning disable S2583 // set by the change above when it's refused, which the analyzer doesn't follow
+        if (stale) _recording = Action.Hunts.FirstOrDefault(h => h.Id == _recording?.Id) ?? _recording;
+#pragma warning restore S2583
+        return recorded;
+    }
 
     private Task Remove(HuntQuery h) => Run(() => ActionSvc.RemoveHuntAsync(h.Id));
 
@@ -788,9 +809,10 @@
         StateHasChanged();
     }
 
+    // Filled over the window and with the indicators the card shows, as Copy and Keep save the preview.
     internal Task AddSaved(SavedQuery q) => Run(async () =>
     {
-        await ActionSvc.AddSavedHuntAsync(Action.Id, q.Id);
+        await ActionSvc.AddSavedHuntAsync(Action.Id, q.Id, fromStory: _fromStory, days: Days);
         _adding = Adder.None;
         Toasts.Show($"{q.Name} added.");
     });

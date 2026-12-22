@@ -677,6 +677,14 @@ namespace Tide.Infrastructure.Persistence.Migrations
                     b.Property<int>("Kind")
                         .HasColumnType("INTEGER");
 
+                    b.Property<string>("MergeGaveMitreId")
+                        .HasMaxLength(16)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MergeGaveNames")
+                        .HasMaxLength(1000)
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MergedIntoId")
                         .HasColumnType("TEXT");
 
@@ -3231,6 +3239,10 @@ namespace Tide.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("AnalystName")
                         .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CycleAnalystId")
                         .HasMaxLength(256)
                         .HasColumnType("TEXT");
 

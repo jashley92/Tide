@@ -190,6 +190,8 @@
     /// The page filters, sorts and pages: <see cref="OnQuery"/> asks it for a page of a filter and sort (the first, after
     /// a new filter or sort), <see cref="Items"/> are that page's rows, and <see cref="Total"/> is how many there are in all.
     /// With <see cref="PageInAddress"/>, moving to another page changes the address instead, and the page reads it.
+    /// Without <see cref="ServerSide"/>, <see cref="OnQuery"/> only says the table's new filter or sort, for a page that takes the table away and
+    /// brings it back (given again as <see cref="Filter"/> and <see cref="DefaultSort"/>).
     /// </summary>
     [Parameter] public bool ServerSide { get; set; }
     [Parameter] public int Total { get; set; }
@@ -356,6 +358,7 @@
         else if (PageInAddress && wasPage > 1) Nav.NavigateTo(Nav.GetUriWithQueryParameter(PageParameter, (int?)null), replace: true);
         Refresh();
         await Tell();
+        if (!ServerSide) await OnQuery.InvokeAsync(new TableQuery(_filter, _sort));
     }
 
     // A page's link: this address with ?page= (none for the first), the rest of the query as it is.

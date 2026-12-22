@@ -1,4 +1,5 @@
 using System.Runtime.ExceptionServices;
+using System.Text.RegularExpressions;
 using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Components.RenderTree;
 using Microsoft.AspNetCore.Components.Web;
@@ -14,7 +15,7 @@ namespace Tide.IntegrationTests;
 /// with the box's text, so Blazor treats them as it does in a real session (a bound box's value follows the typing).
 /// Scripts are recorded rather than run.
 /// </summary>
-internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(services, NullLoggerFactory.Instance)
+internal sealed partial class RecordingRenderer(IServiceProvider services) : Renderer(services, NullLoggerFactory.Instance)
 {
     public sealed class Scripts : IJSRuntime
     {
@@ -42,8 +43,13 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
 
     public override Dispatcher Dispatcher { get; } = Dispatcher.CreateDefault();
 
+    protected override RendererInfo RendererInfo { get; } = new("Server", isInteractive: true);
+
     /// <summary>Each value a render would set on a box in the browser, in order.</summary>
     public List<string?> ValuesSent { get; } = [];
+
+    /// <summary>The name of each attribute a render would set on an element already in the browser, in order.</summary>
+    public List<string> AttributesSet { get; } = [];
 
     /// <summary>How many component redraws have been sent.</summary>
     public int Redraws { get; private set; }
@@ -63,6 +69,7 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
                 var edit = diff.Edits.Array[diff.Edits.Offset + j];
                 if (edit.Type != RenderTreeEditType.SetAttribute) continue;
                 var frame = batch.ReferenceFrames.Array[edit.ReferenceFrameIndex];
+                AttributesSet.Add(frame.AttributeName);
                 if (frame.AttributeName == "value") ValuesSent.Add(frame.AttributeValue?.ToString());
             }
         }
@@ -141,7 +148,19 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
         await handled;
     }
 
-    /// <summary>Clicks the button that reads <paramref name="label"/>.</summary>
+    // What the frames read as together, icons left out: Razor draws an icon and the words beside it as one piece of markup.
+    private static string Words(IEnumerable<RenderTreeFrame> frames) => Tag().Replace(string.Concat(frames.Select(f => f.FrameType switch
+    {
+        RenderTreeFrameType.Text => f.TextContent,
+        RenderTreeFrameType.Markup => f.MarkupContent,
+        _ => "",
+    })), "").Trim();
+
+    [GeneratedRegex("<[^>]*>")]
+    private static partial Regex Tag();
+
+    /// <summary>Clicks the button that reads <paramref name="label"/>, or is named it (its aria-label). A disabled one is
+    /// refused, as a browser wouldn't send its click.</summary>
     public async Task Click(string label)
     {
         Task handled = Task.CompletedTask;
@@ -153,9 +172,13 @@ internal sealed class RecordingRenderer(IServiceProvider services) : Renderer(se
                 var frame = frames[i].Frame;
                 if (frame.FrameType != RenderTreeFrameType.Element || frame.ElementName != "button") continue;
                 var end = i + frame.ElementSubtreeLength;
-                if (!frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)) continue;
-                var click = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute).First(f => f.Frame.AttributeName == "onclick");
-                handled = DispatchEventAsync(click.Frame.AttributeEventHandlerId, null, new MouseEventArgs());
+                var attributes = frames.Skip(i + 1).TakeWhile(f => f.Frame.FrameType == RenderTreeFrameType.Attribute)
+                    .ToDictionary(f => f.Frame.AttributeName, f => f.Frame);
+                if ((!attributes.TryGetValue("aria-label", out var named) || named.AttributeValue as string != label)
+                    && !frames.Skip(i).Take(end - i).Any(f => f.Frame.FrameType == RenderTreeFrameType.Text && f.Frame.TextContent == label)
+                    && Words(frames.Skip(i).Take(end - i).Select(f => f.Frame)) != label) continue;
+                if (attributes.TryGetValue("disabled", out var disabled) && disabled.AttributeValue is true) throw new InvalidOperationException($"The {label} button is disabled.");
+                handled = DispatchEventAsync(attributes["onclick"].AttributeEventHandlerId, null, new MouseEventArgs());
                 return;
             }
             throw new InvalidOperationException($"No {label} button.");

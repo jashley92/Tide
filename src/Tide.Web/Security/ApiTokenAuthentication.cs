@@ -47,7 +47,7 @@ public sealed class ApiTokenAuthenticationHandler(IOptionsMonitor<Authentication
         }
         var identity = new ClaimsIdentity(SchemeName);
         foreach (var team in caller.Teams) identity.AddClaim(new Claim(TeamClaim, team.ToString("N")));
-        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, "api:" + caller.TokenId.ToString("N")));
+        identity.AddClaim(new Claim(ClaimTypes.NameIdentifier, ApiTokenService.UserId(caller.TokenId)));
         identity.AddClaim(new Claim(ClaimTypes.Name, caller.Name));
         foreach (var scope in caller.Scopes) identity.AddClaim(new Claim(ScopeClaim, scope));
         foreach (var permission in ApiScopes.Permissions(caller.Scopes, teamScoped: caller.Teams.Count > 0)) identity.AddClaim(new Claim(AppClaimTypes.Permission, permission.ToString()));

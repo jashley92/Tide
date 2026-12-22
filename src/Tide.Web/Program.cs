@@ -139,6 +139,7 @@ builder.Services.AddSingleton<ISecurityEventSink>(sp => sp.GetRequiredService<Wi
 builder.Services.AddSingleton<Tide.Application.Abstractions.ISecretProtector, Tide.Web.Security.DataProtectionSecrets>();
 builder.Services.AddScoped<Tide.Application.Api.IWebhookPoster, HttpWebhookPoster>();
 builder.Services.AddHttpClient(HttpWebhookPoster.Client, c => c.Timeout = TimeSpan.FromSeconds(15))
+    .RemoveAllLoggers()   // they log each request's address, and a Slack or Teams one is itself the secret
     .ConfigurePrimaryHttpMessageHandler(sp => HttpWebhookPoster.Handler(
         HttpWebhookPoster.Refusal(sp.GetRequiredService<IOptionsMonitor<Tide.Application.Api.WebhookOptions>>())));
 
@@ -503,14 +504,18 @@ app.MapGet("/trends/export.csv", async (string? p, bool? subs, int? n, TrendsSer
 }).AsExport();
 
 // The report for period ?p= (Reports), one row per number and one per saved assessment, as CSV. Each row carries its TLP,
-// and the file's name the highest of them (ADR 0012): an assessment marked above the numbers raises the whole file.
-app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, OrgClock clock, CancellationToken ct) =>
+// and the file's name the highest of them (ADR 0012): an assessment marked above the numbers raises the whole file. Each
+// download is in the audit log, with that marking as its ceiling.
+app.MapGet("/reports/export.csv", async (string? p, TrendsService trends, ReportService reports, OrgClock clock, HttpContext http, CancellationToken ct) =>
 {
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var assessments = await reports.AssessmentsAsync(period, ct);
+    var marking = ReportService.Marking(assessments);
+    NoteRecord(http, $"report/{period.Key}");
+    NoteCeiling(http, marking);
     return CsvFile(ReportService.ToCsv(await reports.BuildAsync(period, ct), assessments, clock),
-        $"tide-report-{period.Key}-{Tlp.Key(ReportService.Marking(assessments))}.csv");
-}).AsExport();
+        $"tide-report-{period.Key}-{Tlp.Key(marking)}.csv");
+}).AsExport(audited: AuditedWhen.Always);
 
 // The team commitments scorecard (Reports > Team commitments) over the last ?days= (30, 90, 180 or 365; 90 otherwise),
 // ?parts=true for the parts of split actions only, ?external=true for external teams only, as CSV.
@@ -530,17 +535,21 @@ app.MapGet("/reports/timeliness/export.csv", async (string? by, string? who, Bri
 }).AsExport(Policies.BriefTimeliness, AuditedWhen.Always);
 
 // The articles one trend line (?line=, default all) counted in period ?p=, for writing the report, as CSV. ?subs=true
-// counts sub-techniques separately, as Trends does with it, so a technique line is the one the page showed.
-app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, TrendsService trends, IOptions<AppOptions> appOptions, CancellationToken ct) =>
+// counts sub-techniques separately, as Trends does with it, so a technique line is the one the page showed. It holds
+// articles at every TLP, so each one is in the audit log, with the highest marking in the file as its ceiling.
+app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, TrendsService trends, IOptions<AppOptions> appOptions,
+    HttpContext http, CancellationToken ct) =>
 {
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var report = await trends.ReportAsync(period, rollUpSubtechniques: subs != true, ct: ct);
     var row = report.Find(line ?? "articles:all");
     if (row is null || report.IsActionRow(row)) return Results.NotFound();
     var articles = await trends.ArticlesAsync(row.Ids[^1], report.CountedOn, ct);
+    NoteRecord(http, $"articles/{period.Key}");
+    if (articles.Count > 0) NoteCeiling(http, articles.Max(a => a.Tlp));
     var stem = row.Key == "articles:all" ? "" : "-" + ExportService.Slug(row.Name);
     return CsvFile(TrendsService.ArticlesCsv(articles, appOptions.Value.BaseUrl), $"tide-articles-{period.Key}{stem}.csv");
-}).AsExport();
+}).AsExport(audited: AuditedWhen.Always);
 
 // Indicators from an article, a brief, a story or a lookup, as STIX 2.1 (?format=stix, or none) or CSV (?format=csv), with
 // the articles above the TLP ceiling (?tlp=) left out. The ceiling is always named: a request without one is refused, never

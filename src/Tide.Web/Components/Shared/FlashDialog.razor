@@ -10,11 +10,13 @@
 @inject DistributionService Distribution
 @inject ICurrentUser CurrentUser
 @inject ToastService Toasts
+@implements IDisposable
 @inject OrgClock Clock
 
 @if (CanFlash)
 {
-    <button type="button" class="btn btn-outline-danger" id="flash-open" disabled="@_busy" @onclick="Open">
+    @* Drawn as disabled while busy (Open ignores a press then), but not disabled: that would lose it focus, which the dialog gives back here. *@
+    <button type="button" class="btn btn-outline-danger @(_busy ? "disabled" : null)" id="flash-open" aria-disabled="@(_busy ? "true" : null)" @onclick="Open">
         <span class="bi bi-lightning-charge" aria-hidden="true"></span> Send as flash…
     </button>
 }
@@ -70,7 +72,7 @@
                 <div class="small tide-muted" title="@SendConfirmation.FingerprintHelp">Checked version <span class="tide-recipients">@SendConfirmation.ShortFingerprint(plan.Fingerprint)</span><span class="visually-hidden">: @SendConfirmation.FingerprintHelp</span></div>
                 @if (plan.Recipients.Count == 0 && CurrentUser.Has(Permission.Administer))
                 {
-                    <div class="small mt-1"><a href="admin/access">Set the list</a></div>
+                    <div class="small mt-1"><a href="@Tide.Web.Components.Pages.Admin.AccessAdmin.RecipientsHref">Set the list</a></div>
                 }
                 @if (_copies.GetValueOrDefault(edition) is { } planned)
                 {
@@ -127,7 +129,10 @@
     private readonly HashSet<Edition> _checked = [];
     private readonly Dictionary<Edition, string> _notes = [];
     private string? _reason;
-    private bool _busy;
+    private bool _busy, _gone;
+
+    /// <summary>The page went on to another article: a flash still going has no dialog left to say how it went.</summary>
+    public void Dispose() => _gone = true;
 
     // Someone who sends the brief, while email is on: a flash is an email.
     private bool CanFlash => CurrentUser.Has(Permission.PresentBriefs) && Distribution.EmailEnabled;
@@ -187,9 +192,11 @@
     {
         if (_busy) return;
         _busy = true;
+        var went = false;
         try
         {
             var sent = await Distribution.SendFlashAsync(plan, _reason);
+            went = true;
             _checked.Remove(plan.Edition);
             // As the brief's send says it: a partly refused flash never reads as wholly delivered.
             var (text, clean) = DistributePanel.Outcome("Flashed to", sent.Send.Status, sent.Send.RecipientCount, sent.Send.Error);
@@ -202,7 +209,11 @@
         catch (Exception ex)
         {
             // Refused (it changed, or another flash is going): shown again as it is now, to check and tick again.
-            _notes[plan.Edition] = UserFacingError.For(ex);
+            var why = _notes[plan.Edition] = UserFacingError.For(ex);
+            // With the dialog closed, only a toast can say so. Not of one that went, where only the reading after it failed:
+            // told it failed, they'd send it twice.
+            if (!went && (_gone || !_dialog.IsOpen)) Toasts.Error($"“{Ui.Clip(Title)}” wasn't flashed: {why}");
+            if (_gone) return;
             _checked.Remove(plan.Edition);
             try { await LoadPlans(); } catch (Exception) { /* the note says why; the old plan stays */ }
         }

@@ -110,8 +110,8 @@ Where the presenting analyst starts. Today's brief shows a strip of its five ste
 Present, Send**), each saying where it stands, with one main button for whichever step is next. Triage says how many
 new items wait in the feed and, when any name a CVE on CISA's known exploited list, how many ("4 new in the feed ·
 2 on KEV"; the KEV count is on Today only, not another day's brief). From 8:00 on a working day (an administrator
-sets the time), it also says how many feeds haven't been pulled since ("4 of 9 feeds not pulled since 8:00 AM · 1
-failing"), with **Pull all**, for people who may pull sources.
+sets the time), it also says how many feeds haven't been pulled since and aren't on schedule
+("4 of 9 feeds not pulled since 8:00 AM (1 failing)"), with **Pull all**, for people who may pull sources.
 
 The brief takes the page:
 
@@ -485,8 +485,8 @@ names our own systems. Analysts can see each article's and each brief's **Histor
 when. In the editor it's the **History** button at the end of the save bar, and the list opens below the bar. The rules are in [editions and TLP](../architecture/editions-and-tlp.md).
 
 Leaving the editor with unsaved changes asks whether to save, discard or stay. So does leaving other pages with
-something typed and not saved: an Email template's wording, copies or archive address; an action's comment, an edit
-to one, an update being recorded, or an outreach email changed from its fill; the brief's opening note and meeting
+something typed and not saved: an Email template's wording, copies or archive address; a new action half-written, or an
+action's Edit with changes; an action's comment, an edit to one, an update being recorded, or an outreach email changed from its fill; the brief's opening note and meeting
 details; a meeting note in present mode. Where there's no one thing to save (a comment that would be posted, an email
 not yet sent) it asks only whether to discard or stay.
 
@@ -1003,7 +1003,7 @@ under the picker until cleared.
 
 A **watched** profile marks triage items that name it ("Watching: Scattered Spider"). Two profiles that turn out to be
 one group can be merged. MITRE ATT&CK's groups and campaigns can be imported for their ids and aliases: fetched from
-MITRE's TAXII server, or uploaded from a saved copy where the server has no internet.
+MITRE's TAXII server, or uploaded from a saved copy where the server has no internet. A group the team retired or merged isn't added again.
 
 **The context rail.** On the list a row is selected, as on Our stack (a click, `J` and `K`, the row named in the
 address; `Enter` opens the profile), and the rail is **About** that profile: its badges (Watched, Retired or Merged,
@@ -1033,7 +1033,7 @@ detection rules. An administrator imports the rules under Administration › Det
 analytics-rules export, Sigma YAML (a file or a zip of a folder) or a CSV, or another tool pushes them through the
 API. TIDE keeps each rule's name, id, technique tags, platform and whether it's enabled; it never reads, stores or
 runs a query. A technique counts as covered when a current, enabled rule is *tagged* with it, its parent or a
-sub-technique.
+sub-technique; a tag ATT&CK has retired counts for the technique that replaced it.
 
 - **Gaps first.** Techniques with no enabled rule are listed first, those a watched adversary uses at the top, each
   with how many articles showed it. *Raise action* opens a Config change action for the chosen team (one named for
@@ -1158,8 +1158,9 @@ judged from the send log.
   today's deadlines) and any excuse, with who gave it and when.
 
 A Manager or an administrator marks a late or missed day *Notified of late…* with what the analyst told them and when.
-It no longer counts against the analyst, who sees the reason on their own days. *Undo the excuse* takes it back. Both
-are in the audit log. An analyst sees only their own days: asking for anyone else's, by the address or the CSV, is
+It no longer counts against the analyst, who sees the reason on their own days. The excuse is that analyst's, not the
+day's: if someone else takes the day over, it counts for them, without the first analyst's reason, until they're
+excused themselves (which replaces the first excuse). *Undo the excuse* takes it back. Both are in the audit log. An analyst sees only their own days: asking for anyone else's, by the address or the CSV, is
 refused. Viewers, Action owners, Readers and Visitors don't get the tab or the page. The days download as CSV,
 as the page shows them.
 

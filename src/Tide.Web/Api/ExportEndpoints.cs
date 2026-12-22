@@ -32,7 +32,7 @@ public static class ExportEndpoints
     /// <summary>The downloads' rate limit (its numbers are set with the others in Program.cs).</summary>
     public const string RateLimit = "exports";
 
-    private const string CeilingItem = "Tide.Download.Ceiling", BytesItem = "Tide.Download.Bytes";
+    private const string CeilingItem = "Tide.Download.Ceiling", BytesItem = "Tide.Download.Bytes", RecordItem = "Tide.Download.Record";
 
     /// <summary>Held to <paramref name="policy"/> and the exports rate limit, never kept by a cache, and recorded (in the
     /// audit log too as <paramref name="audited"/> says). A service's refusal (<see cref="ForbiddenException"/>: someone
@@ -53,8 +53,12 @@ public static class ExportEndpoints
     public static RouteHandlerBuilder Recorded(this RouteHandlerBuilder endpoint, AuditedWhen when = AuditedWhen.Never) =>
         endpoint.AddEndpointFilter(RecordAsync).WithMetadata(new DownloadAuditing(when));
 
-    /// <summary>The TLP ceiling this download was held to, for its record.</summary>
+    /// <summary>The TLP ceiling this download was held to, or the highest TLP in it when it's held to none, for its record.</summary>
     public static void NoteCeiling(HttpContext http, TlpLevel ceiling) => http.Items[CeilingItem] = ceiling;
+
+    /// <summary>The record this download names, when its route's values don't ("report/2025-06", from <c>?p=</c>). Never
+    /// content: it's in the security events.</summary>
+    public static void NoteRecord(HttpContext http, string record) => http.Items[RecordItem] = record;
 
     /// <summary>The size this download's record gives when its answer doesn't know it (a zip written as it streams: the
     /// file's own size).</summary>
@@ -72,7 +76,8 @@ public static class ExportEndpoints
         var http = context.HttpContext;
         var endpoint = http.GetEndpoint();
         var route = (endpoint as RouteEndpoint)?.RoutePattern.RawText ?? http.Request.Path.Value ?? "";
-        var key = string.Join('/', http.Request.RouteValues.Values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture)));
+        var key = http.Items[RecordItem] as string
+            ?? string.Join('/', http.Request.RouteValues.Values.Select(v => Convert.ToString(v, CultureInfo.InvariantCulture)));
         TlpLevel? ceiling = http.Items.TryGetValue(CeilingItem, out var c) && c is TlpLevel t ? t : null;
         var (name, bytes) = Describe(result, http);
         // The request's access log, made ambient by UserMirrorMiddleware.

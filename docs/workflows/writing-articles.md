@@ -136,6 +136,9 @@ Save saves it.
 
 On today's brief, `BriefStepper` walks to the article before or after this one in the running order. Stepped on again
 before an article has loaded, the editor drops that load (`ReadSequence`) and shows only the article in the address.
+Lines in *Paste several*, a report link not yet added and the indicator finder's text and finds belong to the article
+they were entered on: on another one, those boxes are empty. The ATT&CK picker, *Hand to…* and *Send as flash…* close
+when the editor moves to another article (the browser's Back, say), so none of them acts on an article it wasn't opened on.
 
 ### Keys
 
@@ -333,7 +336,8 @@ Low, Moderate and High for the defaults.
 Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` hands them to a hidden `InputFile`).
 `ScreenshotService.AddAsync`:
 
-1. refuses more than 10 on the article, and anything that isn't a PNG, JPEG, GIF or WebP by its bytes
+1. refuses more than 10 on the article (counted again in the transaction that adds them, so two uploads at once can't
+   pass it), and anything that isn't a PNG, JPEG, GIF or WebP by its bytes
    (`ImageSniffer.RasterContentType`), or over `Files:MaxImageMB`;
 2. writes each file to the on-disk store (`DiskFileStore`, under `Files:RootPath`, outside the web root) with its SHA-256
    in `StoredFile`;
@@ -342,6 +346,11 @@ Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` ha
    Save;
 4. stamps `Article.ScreenshotsChangedAtUtc`, before the save, so a failed save leaves an approval out of date rather
    than one standing that shouldn't.
+
+Stepping to another article doesn't wait for an upload or stop it: the images are saved on the article they were pasted
+into, marked from its TLP, and the toast names it with a link back. Several uploads can run at once, on one article or
+more: every file of a paste is started together (`BrowserFiles.ReadAllAsync`), because the browser's input forgets a
+file not yet started when others are picked. *Uploading…* stays until the article's last one ends.
 
 A failure deletes the files already written. Captions and per-screenshot TLP are saved with the form. Removing a
 screenshot deletes its row, its `StoredFile` and the file. A frozen send keeps its own copy, so the archive is
@@ -401,6 +410,10 @@ source set to Never isn't fetched. When that fails, and the source is marked Ope
 **Several reports.** An article promoted from a group lists its other reports (`OtherSourcesAsync`), with text read in
 triage where it's kept. Fetch it, Fetch all (one at a time) or Add another report fill the rest. Every report with text
 is a numbered source, each cut to a fair share, at most 8 (`AssistService.MaxSources`).
+
+**Moving on while it works.** A fetch or a draft can take many seconds. One that comes back after the editor has moved to
+another article is dropped: it's never shown, or offered, as the next article's, whose buttons don't wait for it. A
+draft dropped this way was still sent, so its `AiDraft` row is kept.
 
 **The TLP limit.** Nothing above `Ai:MaxTlp` (GREEN by default) is sent. The input's marking is the highest of the
 article's TLP, the source's default TLP, and the default TLP of every feed a source text came from; one AMBER report
@@ -521,7 +534,8 @@ date once `ScreenshotsChangedAtUtc` is after its decision.
 article's highest marking (`ReviewService.Marking`). While it's on, `ReviewService.RequireApprovedAsync` holds every
 way an article can leave: an edition's send, the SharePoint copy, marking the brief distributed, finishing it as not
 sent, and a correction whose "now" lines add words. The Send dialog lists the brief's articles without a current
-approval (`GapsAsync`) whether or not the rule is on. See [distribution.md](distribution.md#review-holds).
+approval (`GapsAsync`) whether or not the rule is on. See [distribution.md](distribution.md#review-holds). Saving the rule from a
+page opened before another administrator changed it is refused (`StaleEditException`) rather than written over theirs.
 
 ## Handing an article on
 

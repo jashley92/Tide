@@ -47,7 +47,7 @@ public sealed class ListSelection(string baseHref, IReadOnlyCollection<string>? 
     public string Href(string item) => HrefOf(baseHref, item);
 
     /// <summary>The address of <paramref name="item"/> on the page at <paramref name="pageHref"/>; the page itself for none.</summary>
-    public static string HrefOf(string pageHref, string? item) => item is null ? pageHref : $"{pageHref}?{Parameter}={Uri.EscapeDataString(item)}";
+    public static string HrefOf(string pageHref, string? item) => item is null ? pageHref : Tide.Application.Operations.AdminItem.Href(pageHref, item);
 
     /// <inheritdoc cref="Href(string)"/>
     public string Href(Guid id) => Href(id.ToString());

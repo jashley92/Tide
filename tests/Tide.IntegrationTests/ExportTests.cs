@@ -73,7 +73,7 @@ public class ExportServiceTests : IDisposable
     }
 
     // An article carrying `ip` and another indicator of its own (what the looked-up one travels with), and a CVE.
-    private async Task<Guid> Carrying(string title, TlpLevel tlp, string ip, string alongside, string? cve = null)
+    private async Task<Guid> Carrying(string title, TlpLevel tlp, string ip, string alongside, string? cve = null, string? url = null)
     {
         var svc = _db.Articles();
         var id = await svc.CreateAsync(title, "Vendor", null, tlp);
@@ -81,6 +81,7 @@ public class ExportServiceTests : IDisposable
         form.Bluf = title + ": summary.";
         form.Indicators = [new() { Type = IndicatorType.IpAddress, Value = ip }, new() { Type = IndicatorType.Domain, Value = alongside }];
         if (cve is not null) form.Cves = [cve];
+        if (url is not null) form.Indicators.Add(new() { Type = IndicatorType.Url, Value = url });
         await svc.SaveAsync(form);
         return id;
     }
@@ -115,6 +116,38 @@ public class ExportServiceTests : IDisposable
         var byCve = (await Exports().GatherAsync(ExportScope.Lookup, ExportService.LookupKey("cve-2031-111111"), TlpLevel.Amber))!;
         byCve.Articles.Select(a => a.Id).Should().BeEquivalentTo([clear, amber]);
         byCve.FileStem.Should().Be("lookup-cve-2031-111111");
+    }
+
+    [Fact]
+    public async Task ALookup_OfAUrlLongerThanASearchTerm_HoldsTheArticleItsOn()
+    {
+        var url = "https://lure.example.net/login?session=" + new string('a', 400);
+        var on = await Carrying("Long lure", TlpLevel.Clear, "198.51.100.9", "lure.example.net", url: url);
+
+        (await Exports().GatherAsync(ExportScope.Lookup, ExportService.LookupKey(url), TlpLevel.Red))!.Articles
+            .Select(a => a.Id).Should().Equal(on);
+    }
+
+    [Fact]
+    public async Task ALookupKey_OfALongUrl_FitsInOneSegmentOfAnAddress_AndIsOfThatUrlAlone()
+    {
+        // IIS (HTTP.sys) refuses an address with a path segment over 260 characters before TIDE sees it.
+        var url = "https://lure.example.org/login?session=" + new string('b', 400);
+        var on = await Carrying("Longer lure", TlpLevel.Clear, "198.51.100.10", "lure.example.org", url: url);
+        await Carrying("Another lure", TlpLevel.Clear, "198.51.100.10", "lure.example.org", url: url + "c");
+
+        foreach (var typed in new[] { url, url.Replace("https", "hxxps") })
+        {
+            var key = ExportService.LookupKey(typed);
+            Uri.EscapeDataString(key).Length.Should().BeLessThanOrEqualTo(260);
+            var set = (await Exports().GatherAsync(ExportScope.Lookup, key, TlpLevel.Red))!;
+            set.Articles.Select(a => a.Id).Should().Equal(on);
+            set.FileStem.Should().Be("lookup-" + ExportService.Slug(url), "it's named for the URL, as a shorter one's is");
+        }
+
+        var unseen = (await Exports().GatherAsync(ExportScope.Lookup, ExportService.LookupKey(url + "d"), TlpLevel.Red))!;
+        unseen.Articles.Should().BeEmpty();
+        (await Exports().GatherAsync(ExportScope.Lookup, "Url~nonsense", TlpLevel.Red)).Should().BeNull();
     }
 
     [Fact]

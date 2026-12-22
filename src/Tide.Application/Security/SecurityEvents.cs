@@ -27,7 +27,7 @@ public enum SecurityEventKind
     /// <summary>An edition's TLP ceiling changed.</summary>
     CeilingChanged = 7306,
 
-    /// <summary>An export or download held to a ceiling above TLP:GREEN was sent.</summary>
+    /// <summary>An export or download held to a ceiling above TLP:GREEN, or a period's report or articles marked above it, was sent.</summary>
     ExportAboveGreen = 7307,
 
     /// <summary>A stored file (a screenshot, an action's attachment) was downloaded.</summary>

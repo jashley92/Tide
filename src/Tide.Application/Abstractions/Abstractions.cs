@@ -139,6 +139,11 @@ public static class SerializedChanges
         });
     }
 
+    /// <summary>Whether a save failed on a row it added, as when a colleague added the same one meanwhile (a unique index
+    /// refused it): read again on a fresh context, the save can update theirs.</summary>
+    internal static bool AddedMeanwhile(this DbUpdateException ex) =>
+        ex is not DbUpdateConcurrencyException && ex.Entries.Any(e => e.State == EntityState.Added);
+
     /// <inheritdoc cref="SerializedAsync{T}"/>
     public static Task SerializedAsync(this IAppDbContextFactory dbs, Func<IAppDbContext, Task> change, CancellationToken ct = default) =>
         dbs.SerializedAsync(async db => { await change(db); return true; }, ct);

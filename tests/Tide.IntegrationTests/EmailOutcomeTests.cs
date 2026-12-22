@@ -40,7 +40,7 @@ public sealed class MisbehavingSmtpServer : IDisposable
     }
 
     /// <summary>The recipient <see cref="Fault.RefuseOneRecipient"/> refuses.</summary>
-    public string? Refuse { get; init; }
+    public string? Refuse { get; set; }
 
     /// <summary>The recipients it took (RCPT TO), as written.</summary>
     public System.Collections.Concurrent.ConcurrentQueue<string> Taken { get; } = new();

@@ -349,32 +349,34 @@ else
     internal string? ChangedBy => _changedBy;
 
     protected override void OnInitialized() =>
-        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Stack, InvokeAsync, OnChangedElsewhere);
+        _live = new LiveChanges(Feed, Origin, c => c.Topic == ChangeFeed.Stack, InvokeAsync, OnChangedElsewhere, busy: () => _busy);
 
     public void Dispose() => _live?.Dispose();
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> heard)
     {
-        if (_busy || !_loaded) return;   // a step is under way, and it reads theirs when it's done
+        if (!_loaded) return;
         var who = LiveChanges.Who(heard);
         try
         {
             if (Id is { } id)
             {
                 var before = _detail?.Product;
-                _detail = await Stack.GetAsync(id);
+                var read = await Stack.GetAsync(id);
+                if (Id != id) return;   // the page moved on to another product meanwhile
+                _detail = read;
                 var now = _detail?.Product;
                 if (now is null) _form = null;
                 else if (_form is null || before is null || Untouched(_form, before)) (_form, _changedBy) = (StackForm.From(now), null);
                 else if (now.EditVersion != _form.EditVersion) _changedBy = who;
                 // The topic is every product's: only a change to this one is told.
                 if (before is not null && (now is null || now.ModifiedAtUtc != before.ModifiedAtUtc || now.IsRetired != before.IsRetired))
-                    Toasts.Show($"{who} updated this product.");
+                    Toasts.Tell($"{who} updated this product.");
             }
             else
             {
                 await ReadList();
-                Toasts.Show($"{who} updated Our stack.");
+                Toasts.Tell($"{who} updated Our stack.");
             }
         }
         catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
@@ -504,20 +506,22 @@ else
         Toasts.Show("Reloaded. Your unsaved changes were dropped.");
     }
 
-    private Task Retire(bool retired) => Run(async () =>
+    internal Task Retire(bool retired) => Run(async () =>
     {
         await Stack.SetRetiredAsync(_detail!.Product.Id, retired);
         Toasts.Show(retired ? "Retired. Its history stays; triage no longer lifts it." : "Back on Our stack.");
         await ReadKeepingTyped();
     });
 
-    // After the page's own Retire: the product read again, and the form keeps what's typed in it (and who saved meanwhile).
+    // After the page's own Retire: the product read again, and the form keeps what's typed in it, the edit version it's
+    // from (Retire doesn't move it) and who saved meanwhile. A colleague's save this read is the first to show is said
+    // too, and saving the form over it is refused.
     private async Task ReadKeepingTyped()
     {
         var (typed, before, changedBy) = (_form, _detail?.Product, _changedBy);
         await Load();
         if (typed is null || before is null || Untouched(typed, before) || _detail?.Product is not { } now) return;
-        if (typed.EditVersion == before.EditVersion) typed.EditVersion = now.EditVersion;
-        (_form, _changedBy) = (typed, changedBy);
+        if (now.Id != before.Id) return;   // the page moved on to another product meanwhile: the form is that one's
+        (_form, _changedBy) = (typed, changedBy ?? (typed.EditVersion == now.EditVersion ? null : "Someone else"));
     }
 }

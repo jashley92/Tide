@@ -1566,9 +1566,10 @@ else
                 if (await JS.InvokeAsync<string?>("tideTriage.pref", "sort") == nameof(InboxSort.Likely))
                 {
                     _sort = InboxSort.Likely;
-                    // The row the address names is a place in this order; an at= link's item stays selected.
+                    // The row the address names is a place in this order; an at= link's item stays selected, on the page
+                    // that holds it in this order.
                     _reordered = FilterValues.Id(AtParam) is null;
-                    await Load();
+                    await LoadArriving();
                 }
                 StateHasChanged();
             }

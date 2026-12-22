@@ -46,6 +46,18 @@ internal static class SendBoth
 public class SendBothTests(TideApp app) : IClassFixture<TideApp>
 {
     [Fact]
+    public async Task AnEditionWithNoRecipients_LinksToTheRecipients()
+    {
+        var day = await SendBoth.DayAsync(app);
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+            await scope.ServiceProvider.GetRequiredService<Tide.Application.Settings.DistributionSettings>().SaveRecipientsAsync(Edition.Public, "");
+
+        await using var r = await ComponentHarness.RenderAsync<DistributePanel>(app, "/", new() { ["Date"] = day });
+
+        (await r.HtmlOnce("Set the list")).Should().Contain("<a href=\"admin/access?item=recipients\">Set the list</a>");
+    }
+
+    [Fact]
     public async Task SendBoth_ShowsBothPlansSideBySide_WaitsForEachTick_AndGoesAsTwoSends()
     {
         var day = await SendBoth.DayAsync(app);

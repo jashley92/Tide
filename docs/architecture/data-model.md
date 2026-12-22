@@ -59,13 +59,13 @@ snapshot is right.
 | **Concurrency** | These tables carry `EditVersion uniqueidentifier`, mapped with `IsConcurrencyToken()`: `Articles`, `Briefs`, `Actions`, `ActionComments`, `SavedQueries`, `OutreachTemplates`, `Playbooks`, `OutreachMessages`, `StackProducts`, `Adversaries`, `Sources`, `Teams` and `Stories`. The service gives it a new Guid on each save, and EF adds `WHERE EditVersion = @original` to the update. A save from an older copy fails with `DbUpdateConcurrencyException`, and the service rethrows it as `StaleEditException` (`src/Tide.Application/Articles/ArticleService.cs`), which the page shows. Nothing uses `rowversion`. |
 | **Retire, don't delete** | No table has an `IsDeleted` column, and there are no global query filters. Admin-managed lists use one rule: **delete a record nothing uses yet, otherwise retire it**. Retired records are marked with `IsRetired` (`Sources`, `Teams`, `ScorecardCategories`, `ScorecardTags`, `MetricGroups`, `MetricDefinitions`, `Adversaries`, `StackProducts`, `SavedQueries`, `OutreachTemplates`, `Playbooks`) or `IsActive = false` (`ActionCardRules`); someone who leaves the rotation keeps their row with a `LeavesOn` week (`RotationMembers`). Examples: `TeamService.SetRetiredAsync`, `PlaybookService.DeleteAsync` (refused for one an action was started from) and `IntakeService` for sources. Retired records are hidden from pickers but stay readable in history. |
 | **Kept for the record** | An article that was briefed or had an action raised from it can't be deleted (`ArticleService.DeleteAsync`). Only a draft on no brief can. A story with articles is closed, not deleted (`StoryService.DeleteAsync`). Files on actions and comments are "removed": the record is hidden but its bytes, hash and row stay (`IRemovableFile` in `src/Tide.Domain/Entities/Actions.cs`). Sends, corrections, audit rows and action events are never deleted. |
-| **Pruned** | Two kinds of rows are deleted on a schedule by `IntakeHostedService`'s daily prune. `FeedItems` older than `Intake:RetentionDays` (minimum 7) are deleted if they're still New, Dismissed or Duplicate (`IntakeService.PruneAsync`). A dismissed or duplicate item the feed gave no usable date for is kept: without a past date, a feed still listing it would store it again as New. `FeedItemTexts` older than `Intake:ReadingDays` (1 to 30) are deleted by `ReadingService.PruneAsync`. Their `TriageSplits` rows and kept text go with them by cascade. |
+| **Pruned** | Two kinds of rows are deleted on a schedule by `IntakeHostedService`'s daily prune. `FeedItems` older than `Intake:RetentionDays` (minimum 7) are deleted if they're still New, Dismissed or Duplicate (`IntakeService.PruneAsync`). An item the feed gave no date is kept, and so is a dismissed or duplicate one dated when it was fetched: without a past date, a feed still listing it would store it again as New. `FeedItemTexts` older than `Intake:ReadingDays` (1 to 30) are deleted by `ReadingService.PruneAsync`. Their `TriageSplits` rows and kept text go with them by cascade. |
 | **String lengths** | `HasMaxLength` sets every bounded string. On SQL Server a length over 4,000 becomes `nvarchar(max)`, so for those columns the bound exists only in code: `ActionItem.Description` 8,000, `MeetingNote.Text` 8,000, `HuntQuery.MaxText` 200,000 (of which a person writes at most `HuntQuery.MaxWritten`, 20,000), `SavedQuery.MaxText` 19,500, `OutreachMessage.MaxBody` 40,000, `AiDraft.MaxSuggestions` 60,000, `ArticleText.MaxChars` 40,000. Columns with no configured length are also `nvarchar(max)`: `Articles.WhyItMatters`, `Articles.RecommendedActions`, `Briefs.MeetingNotes`, the `EmailHtml`/`WebHtml` columns and `AuditLog.ChangesJson`. Most entities declare their bounds as `const int Max…` (for example `StackProduct.MaxNotes`), and both the services and `OnModelCreating` use those constants. |
 | **Lists in one column** | Some multi-valued fields are delimited text, not child tables. Comma-separated: `FeedItems.Cves`, `DetectionRules.Techniques`, `Users.RolesCsv`, `Articles.Sectors` and the legacy `Articles.Actors`. Semicolon-separated: `Adversaries.Aliases`, `StackProducts.OtherNames`, `BriefSends.Recipients`, `BriefCorrections.Recipients`/`ArticleIds` and `OutreachMessages.To`. Space-separated: `ApiTokens.Scopes` and `Webhooks.Events`. One per line: the `Sources` filter columns and `MetricImports.Problems`. Exact matching on these is done in code. |
 | **Decimals** | `MetricValues.Value` and the metric thresholds are `decimal(18,4)`. `CveRecords.CvssScore` is `decimal(4,1)`. The EPSS score and percentile are `decimal(8,5)`. |
 | **Bulk updates skip the interceptors** | A few services write with `ExecuteUpdateAsync` or `ExecuteDeleteAsync`, which bypass `SaveChanges`. Those writes are neither stamped, audited nor published to the change feed. They are: source poll results (`IntakeService`), triage status changes on feed items (not audited anyway), `Articles.ScreenshotsChangedAtUtc` (`ScreenshotService`), `ApiTokens.Calls`/`LastUsedAtUtc` (`ApiTokenService`), webhook delivery state (`WebhookService`) and the feed-item prune. |
 | **Two migration sets** | The model is the same for both providers, but each provider has its own migrations. SQLite's are in `src/Tide.Infrastructure/Persistence/Migrations`. SQL Server's are in their own assembly, `src/Tide.Migrations.SqlServer/Migrations`, because one assembly can hold only one `ModelSnapshot`. `AddInfrastructure` (`src/Tide.Infrastructure/DependencyInjection.cs`) picks the set from `Database:Provider`. At design time, `AppDbContextFactory` picks it from `TIDE_MIGRATIONS_PROVIDER`. The two sets hold the same migrations in step (46 each at the time of writing). Their timestamps differ by seconds. |
-| **Who applies them** | `DatabaseInitializer.InitializeAsync` runs `MigrateAsync` at startup unless `Database:ApplyMigrations` is `false` (a DBA applies the schema). In that case it refuses to start while migrations are pending. It then loads holidays, seeds the role mappings from `RoleMapping:Groups` on first run, adds the scorecard starter set, adds the starter saved queries, outreach templates and playbooks (each once, and only into an empty library; marked by the settings `Data:StarterSavedQueries`, `Data:StarterOutreachTemplates` and `Data:StarterPlaybooks`, so a team that removes them doesn't see them come back), makes stored indicators canonical once (marked by the setting `Data:IndicatorsCanonical`), and in Development seeds sample data into an empty database. |
+| **Who applies them** | `DatabaseInitializer.InitializeAsync` runs `MigrateAsync` at startup unless `Database:ApplyMigrations` is `false` (a DBA applies the schema). In that case it refuses to start while migrations are pending. It then loads holidays, seeds the role mappings from `RoleMapping:Groups` on first run, adds the scorecard starter set (once, and only when there are no categories; marked by the setting `Data:StarterScorecard`), adds the starter saved queries, outreach templates and playbooks (each once, and only into an empty library; marked by the settings `Data:StarterSavedQueries`, `Data:StarterOutreachTemplates` and `Data:StarterPlaybooks`, so a team that removes them doesn't see them come back), makes stored indicators canonical once (marked by the setting `Data:IndicatorsCanonical`), and in Development seeds sample data into an empty database. |
 
 ## Entity-relationship diagrams
 
@@ -502,6 +502,7 @@ erDiagram
         date WeekStart PK "a Monday"
         string AnalystId
         bool IsException
+        string CycleAnalystId "null: not kept"
     }
     RotationChanges {
         uuid Id PK
@@ -1134,7 +1135,7 @@ config change. A team owns it, it's due by a date the SLA targets suggest, and i
 | `HandoffReason` | nvarchar(500) | yes | Why, as they wrote it: shown on the action. Its history keeps every hand-off. |
 | `EscalatedForDue` | date | yes | The due date a step of the escalation ladder flagged it escalated for. It's escalated while it's open and `EscalatedForDue` equals `DueDate` (`ActionItem.EscalatedFor`, `ActionQueries.WhereEscalated`), so closing it or moving its date ends it with no write. A filtered index (`IS NOT NULL`) holds only flagged rows. The migration left existing rows null. |
 | `EscalatedAtUtc` | datetimeoffset | yes | When it was flagged, for the badge's title. Read only while it's escalated (`EscalatedSince`). |
-| `DueAfreshAtUtc` | datetimeoffset | yes | When it last became due afresh: its due date set or moved, or it reopened. Stamped on save by `AuditInterceptor`; other changes leave it. Past its due date, that's when it became overdue again, so the `action.overdue` webhook posts it then and not after any other edit. Null until the first such change (then it's when it was raised); the migration left existing rows null. |
+| `DueAfreshAtUtc` | datetimeoffset | yes | When it last became due afresh: its due date set or moved, or it reopened (stamped on save by `AuditInterceptor`), or it was restored after falling due while deleted (`ActionService.RestoreAsync`); other changes leave it. Past its due date, that's when it became overdue again, so the `action.overdue` webhook posts it then and not after any other edit. Null until the first such change (then it's when it was raised); the migration left existing rows null. |
 | `DeletedAtUtc` | datetimeoffset | yes | When it was deleted (a mistake or a duplicate); null while it stands. **A global query filter** (`HasQueryFilter(ActionItem.DeletedFilter, a => a.DeletedAtUtc == null)`, a named filter, in `AppDbContext.DeletedActionsLeftOut`) leaves a deleted row out of every query; `IgnoreQueryFilters([ActionItem.DeletedFilter])` reads it where it must be seen (numbering, the guards on its article, team and playbook, the administrator's deleted list and restore, the audit log's names). The row is never removed. |
 | `DeletedById`, `DeletedByName` | nvarchar(256) | yes | Who deleted it. Cleared on restore. |
 | `DeleteReason` | nvarchar(500) | yes | Why, as they wrote it (required to delete). Cleared on restore; the history keeps it. |
@@ -1185,12 +1186,14 @@ Each of the ladder's emails is `escalation-email` and `{action}:{due}:{step}|{r 
 goes, so a run stopped before the step is marked sends only what didn't go; the ladder reads them only for steps not yet
 marked.
 That an external team's contact was reminded about an action today, by either, is `contact-reminded` and
-`{action}:{day}:{contact}` (the address as a short hash), so the other is skipped that day. `Kind` is nvarchar(32), `Key`
+`{action}:{day}:{contact}` (the address as a short hash), so the other is skipped that day. `digest-from` and `{team}`
+isn't a send: its `SentAtUtc` is when the team was brought back, first given a mailbox or member, or moved to another
+digest day (written by `TeamService`), and a digest time before it isn't caught up. `Kind` is nvarchar(32), `Key`
 nvarchar(200), and `SentAtUtc` is indexed. Written by `ReminderService` (`Actions/Reminders.cs`, `EscalationScan.cs`).
 
 The reminder job prunes it once a day (`ReminderService.PruneMarksAsync`, `Actions/ReminderMarks.cs`; when it last ran is
 the mark `marks-pruned`/`last`). A mark goes only when its absence can't send anything twice, after
-`MarkRetentionDays` (90): a past period's (`digest`, `personal-digest`, `brief-not-ready`, `presenting`,
+`MarkRetentionDays` (90): a past period's (`digest`, `digest-from`, `personal-digest`, `brief-not-ready`, `presenting`,
 `contact-reminded`, which a scan only looks up by the current period's key), and, for an action closed that long ago
 (deleted ones too), its recipients' `due-soon` and `overdue` marks (the action's own mark for that kind and due date
 stays, and a scan that finds it reads no further), its `escalation-email` marks whose step's `escalation` mark is there
@@ -1401,11 +1404,11 @@ tables, and every change to them is published on the `rotation` change-feed topi
 | Table | Key | Columns | Meaning |
 |---|---|---|---|
 | `RotationMembers` (A) | `UserId` nvarchar(256) | `DisplayName`, `SortOrder`, `IsActive` | The analysts in the rotation, in the order weeks are handed out. |
-| `RotationWeeks` (A) | `WeekStart` date | `AnalystId`/`AnalystName` (indexed), `UpdatedAtUtc`, `UpdatedBy` | Who presents Monday to Friday of the week starting `WeekStart` (a Monday). |
+| `RotationWeeks` (A) | `WeekStart` date | `AnalystId`/`AnalystName` (indexed), `IsException`, `CycleAnalystId` nvarchar(256) null, `UpdatedAtUtc`, `UpdatedBy` | Who presents Monday to Friday of the week starting `WeekStart` (a Monday). `CycleAnalystId`: for a week given by hand once it had begun, whoever the cycle had given it. |
 | `RotationChanges` (A) | `Id` | `Kind` (`RotationChangeKind`), `RequesterId`/`Name` (indexed), `PartnerId`/`Name`, `GiveFrom`/`GiveTo` date, `TakeFrom`/`TakeTo` date null, `Note` nvarchar(500), `Status` (`RotationChangeStatus`, indexed with `PartnerId`), `CreatedById`/`Name`/`AtUtc`, `DecidedAtUtc`, `DecidedByName`, `DecisionNote` nvarchar(500) | A cover or swap request. Only the partner approves it. |
 | `RotationOverrides` (A) | `Date` date | `AnalystId`/`AnalystName` (indexed), `ChangeId` (nullable FK → `RotationChanges`, **cascade**, indexed) | One business day's presenter when it differs from the week's: created by an approved change, or, with `ChangeId` null, a presented day kept for its presenter when its week was given to someone else (`RotationService.SetWeekAsync`). |
 | `Holidays` (A) | `Date` date | `Name` nvarchar(100) | A non-working day besides weekends. No brief is held, nothing is sent, and the day doesn't count towards deadlines. Written by `HolidayService` and `ConfigBundleService`, and loaded into `OrgClock` at startup and on save. |
-| `BriefExcuses` (A) | `Id` | `BriefDate` date (unique), `AnalystId`/`AnalystName` (indexed: whose day it was), `Reason` nvarchar(300), `ExcusedAtUtc`, `ExcusedById`/`ExcusedByName`, `EditVersion` (concurrency token), **S** columns | A brief day a manager or administrator marked as one its analyst warned would be late (`BriefTimelinessService.ExcuseAsync`): **Reports › Brief timeliness** doesn't count it against them. Undoing it deletes the row; the audit trail keeps both. Nothing else about timeliness is stored: each day is judged from `Briefs`, `BriefSends` and the rotation when the report is read. |
+| `BriefExcuses` (A) | `Id` | `BriefDate` date (unique), `AnalystId`/`AnalystName` (indexed: whose day it was), `Reason` nvarchar(300), `ExcusedAtUtc`, `ExcusedById`/`ExcusedByName`, `EditVersion` (concurrency token), **S** columns | A brief day a manager or administrator marked as one its analyst warned would be late (`BriefTimelinessService.ExcuseAsync`): **Reports › Brief timeliness** doesn't count it against them. It applies only while the day is that analyst's: if it changes hands, the new owner isn't excused, and excusing them replaces the row. Undoing it deletes the row; the audit trail keeps both. Nothing else about timeliness is stored: each day is judged from `Briefs`, `BriefSends` and the rotation when the report is read. |
 
 ## Reference data: scorecard, stack, adversaries
 
@@ -1414,7 +1417,8 @@ tables, and every change to them is published on the `rotation` change-feed topi
 Board-scorecard categories, and the tags under them that analysts put on articles. Both have a stable `Key` that's
 **unique** per table. A tag rolls up to its category (`CategoryId` FK, **restrict**). Columns: `Key` nvarchar(64),
 `Name` nvarchar(100), `Description` nvarchar(500), `SortOrder`, `IsRetired` and the stamps. A tag no article uses is
-deleted; otherwise it's retired. Written by `ScorecardService`, which seeds the starter set into an empty install, and
+deleted; otherwise it's retired. A category none of whose tags an article uses is deleted with them; otherwise it's
+retired. Written by `ScorecardService`, which seeds the starter set once into an empty install, and
 `ConfigBundleService`.
 
 ### `StackProducts` (S, A, V)
@@ -1455,6 +1459,8 @@ into another points at it. Written by `AdversaryService`.
 | `Watched` | bit | no | Triage marks new items that name a watched adversary. |
 | `IsRetired` | bit | no | |
 | `MergedIntoId` | uniqueidentifier | yes | The profile this one was merged into. **No FK**. |
+| `MergeGaveNames` | nvarchar(1000) | yes | The names that merge added to the other profile, separated by semicolons (empty when it had them all): what bringing this one back takes off it. Null when it isn't merged, or was merged before this was kept (all its names are taken off then). |
+| `MergeGaveMitreId` | nvarchar(16) | yes | The MITRE id that merge gave the other profile, when it had none. |
 | `EditVersion` | uniqueidentifier | no | Concurrency token, moved by a save, watching or not, a merge into it (or of it) and a MITRE import that adds names; a form opened before any of those is refused. |
 | stamps | | | **S** columns. |
 
@@ -1585,7 +1591,7 @@ An address TIDE posts to when something happens, signed with HMAC-SHA256. Writte
 | Column | Type | Null | Meaning |
 |---|---|---|---|
 | `Id` | uniqueidentifier | no | |
-| `Url` | nvarchar(2000) | no | |
+| `Url` | nvarchar(2000) | no | The address posted to. A Slack or Teams one is itself a secret, so the audit log records its host only (`SecretMask.HostOnly`). |
 | `Events` | nvarchar(200) | no | Space-separated, for example `action.raised brief.sent`. |
 | `Secret` | nvarchar(1000) | no | The signing secret, encrypted with ASP.NET Core data protection (`DataProtectionSecrets`). The audit log records it only as set. |
 | `Enabled` | bit | no | |
@@ -1687,7 +1693,7 @@ errors, because an orphaned file is harmless but a failed request isn't.
 when a draft article is deleted. Removing a file from an action or a comment **keeps** its bytes.
 
 **Backups** need both the database and the files folder. `Test-TideRestore.ps1` checks that every file the database
-lists is in the backup set. See [../operations/backup-and-recovery.md](../operations/backup-and-recovery.md).
+lists, but for purged ones, is in the backup set. See [../operations/backup-and-recovery.md](../operations/backup-and-recovery.md).
 
 ## The audit log
 
@@ -1751,8 +1757,9 @@ The C# class is `AuditLogEntry`. The app never updates these rows, and deletes t
 every save.
 
 **Masked:** `Sources.Url` is recorded without any key or sign-in it carries (`SecretMask.Url`). A `Settings.Value`
-whose key `SettingsCatalog.IsSecret` matches, and `Webhooks.Secret`, are recorded only as set. Anything that reads the
-log masks again when it shows a row.
+whose key `SettingsCatalog.IsSecret` matches, and `Webhooks.Secret`, are recorded only as set. `Webhooks.Url` is
+recorded as its host only (`SecretMask.HostOnly`). Anything that reads the log masks again when it shows a row, and the
+archive does the same for a webhook's address recorded before it was masked.
 
 **Not audited** (`AuditInterceptor.NotAudited`):
 

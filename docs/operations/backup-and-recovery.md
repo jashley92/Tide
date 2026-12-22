@@ -66,8 +66,10 @@ Backs up one install as one set. A run:
 5. Keeps the newest `-Keep` (14) sets of this install. A failure removes the unfinished set and exits with code 1.
 
 `-Log` takes a transaction-log backup instead. The database is in the FULL recovery model (`Install-Database.ps1` sets
-it), so without log backups the log grows until the disk is full. `-Register` schedules both. The account it runs as,
-and the grants `Install-Database.ps1 -BackupAccount` gives it, are in [INSTALL.md](../INSTALL.md#6-back-up).
+it), so without log backups the log grows until the disk is full. `-Register` schedules both. With `-CopyOnly` or
+`-LogEveryMinutes 0` it schedules only the nightly set, and removes this site's log backup task if an earlier
+`-Register` made one, so another product's log chain isn't broken. The account it runs as, and
+the grants `Install-Database.ps1 -BackupAccount` gives it, are in [INSTALL.md](../INSTALL.md#6-back-up).
 
 A set is a folder `TIDE-<server>-<site folder>-<yyyyMMdd-HHmm>` (`lib/TideBackup.ps1`) holding `db\`, `files\files\`,
 `files\dp-keys\`, `files\site\` and `backup-set.json`. Log backups go to `log\<server>-<site folder>\`. The script's
@@ -82,8 +84,9 @@ The restore drill. It takes the newest set of this install (or `-BackupSet`) and
   live instance by default, or a recovery server's;
 - runs `DBCC CHECKDB`;
 - checks the restored database has TIDE's migration history;
-- checks every screenshot the database lists is in the set at its recorded size, and that `-Sample` (200) of them, or
-  all with `-HashAll`, match their SHA-256;
+- checks every stored file the database lists, but for removed ones whose bytes were purged
+  (`Files:PurgeRemovedAfterDays`), is in the set at its recorded size, and that `-Sample` (200) of them, or all with
+  `-HashAll`, match their SHA-256;
 - checks the set holds the key ring and the site's settings file. With `DataProtection:KeyPath` not set there's no key
   ring to back up, so that check is skipped and marked `[SKIP]` with why, not failed.
 

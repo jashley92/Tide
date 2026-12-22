@@ -1465,6 +1465,82 @@ public partial class DeployScriptPowerShellTests
         }
     }
 
+    [WindowsFact]
+    public void The_restore_drill_checks_each_stored_file_however_many_the_database_lists()
+    {
+        // The script itself over a made-up backup set, with the real query helper reading from a stand-in for the
+        // connection. All the rows used to reach the file check as one, so two or more files failed every drill.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $dir = Join-Path ([IO.Path]::GetTempPath()) ('tide-drill-' + [guid]::NewGuid().ToString('N'))
+                $set = Join-Path $dir 'set'; $root = Join-Path $set 'files\files'; $settings = Join-Path $set 'files\site'
+                New-Item -ItemType Directory -Path $root, $settings | Out-Null
+                try {
+                    Copy-Item -Path $deploy -Destination (Join-Path $dir 'deploy') -Recurse
+                    $sql = Join-Path $dir 'deploy\lib\TideSql.ps1'
+                    $text = (Get-Content -Path $sql -Raw).Replace('[System.Data.SqlClient.SqlConnection] $Connection', '$Connection')
+                    Set-Content -Path $sql -Value ($text + @'
+
+                function New-TideSqlConnection {
+                    $conn = New-Object psobject
+                    $conn | Add-Member ScriptMethod Dispose { }
+                    $conn | Add-Member ScriptMethod CreateCommand {
+                        $cmd = [pscustomobject]@{ CommandText = ''; CommandTimeout = 0; Parameters = (New-Object System.Data.SqlClient.SqlCommand).Parameters }
+                        $cmd | Add-Member ScriptMethod ExecuteScalar {
+                            if ($this.CommandText -like '*InstanceDefault*') { 'D:\data' } elseif ($this.CommandText -like '*__EFMigrationsHistory*') { 3 } else { 0 }
+                        }
+                        $cmd | Add-Member ScriptMethod ExecuteReader {
+                            if ($this.CommandText -like '*dbo.Files') { return ,$global:storedFiles.CreateDataReader() }
+                            return ,(New-Object System.Data.DataTable).CreateDataReader()
+                        }
+                        $cmd
+                    }
+                    $conn
+                }
+                '@)
+                    foreach ($to in $dir, $settings) {
+                        Set-Content -Path (Join-Path $to 'appsettings.Production.json') -Value '{ "Database": { "Provider": "SqlServer" }, "ConnectionStrings": { "Default": "Server=SQLHOST01;Database=Tide;Integrated Security=true" } }'
+                    }
+                    Set-Content -Path (Join-Path $set 'backup-set.json') -Value '{ "format": 1, "database": { "file": "D:\\bak\\Tide.bak" }, "folders": [] }'
+
+                    $global:storedFiles = New-Object System.Data.DataTable
+                    [void]$storedFiles.Columns.Add('Id', [guid]); [void]$storedFiles.Columns.Add('SizeBytes', [long]); [void]$storedFiles.Columns.Add('Sha256', [string])
+                    function Add-StoredFile {
+                        $id = [guid]::NewGuid(); $path = Get-TideStoredFilePath $root $id
+                        New-Item -ItemType Directory -Force -Path (Split-Path -Parent $path) | Out-Null
+                        [IO.File]::WriteAllText($path, "$id")
+                        [void]$storedFiles.Rows.Add($id, (Get-Item -LiteralPath $path).Length, (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash)
+                        $path
+                    }
+                    function Invoke-Drill {
+                        & (Join-Path $dir 'deploy\Test-TideRestore.ps1') -SitePath $dir -BackupSet $set -Sample 2 6>$null | Out-Null
+                        $report = Read-TideJsonFile (Get-ChildItem -Path $set -Filter 'restore-check-*.json' | Sort-Object LastWriteTime | Select-Object -Last 1).FullName
+                        [ordered]@{ exit = $LASTEXITCODE; checks = (@($report.checks | ForEach-Object { "$($_.check) $($_.passed)" }) -join ', '); files = "$(($report.checks | Where-Object { $_.check -in 'files', 'drill' }).detail)" }
+                    }
+                    $out = [ordered]@{ none = Invoke-Drill }
+                    $null = Add-StoredFile; $out.one = Invoke-Drill
+                    $null = Add-StoredFile; $last = Add-StoredFile; $out.three = Invoke-Drill
+                    Remove-Item -LiteralPath $last; $out.lost = Invoke-Drill
+                } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            const string Whole = "restore True, dbcc True, schema True, app True, files True, dp-keys True, settings True";
+            foreach (var (drill, exit, checks, files) in new[]
+            {
+                ("three", 0, Whole, "3 listed, 2 re-hashed"),
+                ("none", 0, Whole, "0 listed, 0 re-hashed"),
+                ("one", 0, Whole, "1 listed, 1 re-hashed"),
+                ("lost", 2, Whole.Replace("files True", "files False"), "3 listed, 2 re-hashed; 1 missing"),
+            })
+            {
+                r.GetProperty(drill).GetProperty("files").GetString().Should().StartWith(files, "{0} under {1}", drill, shell);
+                r.GetProperty(drill).GetProperty("checks").GetString().Should().Be(checks, "{0} under {1}", drill, shell);
+                r.GetProperty(drill).GetProperty("exit").GetInt32().Should().Be(exit, "{0} under {1}", drill, shell);
+            }
+        }
+    }
+
     [Fact]
     public void The_drill_checks_the_key_ring_only_in_a_set_whose_backup_had_one_to_take()
     {
@@ -1492,6 +1568,51 @@ public partial class DeployScriptPowerShellTests
 
         var drill = DeployScriptTests.ReadText("deploy", "Test-TideRestore.ps1");
         drill.Should().Contain("if (Test-TideSetHasKeyRing $manifest $site) {").And.Contain("Add-Check 'dp-keys' $true -Skipped");
+    }
+
+    [WindowsFact]
+    public void The_restore_drill_doesnt_miss_the_bytes_of_a_removed_file_the_purge_deleted()
+    {
+        // The script itself over a made-up set whose one file row was purged (Files:PurgeRemovedAfterDays): the row stays
+        // with BytesPurgedAtUtc set and the set has no bytes for it. A stand-in for the connection answers its queries;
+        // in "before" the restored database is from before the purge, without the column, so naming it fails.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $dir = Join-Path ([IO.Path]::GetTempPath()) ('tide-drill-' + [guid]::NewGuid().ToString('N'))
+                $set = Join-Path $dir 'set'
+                New-Item -ItemType Directory -Path $set | Out-Null
+                try {
+                    Copy-Item -Path $deploy -Destination (Join-Path $dir 'deploy') -Recurse
+                    Add-Content -Path (Join-Path $dir 'deploy\lib\TideSql.ps1') -Value @'
+
+                function New-TideSqlConnection { $c = New-Object psobject; $c | Add-Member ScriptMethod Dispose { }; $c }
+                function Invoke-TideSqlScalar { param($Connection, $Sql, $Parameters)
+                    if ($Sql -like '*InstanceDefault*') { 'D:\data' } elseif ($Sql -like '*COL_LENGTH*') { [int]$global:hasPurge } else { 0 } }
+                function Invoke-TideSqlQuery { param($Connection, $Sql, $Parameters)
+                    $rows = @()
+                    if ($Sql -like '*dbo.Files*') {
+                        if ($Sql -like '*BytesPurgedAtUtc*' -and -not $global:hasPurge) { throw "Invalid column name 'BytesPurgedAtUtc'." }
+                        if ($Sql -notlike '*WHERE BytesPurgedAtUtc IS NULL') { $rows += [pscustomobject]@{ Id = [guid]::NewGuid(); SizeBytes = 5; Sha256 = 'AB' } }
+                    }
+                    return ,$rows }
+                '@
+                    Set-Content -Path (Join-Path $dir 'appsettings.Production.json') -Value '{ "Database": { "Provider": "SqlServer" }, "ConnectionStrings": { "Default": "Server=SQLHOST01;Database=Tide;Integrated Security=true" } }'
+                    Set-Content -Path (Join-Path $set 'backup-set.json') -Value '{ "format": 1, "database": { "file": "D:\\bak\\Tide.bak" }, "folders": [] }'
+                    $out = [ordered]@{}
+                    foreach ($case in 'purged', 'before') {
+                        $global:hasPurge = $case -eq 'purged'
+                        & (Join-Path $dir 'deploy\Test-TideRestore.ps1') -SitePath $dir -BackupSet $set 6>$null | Out-Null
+                        $file = @(Get-ChildItem -Path $set -Filter 'restore-check-*.json')[0].FullName
+                        $out[$case] = (@((Read-TideJsonFile $file).checks | Where-Object { $_.check -in 'files', 'drill' } | ForEach-Object { "$($_.check) $($_.passed) $($_.detail)" }) -join ', ')
+                        Remove-Item -LiteralPath $file
+                    }
+                } finally { Remove-Item -LiteralPath $dir -Recurse -Force }
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            r.GetProperty("purged").GetString().Should().StartWith("files True", "its bytes are gone on purpose, under {0}", shell);
+            r.GetProperty("before").GetString().Should().StartWith("files False").And.Contain("1 missing", "nothing was purged then, under {0}", shell);
+        }
     }
 
     [Fact]
@@ -1868,6 +1989,49 @@ public partial class DeployScriptPowerShellTests
                 $"TIDE nightly backup|-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{kept}\\Backup-Tide.ps1\" -SitePath \"D:\\inetpub\\tide\" -Keep 14",
                 $"TIDE monthly restore drill|-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{kept}\\Test-TideRestore.ps1\" -SitePath \"D:\\inetpub\\tide\\\\\" -Keep 14",
                 $"TIDE log backup|-NoProfile -NonInteractive -ExecutionPolicy Bypass -File \"{kept}\\Backup-Tide.ps1\" -SitePath \"D:\\inetpub\\tide\\\" -Keep 14");
+        }
+    }
+
+    [WindowsFact]
+    public void Registering_backups_without_a_log_task_removes_this_sites_old_one_and_leaves_another_sites_alone()
+    {
+        // Backup-Tide.ps1 -Register itself, over stand-ins for the ScheduledTasks cmdlets that keep the tasks in a table.
+        foreach (var shell in Shells())
+        {
+            var r = Run("""
+                $global:tasks = [ordered]@{}
+                function Get-ScheduledTask { param($TaskName, $ErrorAction) $global:tasks[$TaskName] }
+                function Unregister-ScheduledTask { param($TaskName, [switch] $Confirm, $ErrorAction) $global:tasks.Remove($TaskName) }
+                function New-ScheduledTaskAction { param($Execute, $Argument) [pscustomobject]@{ Arguments = $Argument } }
+                function New-ScheduledTaskTrigger { param([switch] $Daily, [switch] $Once, $At, $RepetitionInterval) 'trigger' }
+                function New-ScheduledTaskPrincipal { param($UserId, $LogonType, $RunLevel) }
+                function New-ScheduledTaskSettingsSet { param([switch] $StartWhenAvailable, $ExecutionTimeLimit, $MultipleInstances) }
+                function New-ScheduledTask { param($Action, $Principal, $Trigger, $Settings, $Description) [pscustomobject]@{ Actions = @($Action) } }
+                function Register-ScheduledTask { param($TaskName, $InputObject, [switch] $Force) $global:tasks[$TaskName] = $InputObject }
+                function Register-Backups([string] $SitePath, [hashtable] $More = @{}) {
+                    & (Join-Path $deploy 'Backup-Tide.ps1') -SitePath $SitePath -Destination 'E:\backups' -Register @More 3>$null 6>$null
+                }
+                function Get-Names { @($global:tasks.Keys | Sort-Object) }
+                $out = [ordered]@{}
+                Register-Backups 'C:\no-such\tide'
+                Register-Backups 'C:\no-such\tide2'
+                # And one from before the tasks were named for their site.
+                $global:tasks['TIDE log backup'] = $global:tasks['TIDE log backup (tide)']
+                Register-Backups 'C:\no-such\tide' @{ CopyOnly = $true }
+                $out.copyOnly = Get-Names
+                Register-Backups 'C:\no-such\tide2' @{ LogEveryMinutes = 0 }
+                $out.never = Get-Names
+                # A site in another folder of the same name has the same task name, but this task isn't its own.
+                Register-Backups 'C:\no-such\tide'
+                Register-Backups 'C:\elsewhere\tide' @{ CopyOnly = $true }
+                $out.sameName = Get-Names
+                ConvertTo-Json -Compress -InputObject $out
+                """, shell);
+            string[] Names(string name) => r.GetProperty(name).EnumerateArray().Select(x => x.GetString()!).ToArray();
+            Names("copyOnly").Should().BeEquivalentTo(["TIDE nightly backup (tide)", "TIDE nightly backup (tide2)", "TIDE log backup (tide2)"],
+                "with -CopyOnly another product takes the log backups, and two log chains break each other");
+            Names("never").Should().BeEquivalentTo("TIDE nightly backup (tide)", "TIDE nightly backup (tide2)");
+            Names("sameName").Should().Contain("TIDE log backup (tide)");
         }
     }
 }
