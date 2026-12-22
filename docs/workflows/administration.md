@@ -477,7 +477,8 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 
 - **Filters**, all kept in the address: person, kind of record, one record ("Only this record"), dates (organization
   time zone), action, and words over the changed values. In the filter bar (`FilterBar`), *Deleted* is a pill
-  (`action=deleted`); person (`who`), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
+  (`action=deleted`); person (`who`: whoever has signed in, each API token by its name and last four characters, or the
+  background jobs), kind (`kind`), action (`action`) and dates (`from`, `to`) are under *+ Filter*;
   each filter in force is a chip that links to the log without it. Newest first, 50 a page (`?page=`). The words
   ignore case for every letter, accented and non-Latin ones too, though the values hold those as JSON escapes
   (`AuditLogService.Folds`: "SOCIÉTÉ" finds "Société"); accents still count.
@@ -486,9 +487,12 @@ kind of record, the record, the action (created, changed, deleted) and each fiel
 - **Indexes and bounds.** `AuditLog` is indexed on `AtUtc`, `(EntityType, EntityKey)` and `(UserId, AtUtc)`. Filtering by
   action or words with no person is held to at most 92 days, and the page says so.
 - **Secrets.** A secret setting's value is written only as set, and the page masks again whatever a row holds: "(set)"
-  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. The words filter matches a
-  secret setting's row by its key only, so a search can't confirm a value.
-- **Export.** `/admin/system/audit.csv` with the same query names, at most 10,000 rows, one line per field.
+  or "(changed)", URLs through `SecretMask.Url`, a source's error through `SecretMask.Scrub`. A webhook's address is
+  itself the secret (whoever has a Slack or Teams one can post), so it's written and shown as its host only
+  (`SecretMask.HostOnly`). The words filter matches a secret setting's row, and a webhook's, by its key only, so a search
+  can't confirm a value.
+- **Export.** `/admin/system/audit.csv` with the same query names, one line per field, at most the newest
+  10,000 changes. When more match, the page says so under its title: export them a range of dates at a time.
 
 Administrators only, by the page's policy and in the service, since the log holds text at every TLP marking. The
 per-record History on an article or brief is a different, narrower view for analysts

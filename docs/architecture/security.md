@@ -706,9 +706,11 @@ flowchart LR
     Save["A setting, source or webhook saved"] --> Int{"AuditInterceptor.MaskFor"}
     Int -->|"secret setting or webhook secret"| Set["Recorded as set, never the value"]
     Int -->|"Source.Url with a key or user-info"| Url["SecretMask.Url"]
+    Int -->|"Webhook.Url"| Host["SecretMask.HostOnly"]
     Int -->|"anything else"| Plain["Recorded as it is"]
     Set --> Show["AuditLogService and HistoryService<br/>mask again on display"]
     Url --> Show
+    Host --> Show
     Plain --> Show
 ```
 
@@ -717,10 +719,11 @@ flowchart LR
   ending in `Key`), a guard against a secret listed as plain by mistake.
 - **In the trail.** The interceptor writes a secret setting's value, and a webhook's `Secret`, only as `SecretMask.SetSecret`
   ("•••• (set)"), and a source's `Url` through `SecretMask.Url` when it carries user-info or a key-like query value.
+  A webhook's `Url` is written as its host only (`SecretMask.HostOnly`): whoever has a Slack or Teams address can post.
 - **On display.** The audit log and History mask again whatever a row holds: a secret as "(set)" or "(changed)", a
-  URL-kind setting and a source address through `SecretMask.Url`, and a source's last error through
-  `SecretMask.Scrub` (which hides `password=…`, `apikey: …` and `user:pw@`). The words filter matches a secret setting's
-  row by its key only, so a search can't confirm a value.
+  URL-kind setting and a source address through `SecretMask.Url`, a webhook's address as its host, and a
+  source's last error through `SecretMask.Scrub` (which hides `password=…`, `apikey: …` and `user:pw@`). The words filter matches a secret setting's
+  row, and a webhook's, by its key only, so a search can't confirm a value.
 - **Elsewhere.** Setting sources and Diagnostics show a secret only as set, a connection string with only its
   allow-listed parts (`SecretMask.ConnectionString`), and an address without its key. The readiness probe's log line
   scrubs exception text. The configuration bundle and install answers file carry no secret.

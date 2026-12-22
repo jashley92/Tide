@@ -256,6 +256,9 @@ public sealed class ApiTokenService(IAppDbContextFactory dbs, ICurrentUser user,
         events?.Record(SecurityEventKind.TokenRevoked, Who(), $"Revoked the API token {Describe(t)}.");
     }
 
+    /// <summary>The user id a token's changes are recorded under, in the audit log and the stamps.</summary>
+    public static string UserId(Guid tokenId) => "api:" + tokenId.ToString("N");
+
     /// <summary>A token as a security event names it: never the token, only its name and last four characters.</summary>
     public static string Describe(ApiToken t) => $"\"{t.Name}\" (····{t.Hint})";
 
