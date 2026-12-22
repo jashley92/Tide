@@ -1,0 +1,160 @@
+@* BlockedPeoplePanel: the people kept out of TIDE (ADR 0034), on Access & distribution: who, why, until when, and the API
+   tokens each made, which a block doesn't stop; and the form that blocks someone. Count tells the page how many are
+   blocked, for its list row. *@
+@using Tide.Application.Admin
+@using Tide.Application.Api
+@inject AccessBlockService Blocks
+@inject IAccessBlocks InForce
+@inject IUserDirectory People
+@inject ApiTokenService Tokens
+@inject Tide.Application.Org.OrgClock Clock
+@inject TimeProvider Time
+@inject ToastService Toasts
+
+<ListInspectorHead Title="Blocked people" Meta="People kept out of TIDE, whatever their AD groups grant." />
+<section class="tide-card" aria-labelledby="blocked-title">
+    <h3 id="blocked-title">Blocked now</h3>
+    @if (_rows is null) { <LoadingBlock /> }
+    else if (_rows.Count == 0)
+    {
+        <EmptyState Compact Icon="bi-person-check" Title="Nobody is blocked" />
+    }
+    else
+    {
+        @foreach (var b in _rows)
+        {
+            <div class="tide-setrow" @key="b.Id">
+                <div class="tide-setrow-text">
+                    <div><span class="fw-semibold">@b.DisplayName</span> @if (b.UserId != b.DisplayName) { <span class="tide-data small ms-1">@b.UserId</span> }</div>
+                    <div class="small text-break">@b.Reason</div>
+                    <div class="tide-muted small">Blocked @Ui.When(Clock, b.BlockedAtUtc) by @NameOf(b.BlockedBy), @Until(b).@(b.WindowsSid is null ? " By name only: the account's SID isn't known yet." : "")</div>
+                </div>
+                <div class="tide-setrow-control">
+                    <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" aria-label="Lift the block on @b.DisplayName" @onclick="() => Lift(b)">Lift</button>
+                </div>
+            </div>
+            @if (TokensOf(b) is { Count: > 0 } tokens)
+            {
+                <div class="tide-setrow tide-setrow-wide" @key="@($"tokens-{b.Id}")">
+                    <div class="small">@Ui.Plural(tokens.Count, "API token") made by @b.DisplayName still @(tokens.Count == 1 ? "works" : "work"):</div>
+                    @foreach (var t in tokens)
+                    {
+                        <div class="d-flex align-items-center flex-wrap gap-2 mt-1 small" @key="t.Id">
+                            <span>@t.Name <span class="tide-data tide-muted">@t.Hint</span> · expires @Ui.When(Clock, t.ExpiresAtUtc)</span>
+                            <button type="button" class="btn btn-outline-danger btn-sm" disabled="@_gate.Busy" aria-label="Revoke the token @t.Name" @onclick="() => Revoke(t)">Revoke</button>
+                        </div>
+                    }
+                </div>
+            }
+        }
+    }
+</section>
+<section class="tide-card" aria-labelledby="block-title">
+    <h3 id="block-title">Block someone</h3>
+    <p class="tide-muted small">Their next request is refused, and the pages they have open lose access at once. They see the ordinary
+        no-access page. A block covers TIDE only: disable the account in Active Directory too. Editions emailed to their mailbox
+        still arrive, and API tokens they made keep working until revoked.</p>
+    <SettingField Id="block-account" Label="Person" Help="Choose someone who has used TIDE, or type an account as DOMAIN\name.">
+        <input id="block-account" class="form-control form-control-sm" list="block-people" maxlength="@AccessBlock.MaxUserId" autocomplete="off" aria-describedby="block-account-help" @bind="_account" />
+        <datalist id="block-people">
+            @foreach (var p in _people) { <option value="@p.Sid">@p.DisplayName</option> }
+        </datalist>
+    </SettingField>
+    <SettingField Id="block-reason" Label="Reason" Help="Kept in the audit log. The person isn't shown it.">
+        <input id="block-reason" class="form-control form-control-sm" maxlength="@AccessBlock.MaxReason" aria-describedby="block-reason-help" @bind="_reason" />
+    </SettingField>
+    <SettingField Id="block-lasts" Label="How long">
+        <select id="block-lasts" class="form-select form-select-sm" @bind="_days">
+            <option value="0">Until lifted</option>
+            <option value="1">1 day</option>
+            <option value="7">7 days</option>
+            <option value="30">30 days</option>
+            <option value="90">90 days</option>
+        </select>
+    </SettingField>
+    <button type="button" class="btn btn-danger btn-sm mt-2" disabled="@_gate.Busy" @onclick="() => Block()">Block</button>
+</section>
+
+<ConfirmDialog @ref="_confirm" />
+
+@code {
+    /// <summary>How many people are blocked, whenever the list is read.</summary>
+    [Parameter] public EventCallback<int> Count { get; set; }
+
+    private ConfirmDialog _confirm = default!;
+    private BusyGate _gate = default!;
+
+    /// <summary>What the page asks, for a test to answer.</summary>
+    internal ConfirmDialog Dialog => _confirm;
+
+    private IReadOnlyList<AccessBlock>? _rows;
+    private IReadOnlyList<AppUser> _people = [];
+    private IReadOnlyList<ApiTokenRow> _tokens = [];
+    private string? _account, _reason;
+    private int _days;
+
+    /// <summary>The form, as a test fills it in.</summary>
+    internal (string? Account, string? Reason, int Days) Form { get => (_account, _reason, _days); set => (_account, _reason, _days) = value; }
+
+    protected override async Task OnInitializedAsync()
+    {
+        _gate = new(Toasts, Load);
+        await _gate.ReadAgain();
+    }
+
+    private async Task Load()
+    {
+        _people = await People.ListAsync();
+        _tokens = await Tokens.ListAsync();
+        _rows = await Blocks.ListAsync();
+        await Count.InvokeAsync(_rows.Select(b => b.UserId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+    }
+
+    internal async Task Block(bool confirmed = false)
+    {
+        AccessBlock? made = null;
+        if (await _gate.Run(async () => made = await Blocks.BlockAsync(_account ?? "", _reason ?? "", _days == 0 ? null : TimeSpan.FromDays(_days), confirmed),
+            handled: ex => ex is UnknownAccountException))
+        {
+            (_account, _reason, _days) = (null, null, 0);
+            Toasts.Show($"Blocked {made!.DisplayName}.");
+        }
+        else if (_gate.Handled is UnknownAccountException ex && await _confirm.Ask("Block an account TIDE can't check?", ex.Message, "Block anyway"))
+            await Block(confirmed: true);
+    }
+
+    internal async Task Lift(AccessBlock b)
+    {
+        var message = b.Origin == BlockOrigin.Directory
+            ? "TIDE set this block because the account is disabled or expired in Active Directory. If it still is, the block comes back at the next check."
+            : "They get back whatever their AD groups grant.";
+        if (!await _confirm.Ask($"Lift the block on {b.DisplayName}?", message, "Lift", danger: false)) return;
+        await _gate.Run(async () =>
+        {
+            await Blocks.LiftAsync(b.Id);
+            // The person can hold two: an administrator's and TIDE's own.
+            Toasts.Show(InForce.Find(b.UserId, b.WindowsSid) is null ? $"Lifted the block on {b.DisplayName}." : $"Lifted. {b.DisplayName} is still blocked for another reason.");
+        });
+    }
+
+    internal async Task Revoke(ApiTokenRow t)
+    {
+        if (!await _confirm.Ask($"Revoke the token for {t.Name}?", "Calls with it are refused from now on. It can't be turned back on: issue a new one instead.", "Revoke")) return;
+        await _gate.Run(async () =>
+        {
+            await Tokens.RevokeAsync(t.Id);
+            Toasts.Show($"Revoked the token for {t.Name}.");
+        });
+    }
+
+    // The tokens a blocked person made, under one of their blocks when they hold two.
+    private List<ApiTokenRow> TokensOf(AccessBlock b) =>
+        _rows!.First(r => r.UserId.Equals(b.UserId, StringComparison.OrdinalIgnoreCase)) != b ? []
+            : [.. _tokens.Where(t => t.Active(Time.GetUtcNow()) && t.CreatedBy.Equals(b.UserId, StringComparison.OrdinalIgnoreCase))];
+
+    private string NameOf(string userId) => userId == AccessBlock.BySystem ? "TIDE"
+        : _people.FirstOrDefault(p => p.Sid.Equals(userId, StringComparison.OrdinalIgnoreCase))?.DisplayName ?? userId;
+
+    private string Until(AccessBlock b) => b.ExpiresAtUtc is { } at ? "until " + Ui.When(Clock, at)
+        : b.Origin == BlockOrigin.Directory ? "until the account is enabled again" : "until lifted";
+}
