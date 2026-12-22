@@ -271,6 +271,18 @@ public class WhatsNewTests
     }
 
     [Fact]
+    public void TheBuiltInCatalog_HasV121sHighlights_AndItsFullNotes()
+    {
+        var c = ReleaseNotesCatalog.Embedded;
+        var v = c.Releases.Single(r => r.Version == V("1.21.0"));
+        v.Notes.Should().Contain("AccessBlocks").And.Contain("Access:DirectoryCheck").And.Contain("7310");
+        v.Highlights!.Sections.Keys.Should().BeEquivalentTo([RoleGroup.Analysts, RoleGroup.Presenters, RoleGroup.Administrators], "nothing changed for viewers and action owners");
+        v.Highlights.Sections[RoleGroup.Analysts].Should().Contain("Delete");
+        v.Highlights.Sections[RoleGroup.Administrators].Should().Contain("three migrations").And.Contain("Blocked people");
+        c.Due(V("1.21.0"), V("1.20.0"), [.. RoleGroups.Headings.Select(h => h.Group)]).Single().Version.Should().Be(V("1.21.0"), "someone who saw 1.20's sees 1.21.0's");
+    }
+
+    [Fact]
     public void TheBuiltInCatalog_HasV120sHighlights_AndItsFullNotes()
     {
         var c = ReleaseNotesCatalog.Embedded;

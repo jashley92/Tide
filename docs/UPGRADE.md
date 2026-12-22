@@ -240,6 +240,52 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.21.0
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds three migrations, and none of the earlier ones change:
+`RotationWeekCycleAnalyst` (`CycleAnalystId` on `RotationWeeks`) and `AdversaryMergeGave` (what a merge gave the profile
+that was kept), which only add empty columns, and `AccessBlocks` (a new table). On a DbaApplies install, the DBA applies
+them first.
+
+**Before upgrading**
+- **TIDE asks Active Directory about the people using it.** With Windows sign-in, every two minutes and as someone
+  arrives, it asks whether their account is disabled, expired or gone, and blocks them from TIDE until it's enabled
+  again. `Access:DirectoryCheck=false` turns that off; `Access:DirectoryCheckMinutes` (1 to 60) sets how often. It asks as
+  the app pool's account, which needs no more than an ordinary domain account's read access.
+- **No other new settings, and no new outbound hosts.**
+
+**After upgrading**
+- **Check Diagnostics › Disabled AD accounts** says OK: it means the app pool's account can read them.
+- **Replace a webhook address that may have been shared.** A Slack or Teams webhook's address is itself the secret. It's
+  now left out of the logs, Diagnostics, the audit log and its exports, but ones written by an earlier version may still
+  hold it.
+- **Check weeks set by hand more than 16 weeks ahead** on the brief rotation. v1.20.0's job could give them to someone
+  else; this release stops that, but doesn't put back ones already changed.
+- **Register the backup tasks again** (`Backup-Tide.ps1 -Register`) if you use `-CopyOnly`: it now removes the log backup
+  task an earlier registration made, which broke another product's log chain. Run the restore drill once too, as it now
+  checks every stored file.
+- **Rolling back** to an earlier version lets blocked people in again: check who should still be out.
+
+**Changed**
+- **Blocked people** (Access & distribution): an administrator puts one person out at once, with a reason and until
+  lifted or for up to 90 days. Their open pages lose access and are disconnected. Blocks and lifts are audited and are
+  security events 7310 and 7311. API tokens the person made are listed there to revoke; a block doesn't stop them.
+- **Deleting an article**: a draft or a ready article can be deleted, and comes off any brief not presented or sent. One
+  that's part of the record (presented, sent, flashed, discussed, or with meeting notes or actions) is kept, and the
+  button says why.
+- **More downloads are audited**: a period's articles (`/trends/articles.csv`) and its report (`/reports/export.csv`),
+  each also a security event (7307) when it holds anything above GREEN.
+- **A SIEM reading `GET /api/v1/audit` must key on `id`.** `recordKey` no longer names a CVE, a technique or an indicator
+  looked up, so two rows can share one.
+- **An API source's address and kind can't be changed** once it's made; its name can.
+- **Past Brief timeliness figures can shift**: an excused day that was then covered or handed over counts for whoever
+  took it, as the excuse was the first analyst's.
+- **Files on an action**: one file over the size limit refuses the whole pick.
+- **Today's warning about feeds not pulled** leaves out feeds that are on schedule, and goes once they've been pulled.
+- **The starter scorecard set** is offered once, so categories you delete stay deleted.
+- **Six rounds of fixes**, most of them where two people change the same thing at once: the later save is refused or keeps
+  the other's change, rather than undoing it.
+
 ### v1.20.0
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds two migrations: `TeamOverrides` (eight columns on
