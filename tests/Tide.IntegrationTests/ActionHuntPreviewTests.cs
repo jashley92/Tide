@@ -155,6 +155,54 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
     }
 
     [Fact]
+    public async Task AQueryEditedAfterItWasCopied_AsksForTheCopyAgain_BeforeItClosesAsNoHits()
+    {
+        var (number, _) = await Raise("Sweep edited after the copy");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+        var close = $"id=\"hunt-{hunt.Id:N}-why\"";
+        (await page.Html()).Should().NotContain(close, "copied here: it can close clean");
+
+        // While it runs in the SIEM, a colleague adds a line to it.
+        await As(async sp => { await sp.GetRequiredService<ActionService>().SaveHuntTextAsync(hunt.Id, hunt.Text + "\n| where colleague_line", hunt.Text); return true; });
+
+        var html = WebUtility.HtmlDecode(await page.HtmlOnce("where colleague_line"));
+        html.Should().Contain("where colleague_line").And.Contain(close).And.Contain("The query changed since you copied it. Copy it and run it again first.");
+        Button(html, " No hits, close").Should().Contain("disabled");
+
+        var edited = (await Read(number)).Hunts.Single();
+        await page.Set(p =>
+        {
+            p.Drawer!.Hunt!.MarkCopied(edited);
+            p.Drawer!.Hunt!.ToggleIndicators();   // draws the card again
+        });
+        (await page.Html()).Should().NotContain(close, "the text on the action is the one copied");
+    }
+
+    [Fact]
+    public async Task EvidenceReplacedWithAFileTooLarge_LeavesTheResultWithNone_NotTheOnePickedFirst()
+    {
+        var (number, _) = await Raise("Sweep with the wrong evidence");
+        await using var page = await Open(number);
+        await page.Click(p => p.Drawer!.Hunt!.CopyPreview());
+        var hunt = (await Read(number)).Hunts.Single();
+
+        await page.Press(p => p.Drawer!.Hunt!.StartRecord(hunt));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.Event(new PickedFile("wrong.png", Samples.Png, "image/png"))));
+        await page.Click(p => p.Drawer!.Hunt!.PickEvidence(PickedFile.TooLarge("right.png")));
+        Toasts(page).Select(t => t.Message).Should().Contain("That file is too large.");
+        await page.Click(async p =>
+        {
+            p.Drawer!.Hunt!.Found(HuntResult.Hits);
+            (await p.Drawer!.Hunt!.Record()).Should().BeTrue();
+        });
+
+        var recorded = (await Read(number)).Hunts.Single();
+        (recorded.Result, recorded.EvidenceFileId).Should().Be((HuntResult.Hits, (Guid?)null), "the first file was replaced, and the second refused");
+    }
+
+    [Fact]
     public async Task Copy_KeepsThePreviewsWindow_WhenTheDayCountRollsOverSinceItWasShown()
     {
         var (number, id) = await Raise("Preview sweep window rollover");
@@ -352,25 +400,28 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
             .And.NotContain("this query sets no time range of its own");
     }
 
+    /// <summary>Puts the action's article in a story with a later report, which carries one more indicator.</summary>
+    private Task InAStoryWithALaterReport(int number, string title) => As(async sp =>
+    {
+        var articles = sp.GetRequiredService<ArticleService>();
+        var action = (await sp.GetRequiredService<ActionService>().GetAsync(number))!.Action;
+        var later = await articles.CreateAsync(title + ", a later report", "Vendor", null, TlpLevel.Clear);
+        var form = ArticleForm.From((await articles.GetAsync(later))!);
+        form.Bluf = "More indicators.";
+        form.Indicators = [new() { Type = IndicatorType.Domain, Value = "later-report.example.net" }];
+        await articles.SaveAsync(form);
+        var stories = sp.GetRequiredService<Tide.Application.Intake.StoryService>();
+        var story = await stories.CreateAsync(title + " story", null);
+        await stories.LinkAsync(action.ArticleId!.Value, story);
+        await stories.LinkAsync(later, story);
+        return true;
+    });
+
     [Fact]
     public async Task UseTheWholeStorys_WidensThePreview_AndSavesNothingUntilCopied()
     {
         var (number, id) = await Raise("Hunt story sweep");
-        await As(async sp =>
-        {
-            var articles = sp.GetRequiredService<ArticleService>();
-            var action = (await sp.GetRequiredService<ActionService>().GetAsync(number))!.Action;
-            var later = await articles.CreateAsync("Hunt story sweep, a later report", "Vendor", null, TlpLevel.Clear);
-            var form = ArticleForm.From((await articles.GetAsync(later))!);
-            form.Bluf = "More indicators.";
-            form.Indicators = [new() { Type = IndicatorType.Domain, Value = "later-report.example.net" }];
-            await articles.SaveAsync(form);
-            var stories = sp.GetRequiredService<Tide.Application.Intake.StoryService>();
-            var story = await stories.CreateAsync("Hunt story sweep story", null);
-            await stories.LinkAsync(action.ArticleId!.Value, story);
-            await stories.LinkAsync(later, story);
-            return true;
-        });
+        await InAStoryWithALaterReport(number, "Hunt story sweep");
         var before = await Trace(id);
         await using var page = await Open(number);
         var hunt = page.Component.Drawer!.Hunt!;
@@ -389,6 +440,33 @@ public partial class ActionHuntPreviewTests(TideApp app) : IClassFixture<TideApp
 
         await page.Click(_ => hunt.CopyPreview());
         (await Read(number)).Hunts.Single().Text.Should().Contain("later-report.example.net", "what was copied is what's kept");
+    }
+
+    [Fact]
+    public async Task ASavedQueryAddedFromTheCard_IsFilledOverTheWindowAndIndicatorsTheCardShows()
+    {
+        var (number, _) = await Raise("Hunt saved over a window");
+        await InAStoryWithALaterReport(number, "Hunt saved over a window");
+        var saved = await As(async sp =>
+        {
+            var library = sp.GetRequiredService<SavedQueryService>();
+            return await library.GetAsync(await library.SaveAsync(new SavedQueryForm
+            {
+                Name = "Hunt saved over a window, every value", Dialect = "kql", Text = "Events\n| where Timestamp > ago({{days}}d) and Value in ({{values}})",
+            }));
+        });
+        await using var page = await Open(number);
+        var hunt = page.Component.Drawer!.Hunt!;
+
+        await page.Click(_ => hunt.AddSaved(saved!));
+        await page.Click(_ => hunt.SetDays(90));
+        await page.Click(_ => hunt.UseStory(true));
+        await page.Click(_ => hunt.AddSaved(saved!));
+
+        var added = (await Read(number)).Hunts.OrderBy(h => h.CreatedAtUtc).Select(h => h.Text).ToList();
+        added.Should().HaveCount(2);
+        added[0].Should().Contain("ago(30d)").And.Contain("203.0.113.45").And.NotContain("later-report", "the card's own window and indicators, until they're changed");
+        added[1].Should().Contain("ago(90d)", "the window set on the card").And.Contain("203.0.113.45").And.Contain("later-report.example.net", "the whole story's, as chosen");
     }
 
     [Fact]

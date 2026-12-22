@@ -29,7 +29,7 @@ public sealed record DetectionRow(DetectionRule Rule, bool Current);
 /// </summary>
 public sealed record DetectionCallerSet(string Caller, string Name, int Rules, DateTimeOffset PushedAtUtc, bool Quiet, bool Counts);
 
-/// <summary>The current rules tagged with a technique (exactly, its parent, or one of its sub-techniques).</summary>
+/// <summary>The current rules tagged with a technique, its parent or one of its sub-techniques (see <see cref="DetectionService.Covers"/>).</summary>
 public sealed record TechniqueRules(int Enabled, int Disabled, IReadOnlyList<string> Names)
 {
     public string Label => Enabled > 0 ? Words.Plural(Enabled, "rule") : Disabled > 0 ? $"{Disabled} disabled" : "no rule";
@@ -458,8 +458,13 @@ public sealed class DetectionService(IAppDbContextFactory dbs, ICurrentUser user
         return all.Where(r => IsCurrent(r, latest)).ToList();
     }
 
-    /// <summary>Whether a rule tagged <paramref name="tag"/> counts for <paramref name="technique"/>: the same, its parent, or a sub-technique of it.</summary>
-    public static bool Covers(string tag, string technique) =>
+    /// <summary>Whether a rule tagged <paramref name="tag"/> counts for <paramref name="technique"/>: the same, its parent, or a sub-technique of it.
+    /// A retired id also counts as the technique that replaced it: rule sets lag ATT&amp;CK's renumbering, and articles can't take a retired id.</summary>
+    public static bool Covers(string tag, string technique) => Related(tag, technique) || Related(Live(tag), Live(technique));
+
+    private static string Live(string id) => AttackCatalog.Retired(id)?.ReplacedBy?.Id ?? id;
+
+    private static bool Related(string tag, string technique) =>
         string.Equals(tag, technique, StringComparison.OrdinalIgnoreCase)
         || string.Equals(tag, Parent(technique), StringComparison.OrdinalIgnoreCase)
         || string.Equals(Parent(tag), technique, StringComparison.OrdinalIgnoreCase);

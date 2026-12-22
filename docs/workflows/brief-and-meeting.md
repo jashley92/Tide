@@ -86,7 +86,8 @@ and the brief's **history**. From 1500px wide the rail is docked beside the brie
 shut, and **Context** in the top bar, or `]`, opens it over the page. A past day's brief (`/briefs/{day}`) has the same
 rail. A colleague's save never replaces what you're typing in the meeting form or the opening note: a "changed
 elsewhere" notice shows beside the form instead. Nor does your own action on the page (a move, add, remove, Mark
-ready, a Fix, Take it, or saving the other of the two): only saving it, or Cancel, does. In the meeting form, the
+ready, a Fix, Take it, or saving the other of the two), or one in the Send dialog that leaves the brief open (*End the
+meeting*, a send the relay refused, a send settled as not sent): only saving it, or Cancel, does. In the meeting form, the
 presenter or the title slide line (with its marking) you haven't changed follows what's saved, so saving the line never
 puts back a presenter a colleague or an approved swap changed. One you both changed stays flagged, and its save is
 refused, until you reload or cancel. A save of the opening note over a colleague's newer one is refused too, as it is in
@@ -115,7 +116,7 @@ with removal you can undo.
 
 | Action | Code | Rule |
 |---|---|---|
-| Add article (N ready, M drafts) | `BriefService.CandidatesAsync`, `AddArticleAsync` | Offers articles not on this brief: created in the last 14 days (`CandidateDays`), any Ready article, and a Draft that has been on a brief before. Ready first, then newest. An article that went out on a brief sent without a meeting shows as presented. Adding one already there does nothing. |
+| Add article (N ready, M drafts) | `BriefService.CandidatesAsync`, `AddArticleAsync` | Offers articles not on this brief: created in the last 14 days (`CandidateDays`), any Ready article, and a Draft that has been on a brief before. Ready first, then newest. An article that went out on a brief sent without a meeting shows as presented. Adding one already there does nothing. When one of several picked can't be added (deleted meanwhile), the rest still are, and the page says which wasn't and why. |
 | Remove | `RemoveItemAsync` | Undo puts it back at its old position as it came off (`PutBackAsync(…, removed, at)`: its discussed tick, where it was carried from, and its status before the meeting), on the brief it came off even if the page has since moved to another day. |
 | Move, reorder | `MoveItemAsync`, `ReorderAsync` | Positions are renumbered from 0. |
 | Add to today's brief from the editor | `ArticleEditorPanel.AddToTodaysBrief` | Saves the article first if it has unsaved edits, then `GetOrStartAsync` and `AddArticleAsync`. |
@@ -592,6 +593,7 @@ meeting time (`OrgClock.MeetingStart`), and the presenter can pick another time 
 | A brief for a weekend or holiday | `GetOrStartAsync` refuses it. |
 | Two presenters press Start the meeting | `LiveMeetings.Start` refuses the second, which joins. |
 | The presenter's laptop drops | Away at once; after 30 seconds another analyst can take over. |
+| An action closed, moved past or replaced while a page is still reading it | The read is dropped: it doesn't open over what the page has gone on to. |
 | Everyone leaves without ending | The meeting is dropped after 15 minutes; the brief stays as it was. Each attendee still marked there is given a left time, when the meeting last saw them (`AttendanceCloser`, as the system); one it has no time for stays open. |
 | The server restarts mid-meeting | The live meeting is lost; attendees and notes are in the database; start it again. Attendees still marked there stay open (when they left went with the meeting) until they rejoin or a later End records it. |
 | Ending while a colleague edits the next brief | One save; retried up to three times. |

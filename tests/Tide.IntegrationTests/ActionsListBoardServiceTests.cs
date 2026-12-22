@@ -252,12 +252,12 @@ public class ActionsListBoardServiceTests : IDisposable
             await ctx.SaveChangesAsync();
         }
 
-        var take = () => svc.TakeAsync(a.Id, onlyIfNobodys: true);
+        var take = () => svc.TakeAsync(a.Id);
         (await take.Should().ThrowAsync<StaleEditException>()).WithMessage("*Colleague*");
         (await _db.Context().Actions.SingleAsync(x => x.Id == a.Id)).AssigneeId.Should().Be(Colleague, "it stays with whoever took it");
 
         var free = await Add(team);
-        await svc.TakeAsync(free.Id, onlyIfNobodys: true);
+        await svc.TakeAsync(free.Id);
         var taken = (await svc.GetAsync(free.Number))!.Action;
         (taken.AssigneeId, taken.Status).Should().Be((Me, ActionStatus.InProgress));
         taken.Events.Should().Contain(e => e.Text.StartsWith("Took it on", StringComparison.Ordinal), "taking is recorded as it always is");
@@ -270,10 +270,10 @@ public class ActionsListBoardServiceTests : IDisposable
         // Offered as open and nobody's; a colleague then cancelled it without assigning it.
         var a = await Add(team, x => (x.Status, x.Outcome, x.ClosedAtUtc) = (ActionStatus.Cancelled, ActionOutcome.None, DateTimeOffset.UtcNow));
 
-        var take = () => _db.Actions().TakeAsync(a.Id, onlyIfNobodys: true);
+        var take = () => _db.Actions().TakeAsync(a.Id);
         (await take.Should().ThrowAsync<StaleEditException>()).WithMessage("*Cancelled*");
         // The action page's Take (from someone or nobody) is held to the same rule: a page left open doesn't take it either.
-        var fromPage = () => _db.Actions().TakeAsync(a.Id);
+        var fromPage = () => _db.Actions().TakeAsync(a.Id, from: Colleague);
         await fromPage.Should().ThrowAsync<StaleEditException>();
         var after = await _db.Context().Actions.SingleAsync(x => x.Id == a.Id);
         (after.AssigneeId, after.Status).Should().Be(((string?)null, ActionStatus.Cancelled), "a closed action isn't taken from a stale row");

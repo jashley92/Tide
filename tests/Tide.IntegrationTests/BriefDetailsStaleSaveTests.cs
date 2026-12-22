@@ -110,7 +110,7 @@ public class BriefDetailsStaleSaveTests(TideApp app) : IClassFixture<TideApp>
         await using var page = await Open(day);
         await Type(page, "The line typed here");
 
-        // As it is while an action of the page's runs: what's heard then is dropped, for the action's own read to bring.
+        // As it is while an action of the page's runs: what's heard then waits until the action is done.
         await page.Set(p => Field("_busy").SetValue(p, true));
         await RobinSaves(brief, Cara, "Cara", "Robin's line");
         await Task.Delay(1500);

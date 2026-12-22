@@ -285,8 +285,8 @@ else
 <UnsavedGuard Dirty="Unsaved" Message="@UnsavedMessage" Save="SaveUnsaved" Discard="DiscardUnsaved" />
 @* The Send step: the test copy and each edition's confirmation, in a dialog; only the send log for someone who can't send. *@
 <ConfirmDialog @ref="_send" CloseOnly="true" Wide="true" Title="@SendTitle">
-    <DistributePanel Date="_date" Sent="Load" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
-                     BriefId="_brief?.Id" Ended="Load" Brief="_brief" />
+    <DistributePanel Date="_date" Sent="SendDialogActed" Correct="_correct" MeetingHeld="@(_brief is { } held && BriefService.MeetingHeld(held))"
+                     BriefId="_brief?.Id" Ended="SendDialogActed" Brief="_brief" />
 </ConfirmDialog>
 
 @code {
@@ -674,7 +674,8 @@ else
         StateHasChanged();
     }
 
-    // What was heard around the brief while one of the page's own actions ran, for when it's done.
+    // What was heard, on the brief or around it, while one of the page's own actions ran, for when it's done. The brief's
+    // are told from the rest by what the page follows now, so none from a day it has since stepped away from is told here.
     private List<Change> _heardWhileBusy = [];
 
     private async Task HearWhatWaited()
@@ -682,7 +683,11 @@ else
         if (_busy || _heardWhileBusy.Count == 0) return;
         var heard = _heardWhileBusy;
         _heardWhileBusy = [];
-        await OnAroundChanged(heard);
+        var onBrief = heard.Where(c => _follow.Contains(c.Topic)).ToList();
+        if (onBrief.Count < heard.Count) await OnAroundChanged(heard);
+        if (onBrief.Count == 0) return;
+        try { await OnChangedElsewhere(onBrief); }
+        catch (Exception ex) { Toasts.Error(UserFacingError.For(ex)); }
     }
 
     private bool NoteDirty => _brief is not null && !SameNote(_teamNote, _brief.TeamNote);
@@ -777,7 +782,13 @@ else
 
     private async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_busy) return;   // this page's own action reloads when it's done, and reads theirs with it
+        if (_busy)
+        {
+            // The page's own action reads the brief when it's done, but then what's around it: a save heard after that
+            // first read is in neither, so it's heard once the action is over (HearWhatWaited).
+            _heardWhileBusy.AddRange(changes);
+            return;
+        }
         if (changes.All(c => ChangeFeed.IsMetricsOf(c, _date) || c.Topic == ChangeFeed.Actions))
         {
             await OnNumbersOrActions(changes);
@@ -874,6 +885,14 @@ else
 
     private Task LoadKeeping(Typed keep) => Load(keepDetails: keep.HasFlag(Typed.Details), keepNote: keep.HasFlag(Typed.Note));
 
+    // The Send dialog ended the meeting, sent (or tried to), settled a send or finished the brief: read again as after the
+    // page's own actions (Run). Once it's Sent what's typed can't be saved, so the page shows what was.
+    private async Task SendDialogActed()
+    {
+        await LoadKeeping(TypedNow());
+        if (_brief?.Status == BriefStatus.Sent) DiscardUnsaved();
+    }
+
     // Reads the brief and what's around it. keepDetails and keepNote leave the presenter and title slide line, and the
     // opening note, as typed (a colleague's save heard while they're unsaved). Where the note kept didn't start from the
     // one saved now, the page says who changed it, until that's reloaded or the edit is cancelled. A read the page has
@@ -968,12 +987,30 @@ else
     {
         var picked = await _add.PickAsync();
         if (picked.Count == 0) return;
-        await Run(async () =>
+        await Add(picked, picked.Count == 1 ? "Added to the end of the running order." : $"Added {picked.Count} articles to the end of the running order.");
+    }
+
+    // Puts the articles on the end of the running order, on the brief this starts if there's none yet. Each is its own
+    // save: one refused (deleted meanwhile) doesn't stop the rest, and the page shows what was added and says what wasn't.
+    private Task Add(IReadOnlyList<BriefCandidate> articles, string done)
+    {
+        var refused = new List<(string Title, string Why)>();
+        return Run(async () =>
         {
-            // From Not on a brief yet before today's brief is started: Add starts it.
             var briefId = await BriefIdOrStartAsync();
-            foreach (var id in picked) await BriefSvc.AddArticleAsync(briefId, id);
-        }, picked.Count == 1 ? "Added to the end of the running order." : $"Added {picked.Count} articles to the end of the running order.");
+            foreach (var a in articles)
+            {
+                try { await BriefSvc.AddArticleAsync(briefId, a.Id); }
+                catch (Exception ex) { refused.Add((a.Title, UserFacingError.For(ex))); }
+            }
+        }, null, () =>
+        {
+            var why = string.Join(" ", refused.GroupBy(r => r.Why, r => $"“{r.Title}”")
+                .Select(g => $"{string.Join(", ", g)} {(g.Count() == 1 ? "wasn't" : "weren't")} added: {g.Key}"));
+            if (refused.Count == 0) Toasts.Show(done);
+            else if (refused.Count == articles.Count) Toasts.Error(why);
+            else Toasts.Warn($"Added {articles.Count - refused.Count} of {articles.Count} articles to the end of the running order. {why}");
+        });
     }
 
     // Taken off with an Undo that puts it back where it was: on the brief it came off, even if the page has moved on to
@@ -1174,7 +1211,7 @@ else
         var typed = TypedNow();
         try
         {
-            await ActionSvc.TakeAsync(r.Id, onlyIfNobodys: true);
+            await ActionSvc.TakeAsync(r.Id);
             await LoadKeeping(typed);
             Toasts.Show($"You took {label} on.");
         }
@@ -1588,7 +1625,7 @@ else
 
     // One article onto the end of today's running order, from the card: with no brief yet, Add starts it, as Start the
     // brief does.
-    internal Task AddFromCard(BriefCandidate c) => Run(async () => await BriefSvc.AddArticleAsync(await BriefIdOrStartAsync(), c.Id),
+    internal Task AddFromCard(BriefCandidate c) => Add([c],
         _brief is null ? $"Brief started, with “{c.Title}”." : $"Added “{c.Title}” to the end of the running order.");
 
     // Today's brief to add to, started if there's none yet (Not on a brief yet's Add), as Start the brief starts it.

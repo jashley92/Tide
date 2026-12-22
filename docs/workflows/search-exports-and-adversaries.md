@@ -86,7 +86,7 @@ no rail. In detail:
 - **Who is sweeping** (`IndicatorLookup.Sweeping`, in the rail): the open IOC sweeps and threat hunts raised from an
   article that carries the indicator, or carrying it themselves, each with its team, holder, status and hunt result,
   and *Open A-n*; "Nobody has swept for it yet" when there are none. *Take it* shows only to someone who may work that
-  team's actions, and goes through `ActionService.TakeAsync(onlyIfNobodys: true)`, which checks permission and staleness
+  team's actions, and goes through `ActionService.TakeAsync`, which checks permission and staleness
   and records history.
 - **Seen with** (`SeenWith`): the other indicators, CVEs, techniques and stories on the articles that carry the value
   (the newest 50 are read), the most shared first, at most 12 of each. Each is a link that looks that value up; a
@@ -284,7 +284,8 @@ it is described in that folder's `README.md`.
 
 Intelligence › Coverage (`/coverage`, `DetectionService.CoverageAsync`, analysts only) compares the ATT&CK techniques
 on articles first briefed in the last 90 days with the SOC's detection rules. "Covered" means a current, enabled rule
-is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). TIDE keeps each
+is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). A retired
+ATT&CK id counts as the technique that replaced it: a rule still tagged T1562.001 covers T1685. TIDE keeps each
 rule's name, id, technique tags, platform and enabled flag; it never reads, stores or runs a query
 ([ADR 0017](../decisions/0017-detection-rules-are-referenced-and-tagged.md)).
 

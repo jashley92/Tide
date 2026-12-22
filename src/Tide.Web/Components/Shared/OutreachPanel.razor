@@ -368,8 +368,10 @@
     internal void Answer(string? notes, bool close, ActionOutcome outcome, ActionFileUpload? file = null) =>
         (_replyNotes, _replyClose, _replyOutcome, _replyFile) = (notes, close, outcome, file);
 
-    private async Task PickReplyFile(InputFileChangeEventArgs e)
+    internal async Task PickReplyFile(InputFileChangeEventArgs e)
     {
+        // The input shows the new file: refused, the one before it (picked, or added on an earlier try) doesn't go in its place.
+        (_replyFile, _replyFileId) = (null, null);
         try
         {
             await using var stream = e.File.OpenReadStream(FileSvc.MaxReadBytes);
