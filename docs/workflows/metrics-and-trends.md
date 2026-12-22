@@ -173,7 +173,9 @@ sequenceDiagram
 
 An upload goes the same way through `UploadAsync`, which is administrators only. `ImportDroppedAsync` refuses a
 signed-in caller: only the background service reads the drop folder. Imports run one at a time in the process (a static
-semaphore), and one that loses a race with a typed value on the unique index retries once.
+semaphore). Each reads the sent days and values and saves its own in one serializable transaction (`SerializedAsync`), so
+a number corrected, or a brief sent, while it runs waits for it and isn't written over; one that loses a race with a
+first typed value on the unique index retries once.
 
 ### Where the numbers appear
 
