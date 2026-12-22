@@ -107,7 +107,7 @@ no rail. In detail:
   screen; the copied text is exact.
 - **Export** (in the rail): STIX 2.1 or CSV of the lookup's own articles (those carrying the value, or about the CVE;
   not those reached only through a related host), up to the TLP you choose. It's `ExportScope.Lookup` on the existing
-  `/exports/{scope}/{key}` endpoint, with its rules unchanged: team edition only, articles above the ceiling left out
+  `/exports/{scope}/{**key}` endpoint, with its rules unchanged: team edition only, articles above the ceiling left out
   whole, each STIX object marked with its article's TLP, and exports above GREEN audited (see
   [indicator exports](#indicator-exports)).
 
@@ -159,8 +159,8 @@ The indicators of an article, a day's brief (in running order) or a story downlo
 include.
 
 `GET /exports/{article|brief|story|lookup}/{key}?format=stix|csv&tlp=` (the key is the article's or story's id, the
-brief's `yyyy-MM-dd`, or a lookup's search as base64url; `tlp` is required, and the Export panel starts it at CLEAR;
-no `format` is STIX, and another than stix or csv is refused):
+brief's `yyyy-MM-dd`, or a lookup's search as base64url, a long one split by slashes since IIS refuses a
+path segment over 260 characters; `tlp` is required, and the Export panel starts it at CLEAR; no `format` is STIX, and another than stix or csv is refused):
 
 1. `ExportService.GatherAsync` loads the articles with their indicators, CVEs and techniques and leaves out every article
    whose TLP is above the ceiling, whole, as the editions do.
@@ -413,7 +413,7 @@ The picker waits 200 ms after a keystroke (`TypingPause.SearchMs`) and drops a s
 | Search | `src/Tide.Application/Search/SearchService.cs`, `SearchText.cs`, `Lookups.cs`; page `src/Tide.Web/Components/Pages/Search.razor`, box `Components/Layout/TopSearch.razor` |
 | Similar articles | `src/Tide.Application/Search/RelatedService.cs`; `Components/Shared/RelatedPanel.razor` |
 | Name ranking and pickers | `src/Tide.Application/Search/NameRank.cs`, `NamedSearch.cs`; `Components/Shared/SearchCombobox.razor` |
-| Exports | `src/Tide.Application/Exports/ExportService.cs` (`ExportService`, `IndicatorCsv`), `Stix.cs`; endpoint in `src/Tide.Web/Program.cs` (`/exports/{scope}/{key}`); `Components/Shared/ExportIndicators.razor` |
+| Exports | `src/Tide.Application/Exports/ExportService.cs` (`ExportService`, `IndicatorCsv`), `Stix.cs`; endpoint in `src/Tide.Web/Program.cs` (`/exports/{scope}/{**key}`); `Components/Shared/ExportIndicators.razor` |
 | Stories | `src/Tide.Application/Intake/StoryService.cs`; `Components/Pages/Stories.razor` |
 | Adversaries | `src/Tide.Domain/Entities/Adversary.cs`; `src/Tide.Application/Adversaries/AdversaryService.cs`; `Components/Pages/AdversariesPage.razor`, `Components/Shared/ArticleAdversaryCard.razor` |
 | ATT&CK catalogue | `src/Tide.Application/Mitre/AttackCatalog.cs`, `AttackMatrix.cs` |

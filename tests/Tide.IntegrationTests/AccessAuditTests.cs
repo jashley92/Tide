@@ -70,7 +70,7 @@ public class DownloadAuditTests(TideApp app) : IClassFixture<TideApp>
         var csv = rows.Single(r => r.Record.EndsWith(".csv", StringComparison.Ordinal));
         csv.Record.Should().Be("tide-article-download-audit-export-amber.csv");
         csv.Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:AMBER");
-        csv.Changes.Should().Contain(c => c.Field == "Route" && c.After == "/exports/{scope}/{key}");
+        csv.Changes.Should().Contain(c => c.Field == "Route" && c.After == "/exports/{scope}/{**key}");
         csv.Changes.Should().Contain(c => c.Field == "Bytes" && c.After == size.ToString(System.Globalization.CultureInfo.InvariantCulture));
         rows.Single(r => r != csv).Changes.Should().Contain(c => c.Field == "TLP ceiling" && c.After == "TLP:RED");
     }

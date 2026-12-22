@@ -85,14 +85,16 @@ public sealed class ExportService(IAppDbContextFactory dbs, ICurrentUser user)
 
     /// <summary>
     /// A search's words as a lookup export's key: base64url of their UTF-8, so a URL, a path or a Windows file name (with
-    /// its slashes, dots and question marks) is one segment of the export's address and comes back as it was typed.
+    /// its slashes, dots and question marks) goes in the export's path and comes back as it was typed. A long one is split
+    /// into segments: http.sys, under IIS, refuses one over 260 characters.
     /// </summary>
-    public static string LookupKey(string query) => Base64Url.EncodeToString(Encoding.UTF8.GetBytes(query));
+    public static string LookupKey(string query) =>
+        string.Join('/', Base64Url.EncodeToString(Encoding.UTF8.GetBytes(query)).Chunk(200).Select(part => new string(part)));
 
     // The words a lookup export's key holds, or null when it's no key LookupKey wrote.
     private static string? Term(string key)
     {
-        try { return Encoding.UTF8.GetString(Base64Url.DecodeFromChars(key)); }
+        try { return Encoding.UTF8.GetString(Base64Url.DecodeFromChars(key.Replace("/", ""))); }
         catch (FormatException) { return null; }
     }
 

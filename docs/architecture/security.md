@@ -671,7 +671,7 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   `AsExport`, and on the file and configuration endpoints): a line in the access log (`Tide.Access`) with who, the
   route, the record it names, the TLP ceiling and the size. Some are also written to the audit log
   (`DownloadAudit`, kind `Download`, action `Downloaded`, keyed by the record): an indicator export
-  (`/exports/{scope}/{key}`) whose ceiling is above TLP:GREEN (a request with no `?tlp=` is refused), every CSV of the
+  (`/exports/{scope}/{**key}`) whose ceiling is above TLP:GREEN (a request with no `?tlp=` is refused), every CSV of the
   articles a trend line counted (`/trends/articles.csv`: it's held to no ceiling, so its record gives the highest TLP in
   the file, and one above TLP:GREEN is a security event as an export's is), every file
   download (`/files/{id}/download`, `/files/{id}/zip`, the API's), the configuration bundle and install answers

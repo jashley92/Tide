@@ -24,6 +24,9 @@ else
 
 @code {
     [Parameter, EditorRequired] public ExportScope Scope { get; set; }
+
+    /// <summary>What's exported, as it goes in the address: an id, a day, or a lookup's key (<see cref="ExportService.LookupKey"/>,
+    /// whose slashes stay slashes).</summary>
     [Parameter, EditorRequired] public string Key { get; set; } = "";
 
     /// <summary>Drawn in place, with no button to open it.</summary>
@@ -50,7 +53,7 @@ else
     </text>;
 
     private string Url(string format) =>
-        $"exports/{Scope.ToString().ToLowerInvariant()}/{Uri.EscapeDataString(Key)}?format={format}&tlp={Tlp.Key(_ceiling)}";
+        $"exports/{Scope.ToString().ToLowerInvariant()}/{Key}?format={format}&tlp={Tlp.Key(_ceiling)}";
 
     private Task Dismissed()
     {
