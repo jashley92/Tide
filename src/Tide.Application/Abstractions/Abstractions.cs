@@ -179,10 +179,6 @@ public interface IRoleDirectory
     /// <summary>The union of permissions granted by the named roles (unknown names ignored).</summary>
     IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames);
 
-    /// <summary>Whether <paramref name="name"/> is a TIDE role, as opposed to, say, an AD group SID carried as a role
-    /// claim.</summary>
-    bool IsRole(string name);
-
     /// <summary>The role names granted to a user in the given AD security groups.</summary>
     IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups);
 
@@ -193,8 +189,8 @@ public interface IRoleDirectory
     /// <summary>Rebuilds the cached snapshot from the database (call after any mapping change).</summary>
     void Invalidate();
 
-    /// <summary>False while the last reload failed (and is being retried), so the snapshot still holds the mappings from
-    /// before the latest change.</summary>
+    /// <summary>False while the last reload failed (it's tried again every 30 seconds), so the snapshot may still hold the
+    /// mappings from before the latest change.</summary>
     bool IsCurrent { get; }
 }
 

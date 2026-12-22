@@ -144,7 +144,7 @@
             <h3 class="visually-hidden" id="roles-title">AD groups and roles</h3>
             @if (!Directory.IsCurrent)
             {
-                <div class="alert alert-warning small">The last change hasn't taken effect yet (the role directory couldn't reload). It's being retried.</div>
+                <div class="alert alert-warning small">The role directory couldn't reload, so the last change may not have taken effect yet. It's being retried.</div>
             }
             <table class="tide-table mb-3">
                 <thead><tr><th>Role</th><th>What it allows</th><th>AD groups</th></tr></thead>
@@ -396,7 +396,7 @@
     private async Task Load()
     {
         _rows = await Mappings.ListAsync();
-        _blocked = (await Blocks.ListAsync()).Select(b => b.UserId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+        _blocked = Tide.Application.Admin.AccessBlockService.PeopleIn(await Blocks.ListAsync());
     }
 
     // How many people are blocked: read with the page, then as the section says.

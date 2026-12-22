@@ -42,9 +42,7 @@ public sealed class RoleDirectoryTests : IDisposable
             }
             return (AppDbContext)_dbs.CreateAsync().GetAwaiter().GetResult();
         }).BuildServiceProvider();
-        // Retried often, so a test sees several retries in moments rather than one every 30 s.
-        Directory = new RoleDirectory(_services.GetRequiredService<IServiceScopeFactory>(), new Logger<RoleDirectory>(_loggers))
-            { RetryEvery = TimeSpan.FromMilliseconds(20) };
+        Directory = new RoleDirectory(_services.GetRequiredService<IServiceScopeFactory>(), new Logger<RoleDirectory>(_loggers));
     }
 
     private RoleDirectory Directory { get; }
@@ -98,7 +96,7 @@ public sealed class RoleDirectoryTests : IDisposable
     }
 
     [Fact]
-    public async Task AReloadTheDatabaseRefuses_SaysSo_KeepsTryingInTheBackground_AndTakesOnceItAnswers()
+    public async Task AReloadTheDatabaseRefuses_SaysSoOnce_AndTakesAtThePeriodicReloadOnceItAnswers()
     {
         await Map(("CORP\\SOC-Admins", "Admin"));
         Directory.Invalidate();
@@ -112,13 +110,15 @@ public sealed class RoleDirectoryTests : IDisposable
         Directory.IsCurrent.Should().BeFalse("sign-ins still resolve the mapping the administrator removed");
         Logged(LogLevel.Critical, "couldn't reload from the database").Should().ContainSingle();
         Directory.RolesForGroups(["CORP\\SOC-Admins"]).Should().BeEquivalentTo(["Admin"], "the previous mappings stay until a reload works");
-        var reads = Volatile.Read(ref _reads);
-        (await Poll.Until(() => Volatile.Read(ref _reads) >= reads + 3)).Should().BeTrue("the reload is retried on a timer");
+        Directory.Refresh();
+        Directory.Refresh();
         Directory.IsCurrent.Should().BeFalse();
+        Logged(LogLevel.Warning, "Couldn't reload").Should().BeEmpty();
         Logged(LogLevel.Critical, "couldn't reload from the database").Should().ContainSingle("a failed retry doesn't log again");
 
         _dbs.Down = false;
-        (await Poll.Until(() => Directory.IsCurrent)).Should().BeTrue("a retry that works makes the directory current");
+        Directory.Refresh();
+        Directory.IsCurrent.Should().BeTrue("a retry that works makes the directory current");
         Directory.RolesForGroups(["CORP\\SOC-Admins"]).Should().BeEmpty("the removal is in effect");
         Logged(LogLevel.Warning, "The role directory reloaded").Should().ContainSingle();
     }
@@ -132,24 +132,29 @@ public sealed class RoleDirectoryTests : IDisposable
         Directory.IsCurrent.Should().BeFalse();
 
         // The next retry reads the database, but while it does a newer change comes in whose own reload fails. The retry's
-        // read predates that change, so it mustn't stop the retries or say the changes are in effect.
-        var hooked = false;
-        _beforeNextRead = () =>
-        {
-            Directory.Invalidate();
-            hooked = true;
-        };
-        (await Poll.Until(() => Volatile.Read(ref hooked))).Should().BeTrue("a retry runs");
-        var reads = Volatile.Read(ref _reads);
-        (await Poll.Until(() => Volatile.Read(ref _reads) >= reads + 3)).Should().BeTrue("retrying goes on");
+        // read predates that change, so it mustn't say the changes are in effect.
+        _beforeNextRead = Directory.Invalidate;
+        Directory.Refresh();
 
         Directory.RolesForGroups(["CORP\\SOC-Admins"]).Should().BeEquivalentTo(["Admin"], "the older read was still stored");
         Directory.IsCurrent.Should().BeFalse("the newer change hasn't loaded");
         Logged(LogLevel.Warning, "The role directory reloaded").Should().BeEmpty();
 
         _dbs.Down = false;
-        (await Poll.Until(() => Directory.IsCurrent)).Should().BeTrue("a later retry that loads everything makes the directory current");
+        Directory.Refresh();
+        Directory.IsCurrent.Should().BeTrue("a later retry that loads everything makes the directory current");
         Logged(LogLevel.Warning, "The role directory reloaded").Should().ContainSingle();
+    }
+
+    [Fact]
+    public void APeriodicReloadThatFails_IsShownAsNotCurrent_AndSaidOnce()
+    {
+        Directory.Invalidate();
+        _dbs.Down = true;
+        Directory.Refresh();
+        Directory.Refresh();
+        Directory.IsCurrent.Should().BeFalse();
+        Logged(LogLevel.Warning, "Couldn't reload").Should().ContainSingle();
     }
 }
 
@@ -161,7 +166,6 @@ internal sealed class SwitchableRoles : IRoleDirectory
 
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) =>
         DenyAll ? new HashSet<Permission>() : RoleDefinitions.PermissionsForRoleNames(roleNames);
-    public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
     public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) => new HashSet<string>();
     public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
     public void Invalidate() { }
@@ -255,7 +259,6 @@ public class RoleClaimsTransformerPathTests
     private sealed class AdminRoles : IRoleDirectory
     {
         public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => RoleDefinitions.PermissionsForRoleNames(roleNames);
-        public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
         public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) =>
             adGroups.Any(g => g.Equals(AdminGroup, StringComparison.OrdinalIgnoreCase) || g == AdminSid)
                 ? new HashSet<string> { nameof(AppRole.Admin) } : new HashSet<string>();

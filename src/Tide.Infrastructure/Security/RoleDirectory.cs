@@ -35,17 +35,12 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
     // Blocks put in force before a load had read them, each with the number of the last load begun by then: a load begun
     // later has it (or has seen it lifted), and an earlier one still running mustn't drop it.
     private readonly Dictionary<Guid, (AccessBlock Block, long After)> _enforced = [];
-    private bool _refreshFailing;
     private readonly object _reload = new();
-    private Timer? _retry;
+    private bool _stale;   // the last load failed, or an older one landed after it
     // Each load is numbered when it starts; a read that finishes after a newer one was stored is dropped, so a slow
     // reload can't put back a mapping a later change removed.
     private long _requested;
     private long _applied;
-
-    /// <summary>How often a failed reload is tried again. Tests only set it, per instance, so a short one never reaches
-    /// another test's directory.</summary>
-    internal TimeSpan RetryEvery { get; init; } = TimeSpan.FromSeconds(30);
 
     private sealed record Snapshot(IReadOnlyDictionary<string, IReadOnlySet<string>> GroupRoles, IReadOnlyList<AccessBlock> Blocks);
 
@@ -58,37 +53,40 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
         // log a failed query. DatabaseInitializer calls Invalidate once the schema is in place.
     }
 
-    public bool IsCurrent => _retry is null;
+    public bool IsCurrent { get { lock (_reload) return !_stale; } }
 
     public void Invalidate()
     {
-        if (TryLoad(out var error))
-        {
-            ClearRetryIfCurrent();
-            return;
-        }
         // The change is saved, but sign-ins still resolve the previous mappings, so a revoked grant would stay in force
-        // with nothing said. Say so, and keep trying until it takes.
-        _logger.LogCritical(error, "The role directory couldn't reload from the database: role mapping changes aren't in " +
-            "effect yet. Retrying every {Seconds} s.", RetryEvery.TotalSeconds);
-        lock (_reload) _retry ??= new Timer(_ => Retry(), null, RetryEvery, RetryEvery);
+        // with nothing said. Say so; Refresh keeps trying until it takes.
+        if (!Reload(out var error))
+            _logger.LogCritical(error, "The role directory couldn't reload from the database: role mapping changes aren't in effect yet. It's tried again shortly.");
     }
 
-    private void Retry()
+    /// <summary>
+    /// The periodic reload (AccessReloadHostedService): it tries again after one that failed, and finds what this process
+    /// wasn't told of, another process's change or a row changed on the server (the break-glass). A failure is said once.
+    /// </summary>
+    public void Refresh()
     {
-        if (!TryLoad(out _)) return;
-        if (ClearRetryIfCurrent()) _logger.LogWarning("The role directory reloaded: role mapping changes are in effect.");
+        var wasCurrent = IsCurrent;
+        if (!Reload(out var error) && wasCurrent)
+            _logger.LogWarning(error, "Couldn't reload the role mappings and access blocks: those in memory stay in force, and it's tried again shortly.");
     }
 
-    private bool ClearRetryIfCurrent()
+    private bool Reload(out Exception? error)
     {
+        var loaded = TryLoad(out error);
         lock (_reload)
         {
-            if (_retry is null || _applied != Interlocked.Read(ref _requested)) return false;
-            _retry.Dispose();
-            _retry = null;
-            return true;
+            if (!loaded) _stale = true;
+            else if (_stale && _applied == Interlocked.Read(ref _requested))
+            {
+                _stale = false;
+                _logger.LogWarning("The role directory reloaded: role mapping changes are in effect.");
+            }
         }
+        return loaded;
     }
 
     private bool TryLoad(out Exception? error)
@@ -135,12 +133,12 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
 
     public event Action? Changed;
 
+    public bool Any => _snapshot.Blocks.Count > 0;
+
     public AccessBlock? Find(string? userId, string? windowsSid)
     {
-        var blocks = _snapshot.Blocks;
-        if (blocks.Count == 0) return null;   // nearly always, and asked on every permission check
         var now = _time.GetUtcNow();
-        return blocks.FirstOrDefault(b => b.IsOf(userId, windowsSid) && b.IsLive(now));
+        return _snapshot.Blocks.FirstOrDefault(b => b.IsOf(userId, windowsSid) && b.IsLive(now));
     }
 
     public void Enforce(AccessBlock block)
@@ -155,23 +153,6 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
     }
 
     void IAccessBlocks.Reload() => Invalidate();
-
-    /// <summary>
-    /// The periodic reload, for what this process wasn't told of: another process's change, or a row changed on the server
-    /// (the break-glass). Nobody is waiting on a change of theirs, so a failure is a warning, said once.
-    /// </summary>
-    public void Refresh()
-    {
-        if (!TryLoad(out var error))
-        {
-            if (!_refreshFailing) _logger.LogWarning(error, "Couldn't reload the role mappings and access blocks: those in memory stay in force, and it's tried again shortly.");
-            _refreshFailing = true;
-            return;
-        }
-        if (_refreshFailing) _logger.LogInformation("The role mappings and access blocks reload again.");
-        _refreshFailing = false;
-        ClearRetryIfCurrent();
-    }
 
     // Each subscriber re-checks someone else's session, so none runs on the flow of whoever made the change (their
     // HttpContext would answer for the other person), and one that fails doesn't keep the rest from hearing.
@@ -190,8 +171,6 @@ public sealed class RoleDirectory : IRoleDirectory, IAccessBlocks
 
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) =>
         RoleDefinitions.PermissionsForRoleNames(roleNames);
-
-    public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
 
     public IReadOnlySet<string> RolesMappedByName =>
         _snapshot.GroupRoles.Where(g => !g.Key.StartsWith("S-1-", StringComparison.OrdinalIgnoreCase))

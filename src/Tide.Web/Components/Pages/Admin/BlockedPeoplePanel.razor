@@ -107,7 +107,7 @@
         _people = await People.ListAsync();
         _tokens = await Tokens.ListAsync();
         _rows = await Blocks.ListAsync();
-        await Count.InvokeAsync(_rows.Select(b => b.UserId).Distinct(StringComparer.OrdinalIgnoreCase).Count());
+        await Count.InvokeAsync(AccessBlockService.PeopleIn(_rows));
     }
 
     internal async Task Block(bool confirmed = false)

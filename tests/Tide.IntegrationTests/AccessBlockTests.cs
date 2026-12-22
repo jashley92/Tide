@@ -47,7 +47,7 @@ internal sealed class BlockBench : IDisposable
     public ServiceProvider Services { get; }
     public RoleDirectory Directory { get; }
 
-    /// <summary>Run once, after the directory's next load has read the tables and before it stores them.</summary>
+    /// <summary>Run once, as the directory's next load starts: after it took its place in line, before it reads the tables.</summary>
     public Action? DuringNextLoad { get; set; }
 
     public BlockBench(string provider = TestDb.Sqlite)
@@ -71,7 +71,7 @@ internal sealed class BlockBench : IDisposable
             .AddSingleton<IAccessBlocks>(_ => Directory!)
             .AddScoped<AccessBlockUpkeep>()
             .BuildServiceProvider();
-        Directory = new RoleDirectory(Services.GetRequiredService<IServiceScopeFactory>(), time: Clock) { RetryEvery = TimeSpan.FromMilliseconds(20) };
+        Directory = new RoleDirectory(Services.GetRequiredService<IServiceScopeFactory>(), time: Clock);
         Directory.Invalidate();
     }
 

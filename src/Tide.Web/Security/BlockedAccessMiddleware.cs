@@ -13,7 +13,7 @@ public static class AccessBlockChecks
     /// <summary>The block in force on this person, or null. An API token is never blocked: it isn't a person, and it's
     /// stopped by revoking it.</summary>
     public static AccessBlock? On(this IAccessBlocks? blocks, ClaimsPrincipal principal) =>
-        blocks is null || principal.Identity?.IsAuthenticated != true || ApiTokenAuthenticationHandler.IsToken(principal)
+        blocks is not { Any: true } || principal.Identity?.IsAuthenticated != true || ApiTokenAuthenticationHandler.IsToken(principal)
             ? null
             : blocks.Find(CurrentUser.IdOf(principal), CurrentUser.SidOf(principal));
 }

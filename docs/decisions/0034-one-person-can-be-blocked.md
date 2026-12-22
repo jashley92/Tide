@@ -22,7 +22,8 @@ asked AD whether the account was still enabled.
   blocks load with the role mappings (`RoleDirectory`); a new one is put in memory as it's saved, reload or no reload.
 - **A 403 at the door, and the connection dropped.** `BlockedAccessMiddleware` refuses every request, `/_blazor` among
   them. `OpenConnections`, a filter on Blazor's hub, aborts the person's open connections two seconds after the block,
-  by when the page has usually gone to the no-access page.
+  by when the page has usually gone to the no-access page. Until then an open connection's own requests pass, as without
+  WebSockets the page is told to go over them; the session already has no permission.
 - **They see the ordinary no-access page.** Nothing tells them they were blocked.
 - **TIDE asks AD** every two minutes (`Access:DirectoryCheckMinutes`) about the people using it, and as someone
   arrives. Disabled or expired blocks them; enabled again lifts that block, and only a block TIDE set itself. Not found

@@ -214,13 +214,15 @@ accounts (`AccessBlockUpkeep`).
   force without waiting for a reload, and a load that began earlier can't drop it. A lift takes effect by a reload that
   worked. `AccessReloadHostedService` reads both again every 30 seconds.
 - **Where it's asked,** each time before AD is: `BlockedAccessMiddleware` (a 403 for every request, `/_blazor` among
-  them; `/access-denied` is let through), `RoleClaimsTransformer`, `SessionPermissionRefresher` (again once AD has
+  them; `/access-denied` is let through, and so are an open connection's own requests until it's dropped), `RoleClaimsTransformer`, `SessionPermissionRefresher` (again once AD has
   answered) and `CurrentUser.Has`, `Permissions` and `Roles`.
 - **Open pages.** `IAccessBlocks.Changed` has `PermissionRevalidatingAuthStateProvider` re-check at once, one re-check at
   a time, so one begun before the block can't publish the old permissions after it. `OpenConnections` aborts the
-  person's connections two seconds later, and the reconnect gets the 403.
+  person's connections two seconds later, once their page has had time to go to the no-access page, and a reconnect
+  gets the 403. A browser that was asleep then shows Blazor's "can't reach the server" over the old page until it's
+  reloaded.
 - **Notifications.** A blocked person is left out of reminders, digests and other personal email, and of who may
-  review or be handed an article. Editions go to address lists, which a block doesn't touch.
+  review or be handed an article or be given an action. Editions go to address lists, which a block doesn't touch.
 - **The AD check** (`DirectoryCheck`, run by `DirectoryCheckHostedService`, Windows sign-in only) asks about everyone
   with an open page or a request since the last check, and about each arrival. It has its own lookup
   (`DirectoryAccounts`), as `WindowsNames` keeps answers for a day and can't tell "no such account" from a failure.

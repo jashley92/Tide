@@ -21,6 +21,9 @@ public sealed class AccessBlockService(IAppDbContextFactory dbs, ICurrentUser us
     /// <summary>The longest a block with an expiry may last.</summary>
     public static readonly TimeSpan MaxLasts = TimeSpan.FromDays(366);
 
+    /// <summary>How many people <paramref name="rows"/> are about: someone can hold two, an administrator's and TIDE's own.</summary>
+    public static int PeopleIn(IEnumerable<AccessBlock> rows) => rows.Select(b => b.UserId).Distinct(StringComparer.OrdinalIgnoreCase).Count();
+
     /// <summary>The blocks in force, newest first.</summary>
     public async Task<IReadOnlyList<AccessBlock>> ListAsync(CancellationToken ct = default)
     {

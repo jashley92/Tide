@@ -43,8 +43,8 @@ public sealed class AccessBlockUpkeep(IAppDbContextFactory dbs, IAccessBlocks bl
         return await LiveFromDirectoryAsync(db, ct);
     }
 
-    /// <summary>Blocks someone whose AD account is disabled, unless TIDE already has. Whether it did.</summary>
-    public async Task<bool> BlockFromDirectoryAsync(string userId, string? sid, string reason, CancellationToken ct = default)
+    /// <summary>Blocks someone whose AD account is disabled, unless TIDE already has.</summary>
+    public async Task BlockFromDirectoryAsync(string userId, string? sid, string reason, CancellationToken ct = default)
     {
         var made = await dbs.SerializedAsync(async db =>
         {
@@ -59,9 +59,7 @@ public sealed class AccessBlockUpkeep(IAppDbContextFactory dbs, IAccessBlocks bl
             db.AccessBlocks.Add(row);
             return row;
         }, ct);
-        if (made is null) return false;
-        blocks.Enforce(made);
-        return true;
+        if (made is not null) blocks.Enforce(made);
     }
 
     /// <summary>Lifts a block TIDE set, its account being enabled again. An administrator's is never lifted here.</summary>

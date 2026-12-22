@@ -321,7 +321,8 @@ Other timers that aren't hosted services:
 - **Session permission refresh.** Each open circuit re-derives its user's permissions from the current role mappings
   every 2 minutes (`PermissionRevalidatingAuthStateProvider.Interval`), so removing an AD mapping reaches people
   without a reconnect.
-- **Role directory retry.** When loading the role mappings fails, `RoleDirectory` retries every 30 seconds.
+- **Role directory retry.** When loading the role mappings fails, the periodic reload (`AccessReloadHostedService`, every 30
+  seconds) tries again, and Diagnostics says so until one works.
 - **Brief sends in flight.** A send left "sending" for 15 minutes (`SendOutcome.InFlight`) is treated as possibly gone
   in the log and the next confirmation.
 

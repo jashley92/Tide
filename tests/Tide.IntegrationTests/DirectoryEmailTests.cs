@@ -24,7 +24,6 @@ internal sealed class OneGroupRoles(string group, params AppRole[] roles) : IRol
             ? roles.Select(r => r.ToString()).ToHashSet(StringComparer.OrdinalIgnoreCase)
             : new HashSet<string>(StringComparer.OrdinalIgnoreCase);
     public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => RoleDefinitions.PermissionsForRoleNames(roleNames);
-    public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
     public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
     public void Invalidate() { }
     public bool IsCurrent => true;

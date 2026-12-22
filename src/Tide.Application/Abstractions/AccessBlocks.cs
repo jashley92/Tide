@@ -8,6 +8,9 @@ namespace Tide.Application.Abstractions;
 /// </summary>
 public interface IAccessBlocks
 {
+    /// <summary>Whether anyone is blocked at all: nearly always no, and asked before working out who someone is.</summary>
+    bool Any { get; }
+
     /// <summary>The block in force on the person with this id and (when known) Windows SID, or null.</summary>
     AccessBlock? Find(string? userId, string? windowsSid);
 

@@ -72,10 +72,7 @@ public sealed class DirectoryAccounts : IDirectoryAccounts
     {
         var slash = account.IndexOf('\\');
         var (domain, sam) = (account[..slash], account[(slash + 1)..]);
-        // The account's own domain, or this machine for a local account, as WindowsNames asks.
-        using var context = string.Equals(domain, Environment.MachineName, StringComparison.OrdinalIgnoreCase)
-            ? new PrincipalContext(ContextType.Machine)
-            : new PrincipalContext(ContextType.Domain, domain);
+        using var context = WindowsNames.ContextFor(domain);
         // Principal, not UserPrincipal: a service calling the API signs in as a gMSA, which AD holds as a computer. Looked for
         // among users only it would be "not found", and blocked.
         using var found = sid is null
@@ -94,6 +91,6 @@ public sealed class DirectoryAccounts : IDirectoryAccounts
     private static string? NameOf(SecurityIdentifier? sid)
     {
         try { return sid?.Translate(typeof(NTAccount)).Value; }
-        catch (Exception ex) when (ex is IdentityNotMappedException or SystemException) { return null; }
+        catch (SystemException) { return null; }
     }
 }

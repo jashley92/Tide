@@ -42,8 +42,10 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
     public static readonly TimeSpan WarnEvery = TimeSpan.FromHours(1);
 
     private readonly Lock _lock = new();
-    // Each person's latest answer: whether it called for a new block, whether AD gave none, and whether the block is held.
-    private readonly Dictionary<string, (string Name, DateTimeOffset At, bool Wanted, bool Unanswered, bool Held)> _latest = new(StringComparer.OrdinalIgnoreCase);
+
+    // What a person's latest answer came to.
+    private enum Outcome { Fine, Unanswered, ToBlock, Held }
+    private readonly Dictionary<string, (string Name, DateTimeOffset At, Outcome Outcome)> _latest = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<string, DateTimeOffset> _missing = new(StringComparer.OrdinalIgnoreCase);
     private DateTimeOffset _heldWarned = DateTimeOffset.MinValue, _silentWarned = DateTimeOffset.MinValue;
 
@@ -54,7 +56,7 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
         lock (_lock)
         {
             var recent = _latest.Values.Where(v => v.At > since).OrderBy(v => v.Name, StringComparer.OrdinalIgnoreCase).ToList();
-            return (recent.Count, [.. recent.Where(v => v.Held).Select(v => v.Name)], [.. recent.Where(v => v.Unanswered).Select(v => v.Name)]);
+            return (recent.Count, [.. recent.Where(v => v.Outcome == Outcome.Held).Select(v => v.Name)], [.. recent.Where(v => v.Outcome == Outcome.Unanswered).Select(v => v.Name)]);
         }
     }
 
@@ -105,7 +107,7 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
                 foreach (var b in live) await upkeep.LiftFromDirectoryAsync(b.Id, ct);
             var reason = ReasonToBlock(who, account.State);
             if (live.Count > 0 && account.State is not (DirectoryState.Enabled or DirectoryState.NoAnswer)) continue;   // blocked already: nothing new to weigh
-            Note(who, wanted: reason is not null, unanswered: account.State == DirectoryState.NoAnswer);
+            Note(who, reason is not null ? Outcome.ToBlock : account.State == DirectoryState.NoAnswer ? Outcome.Unanswered : Outcome.Fine);
             if (reason is not null) toBlock.Add((who, sid, reason));
         }
 
@@ -137,13 +139,13 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
         };
     }
 
-    private void Note(Person who, bool wanted, bool unanswered)
+    private void Note(Person who, Outcome outcome)
     {
         var now = time.GetUtcNow();
         lock (_lock)
         {
             foreach (var old in _latest.Where(v => v.Value.At <= now - Recent).Select(v => v.Key).ToList()) _latest.Remove(old);
-            _latest[KeyOf(who)] = (who.UserId, now, wanted, unanswered, false);
+            _latest[KeyOf(who)] = (who.UserId, now, outcome);
         }
     }
 
@@ -154,10 +156,10 @@ public sealed class DirectoryCheck(IDirectoryAccounts directory, IServiceScopeFa
         int wanted, all;
         lock (_lock)
         {
-            var recent = _latest.Values.Where(v => v.At > now - Window && !v.Unanswered).ToList();
-            (wanted, all) = (recent.Count(v => v.Wanted), recent.Count);
+            var recent = _latest.Values.Where(v => v.At > now - Window && v.Outcome != Outcome.Unanswered).ToList();
+            (wanted, all) = (recent.Count(v => v.Outcome is Outcome.ToBlock or Outcome.Held), recent.Count);
             if (wanted < HoldFrom || wanted <= all * HoldShare) return false;
-            foreach (var key in people.Select(KeyOf)) _latest[key] = _latest[key] with { Held = true };
+            foreach (var key in people.Select(KeyOf)) _latest[key] = _latest[key] with { Outcome = Outcome.Held };
         }
         if (now - _heldWarned >= WarnEvery)
         {

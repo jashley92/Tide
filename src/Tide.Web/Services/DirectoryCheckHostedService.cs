@@ -15,24 +15,23 @@ public sealed class DirectoryCheckHostedService(DirectoryCheck check, ActivePeop
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
         var due = time.GetUtcNow() + options.CurrentValue.Interval;
-        var checkedAt = new Dictionary<string, DateTimeOffset>(StringComparer.OrdinalIgnoreCase);
+        var asked = new HashSet<string>(StringComparer.OrdinalIgnoreCase);   // since the last whole check
         while (!stoppingToken.IsCancellationRequested)
         {
             try
             {
                 var arrived = await ArrivalsAsync(due, stoppingToken);
                 var now = time.GetUtcNow();
-                var interval = options.CurrentValue.Interval;
                 var everyone = now >= due;
                 if (everyone)
                 {
-                    due = now + interval;
+                    due = now + options.CurrentValue.Interval;
                     arrived = [.. active.Take(), .. connections.People];
-                    foreach (var old in checkedAt.Where(c => now - c.Value >= interval).Select(c => c.Key).ToList()) checkedAt.Remove(old);
+                    asked.Clear();
                 }
-                else arrived.RemoveAll(p => checkedAt.TryGetValue(p.UserId, out var at) && now - at < interval);
-                if (!options.CurrentValue.DirectoryCheck) continue;
-                foreach (var who in arrived) checkedAt[who.UserId] = now;
+                else arrived.RemoveAll(p => asked.Contains(p.UserId));
+                if (!options.CurrentValue.DirectoryCheck || (!everyone && arrived.Count == 0)) continue;
+                asked.UnionWith(arrived.Select(p => p.UserId));
                 await check.RunAsync(arrived, everyone, stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested) { return; }

@@ -618,7 +618,6 @@ public class SessionPermissionRefreshTests
     private sealed class FakeDirectory(IReadOnlySet<string> rolesForAnyGroup) : IRoleDirectory
     {
         public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => RoleDefinitions.PermissionsForRoleNames(roleNames);
-        public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
         public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) => rolesForAnyGroup;
         public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
         public void Invalidate() { }
@@ -692,7 +691,6 @@ public class SessionPermissionRefreshTests
     private sealed class RecordingDirectory(List<string> seen) : IRoleDirectory
     {
         public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => RoleDefinitions.PermissionsForRoleNames(roleNames);
-        public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
         public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups)
         {
             var list = adGroups.ToList();
@@ -794,7 +792,6 @@ public sealed class ServiceWorld : IDisposable
     private sealed class NoDirectory : IRoleDirectory
     {
         public IReadOnlySet<Permission> PermissionsForRoles(IEnumerable<string> roleNames) => RoleDefinitions.PermissionsForRoleNames(roleNames);
-        public bool IsRole(string name) => RoleDefinitions.TryParseRole(name, out _);
         public IReadOnlySet<string> RolesForGroups(IEnumerable<string> adGroups) => new HashSet<string>();
         public IReadOnlySet<string> RolesMappedByName => new HashSet<string>();
         public void Invalidate() { }

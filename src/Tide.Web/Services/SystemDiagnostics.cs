@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Tide.Application.Abstractions;
 using Tide.Application.Assist;
+using Tide.Application.Content;
 using Tide.Application.Intake;
 using Tide.Application.Operations;
 using Tide.Infrastructure.Notifications;
@@ -492,13 +493,12 @@ public sealed class SystemDiagnostics(
     internal static HealthItem DirectoryCheckItem(Tide.Web.Security.AccessOptions access, (int Checked, IReadOnlyList<string> Held, IReadOnlyList<string> Unanswered) status)
     {
         const string name = "Disabled AD accounts", href = "admin/access?item=blocked";
-        static string Few(IReadOnlyList<string> who) => string.Join(", ", who.Take(5)) + (who.Count > 5 ? $" and {who.Count - 5} more" : "");
         if (!access.DirectoryCheck) return new(name, CheckLevel.Info, "Not checked: Access:DirectoryCheck is off. Someone disabled in AD can keep using TIDE for a while; block them by hand.", href);
         if (status.Held.Count > 0)
-            return new(name, CheckLevel.Problem, $"AD says an unusual share of people are disabled or gone, so they haven't been blocked: {Few(status.Held)}. Block them by hand if it's right.", href);
+            return new(name, CheckLevel.Problem, $"AD says an unusual share of people are disabled or gone, so they haven't been blocked: {Words.Few(status.Held)}. Block them by hand if it's right.", href);
         if (status.Unanswered.Count > 0)
-            return new(name, CheckLevel.Attention, $"AD didn't say whether {Few(status.Unanswered)} {(status.Unanswered.Count == 1 ? "is" : "are")} still enabled, so nothing was changed. Block someone by hand meanwhile.", href);
-        return new(name, CheckLevel.Ok, $"Checked every {access.Interval.TotalMinutes:0} min; {status.Checked} {(status.Checked == 1 ? "person" : "people")} lately.");
+            return new(name, CheckLevel.Attention, $"AD didn't say whether {Words.Few(status.Unanswered)} {(status.Unanswered.Count == 1 ? "is" : "are")} still enabled, so nothing was changed. Block someone by hand meanwhile.", href);
+        return new(name, CheckLevel.Ok, $"Checked every {access.Interval.TotalMinutes:0} min; {Words.Plural(status.Checked, "person", "people")} lately.");
     }
 
     private List<HealthItem> Checks(DatabaseInfo db, EmailInfo mail, IReadOnlyList<StorageInfo> storage, SourceHealth sources)
