@@ -565,6 +565,37 @@ public class ApiMoreTests(TideApp app) : IClassFixture<TideApp>
         (await client.GetAsync("/api/v1/metrics?from=yesterday")).StatusCode.Should().Be(HttpStatusCode.BadRequest);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Metrics_AValueForARetiredMetric_OrOneInARetiredGroup_IsRefusedAsRetired(bool wholeGroup)
+    {
+        var name = $"api-retired reports {wholeGroup}";
+        Guid group;
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            group = await metrics.AddGroupAsync($"api-retired group {wholeGroup}");
+            await metrics.SaveMetricAsync(new Tide.Application.Metrics.MetricForm { GroupId = group, Name = name });
+        }
+        var client = await Client(ApiScopes.MetricsRead, ApiScopes.MetricsWrite);
+        var metric = (await client.GetFromJsonAsync<ApiMetrics>("/api/v1/metrics"))!.Metrics.Single(m => m.Name == name);
+        var day = Tide.Application.Org.WorkingDays.Weekdays.Previous(DateOnly.FromDateTime(DateTime.UtcNow.Date).AddDays(-2)).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+        // It has a value, so retiring keeps it (one that never had any is deleted).
+        (await client.PostAsJsonAsync("/api/v1/metrics", new { key = metric.Key, day, value = 1 })).StatusCode.Should().Be(HttpStatusCode.NoContent);
+        await using (var scope = ComponentHarness.SignedIn(app, ComponentHarness.SignIn.Analyst))
+        {
+            var metrics = scope.ServiceProvider.GetRequiredService<Tide.Application.Metrics.MetricsService>();
+            if (wholeGroup) await metrics.SetGroupRetiredAsync(group, true);
+            else await metrics.SetMetricRetiredAsync(metric.Id, true);
+        }
+
+        var refused = await client.PostAsJsonAsync("/api/v1/metrics", new { key = metric.Key, day, value = 2 });
+
+        refused.StatusCode.Should().Be(HttpStatusCode.BadRequest);
+        (await refused.Content.ReadAsStringAsync()).Should().Contain("retired");
+    }
+
     [Fact]
     public async Task Metrics_AValueSentWithoutANote_KeepsTheDaysNote()
     {
