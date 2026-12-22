@@ -657,7 +657,9 @@ the same name. A push is one audit entry with its counts.
 The audit log after a point in time, oldest first, for a SIEM to keep (`AuditFeedService`, roadmap 22.4). Each row
 says who, when, the action, the kind and record changed and the **names** of the fields it changed. Never their
 values: the log holds every field at every TLP, so the values stay on the audit log page (decided for 22.4: no
-content in the feed).
+content in the feed). `recordKey` is the record's own key, with no content in it either: a CVE or ATT&CK technique
+added to or taken off an article (`ArticleCve`, `ArticleTechnique`) gives the article's id alone, and the download of a
+looked-up indicator gives `lookup`.
 
 | Parameter | Rules |
 |---|---|
