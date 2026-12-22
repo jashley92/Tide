@@ -153,7 +153,7 @@ about 15 seconds of the minute's end (or as TIDE stops).
 | 7304 | TokenRevoked | An administrator revokes an API token |
 | 7305 | RoleMappingChanged | An AD group is given a role or loses one (Role mappings, or a configuration bundle) |
 | 7306 | CeilingChanged | An edition's TLP ceiling changes |
-| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN is sent |
+| 7307 | ExportAboveGreen | An export or download held to a ceiling above TLP:GREEN, or a CSV of a period's articles with one above it, is sent |
 | 7308 | FileDownloaded | A stored file (a screenshot, an action's file) is downloaded |
 | 7309 | CircuitOriginRefused | A page of another site asks for a circuit ([below](#the-page-goes-grey-with-a-reconnect-message-or-refused-a-circuit-request--from-origin--in-the-log)) |
 

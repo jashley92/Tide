@@ -514,17 +514,20 @@ app.MapGet("/reports/timeliness/export.csv", async (string? by, string? who, Bri
 }).AsExport(Policies.BriefTimeliness, AuditedWhen.Always);
 
 // The articles one trend line (?line=, default all) counted in period ?p=, for writing the report, as CSV. ?subs=true
-// counts sub-techniques separately, as Trends does with it, so a technique line is the one the page showed.
-app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, TrendsService trends, IOptions<AppOptions> appOptions, CancellationToken ct) =>
+// counts sub-techniques separately, as Trends does with it, so a technique line is the one the page showed. It holds
+// articles at every TLP, so each one is in the audit log, with the highest marking in the file as its ceiling.
+app.MapGet("/trends/articles.csv", async (string? p, string? line, bool? subs, TrendsService trends, IOptions<AppOptions> appOptions,
+    HttpContext http, CancellationToken ct) =>
 {
     var period = Period.Parse(p) ?? trends.DefaultEnd(PeriodKind.Month);
     var report = await trends.ReportAsync(period, rollUpSubtechniques: subs != true, ct: ct);
     var row = report.Find(line ?? "articles:all");
     if (row is null || report.IsActionRow(row)) return Results.NotFound();
     var articles = await trends.ArticlesAsync(row.Ids[^1], report.CountedOn, ct);
+    if (articles.Count > 0) NoteCeiling(http, articles.Max(a => a.Tlp));
     var stem = row.Key == "articles:all" ? "" : "-" + ExportService.Slug(row.Name);
     return CsvFile(TrendsService.ArticlesCsv(articles, appOptions.Value.BaseUrl), $"tide-articles-{period.Key}{stem}.csv");
-}).AsExport();
+}).AsExport(audited: AuditedWhen.Always);
 
 // Indicators from an article, a brief, a story or a lookup, as STIX 2.1 (?format=stix, or none) or CSV (?format=csv), with
 // the articles above the TLP ceiling (?tlp=) left out. The ceiling is always named: a request without one is refused, never
