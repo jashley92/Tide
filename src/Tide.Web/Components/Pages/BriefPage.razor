@@ -1151,7 +1151,7 @@ else
         var typed = TypedNow();
         try
         {
-            await ActionSvc.TakeAsync(r.Id, onlyIfNobodys: true);
+            await ActionSvc.TakeAsync(r.Id);
             await LoadKeeping(typed);
             Toasts.Show($"You took {label} on.");
         }

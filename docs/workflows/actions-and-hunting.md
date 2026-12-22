@@ -160,7 +160,9 @@ An action is open while it's Open, In progress, Blocked or Tracking, and closed 
 - **Take it** assigns the action to the person and moves Open to In progress (`TakeAsync`). It's offered to, and
   allowed for, only a member of the action's team (`ActionGuide.CanTake`, with `ActionFacts.OnTeam`; the service
   refuses anyone else, "That person isn't on the action's team."). An analyst who isn't on the team still works the
-  action, but doesn't take it on.
+  action, but doesn't take it on. Taking one a colleague holds asks first on its page. Wherever it's offered, the action
+  is taken only from whoever the screen showed holding it, or nobody (`TakeAsync`'s `from`): if someone else took it
+  meanwhile it's refused as stale ("Ann took A-12 on in the meantime.") and stays theirs.
 
 ```mermaid
 stateDiagram-v2

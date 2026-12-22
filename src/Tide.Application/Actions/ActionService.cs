@@ -1882,19 +1882,19 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
 
     /// <summary>Takes the action on (assigns it to me), starting it if it was open. Held to <see cref="ActionGuide.CanTake"/>
     /// as the action is now, so one closed or handed to an external team since the caller's copy was read is refused as
-    /// stale. From a list that showed it as nobody's (<paramref name="onlyIfNobodys"/>), it's also refused when someone
-    /// else has taken it since. Only a member of its team takes it, as only a member is given it (<see cref="HolderAsync"/>),
+    /// stale. <paramref name="from"/> is who the caller's copy showed holding it (null: nobody): it's also refused when
+    /// someone else has taken it since. Only a member of its team takes it, as only a member is given it (<see cref="HolderAsync"/>),
     /// under the name the team has for them.</summary>
-    public async Task TakeAsync(Guid id, bool onlyIfNobodys = false, CancellationToken ct = default)
+    public async Task TakeAsync(Guid id, string? from = null, CancellationToken ct = default)
     {
         await using var db = await dbs.CreateAsync(ct);
         var a = await WorkableAsync(db, id, ct);
-        await TakeOnAsync(db, a, onlyIfNobodys, ct);
+        await TakeOnAsync(db, a, from, ct);
         await SaveEditAsync(db, ct);
     }
 
     // The take itself, on a tracked action the caller may work, before the save (TakeAsync, and each of ManyAsync's).
-    private async Task TakeOnAsync(IAppDbContext db, ActionItem a, bool onlyIfNobodys, CancellationToken ct)
+    private async Task TakeOnAsync(IAppDbContext db, ActionItem a, string? from, CancellationToken ct)
     {
         var team = await db.Teams.Where(t => t.Id == a.TeamId)
             .Select(t => new { t.IsExternal, t.Name, Member = t.Members.Any(m => m.UserId == user.UserId) }).FirstAsync(ct);
@@ -1906,8 +1906,8 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         // so. Whoever holds it already (from before the rule) keeps it.
         if (!team.Member && a.AssigneeId != user.UserId)
             throw new StaleEditException($"You're not on {team.Name}, so you can't take A-{a.Number} on.");
-        // Taken from a list that showed it as nobody's: someone who took it meanwhile keeps it.
-        if (onlyIfNobodys && a.AssigneeId is not null && a.AssigneeId != user.UserId)
+        // Someone who took it since the caller's copy was read keeps it: the caller wasn't shown it as theirs.
+        if (a.AssigneeId is not null && a.AssigneeId != from && a.AssigneeId != user.UserId)
             throw new StaleEditException($"{a.AssigneeName ?? "Someone"} took A-{a.Number} on in the meantime.");
         (a.AssigneeId, a.AssigneeName) = await HolderAsync(db, a, a.TeamId, user.UserId, ct);
         var started = a.Status == ActionStatus.Open;
@@ -2136,7 +2136,7 @@ public sealed class ActionService(IAppDbContextFactory dbs, ICurrentUser user, S
         {
             case ManyKind.Take:
                 // From a list that showed who had it: one someone else took meanwhile is theirs (the version says so too).
-                await TakeOnAsync(db, a, onlyIfNobodys: true, ct);
+                await TakeOnAsync(db, a, from: null, ct);
                 break;
             case ManyKind.Assign:
                 if (!await ReassignAsync(db, a, keepAssignee: false, op.AssigneeId, null, "", ct)) return;

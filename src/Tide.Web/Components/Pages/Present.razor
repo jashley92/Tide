@@ -3747,7 +3747,7 @@ else
     internal Task Take(EditionAction r) => Run(async () =>
     {
         if (!InCharge) return;
-        await ActionSvc.TakeAsync(r.Id);
+        await ActionSvc.TakeAsync(r.Id, from: r.AssigneeId);
         await LoadActions();
         Toasts.Show($"{Ui.ActionLabel(r.Number)} is yours.");
     });

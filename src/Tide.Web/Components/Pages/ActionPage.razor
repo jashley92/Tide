@@ -441,6 +441,9 @@ else
 @code {
     private ConfirmDialog _confirm = default!;
 
+    /// <summary>The page's "Are you sure?", for a test to answer.</summary>
+    internal ConfirmDialog Confirmer => _confirm;
+
     // The Files panel, and how many files wait there to be added.
     private ActionFilesPanel? _filesPanel;
     private int _staged;
@@ -1092,14 +1095,16 @@ else
         });
     }
 
-    // Taking an action a colleague holds asks first, and says so after: it's their work that moves.
+    // Taking an action a colleague holds asks first, and says so after: it's their work that moves. It's taken
+    // only from the person asked about (or nobody): one a colleague took meanwhile stays theirs.
     private async Task Take()
     {
-        var holder = _detail!.Action.AssigneeName;
+        var a = _detail!.Action;
+        var holder = a.AssigneeName;
         if (holder is not null && !await _confirm.Ask($"Take this action from {holder}?", $"{holder} has this action. It moves to you, and they're no longer its assignee.", "Take it", danger: false)) return;
         await Run(async () =>
         {
-            await ActionSvc.TakeAsync(_detail!.Action.Id);
+            await ActionSvc.TakeAsync(a.Id, from: a.AssigneeId);
             await Reload();
             Toasts.Show(holder is null ? "It's yours now." : $"It's yours now; {holder} no longer has it.");
         });
