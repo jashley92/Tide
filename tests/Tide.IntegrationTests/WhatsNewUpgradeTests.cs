@@ -31,7 +31,7 @@ public sealed class UpgradedApp : TideApp
 public class WhatsNewUpgradeTests(UpgradedApp app) : IClassFixture<UpgradedApp>
 {
     // Every release with highlights, newest first: what someone who used TIDE before the record and has seen none is due.
-    private static readonly ReleaseVersion[] WithHighlights = [new(1, 20, 0), new(1, 19, 0), new(1, 18, 0), new(1, 17, 0), new(1, 16, 0), new(1, 14, 0), new(1, 13, 0)];
+    private static readonly ReleaseVersion[] WithHighlights = [new(1, 21, 0), new(1, 20, 0), new(1, 19, 0), new(1, 18, 0), new(1, 17, 0), new(1, 16, 0), new(1, 14, 0), new(1, 13, 0)];
 
     private async Task<Dictionary<string, string>> Record()
     {
@@ -75,7 +75,7 @@ public class WhatsNewUpgradeTests(UpgradedApp app) : IClassFixture<UpgradedApp>
         await using var scope = SignedIn(app, UpgradedApp.LongStandingViewer);
         var due = await scope.ServiceProvider.GetRequiredService<WhatsNewService>().DueAsync();
         // v1.20.0 has nothing for viewers (its changes are to Administration and the rotation), so it isn't shown them.
-        due.Select(h => h.Version).Should().Equal(WithHighlights[1..]);
+        due.Select(h => h.Version).Should().Equal(WithHighlights.Where(v => v != new ReleaseVersion(1, 20, 0)));
     }
 
     [Fact]
