@@ -284,7 +284,8 @@ it is described in that folder's `README.md`.
 
 Intelligence › Coverage (`/coverage`, `DetectionService.CoverageAsync`, analysts only) compares the ATT&CK techniques
 on articles first briefed in the last 90 days with the SOC's detection rules. "Covered" means a current, enabled rule
-is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). TIDE keeps each
+is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). A retired
+ATT&CK id counts as the technique that replaced it: a rule still tagged T1562.001 covers T1685. TIDE keeps each
 rule's name, id, technique tags, platform and enabled flag; it never reads, stores or runs a query
 ([ADR 0017](../decisions/0017-detection-rules-are-referenced-and-tagged.md)).
 
