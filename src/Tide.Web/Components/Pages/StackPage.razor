@@ -362,7 +362,9 @@ else
             if (Id is { } id)
             {
                 var before = _detail?.Product;
-                _detail = await Stack.GetAsync(id);
+                var read = await Stack.GetAsync(id);
+                if (Id != id) return;   // the page moved on to another product meanwhile
+                _detail = read;
                 var now = _detail?.Product;
                 if (now is null) _form = null;
                 else if (_form is null || before is null || Untouched(_form, before)) (_form, _changedBy) = (StackForm.From(now), null);

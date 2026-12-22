@@ -22,12 +22,15 @@ public class DetailPageOvertakenReadTests(HeldMeetingReadApp app) : IClassFixtur
             ParameterView.FromDictionary(new Dictionary<string, object?> { [key] = shown })));
 
     // Moves the page to `held` (its read stopped at `table`), then does `step` before that read is done.
-    private async Task WhileReading<T>(Rendered<T> r, string table, string key, object held, Func<T, Task> step) where T : IComponent
+    private Task WhileReading<T>(Rendered<T> r, string table, string key, object held, Func<T, Task> step) where T : IComponent =>
+        WhileReading(r, table, p => p.SetParametersAsync(ParameterView.FromDictionary(new Dictionary<string, object?> { [key] = held })), step);
+
+    // Starts `read` (stopped at `table`), then does `step` before it's done.
+    private async Task WhileReading<T>(Rendered<T> r, string table, Func<T, Task> read, Func<T, Task> step) where T : IComponent
     {
         app.Held.Arm(table);
         Task first = Task.CompletedTask;
-        await r.Renderer.Dispatcher.InvokeAsync(() => { first = r.Pressed(p => p.SetParametersAsync(
-            ParameterView.FromDictionary(new Dictionary<string, object?> { [key] = held }))); });
+        await r.Renderer.Dispatcher.InvokeAsync(() => { first = r.Pressed(read); });
         (await Task.WhenAny(app.Held.Reached, Task.Delay(TimeSpan.FromSeconds(15)))).Should().Be(app.Held.Reached);
         try
         {
@@ -114,6 +117,25 @@ public class DetailPageOvertakenReadTests(HeldMeetingReadApp app) : IClassFixtur
         r.Component.Detail!.Product.Id.Should().Be(next, "the page shows the product in the address");
         r.Component.Form!.Id.Should().Be(next, "its edit form is the one in the address, not the one left");
         r.Component.Form.Notes.Should().BeNullOrEmpty();
+    }
+
+    [Fact]
+    public async Task MovingToAnotherProduct_WhileAColleaguesChangeIsStillReading_StaysOnTheProductInTheAddress()
+    {
+        Guid left, next;
+        await using (var scope = SignedIn(app, SignIn.Analyst))
+        {
+            var stack = scope.ServiceProvider.GetRequiredService<StackService>();
+            left = await stack.SaveAsync(new StackForm { Name = "Changed then left product" });
+            next = await stack.SaveAsync(new StackForm { Name = "Gone on to product" });
+        }
+
+        await using var r = await RenderAsync<StackPage>(app, $"/stack/{left}", new() { ["Id"] = (Guid?)left });
+        await WhileReading(r, "FROM \"StackProducts\"", p => p.OnChangedElsewhere([]), p => p.SetParametersAsync(
+            ParameterView.FromDictionary(new Dictionary<string, object?> { ["Id"] = (Guid?)next })));
+
+        r.Component.Detail!.Product.Id.Should().Be(next, "the change was to the product left");
+        r.Component.Form!.Id.Should().Be(next);
     }
 
     [Theory]
