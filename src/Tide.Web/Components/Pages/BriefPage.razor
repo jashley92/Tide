@@ -687,7 +687,7 @@ else
 
     private bool NoteDirty => _brief is not null && !SameNote(_teamNote, _brief.TeamNote);
 
-    private bool DetailsDirty => _brief is not null && (_analystId != _brief.AnalystId
+    private bool DetailsDirty => _brief is not null && (_analystId != BriefDetails.Of(_brief).AnalystId
         || (_intro ?? "").Trim() != (_brief.Intro ?? "").Trim() || _introTlp != _brief.IntroTlp);
 
     /// <summary>Whether leaving would lose the opening note or the meeting's details as typed (only while they can be edited).</summary>

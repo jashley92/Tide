@@ -1,3 +1,4 @@
+using System.Reflection;
 using AwesomeAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
@@ -10,6 +11,7 @@ using Tide.Application.Org;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
 using Tide.Infrastructure.Persistence;
+using Tide.Web.Components.Pages;
 using Tide.Web.Services;
 using static Tide.IntegrationTests.ComponentHarness;
 using static Tide.IntegrationTests.PresentHarness;
@@ -77,6 +79,39 @@ public class PresentPresentersTests(MeetingClockApp app) : IClassFixture<Meeting
         brief.Status.Should().Be(BriefStatus.Presented);
         BriefService.PresentedBy(brief).Should().Be("Tester", "who ran it, not the analyst the brief was given");
     }
+
+    [Fact]
+    public async Task AMeetingStartedByMistake_ThenDropped_NamesThePresenterChosenAfterwards_ButASavedLineKeepsWhoStartedIt()
+    {
+        const string rostered = "dev:presenters-rostered";
+        var day = await TwoArticleBrief(app, 94, "Presenters mistaken start");
+        await GiveTo(day, rostered, "Rostered Analyst");
+        var pat = await Open(app, day);
+        await Do(pat, p => p.StartMeeting());
+        await pat.DisposeAsync();
+        DropTheEmptyMeeting(day);
+
+        await using var page = await RenderAsync<BriefPage>(app, $"/briefs/{day:yyyy-MM-dd}", new() { ["Day"] = $"{day:yyyy-MM-dd}" });
+        await page.Set(p => Field("_intro").SetValue(p, "A quiet day"));
+        await page.Click(SaveDetails);
+        var brief = await Read(day);
+        (brief.Intro, BriefService.PresentedBy(brief)).Should().Be(("A quiet day", "Tester"), "only the line was changed");
+        await page.Click(p => p.OpenMeeting());
+        (await page.Html()).Should().MatchRegex("<option value=\"\"[^>]*>Tester</option>", "the picker starts from who the brief says presented it");
+
+        // The analyst the brief was given all along, chosen in the picker.
+        await page.Set(p => Field("_analystId").SetValue(p, rostered));
+        await page.Click(SaveDetails);
+        await EndFromTheBriefPage(day, SignIn.Analyst);
+
+        brief = await Read(day);
+        (brief.AnalystId, BriefService.PresentedBy(brief)).Should().Be((rostered, "Rostered Analyst"));
+    }
+
+    private static FieldInfo Field(string name) => typeof(BriefPage).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!;
+
+    private static Task SaveDetails(BriefPage p) =>
+        (Task)typeof(BriefPage).GetMethod("SaveDetails", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(p, null)!;
 
     [Fact]
     public async Task ATakeOver_IsKeptOnTheBriefAtOnce_AndOutlastsTheMeeting()
