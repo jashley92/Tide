@@ -66,6 +66,27 @@ public class PagesSayWhenLoadingFailsTests(DatabaseOutageApp app) : IClassFixtur
         await FailedRender<Reports>("/reports", "Failed to load the report");
 
     [Fact]
+    public async Task Trends_WhenTheDatabaseIsDown_SaysTheTrendsFailedToLoad() =>
+        await FailedRender<Trends>("/trends", "Failed to load the trends");
+
+    [Fact]
+    public async Task Trends_WhenTheNextPeriodCantBeRead_DoesntShowTheLastOnesNumbersUnderItsName()
+    {
+        await using var r = await ComponentHarness.RenderAsync<Trends>(app, "/trends?p=2026-10");
+        (await r.Html()).Should().Contain("tide-trend-tiles");
+
+        app.Down = true;
+        await r.Click(c => { c.PeriodParam = "2026-09"; return c.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.Empty); });
+        app.Down = false;
+        var html = await r.Html();
+        html.Should().Contain("Sep 2026").And.NotContain("tide-trend-tiles", "they're October's numbers").And.Contain("Failed to load the trends");
+
+        // Back to October, once the database is there again.
+        await r.Click(c => { c.PeriodParam = "2026-10"; return c.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.Empty); });
+        (await r.Html()).Should().Contain("tide-trend-tiles").And.NotContain("Failed to load the trends");
+    }
+
+    [Fact]
     public async Task MetricHistory_WhenTheDatabaseIsDown_SaysItFailedToLoad() =>
         await FailedRender<MetricsHistory>("/metrics", "Failed to load the metric history");
 

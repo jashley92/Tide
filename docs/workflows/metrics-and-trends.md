@@ -229,7 +229,8 @@ retired, never deleted, so past articles keep their tags and the history holds; 
 category none of whose tags one has used, is deleted instead (a category with its tags).
 
 **Using the page.** The page keeps its state in the address (`/trends?p=&view=&line=&at=&subs=&n=&chart=&tactic=`), so a
-view can be bookmarked or sent. Chart any lines. Click a number to see what's behind it, or open the articles as a
+view can be bookmarked or sent. A period that can't be read says *Failed to load the trends*, never the last one's numbers
+under its name. Chart any lines. Click a number to see what's behind it, or open the articles as a
 pre-filtered Articles list (`ArticleFilter` via `TrendReport.ArticlesFilter`); opened from a tactic or technique, each row
 shows the techniques it was counted for.
 
