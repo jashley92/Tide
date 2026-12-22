@@ -49,7 +49,7 @@ public sealed record EscalationStep(int Offset, EscalationDoes Does)
         < 0 => "before " + (-Offset).ToString(CultureInfo.InvariantCulture),
         0 => "due",
         _ => "after " + Offset.ToString(CultureInfo.InvariantCulture),
-    }) + ": " + string.Join(", ", EscalationLadder.Menu.Where(m => Does.HasFlag(m.Does)).Select(m => m.Word));
+    }) + ": " + EscalationLadder.WordsOf(Does);
 
     /// <summary>When it runs, as the page says it: "2 business days before", "On the due day", "7 business days after".</summary>
     public string When => Offset switch
@@ -130,6 +130,9 @@ public static class EscalationLadder
         (EscalationDoes.RaisePriority, "raise", "Raise priority"),
         (EscalationDoes.Flag, "flag", "Flag escalated"),
     ];
+
+    /// <summary>What a step does, in the setting's words: "raise, flag".</summary>
+    public static string WordsOf(EscalationDoes does) => string.Join(", ", Menu.Where(m => does.HasFlag(m.Does)).Select(m => m.Word));
 
     /// <summary>What an administrator gets on turning it on: remind before the date, then copy the escalation contact,
     /// then raise and flag, then flag again (a no-op if it already is) so the meeting sees it.</summary>

@@ -1,3 +1,4 @@
+using System.Globalization;
 using Tide.Application.Actions;
 
 namespace Tide.Web.Components.Pages.Admin;
@@ -33,10 +34,11 @@ public sealed class StepRow
     /// <summary>Business days from the due date: negative before it.</summary>
     public int Offset => When switch { StepWhen.Before => -Days, StepWhen.Due => 0, _ => Days };
 
-    /// <summary>The step it says; days below 0 aren't one (the setting's check refuses the rest).</summary>
-    public EscalationStep ToStep(int n) => Days >= 0
-        ? new EscalationStep(Offset, Does)
-        : throw new ArgumentException($"Step {n}: a step is 0 to {EscalationLadder.MaxDays} business days from the due date.");
+    /// <summary>The step as the setting stores it. Days below 0 are written as typed ("before -2: remind"), for the
+    /// setting's check to refuse when saved, not turned round into a step on the other side of the due date.</summary>
+    public string Text => Days < 0 && When != StepWhen.Due
+        ? string.Create(CultureInfo.InvariantCulture, $"{(When == StepWhen.Before ? "before" : "after")} {Days}: {EscalationLadder.WordsOf(Does)}")
+        : new EscalationStep(Offset, Does).Text;
 }
 
 /// <summary>
@@ -91,8 +93,9 @@ public sealed class EscalationForm
     public void ClearUnreadable() => (Steps, Unreadable) = ([], null);
 
     /// <summary>The steps as the setting stores them, or null to leave the saved ones as they are (they don't read and
-    /// haven't been replaced here); throws <see cref="ArgumentException"/> for one that can't be.</summary>
-    public string? StepsText() => Unreadable is not null ? null : EscalationLadder.Format(Steps.Select((s, i) => s.ToStep(i + 1)));
+    /// haven't been replaced here). It never throws, as the page reads it on every render: a step that can't be saved is
+    /// written too, and the setting's check refuses it.</summary>
+    public string? StepsText() => Unreadable is not null ? null : string.Join("; ", Steps.Select(s => s.Text));
 
     /// <summary>The ladder's scopes and how the page names them.</summary>
     public static readonly IReadOnlyList<(EscalationScope Scope, string Text)> Scopes =
