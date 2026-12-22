@@ -1033,7 +1033,7 @@ detection rules. An administrator imports the rules under Administration › Det
 analytics-rules export, Sigma YAML (a file or a zip of a folder) or a CSV, or another tool pushes them through the
 API. TIDE keeps each rule's name, id, technique tags, platform and whether it's enabled; it never reads, stores or
 runs a query. A technique counts as covered when a current, enabled rule is *tagged* with it, its parent or a
-sub-technique.
+sub-technique; a tag ATT&CK has retired counts for the technique that replaced it.
 
 - **Gaps first.** Techniques with no enabled rule are listed first, those a watched adversary uses at the top, each
   with how many articles showed it. *Raise action* opens a Config change action for the chosen team (one named for
