@@ -765,7 +765,8 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
     // Each person who chose a digest gets one a day (on business days) or a week: their open actions that are overdue
     // or due soon, and the others not in an earlier digest of theirs. "Theirs" is as the reminders have it: assigned to
     // them, or unassigned on a team of theirs without a mailbox. A mark per period stops repeats, and one per action
-    // listed says it's no longer new to them.
+    // listed says it's no longer new to them. On a scheduled run, a choice made after this period's time (or offered
+    // again, or its weekly day moved, by an administrator) didn't miss it: its first goes at the next.
     private async Task<Scan> PersonalDigestAsync(bool scheduled, CancellationToken ct)
     {
         var today = clock.Today;
@@ -776,6 +777,14 @@ public sealed partial class ReminderService(IAppDbContextFactory dbs, IEmailSend
         var choices = await db.UserPreferences.AsNoTracking()
             .Where(p => p.Name == UserPreferences.NotifyDigest && (p.Value == UserPreferences.Daily || p.Value == UserPreferences.Weekly)).ToListAsync(ct);
         choices = [.. choices.Where(c => c.Value == UserPreferences.Daily ? daily : weekly)];
+        if (scheduled && choices.Count > 0)
+        {
+            var changed = await ChangedAsync(db, [OperationalSettings.PersonalDigest, OperationalSettings.DigestDay], ct);
+            var offered = changed.GetValueOrDefault(OperationalSettings.PersonalDigest);
+            choices = [.. choices.Where(c => c.Value == UserPreferences.Daily
+                ? WasDueAt(today.ToDateTime(Options.ReminderTimeOfDay), c.UpdatedAtUtc, offered)
+                : WasDueAt(ThisWeeks(Options.Digest.Day, Options.Digest.TimeOfDay), c.UpdatedAtUtc, offered, changed.GetValueOrDefault(OperationalSettings.DigestDay)))];
+        }
         if (choices.Count == 0) return 0;
         var ids = choices.Select(c => c.UserId).ToList();
         var people = await db.Users.AsNoTracking().Where(u => ids.Contains(u.Sid)).ToDictionaryAsync(u => u.Sid, ct);
