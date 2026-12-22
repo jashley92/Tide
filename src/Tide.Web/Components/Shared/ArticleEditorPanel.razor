@@ -264,7 +264,9 @@ else
 
             @if (_canWrite)
             {
-                <DraftAssist ArticleId="Id" Form="_form" OnEdited="Touch" />
+                @* A pane for each article: a draft or a page's text can take many seconds, and one that comes back once the
+                   editor has moved to the next article goes with the pane it was asked from. *@
+                <DraftAssist @key="_article.Id" ArticleId="_article.Id" Form="_form" OnEdited="Touch" />
             }
 
             <section class="tide-card tide-section" aria-labelledby="sec-bluf">
