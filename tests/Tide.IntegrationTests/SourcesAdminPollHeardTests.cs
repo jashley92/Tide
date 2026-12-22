@@ -1,4 +1,5 @@
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.DependencyInjection;
@@ -84,6 +85,49 @@ public class SourcesAdminPollHeardTests(FeedsAppNoPoller app) : IClassFixture<Fe
         Toasts(page).Should().Contain(t => t.IsError && t.Message.StartsWith("Source saved, but it wasn't polled"));
         page.Component.Form!.Name.Should().BeEmpty("the new-source form is ready for another");
         page.Component.List.Listed.Should().Contain(s => s.Name == key, "the list is read again");
+    }
+
+    // The first poll can take as long as the feed does. The source is stored by then, so the form is emptied at once
+    // (leaving it has nothing to ask), and the save, once its poll ends, leaves another source's form and address alone.
+    [Fact]
+    public async Task ANewSource_LeftWhileItsFirstPollRuns_IsAlreadyAdded_AndItsSaveLeavesTheNextSourcesFormAlone()
+    {
+        var key = "adminslow" + Guid.NewGuid().ToString("N")[..6];
+        app.Http.Set(Feed(key), Rss(key));
+        var answer = new TaskCompletionSource();
+        app.Http.Holds[Feed(key)] = answer.Task;
+        await using var page = await RenderAsync<SourcesAdmin>(app, "/admin/sources?item=new");
+        var nav = page.Scope.ServiceProvider.GetRequiredService<NavigationManager>();
+        Task<bool>? saving = null;
+        await page.Press(p =>
+        {
+            p.Form = new SourceForm { Name = key, Url = Feed(key), PollMinutes = 7 * 24 * 60, Enabled = true };
+            return saving = p.Save(go: true);
+        });
+        try
+        {
+            (await page.Until(_ => { lock (app.Http.Requests) return app.Http.Requests.Any(r => r.Url == Feed(key)); })).Should().BeTrue("its first poll is under way");
+            (await page.Until(p => !p.SourceDirty, seconds: 2)).Should().BeTrue("the source is stored, so there's nothing left to add");
+            (await page.Html()).Should().NotContain(key + "\"", "the form is drawn emptied");
+
+            // Another source chosen meanwhile, and its form typed in (the address is set by hand: with no browser,
+            // NavigateTo throws, which is also how the save going to the new source would show).
+            var other = new SourceForm { Id = Guid.NewGuid(), Name = "Source B, edited", Url = "https://b.example.com/feed" };
+            await page.Set(p =>
+            {
+                typeof(NavigationManager).GetProperty(nameof(NavigationManager.Uri))!.SetValue(nav, "http://localhost/admin/sources?item=" + other.Id);
+                p.Form = other;
+            });
+            answer.SetResult();
+            (await saving!).Should().BeTrue("it was saved, and the page isn't taken to it from where it is now");
+
+            page.Component.Form.Should().BeSameAs(other, "what's typed on the next source stays");
+        }
+        finally
+        {
+            answer.TrySetResult();
+            app.Http.Holds.Remove(Feed(key));
+        }
     }
 
     [Fact]
