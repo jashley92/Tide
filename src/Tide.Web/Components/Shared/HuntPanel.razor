@@ -646,7 +646,7 @@
         PrerenderedState = Handoff.Keep(RendererInfo, this, PrerenderedState);
     }
     private Guid? _editingHunt;
-    private HuntQuery? _recording;   // as it was when Record the result was opened
+    private HuntQuery? _recording;   // as it was when Record the result was opened, or when a save was refused as stale
     private ConfirmDialog _record = default!;
     private string? _huntText, _huntOpened, _notes;
     private HuntResult _result;
@@ -711,19 +711,30 @@
 
     // The dialog's button: it closes once the result is recorded, and stays open on what was entered if that's refused.
     // The screenshot is stored first (the recording names it); a refused recording deletes it again, so neither the
-    // refusal nor a retry leaves a file nothing holds.
-    internal Task<bool> Record() => Run(async () =>
+    // refusal nor a retry leaves a file nothing holds. Refused because the query changed, the person is told to check it
+    // and record again: the retry is against the text the card shows by then, not the one just refused.
+    internal async Task<bool> Record()
     {
-        Guid? evidence = _evidence is null ? null : await Shots.StoreEvidenceAsync(_evidence);
-        try { await ActionSvc.RecordHuntResultAsync(_recording!.Id, _result, _count, _notes, evidence, _recording.Text); }
-        catch when (evidence is not null)
+        var stale = false;
+        var recorded = await Run(async () =>
         {
-            try { await Shots.DiscardEvidenceAsync(evidence.Value); }
-            catch (Exception) { /* the refusal is what the person needs to hear; an orphan file is harmless */ }
-            throw;
-        }
-        Toasts.Show("Result recorded.");
-    });
+            Guid? evidence = _evidence is null ? null : await Shots.StoreEvidenceAsync(_evidence);
+            try { await ActionSvc.RecordHuntResultAsync(_recording!.Id, _result, _count, _notes, evidence, _recording.Text); }
+            catch (Exception ex)
+            {
+                stale = ex is StaleEditException;
+                if (evidence is { } stored)
+                {
+                    try { await Shots.DiscardEvidenceAsync(stored); }
+                    catch (Exception) { /* the refusal is what the person needs to hear; an orphan file is harmless */ }
+                }
+                throw;
+            }
+            Toasts.Show("Result recorded.");
+        });
+        if (stale) _recording = Action.Hunts.FirstOrDefault(h => h.Id == _recording?.Id) ?? _recording;
+        return recorded;
+    }
 
     private Task Remove(HuntQuery h) => Run(() => ActionSvc.RemoveHuntAsync(h.Id));
 
