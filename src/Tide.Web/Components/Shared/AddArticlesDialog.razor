@@ -1,7 +1,7 @@
 @* "Add article" on the running order: the articles that could go on the brief (BriefService.CandidatesAsync: ready
    ones first, then drafts, carried-over ones included), with "Only mine" and, off by default, "Show articles already
    briefed" (presented ones), in the one confirmation dialog (ConfirmDialog). Tick any number and add them together;
-   PickAsync answers with their ids, in the order shown, or none when cancelled. Above them, what's shortlisted in triage:
+   PickAsync answers with them, in the order shown, or none when cancelled. Above them, what's shortlisted in triage:
    not an article yet, so each has Promote, which opens the item's promote form in triage. *@
 @inject ICurrentUser CurrentUser
 
@@ -106,11 +106,11 @@
         else _picked.Remove(id);
     }
 
-    /// <summary>Opens the dialog; the ticked articles' ids (only those still shown), or none when cancelled.</summary>
-    public async Task<IReadOnlyList<Guid>> PickAsync()
+    /// <summary>Opens the dialog; the ticked articles (only those still shown), or none when cancelled.</summary>
+    public async Task<IReadOnlyList<BriefCandidate>> PickAsync()
     {
         _picked.Clear();
         if (!await _dialog.Ask("Add articles to this brief", null, "Add", danger: false)) return [];
-        return Shown.Where(c => _picked.Contains(c.Id)).Select(c => c.Id).ToList();
+        return Shown.Where(c => _picked.Contains(c.Id)).ToList();
     }
 }
