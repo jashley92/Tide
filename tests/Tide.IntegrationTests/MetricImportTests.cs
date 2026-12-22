@@ -112,7 +112,9 @@ public class MetricImportTests : IDisposable
         {
             if (!ctx.ChangeTracker.Entries<MetricImport>().Any()) return;
             _db.BeforeSave = null;
-            correction = Task.Run(() => _db.Metrics().SaveValueAsync(open, Thu, 41, "recounted"));
+            // In a flow of its own, as a colleague's page is: in the import's, EF takes it for part of the import's retries
+            // and wouldn't retry it itself when SQL Server picks it as the deadlock victim.
+            using (ExecutionContext.SuppressFlow()) correction = Task.Run(() => _db.Metrics().SaveValueAsync(open, Thu, 41, "recounted"));
             correction.Wait(TimeSpan.FromMilliseconds(500));
         };
         await _db.MetricImports().UploadAsync("queue-2.csv", Csv("2026-10-22,open,40,"));
