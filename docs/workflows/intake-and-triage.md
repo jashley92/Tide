@@ -704,7 +704,7 @@ to readers. It goes with its item.
   90 days (`TriageLearning.WindowDays`) or as long as dismissed items are kept, with at least 3 decisions of history
   (`MinHistory`). Each row says why in counts. Items naming what we run, a watched adversary or a KEV-listed CVE stay on
   top. Nothing is trained or stored: the counts are worked out from the items still kept. The sort choice is kept in the
-  browser (`triage.js` `pref`).
+  browser (`triage.js` `pref`); a link to an item (`at=`) shows the page that holds it in that order.
 - **Missed this week?** (`IntakeService.MissedAsync`) Dismissed items from the last 7 days that name a KEV-listed CVE no
   article covers, or a watched adversary no recent article is tagged with, five at a time, each with "Put back in New"
   and "Right to dismiss" (`KeepDismissedAsync`, with "All N were right to dismiss" for every item listed). Right to
@@ -757,6 +757,7 @@ its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the
 | Two first proposals from one API caller at once | The unique source name; the loser reads the winner's source. |
 | The same address proposed twice at once | The unique `UrlHash`; the second returns null. |
 | An ETag longer than its column | Dropped rather than cut, so the next poll is a plain one. |
+| A source's address or filter changed while it's being polled | That poll doesn't store the feed's ETag and Last-Modified (the source's `EditVersion` moved), so the next one reads the feed whole. |
 | An NVD answer that isn't JSON | The run stops with nothing marked, and the error says so. |
 | An invalid setting hand-edited into the server's file | The pass logs it and tries again in a minute; the app keeps running. |
 | Pruning races a promotion | The delete re-checks the state as it runs. |

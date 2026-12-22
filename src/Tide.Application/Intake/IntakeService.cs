@@ -647,9 +647,12 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             u.SetProperty(s => s.LastPolledAtUtc, source.LastPolledAtUtc).SetProperty(s => s.LastError, source.LastError);
             if (!ok) u.SetProperty(s => s.ConsecutiveFailures, s => s.ConsecutiveFailures + 1);
             else u.SetProperty(s => s.ConsecutiveFailures, 0).SetProperty(s => s.LastSuccessAtUtc, source.LastSuccessAtUtc).SetProperty(s => s.LastNewItems, source.LastNewItems);
+            // The feed's validators aren't stored if the source was edited while it was polled: a new address or filter
+            // cleared them, so the next poll reads the feed whole.
             if (fetched)
-                u.SetProperty(s => s.LastFilteredOut, source.LastFilteredOut).SetProperty(s => s.ETag, source.ETag)
-                    .SetProperty(s => s.LastModified, source.LastModified).SetProperty(s => s.SeenCategories, source.SeenCategories);
+                u.SetProperty(s => s.LastFilteredOut, source.LastFilteredOut).SetProperty(s => s.SeenCategories, source.SeenCategories)
+                    .SetProperty(s => s.ETag, s => s.EditVersion == source.EditVersion ? source.ETag : s.ETag)
+                    .SetProperty(s => s.LastModified, s => s.EditVersion == source.EditVersion ? source.LastModified : s.LastModified);
         }, ct);
         if (ok && kevListed is not null) await MarkKevAsync(kevListed, ct);
         return result;
