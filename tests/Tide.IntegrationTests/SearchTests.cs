@@ -85,6 +85,16 @@ public class SearchServiceTests : IDisposable
         (await Search().SearchAsync("spearphishing")).Articles.Items.Select(a => a.Id).Should().Equal(tagged);
     }
 
+    // More techniques are called "… Discovery" than a type-ahead lists; T1680 is the last of them by id.
+    [Fact]
+    public async Task Text_AWordInManyTechniquesNames_FindsArticlesTaggedWithAnyOfThem()
+    {
+        var tagged = await Article("Quiet reconnaissance", techniques: ["T1680"]);
+        await Article("Patch Tuesday");
+
+        (await Search().SearchAsync("discovery")).Articles.Items.Select(a => a.Id).Should().Equal(tagged);
+    }
+
     [Fact]
     public async Task Actions_ByNumber_ByComment_AndStories()
     {
