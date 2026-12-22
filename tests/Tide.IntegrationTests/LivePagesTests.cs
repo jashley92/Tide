@@ -115,7 +115,11 @@ public class LivePagesTests(TideApp app) : IClassFixture<TideApp>
         await using (var g = ComponentHarness.SignedIn(app, giver))
             change = await g.ServiceProvider.GetRequiredService<RotationService>().RequestAsync(new RotationRequest { PartnerId = taker.UserId, GiveFrom = day, GiveTo = day });
 
+        await using (var readOnly = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker with { Roles = ["Viewer"] }))
+            (await readOnly.Html()).Should().Contain(">Decline</button>").And.NotContain(">Approve</button>", "a read-only role can't take the days on");
+
         await using var page = await ComponentHarness.RenderAsync<RotationPage>(app, "/rotation", null, taker);
+        (await page.Html()).Should().Contain(">Approve</button>");
         await page.Click(c => c.Decide(change.Id, approve: true));
 
         var toasts = page.Scope.ServiceProvider.GetRequiredService<ToastService>().Toasts.Select(t => t.Message).ToList();
