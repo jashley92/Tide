@@ -542,7 +542,7 @@ whose selected row the context rail shows:
 | Actions list | The action's place on the page | `T` takes the selected action, where it's the person's to take |
 | Actions board | `?card=<number>`, the action's number | `←` `→` to the card beside it in the next lane with cards; `T` |
 | Our stack | The product's place in the list | |
-| Adversaries | The profile's place in the table as drawn (`DataTable.OnView`) | |
+| Adversaries | The profile's place in the table as drawn (`DataTable.OnView`). The page keeps the table's filter and sort (`OnQuery`) while a profile is shown, and selects the profile come back from | |
 | Library tabs | The entry's id, so old links keep working | |
 
 The pieces are shared so that each list behaves the same: `RowSelection` (`RowSelection.cs`: how the place is read,

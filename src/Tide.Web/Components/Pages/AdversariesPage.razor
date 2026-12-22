@@ -68,7 +68,8 @@
         <DataTable TItem="AdversaryRow" Items="Shown" Columns="Columns" Key="r => r.Adversary.Id" One="profile" Many="profiles" Caption="Adversaries" PageInAddress="true"
                    FilterLabel="Filter profiles" FilterPlaceholder="Filter by name, other name or MITRE id"
                    RowClass="@(r => r.Adversary.IsRetired ? RetiredRowClass : RowClass)"
-                   Selected="r => r.Adversary.Id == selectedRow?.Adversary.Id" OnSelect="SelectRow" OnView="Viewed">
+                   Selected="r => r.Adversary.Id == selectedRow?.Adversary.Id" OnSelect="SelectRow" OnView="Viewed"
+                   Filter="@_query.Filter" DefaultSort="_query.Sort" OnQuery="q => _query = q">
             <Toolbar>
                 @if (_list is not null)
                 {
@@ -311,7 +312,7 @@ else
     protected override async Task OnParametersSetAsync()
     {
         _canWrite = CurrentUser.Has(Permission.WriteArticles);
-        if (Id is null) _selected = RowSelection.From(RowParam);
+        if (Id is null) (_selected, _cameFrom) = (RowSelection.From(RowParam), _shownId ?? _cameFrom);
         else _view = null;   // the list's table goes: its rows are told afresh when it's back
         // Another page of the list (?page=) is the same list, already read: only a profile, or the list after one, reads afresh.
         if (_loaded && Id is null && _shownId is null) return;
@@ -443,6 +444,8 @@ else
     private IReadOnlyList<AdversaryRow>? _view;
     private AdversaryRowRail? _rail;
     private int _selected;
+    private Guid? _cameFrom;   // the profile just left for the list, until the list's rows are told
+    private TableQuery _query = new("", null);   // the table's filter and sort, kept while a profile is shown in its place
 
     internal AdversaryRowRail? Rail => _rail;
 
@@ -462,11 +465,14 @@ else
 
     // The table shows other rows (the list read again, a filter, a sort, another page): the selected profile stays
     // selected wherever it now sits (watched, it moves up); one no longer shown gives way to the first row. The first
-    // rows told keep the place the address named.
+    // rows told have the profile just come back from selected, or else keep the place the address named.
     private void Viewed(IReadOnlyList<AdversaryRow> view)
     {
-        if (_view is not null) _selected = (SelectedRow is { } row ? PlaceOf(view, row.Adversary.Id) : null) ?? 0;
+        var row = SelectedRow;
+        if ((row?.Adversary.Id ?? _cameFrom) is { } id && PlaceOf(view, id) is { } at) _selected = at;
+        else if (row is not null) _selected = 0;
         _view = view;
+        if (view.Count > 0) _cameFrom = null;
     }
 
     private static int? PlaceOf(IReadOnlyList<AdversaryRow> view, Guid id)
