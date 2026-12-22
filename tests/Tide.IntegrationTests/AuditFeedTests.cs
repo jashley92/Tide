@@ -4,6 +4,7 @@ using System.Net.Http.Json;
 using AwesomeAssertions;
 using Microsoft.Extensions.DependencyInjection;
 using Tide.Application.Api;
+using Tide.Application.History;
 using Tide.Application.Security;
 using Tide.Domain.Entities;
 using Tide.Domain.Enums;
@@ -54,6 +55,34 @@ public class AuditFeedServiceTests : IDisposable
         System.Text.Json.JsonSerializer.Serialize(seen).Should().NotContain("secret", "never a value");
         (await Feed().PageAsync(t0.AddSeconds(16), null, 2)).Rows.Should().BeEmpty();
         await FluentActions.Invoking(() => Feed().PageAsync(default, "not-a-cursor", 2)).Should().ThrowAsync<ArgumentException>();
+    }
+
+    [Fact]
+    public async Task An_articles_CVE_or_technique_and_a_looked_up_indicator_are_not_in_the_record_key()
+    {
+        // Rows as the app writes them: a CVE and a technique put on an article, and downloads of a lookup and of a brief.
+        var article = new Article { Title = "Restricted", Tlp = TlpLevel.Red };
+        article.Cves.Add(new ArticleCve { CveId = "CVE-2026-4242" });
+        article.Techniques.Add(new ArticleTechnique { TechniqueId = "T1566.001" });
+        var since = DateTimeOffset.UtcNow.AddMinutes(-1);
+        await using (var ctx = _db.Context())
+        {
+            ctx.Articles.Add(article);
+            await ctx.SaveChangesAsync();
+        }
+        var downloads = new DownloadAudit(_db, _db.User);
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "Lookup/ZXZpbC5leGFtcGxl", "lookup.csv", TlpLevel.Red, 10));
+        await downloads.RecordAsync(new DownloadRecord("/exports/{scope}/{key}", "brief/2026-11-09", "brief.csv", TlpLevel.Red, 10));
+
+        var rows = (await Feed().PageAsync(since, null, null)).Rows;
+
+        rows.Single(r => r.RecordType == nameof(ArticleCve)).RecordKey.Should().Be(article.Id.ToString(), "the CVE is the article's content");
+        rows.Single(r => r.RecordType == nameof(ArticleTechnique)).RecordKey.Should().Be(article.Id.ToString(), "so is the technique");
+        rows.Where(r => r.RecordType == DownloadAudit.EntityType).Select(r => r.RecordKey)
+            .Should().BeEquivalentTo(["lookup", "lookup", "brief/2026-11-09"], "a lookup's key is the indicator looked up");
+        await using var stored = _db.Context();
+        stored.AuditLog.Select(e => e.EntityKey).Should().Contain([$"{article.Id}/CVE-2026-4242", "lookup/ZXZpbC5leGFtcGxl"], "the audit log page still finds the record by them");
     }
 
     [Fact]

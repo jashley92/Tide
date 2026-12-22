@@ -57,7 +57,8 @@
 .PARAMETER Register
     Creates (or replaces) a nightly scheduled task that runs this script with the same -SitePath, -Destination, -Keep and
     -CopyOnly, at -At, and (unless -CopyOnly, or -LogEveryMinutes 0) a log backup task every -LogEveryMinutes, as
-    -TaskAccount (default SYSTEM; a gMSA such as CONTOSO\svc-tide-bk$ needs no password). The tasks run the copy of this
+    -TaskAccount (default SYSTEM; a gMSA such as CONTOSO\svc-tide-bk$ needs no password). With -CopyOnly, or
+    -LogEveryMinutes 0, this site's log backup task from an earlier -Register is removed. The tasks run the copy of this
     script kept beside the site (<site>-deploy), which upgrades keep current, when there is one.
 
 .EXAMPLE
@@ -108,6 +109,13 @@ if ($Register) {
         $logTrigger = New-ScheduledTaskTrigger -Once -At (Get-Date).Date.AddMinutes(1) -RepetitionInterval (New-TimeSpan -Minutes $LogEveryMinutes)
         Register-TideTask -Name 'log backup' -Script $MyInvocation.MyCommand.Path -SitePath $SitePath -Arguments "$arguments -Log" `
             -Trigger $logTrigger -Account $TaskAccount
+    } else {
+        # One from an earlier -Register would go on taking log backups, which breaks the other product's log chain.
+        $logTask = Get-TideTaskName 'log backup' $SitePath
+        foreach ($name in 'TIDE log backup', $logTask) { Unregister-TideTask $name $SitePath }
+        if (Get-ScheduledTask -TaskName $logTask -ErrorAction SilentlyContinue) {
+            Write-Warning "The scheduled task '$logTask' is still there: it doesn't name $SitePath as its site. If it's this site's, remove it."
+        }
     }
     return
 }

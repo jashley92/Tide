@@ -504,12 +504,20 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
     // Every name a profile goes by, as a merge adds them to another's: split, as other names are.
     private static IReadOnlyList<string> NamesOf(Adversary a) => StackService.SplitNames($"{a.Name};{a.Aliases}");
 
-    public async Task SetWatchedAsync(Guid id, bool watched, CancellationToken ct = default) => await ChangeAsync(id, a =>
+    /// <summary>Watches a profile, or stops; its edit version before and after, so the form of the page that did it can
+    /// follow its own change, and only that one.</summary>
+    public async Task<(Guid Before, Guid After)> SetWatchedAsync(Guid id, bool watched, CancellationToken ct = default)
     {
-        if (a.Watched == watched) return;
-        a.Watched = watched;
-        a.EditVersion = Guid.NewGuid();   // the form carries Watched too: a form opened before can't turn it back
-    }, ct);
+        var versions = (Before: Guid.Empty, After: Guid.Empty);
+        await ChangeAsync(id, a =>
+        {
+            versions = (a.EditVersion, a.EditVersion);
+            if (a.Watched == watched) return;
+            a.Watched = watched;
+            versions.After = a.EditVersion = Guid.NewGuid();   // the form carries Watched too: a form opened before can't turn it back
+        }, ct);
+        return versions;
+    }
 
     private async Task ChangeAsync(Guid id, Action<Adversary> change, CancellationToken ct)
     {
@@ -679,7 +687,8 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
     /// <summary>
     /// Imports the groups and campaigns in STIX from MITRE ATT&amp;CK (its TAXII envelope, or a bundle): a profile
     /// with the same MITRE id, name or alias gains the names it lacks; any other is added, not watched. Revoked and
-    /// deprecated objects are skipped. Notes, motivation and sectors are left as analysts wrote them.
+    /// deprecated objects are skipped, and so is a group the team retired or merged here (a retired profile has its
+    /// MITRE id, or its name and no other id). Notes, motivation and sectors are left as analysts wrote them.
     /// </summary>
     public async Task<MitreImport> ImportMitreAsync(Stream bundle, CancellationToken ct = default)
     {
@@ -693,6 +702,7 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
                 throw new ArgumentException("That isn't a STIX bundle: it has no objects.");
             await using var db = await dbs.CreateAsync(ct);
             var profiles = await db.Adversaries.Where(a => !a.IsRetired).ToListAsync(ct);
+            var retired = await db.Adversaries.AsNoTracking().Where(a => a.IsRetired).Select(a => new { a.Name, a.MitreId }).ToListAsync(ct);
             var (added, updated, skipped) = (0, 0, 0);
             var groups = new List<MitreGroup>();
             foreach (var o in objects.EnumerateArray())
@@ -715,6 +725,11 @@ public sealed class AdversaryService(IAppDbContextFactory dbs, ICurrentUser user
                     if (profiles.Any(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
                     {
                         skipped++;   // a live profile of that name is another MITRE group: two of one name couldn't be saved
+                        continue;
+                    }
+                    if (retired.Any(p => p.MitreId is not null && mitre is not null ? p.MitreId == mitre : string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase)))
+                    {
+                        skipped++;   // the team retired it, or merged it into another profile: it isn't added again
                         continue;
                     }
                     var a = new Adversary { Name = name, Kind = g.Kind, MitreId = mitre };

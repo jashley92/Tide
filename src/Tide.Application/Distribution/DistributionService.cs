@@ -778,11 +778,7 @@ public sealed partial class DistributionService(
     /// Only a real send of the company-wide edition that the relay took is ever published, and never one withdrawn by a
     /// TLP slip correction (ADR 0015): its content, its words and its images are then the team's only.
     /// </summary>
-    internal static IQueryable<BriefSend> Published(IAppDbContext db)
-    {
-        var slipped = Slipped(db);
-        return Sent(db).Where(Expression.Lambda<Func<BriefSend, bool>>(Expression.Not(slipped.Body), slipped.Parameters));
-    }
+    internal static IQueryable<BriefSend> Published(IAppDbContext db) => Sent(db).Where(NotSlipped(db));
 
     /// <summary>
     /// The corrections of company-wide sends that Readers see: the ones sent, but of a send a TLP slip withdrew only the
@@ -824,6 +820,13 @@ public sealed partial class DistributionService(
         db.BriefCorrections.Any(c => c.IsTlpSlip && c.Edition == s.Edition && c.BriefDate == s.BriefDate
             && c.SentAtUtc > s.SentAtUtc
             && (c.CorrectsSend!.FlashArticleId == null || c.CorrectsSend.FlashArticleId == s.FlashArticleId));
+
+    /// <summary>The sends no TLP slip covers: the opposite of <see cref="Slipped"/>.</summary>
+    internal static Expression<Func<BriefSend, bool>> NotSlipped(IAppDbContext db)
+    {
+        var slipped = Slipped(db);
+        return Expression.Lambda<Func<BriefSend, bool>>(Expression.Not(slipped.Body), slipped.Parameters);
+    }
 
     private static IQueryable<BriefSend> Sent(IAppDbContext db) =>
         db.BriefSends.AsNoTracking().Where(s => s.Edition == Edition.Public && !s.IsTest && s.Status == SendStatus.Sent);

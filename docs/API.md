@@ -595,7 +595,9 @@ item.
 | `summary` | No | Cut to 2,000 characters. CVE ids in the title or summary are picked up as for a feed item. |
 
 The item comes in under a source named after the caller ("Sentinel automation (API)"; the name is cut to 90
-characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled.
+characters before " (API)"). The source is made on the first proposal, of kind `Api`, and is never polled. An
+administrator can rename it: the caller's proposals keep coming in under it, at its TLP. A token with another name is
+another caller, with its own source.
 
 **Response 201 Created:** the item is new. `Location` is the item's place in the triage inbox
 (`<path base>/triage?at=<id>`), a page for a person, not an API address.
@@ -657,7 +659,9 @@ the same name. A push is one audit entry with its counts.
 The audit log after a point in time, oldest first, for a SIEM to keep (`AuditFeedService`, roadmap 22.4). Each row
 says who, when, the action, the kind and record changed and the **names** of the fields it changed. Never their
 values: the log holds every field at every TLP, so the values stay on the audit log page (decided for 22.4: no
-content in the feed).
+content in the feed). `recordKey` is the record's own key, with no content in it either: a CVE or ATT&CK technique
+added to or taken off an article (`ArticleCve`, `ArticleTechnique`) gives the article's id alone, and the download of a
+looked-up indicator gives `lookup`.
 
 | Parameter | Rules |
 |---|---|
@@ -740,7 +744,7 @@ still open, if it takes `action.overdue`.
 | Event | When | `id` (also `X-Tide-Event-Id`) | `data` |
 |---|---|---|---|
 | `action.raised` | An action is created | `action.raised:<action id>` | An action |
-| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
+| `action.overdue` | An open action's due date has passed: once per due date, at the first run of the next day. One already past its due date when it's reopened, has its due date moved back, or is raised with a past one is posted at the first run of the day after that change, and so is one that fell due while it was deleted, once it's restored; other changes while it's overdue (assigned, moved between open statuses, escalated) don't post it again | `action.overdue:<action id>:<due date>` | An action |
 | `brief.sent` | One edition of a brief, or a flash of one article, has gone to the relay (one event per edition sent; test sends never) | `brief.sent:<send id>` | A send |
 | `ping` | Send a test, only | `ping:<random guid>` | `{ "message": "A test from TIDE." }` |
 
@@ -1039,8 +1043,8 @@ sequenceDiagram
   error, so Diagnostics and `/health/jobs` show it; a run's "N sent" counts only posts that got a 2xx.
 - **At least once.** A run that stopped between posting and saving its watermark posts the event again. Deduplicate
   on `id`.
-- **What isn't posted.** Test sends of a brief; corrections; actions above the team edition's ceiling; anything that
-  happened while the webhook was off.
+- **What isn't posted.** Test sends of a brief; corrections; a send a TLP slip covered before it was posted;
+  actions above the team edition's ceiling; anything that happened while the webhook was off.
 - **Network.** Posts use their own HTTP client (`HttpWebhookPoster`, the `webhooks` named client) with redirects off,
   not `Intake:Proxy`; the address must be https.
 - **Addresses.** Posts go through the same address rule as outbound fetches (`AddressPolicy`), checked on the address

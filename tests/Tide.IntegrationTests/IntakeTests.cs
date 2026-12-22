@@ -1190,6 +1190,26 @@ public class IntakeServiceTests : IDisposable
         (await _db.Intake().InboxAsync(new InboxFilter { Status = FeedItemStatus.Dismissed })).Single().Item.Id.Should().Be(item.Id);
     }
 
+    [Theory]
+    [InlineData("")]
+    [InlineData("<pubDate>Thu, 01 Jan 1970 00:00:00 GMT</pubDate>")]
+    public async Task Prune_AnUndatedItemLeftInNew_ThatTheFeedStillLists_DoesntComeBackAtTheTopOfNew(string date)
+    {
+        var source = await Source();
+        var feed = $"<rss version=\"2.0\"><channel><item><title>Evergreen advisory page</title><link>https://news.example.com/advisory</link>{date}</item></channel></rss>";
+        _db.Http.Set(FeedUrl, feed, etag: "\"v1\"");
+        var added = new DateTimeOffset(2026, 3, 3, 12, 0, 0, TimeSpan.Zero);
+        var later = added.AddDays(100);   // past the 90-day retention
+
+        (await _db.Intake(time: new TestClock(added)).PollNowAsync(source)).New.Should().Be(1);
+        await _db.Intake(time: new TestClock(later)).PruneAsync();
+
+        _db.Http.Set(FeedUrl, feed, etag: "\"v2\"");
+        (await _db.Intake(time: new TestClock(later)).PollNowAsync(source)).New.Should().Be(0, "it's the item that came in 100 days ago, not a new one");
+        await using var check = _db.Context();
+        (await check.FeedItems.SingleAsync()).FetchedAtUtc.Should().Be(added);
+    }
+
     [Fact]
     public async Task Sources_AreValidated_AndForAdministrators()
     {
@@ -1232,6 +1252,33 @@ public class IntakeServiceTests : IDisposable
         await intake.SaveSourceAsync(form);
         (await intake.SourcesAsync()).Single().ETag.Should().BeNull("a changed filter reads the whole feed again");
         (await intake.PollNowAsync(id)).New.Should().Be(1, "the item the old filter left out comes in now");
+    }
+
+    [Theory]
+    [MemberData(nameof(TestDb.Providers), MemberType = typeof(TestDb))]
+    public async Task AFilterChangedWhileTheSourceIsPolled_StillHasTheNextPollReadTheWholeFeed(string provider)
+    {
+        _db = _db.On(provider);
+        var intake = _db.Intake();
+        var id = await intake.SaveSourceAsync(new SourceForm { Name = "Slow news", Url = FeedUrl, PollMinutes = 30, OnlyTitleWords = "ransomware" });
+        _db.Http.Responses[FeedUrl] = new HttpFetch(FetchStatus.Ok, System.Text.Encoding.UTF8.GetBytes(Rss(
+            ("Ransomware gang hits a hospital", "https://e.com/1", null), ("Chrome zero-day exploited", "https://e.com/2", null))),
+            ETag: "\"v1\"", LastModified: "Mon, 26 Oct 2026 09:00:00 GMT");
+        _db.Http.During = async () =>
+        {
+            var form = SourceForm.From((await intake.SourcesAsync()).Single());
+            form.OnlyTitleWords = null;
+            await intake.SaveSourceAsync(form);
+        };
+
+        (await intake.PollNowAsync(id)).New.Should().Be(1, "this poll began under the old filter");
+        (await intake.PollNowAsync(id)).New.Should().Be(1, "the item the old filter left out comes in now");
+
+        _db.Http.Requests.Last().Request.Should().Match<OutboundRequest>(r => r.ETag == null && r.LastModified == null,
+            "a conditional request could be answered Not Modified");
+        var source = (await intake.SourcesAsync()).Single();
+        source.ETag.Should().Be("\"v1\"", "a poll nobody edited the source under keeps the feed's validators");
+        source.LastModified.Should().Be("Mon, 26 Oct 2026 09:00:00 GMT");
     }
 
     [Fact]

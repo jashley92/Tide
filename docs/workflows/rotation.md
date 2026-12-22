@@ -84,7 +84,7 @@ the audit log) says which.
 
 | Step | Who | Service | What it changes | Email |
 |---|---|---|---|---|
-| Approve | the partner only | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
+| Approve | the partner only, while their role can still write briefs (`WriteArticles`) | `ApproveAsync` | narrows the request to days still to come, rechecks who holds them and that whoever takes them is in the cycle those weeks, writes or rewrites one `RotationOverride` per day, moves briefs already started (below), status Approved | "approved" to the requester (and whoever made the request), and a copy to the managers |
 | Decline | the partner only | `DeclineAsync` | status Declined, with the optional note | "declined" to the requester and whoever made it |
 | Withdraw | the requester, whoever made it, or an administrator | `CancelAsync` on a Pending change | status Cancelled | none |
 | Undo | an administrator | `CancelAsync` on an Approved change | days still to come go back (below), status Cancelled | none |
@@ -221,7 +221,8 @@ templates ([administration.md](administration.md#email-templates)).
 | See the rotation, the calendar, Coming up for you, the `.ics` file | `ReadTeamEdition` |
 | Ask for a swap or cover for yourself | `WriteArticles`, and being in the rotation |
 | Ask on someone else's behalf | `Administer` |
-| Approve or decline | being the partner named on the request (nobody else, administrators included) |
+| Approve | `WriteArticles`, and being the partner named on the request (nobody else, administrators included) |
+| Decline | being the partner named on the request, whatever their role now |
 | Withdraw a pending request | the requester, whoever made it, or `Administer` |
 | Undo an approved change | `Administer` |
 | Record a past day's cover | `WriteArticles`, and being the brief's presenter, the rota's analyst, or an administrator |
@@ -232,6 +233,7 @@ templates ([administration.md](administration.md#email-templates)).
 | Case | What happens |
 |---|---|
 | Two changes approved at once over the same days | `Deciding` serializes them; the second rechecks who holds the days and is refused if the first moved them. |
+| A week given by hand while the cycle is being refilled | The same semaphore: changes to the weeks and the cycle run one at a time (`OneAtATimeAsync`), so the week is set after the refill, as an exception. |
 | A holiday added inside a pending request | The day drops out (holidays have no presenter); a request left with no days is refused on approval. |
 | The partner leaves the rotation before deciding | They can still decline, or approve if the days they'd take are before they leave; otherwise approval is refused ("… isn't in the rotation for all of the days they'd take"). The same goes for a swap's requester. A new request can't give anyone days in a week they're out of the cycle. |
 | A swap partly in the past | Approval refuses it; decline and ask again. |

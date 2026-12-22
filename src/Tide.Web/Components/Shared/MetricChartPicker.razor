@@ -9,9 +9,9 @@
     @{
         var find = _find.Trim();
         var ids = Picked.Select(m => m.Id).ToHashSet();
-        var showRetired = _retired || Picked.Any(m => m.IsRetired) || find.Length > 0;
+        var showRetired = _retired || Picked.Any(m => m.OutOfUse) || find.Length > 0;
         var groups = Metrics.GroupBy(m => m.GroupId)
-            .Select(g => (Group: g.ToList(), Listed: g.Where(m => (showRetired || !m.IsRetired) && Matches(m, find)).ToList()))
+            .Select(g => (Group: g.ToList(), Listed: g.Where(m => (showRetired || !m.OutOfUse) && Matches(m, find)).ToList()))
             .Where(g => g.Listed.Count > 0).ToList();
     }
     <input type="search" class="form-control form-control-sm tide-filter-find" maxlength="200" placeholder="Find a metric" aria-label="Find a metric"
@@ -23,7 +23,7 @@
             <button type="button" role="menuitemcheckbox" tabindex="-1" class="tide-filter-item tide-mc-group" aria-checked="@(state is { } all ? Ui.Aria(all) : "mixed")"
                     @onclick="() => PickedChanged.InvokeAsync(MetricChartPicks.ToggleGroup(Metrics, Picked, group[0].GroupId))">
                 <span class="bi @Box(state) tide-mc-box" aria-hidden="true"></span><span>@group[0].Group?.Name</span>
-                <span class="tide-filter-item-now">@Ui.Plural(group.Count(m => !m.IsRetired), "metric")</span>
+                <span class="tide-filter-item-now">@Ui.Plural(group.Count(m => !m.OutOfUse), "metric")</span>
             </button>
             @foreach (var m in listed)
             {
@@ -31,7 +31,7 @@
                 <button type="button" role="menuitemcheckbox" tabindex="-1" class="tide-filter-item tide-mc-metric" aria-checked="@Ui.Aria(on)"
                         @onclick="() => PickedChanged.InvokeAsync(MetricChartPicks.Toggle(Metrics, Picked, m))">
                     <span class="bi @Box(on) tide-mc-box" aria-hidden="true"></span><span>@m.Name</span>
-                    @if (m.IsRetired) { <span class="tide-filter-item-now">retired</span> }
+                    @if (m.OutOfUse) { <span class="tide-filter-item-now">retired</span> }
                 </button>
             }
         }
@@ -40,10 +40,10 @@
             <div class="tide-filter-hint" role="status">No metric matches "@find".</div>
         }
     </div>
-    @if (Metrics.Any(m => m.IsRetired) && find.Length == 0)
+    @if (Metrics.Any(m => m.OutOfUse) && find.Length == 0)
     {
         <button type="button" role="menuitemcheckbox" tabindex="-1" class="tide-filter-item tide-mc-retired" aria-checked="@Ui.Aria(showRetired)"
-                disabled="@Picked.Any(m => m.IsRetired)" @onclick="() => _retired = !_retired">
+                disabled="@Picked.Any(m => m.OutOfUse)" @onclick="() => _retired = !_retired">
             <span class="bi @Box(showRetired) tide-mc-box" aria-hidden="true"></span><span>Show retired metrics</span>
         </button>
     }

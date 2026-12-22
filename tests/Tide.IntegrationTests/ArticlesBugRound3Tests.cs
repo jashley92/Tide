@@ -61,6 +61,49 @@ public class ArticlesBugRound3Tests : IDisposable
     }
 
     [Fact]
+    public async Task ARenamedApiSource_KeepsTakingItsCallersProposals()
+    {
+        // R4-A2: the source was found by its name only, so after an administrator renamed it the caller's next proposal made
+        // a new source at the default TLP, and one renamed and then retired was got round the same way.
+        _db.User.DisplayName = "SOAR";
+        await Propose("https://soar.example.org/cases/1");
+        var source = (await Sources()).Single();
+        await _db.Intake().SaveSourceAsync(new SourceForm
+        {
+            Id = source.Id, Name = "Playbook cases", Kind = SourceKind.Api, Url = source.Url, DefaultTlp = TlpLevel.Red, PollMinutes = 1440, Enabled = false,
+        });
+
+        _db.User.DisplayName = "soar";
+        await Propose("https://soar.example.org/cases/2");
+
+        var after = (await Sources()).Should().ContainSingle().Subject;
+        (after.Id, after.Name, after.DefaultTlp).Should().Be((source.Id, "Playbook cases", TlpLevel.Red));
+        await using (var ctx = _db.Context())
+            (await ctx.FeedItems.CountAsync(i => i.SourceId == source.Id)).Should().Be(2);
+
+        await _db.Intake().SetSourceRetiredAsync(source.Id, true);
+        await FluentActions.Invoking(() => Propose("https://soar.example.org/cases/3")).Should().ThrowAsync<InvalidOperationException>().WithMessage("Playbook cases is retired*");
+        (await Sources()).Should().ContainSingle();
+    }
+
+    [Fact]
+    public async Task AnApiSourcesAddressAndKind_StayAsMade()
+    {
+        // R4-A2: its address is what ties it to its caller; the source's form could change it, or make it a feed.
+        _db.User.DisplayName = "SOAR";
+        await Propose("https://soar.example.org/cases/1");
+        var source = (await Sources()).Single();
+
+        await _db.Intake().SaveSourceAsync(new SourceForm
+        {
+            Id = source.Id, Name = "Playbook cases", Kind = SourceKind.Feed, Url = "https://soar.example.org/feed", PollMinutes = 1440, Enabled = false,
+        });
+
+        var after = (await Sources()).Single();
+        (after.Name, after.Kind, after.Url).Should().Be(("Playbook cases", SourceKind.Api, "https://api.invalid/SOAR"));
+    }
+
+    [Fact]
     public async Task TwoFirstProposalsAtOnce_ShareTheCallersSource()
     {
         // R3-3: a new caller's first proposals, sent together, each found no source and made one; every one but the first
@@ -126,8 +169,8 @@ public class ArticlesBugRound3Tests : IDisposable
         FeedItem racing, plain;
         await using (var ctx = _db.Context())
         {
-            racing = new FeedItem { SourceId = source, Title = "Old but promoted", Url = "https://news.example.com/1", UrlHash = "r3-1", FetchedAtUtc = old };
-            plain = new FeedItem { SourceId = source, Title = "Old and untouched", Url = "https://news.example.com/2", UrlHash = "r3-2", FetchedAtUtc = old };
+            racing = new FeedItem { SourceId = source, Title = "Old but promoted", Url = "https://news.example.com/1", UrlHash = "r3-1", PublishedAtUtc = old, FetchedAtUtc = old };
+            plain = new FeedItem { SourceId = source, Title = "Old and untouched", Url = "https://news.example.com/2", UrlHash = "r3-2", PublishedAtUtc = old, FetchedAtUtc = old };
             ctx.FeedItems.AddRange(racing, plain);
             ctx.FeedItemTexts.Add(new FeedItemText { FeedItemId = plain.Id, Text = "kept text", How = "auto", FetchedAtUtc = DateTimeOffset.UtcNow });
             await ctx.SaveChangesAsync();

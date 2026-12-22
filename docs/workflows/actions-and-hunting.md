@@ -160,7 +160,9 @@ An action is open while it's Open, In progress, Blocked or Tracking, and closed 
 - **Take it** assigns the action to the person and moves Open to In progress (`TakeAsync`). It's offered to, and
   allowed for, only a member of the action's team (`ActionGuide.CanTake`, with `ActionFacts.OnTeam`; the service
   refuses anyone else, "That person isn't on the action's team."). An analyst who isn't on the team still works the
-  action, but doesn't take it on.
+  action, but doesn't take it on. Taking one a colleague holds asks first on its page. Wherever it's offered, the action
+  is taken only from whoever the screen showed holding it, or nobody (`TakeAsync`'s `from`): if someone else took it
+  meanwhile it's refused as stale ("Ann took A-12 on in the meantime.") and stays theirs.
 
 ```mermaid
 stateDiagram-v2
@@ -461,7 +463,10 @@ optionally an evidence screenshot (`RecordHuntResultAsync`). A result, once reco
 refused, and recording moves the action's `EditVersion` so two at once can't both land. Editing a query after its
 result marks it "edited after the result" in its row and the history. A query with a result can't be removed.
 Saving an edit carries the text the editor opened with (`SaveHuntTextAsync`): if a colleague saved another text since,
-the save is refused as stale, the card reads the query again, and their lines aren't written over.
+the save is refused as stale, the card reads the query again, and their lines aren't written over. Recording a result
+carries the text too, as it was when *Record the result* was opened: a query edited since is refused as stale, so a
+result isn't recorded against text nobody ran. Picking another evidence file drops the one picked before it, even when
+the new one is refused as too large; the reply's file (*Record the reply*, below) is picked the same way.
 
 **How long a query is.** A person writes at most 20,000 characters (`HuntQuery.MaxWritten`): all of a hand-written
 query, or added to one TIDE wrote. A query TIDE fills (generated, or a saved one with the action's indicators) grows
@@ -475,12 +480,14 @@ Done (No hits) in one save and one history line that names the days searched. It
 when the query itself sets its window (`HuntQueryBuilder.WindowOf`, a KQL query's). A query whose language leaves the
 range to the console (XQL, Falcon) leaves them blank, because TIDE can't know what was searched, and says "Enter the
 days you searched: this query sets no time range of its own." The panel offers it only once the
-query was copied from the card (or is hand-written). It's refused when:
+query was copied from the card (or is hand-written). Once its text changes after the copy, whoever changed it, it asks
+for the copy again: "The query changed since you copied it. Copy it and run it again first." It's refused when:
 
 - the action isn't an open IOC sweep or Threat hunt;
 - another query on the action found hits, or hasn't been run;
 - the query left values out (`HuntQueryBuilder.LeftOut`) and the analyst hasn't ticked that they checked them another
-  way.
+  way;
+- the query's text is no longer what the card showed;
 - a colleague changed the action's queries at the same moment: adding one (generated, hand-written or saved), recording
   a result or removing one moves the action's edit version, so a close that read the queries before that change landed
   is refused as stale rather than closing with a query nobody ran. The same holds for no hits said any other way
@@ -529,8 +536,9 @@ page is headed there too, its heading counting every match; a page that a delete
 - **Saving.** On the page, or *Save for the team* on any hunt. For a hunt added from a saved query that still exists,
   that offers the saved query's own text with its placeholders (`DraftTextAsync`); for any other, the hunt's text
   without the first line TIDE wrote (`HuntQueryBuilder.WithoutHeader`).
-- **Placeholders.** `{{days}}` becomes the window a generated query would use. `{{values}}` becomes every indicator on
-  the article and the action, as the dialect writes a list. `{{values:domain}}`, `{{values:sha256}}` and so on (a
+- **Placeholders.** `{{days}}` becomes the window a generated query would use, and `{{values}}` every indicator on the
+  article and the action, as the dialect writes a list. Added from the action's Hunt queries card, they're the card's:
+  the *Last N days* set there and, with *Use the whole story's* on, every article's in the story. `{{values:domain}}`, `{{values:sha256}}` and so on (a
   `HuntValueKind` by name) take that kind only; the action's other kinds are then named in a "not included" comment,
   which `LeftOut` counts, so *No hits, close* asks about them. A kind TIDE doesn't know is refused when the query is
   saved.
@@ -950,8 +958,8 @@ others. An administrator can run any scan now from Teams & SLA.
 |---|---|---|---|
 | Due soon | reminder time on business days (the team's own, if it has one) | assignee; unassigned: the team mailbox, else its members | `due-soon` per action per due date and recipient |
 | Overdue | reminder time | as due soon | `overdue` |
-| Weekly team digest | the digest's day and time (the team's own, if it has them), or the next poll that week (Monday to Sunday) if it was missed. A team added, brought back, first given a mailbox or member, or moved to another digest day after that week's time had passed hasn't missed one: its first goes on its next digest day (Run now still sends it) | team mailbox, else members | `digest` |
-| Personal digest | daily at reminder time, or weekly as the team digest | each person who chose one | `personal-digest`, `digest-seen` |
+| Weekly team digest | the digest's day and time (the team's own, if it has them), or the next poll that week (Monday to Sunday) if it was missed. A team added, brought back, first given a mailbox or member, or moved to another digest day after that week's time had passed hasn't missed one, nor has any when the digest is turned on, or the organization's day moved, after it (that setting's `UpdatedAtUtc`): the first goes on its next digest day (Run now still sends it) | team mailbox, else members | `digest` |
+| Personal digest | daily at reminder time, or weekly as the team digest. Chosen, or offered again, after that day's or week's time (or the weekly day moved to one past), the first goes at the next | each person who chose one | `personal-digest`, `digest-seen` |
 | Brief not ready | its time on business days, before the meeting | the presenting analyst, else the fallback recipients | per day |
 | Presenting next | reminder time, the business day before a stretch | the analyst presenting next | per stretch |
 | Outreach follow-up | reminder time, N business days after an email was marked sent (1 to 30, default 5) | whoever marked it sent | `outreach-follow-up` per email |
@@ -1175,7 +1183,7 @@ Every one of these follows colleagues' saves live through the `actions` and `act
 | A part due before it was raised | Its timeline bar starts at its due date and runs past due from there. |
 | An outreach body still holding `[[…]]` | Mark sent is refused until it's filled or removed. |
 | An action's article deleted | Its hunts and outreach use the action's own indicators only. |
-| Reminder relay down | Recipients not reached aren't marked, so the next scan tries them; an action anyone got is marked whole. The run is a failure: its error says how many emails weren't sent and why (a relay that's down, refused the sign-in or isn't set), and Diagnostics shows the job failing, naming the scan. |
+| Reminder relay down | Recipients not reached aren't marked, so the next scan tries them (without the standing copies that already have the same email); an action anyone got is marked whole. The run is a failure: its error says how many emails weren't sent and why (a relay that's down, refused the sign-in or isn't set), and Diagnostics shows the job failing, naming the scan. |
 | Reminder relay timed out or dropped the connection | The email may have gone, so it's marked as sent and not tried again; the run's note and Diagnostics say to check it arrived. An escalation step's history says so too. |
 | A team at its limit set to Warn | Creating (the meeting's quick add and recommended lines too), reopening, moving into an active status, or handing to it asks why; cancelled, nothing changes. |
 | The ladder's run stopped partway (a shutdown, a send that threw) | The steps whose email went are kept (their marks, history and changes), so the next run doesn't email them again; the rest wait for it. |

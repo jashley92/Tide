@@ -91,6 +91,31 @@ public class DetectionParserTests
         problems.Should().Contain("empty.yml: no Sigma rule (a title) found.");
     }
 
+    [Theory]
+    [InlineData("tags:\n- attack.execution\n- attack.t1059.001\n- attack.t1027\nlevel: high")]
+    [InlineData("tags: # ATT&CK\n  - attack.t1059.001 # PowerShell\n  - 'attack.t1027' # it's obfuscated")]
+    [InlineData("tags: [attack.t1059.001, \"attack.t1027\"] # both")]
+    public void Sigma_ReadsTags_InAListThatIsNotIndented_OrHasComments(string tags)
+    {
+        var problems = new List<string>();
+
+        var rules = DetectionParsers.Sigma("r.yml", $"title: 'C# download # 1' # a comment\nid: r1\n{tags}\nstatus: deprecated # replaced\n", problems);
+
+        rules.Should().BeEquivalentTo(new[] { new ParsedRule("r1", "C# download # 1", ["T1059.001", "T1027"], "Sigma", false) }, o => o.WithStrictOrdering());
+        problems.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Sigma_ReportsATechniqueTag_ThatIsNotATechniqueId_ButNotATacticOrGroup()
+    {
+        var problems = new List<string>();
+
+        var rules = DetectionParsers.Sigma("r.yml", "title: Typo\ntags:\n  - attack.t1059.01\n  - attack.ta0002\n  - attack.g0016\n  - attack.t1027\n", problems);
+
+        rules.Single().Techniques.Should().Equal("T1027");
+        problems.Should().Equal("Typo: “t1059.01” isn't a technique id.");
+    }
+
     [Fact]
     public void Csv_ReadsNamesTechniquesAndEnabled()
     {
@@ -150,6 +175,16 @@ public class DetectionParserTests
     [InlineData("T1566.001", "T1566.004", false)]
     [InlineData("T1078", "T1566", false)]
     public void ARule_CountsForItsTechnique_ItsParent_AndItsSubTechniques(string tag, string technique, bool covers) =>
+        DetectionService.Covers(tag, technique).Should().Be(covers);
+
+    [Theory]
+    [InlineData("T1562.001", "T1685", true)]        // replaced by it
+    [InlineData("T1685", "T1562.001", true)]        // an article from before the change, a rule tagged since
+    [InlineData("T1562.002", "T1685", true)]        // replaced by its sub-technique, T1685.001
+    [InlineData("T1562", "T1562.004", true)]        // both retired, to different techniques: still its parent
+    [InlineData("T1562.004", "T1685", false)]       // replaced by T1686
+    [InlineData("T1026", "T1685", false)]           // deprecated with no replacement
+    public void ARule_TaggedWithARetiredTechnique_CountsForTheOneThatReplacedIt(string tag, string technique, bool covers) =>
         DetectionService.Covers(tag, technique).Should().Be(covers);
 
     private static void Write(ZipArchive zip, string name, string text)
@@ -291,6 +326,30 @@ public class DetectionServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task TwoPushesOfTheSameNewRulesAtOnce_BothSucceed()
+    {
+        // A second push from the same caller lands between this one's read and its save: both found the rule new, and this
+        // one's insert failed on the unique rule id (a 500).
+        var pushed = false;
+        _db.BeforeSave = saving =>
+        {
+            if (pushed || !saving.ChangeTracker.Entries<DetectionRule>().Any(e => e.State == EntityState.Added)) return;
+            pushed = true;
+            Push("The other push's name").GetAwaiter().GetResult();
+        };
+
+        var result = await Push("Script interpreters");
+
+        pushed.Should().BeTrue();
+        (result.Added, result.Changed).Should().Be((0, 1), "the other push added it");
+        await using var ctx = _db.Context();
+        (await ctx.DetectionRules.AsNoTracking().SingleAsync()).Name.Should().Be("Script interpreters");
+        (await ctx.AuditLog.CountAsync(e => e.EntityType == nameof(DetectionRule))).Should().Be(2, "one entry a push");
+
+        Task<DetectionImport> Push(string name) => Detections().PushAsync([new ParsedRule("r1", name, ["T1059"], null, true)]);
+    }
+
+    [Fact]
     public async Task RaisingAGap_FromAStaleCoveragePage_IsRefused_OnceARuleCoversIt()
     {
         var team = await _db.Teams().AddAsync("Detection engineering", null, null);
@@ -302,6 +361,20 @@ public class DetectionServiceTests : IDisposable
             .WithMessage("T1059 has 1 rule now*");
 
         (await _db.Context().Actions.CountAsync()).Should().Be(0, "no action says it has no rule when it has one");
+    }
+
+    [Fact]
+    public async Task ATechnique_IsntAGap_WhenTheRulesAreTaggedWithTheRetiredIdItReplaced()
+    {
+        var team = await _db.Teams().AddAsync("Detection engineering", null, null);
+        await Briefed("EDR killer", "T1685");
+        await Detections().ImportAsync(DetectionSource.Csv, "rules.csv", Csv("Defender turned off,T1562.001,yes,r1"));
+
+        var row = (await Detections().CoverageAsync()).Rows.Single();
+
+        (row.TechniqueId, row.Gap, row.Rules.Label).Should().Be(("T1685", false, "1 rule"));
+        await FluentActions.Invoking(() => Detections().RaiseAsync("T1685", team)).Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("T1685 has 1 rule now*");
     }
 
     [Fact]

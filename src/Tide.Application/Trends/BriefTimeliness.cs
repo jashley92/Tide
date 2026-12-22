@@ -190,7 +190,8 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
 
     /// <summary>
     /// Marks the brief day <paramref name="date"/> as one its analyst warned would be late, with <paramref name="reason"/>:
-    /// it no longer counts against them. Today or an earlier business day only, once (undo it to give another reason).
+    /// it no longer counts against them, and goes with them, not the day: if the day changes hands, whoever has it then isn't
+    /// excused by it. Today or an earlier business day only, once (undo it to give another reason).
     /// For whoever manages people.
     /// </summary>
     public async Task<BriefExcuse> ExcuseAsync(DateOnly date, string? reason, CancellationToken ct = default)
@@ -204,20 +205,24 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
         if (day.Excuse is { } had)
             throw new InvalidOperationException($"{had.ExcusedByName} has already excused that day. Undo theirs to change it.");
         await using var db = await dbs.CreateAsync(ct);
-        var excuse = new BriefExcuse
-        {
-            BriefDate = date, AnalystId = day.AnalystId, AnalystName = day.AnalystName, Reason = why,
-            ExcusedAtUtc = DateTimeOffset.UtcNow, ExcusedById = user.UserId, ExcusedByName = user.DisplayName,
-        };
-        db.BriefExcuses.Add(excuse);
+        // An excuse given to whoever had the day before it changed hands gives way: there's one per day, and it's no longer
+        // theirs to need. The audit trail keeps it.
+        var excuse = await db.BriefExcuses.FirstOrDefaultAsync(e => e.BriefDate == date, ct);
+        if (excuse?.AnalystId == day.AnalystId) throw new InvalidOperationException(ExcusedMeanwhile);
+        if (excuse is null) db.BriefExcuses.Add(excuse = new BriefExcuse { BriefDate = date });
+        (excuse.AnalystId, excuse.AnalystName, excuse.Reason) = (day.AnalystId, day.AnalystName, why);
+        (excuse.ExcusedAtUtc, excuse.ExcusedById, excuse.ExcusedByName) = (DateTimeOffset.UtcNow, user.UserId, user.DisplayName);
+        excuse.EditVersion = Guid.NewGuid();
         try { await db.SaveChangesAsync(ct); }
         catch (DbUpdateException)
         {
-            // Another manager's excuse for the day landed first (the date is unique).
-            throw new InvalidOperationException("Someone else excused that day just now. Check it again.");
+            // Another manager's excuse for the day landed first (the date is unique, and EditVersion moves on a change).
+            throw new InvalidOperationException(ExcusedMeanwhile);
         }
         return excuse;
     }
+
+    private const string ExcusedMeanwhile = "Someone else excused that day just now. Check it again.";
 
     /// <summary>
     /// Takes back the excuse for <paramref name="date"/>, as read (<paramref name="editVersion"/>): refused if it has
@@ -326,8 +331,9 @@ public sealed class BriefTimelinessService(IAppDbContextFactory dbs, ICurrentUse
             var sendBy = OrgClock.At(clock.Zone, date, clock.SentBy);
             DateTimeOffset? postBy = facts.PostRequired ? OrgClock.At(clock.Zone, date, clock.PostedBy) : null;
             var (verdict, lateBy) = BriefDeadlines.Judge(facts, sendBy, postBy, now);
-            days.Add(new TimelinessDay(date, ownerId, ownerName ?? ownerId, sendBy, postBy, facts.SentAtUtc, facts.PostedAtUtc, verdict, lateBy,
-                excuses.GetValueOrDefault(date)));
+            // An excuse is its analyst's, not the day's: whoever took the day over since isn't excused by it.
+            var excuse = excuses.GetValueOrDefault(date) is { } given && given.AnalystId == ownerId ? given : null;
+            days.Add(new TimelinessDay(date, ownerId, ownerName ?? ownerId, sendBy, postBy, facts.SentAtUtc, facts.PostedAtUtc, verdict, lateBy, excuse));
         }
         return days;
     }

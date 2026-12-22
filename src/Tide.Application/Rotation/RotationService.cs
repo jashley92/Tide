@@ -232,11 +232,13 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     private async Task<int> ChangeCycleAsync(Action<IAppDbContext, List<RotationMember>> change, CancellationToken ct)
     {
         RequireAdmin();
-        await using var db = await dbs.CreateAsync(ct);
-        await StartCycleAsync(db, ct);
-        change(db, InOrder(await db.RotationMembers.ToListAsync(ct)));
-        await db.SaveChangesAsync(ct);
-        return await FillAsync(db, ct);
+        return await OneAtATimeAsync(async db =>
+        {
+            await StartCycleAsync(db, ct);
+            change(db, InOrder(await db.RotationMembers.ToListAsync(ct)));
+            await db.SaveChangesAsync(ct);
+            return await FillAsync(db, ct);
+        }, ct);
     }
 
     /// <summary>The Monday of the week <paramref name="day"/> is in, when that week is still to come; null for none, or for
@@ -338,12 +340,11 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     /// once someone has it, isn't moved. Daily (the job); each change to the cycle does it too. Returns how many weeks it
     /// set.
     /// </summary>
-    public async Task<int> KeepFilledAsync(CancellationToken ct = default)
+    public Task<int> KeepFilledAsync(CancellationToken ct = default) => OneAtATimeAsync(async db =>
     {
-        await using var db = await dbs.CreateAsync(ct);
         await StartCycleAsync(db, ct);
         return await FillAsync(db, ct);
-    }
+    }, ct);
 
     private async Task<int> FillAsync(IAppDbContext db, CancellationToken ct)
     {
@@ -396,10 +397,12 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         RequireAdmin();
         var start = WeekStart(weekStart);
         if (start < WeekStart(clock.Today)) throw new ArgumentException("A week gone by isn't the cycle's to change.");
-        await using var db = await dbs.CreateAsync(ct);
-        var set = await SetWeekInAsync(db, start, await CycleGivesAsync(db, start, ct), false, false, ct);
-        await db.SaveChangesAsync(ct);
-        return set;
+        return await OneAtATimeAsync(async db =>
+        {
+            var set = await SetWeekInAsync(db, start, await CycleGivesAsync(db, start, ct), false, false, ct);
+            await db.SaveChangesAsync(ct);
+            return set;
+        }, ct);
     }
 
     /// <summary>
@@ -415,14 +418,16 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         RequireAdmin();
         var start = WeekStart(weekStart);
         var who = string.IsNullOrWhiteSpace(userId) ? null : userId;
-        await using var db = await dbs.CreateAsync(ct);
-        var cycled = start < WeekStart(clock.Today) ? null : await CycleGivesAsync(db, start, ct);
-        // A coming week left empty by hand would only be filled again: the cycle keeps them all.
-        if (who is null && cycled is not null) throw new ArgumentException("The cycle fills every coming week: give this one to someone instead.");
-        var byHand = start < WeekStart(clock.Today) || who != cycled;
-        var set = await SetWeekInAsync(db, start, who, correctPastDays, byHand, ct);
-        await db.SaveChangesAsync(ct);
-        return set;
+        return await OneAtATimeAsync(async db =>
+        {
+            var cycled = start < WeekStart(clock.Today) ? null : await CycleGivesAsync(db, start, ct);
+            // A coming week left empty by hand would only be filled again: the cycle keeps them all.
+            if (who is null && cycled is not null) throw new ArgumentException("The cycle fills every coming week: give this one to someone instead.");
+            var byHand = start < WeekStart(clock.Today) || who != cycled;
+            var set = await SetWeekInAsync(db, start, who, correctPastDays, byHand, ct);
+            await db.SaveChangesAsync(ct);
+            return set;
+        }, ct);
     }
 
     // Sets a week in db, unsaved.
@@ -625,6 +630,8 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
         {
             change = await Pending(db, id, ct);
             if (change.PartnerId != user.UserId) throw new ForbiddenException($"Only {change.PartnerName} can approve this.");
+            // They'd present the days: someone moved to a read-only role since they were asked can only decline.
+            if (!user.Has(Permission.WriteArticles)) throw new ForbiddenException("Your role can't present briefs any more, so you can't take these days on: decline it.");
             var allGive = BusinessDays(change.GiveFrom, change.GiveTo, clock.Days).ToList();
             var allTake = change.TakeFrom is { } tf && change.TakeTo is { } tt ? BusinessDays(tf, tt, clock.Days).ToList() : [];
             // Holidays added since the request may have taken every day on one side.
@@ -932,12 +939,19 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
 
     // --- the calendar file ---------------------------------------------------------------------------------------
 
+    // How far past the calendar file's ends its first and last runs are read for: longer than anyone presents without a break.
+    private const int WholeRunDays = 183;
+
     /// <summary>The current user's brief days over the next six months, as an iCalendar file (one all-day event per run).</summary>
     public async Task<string> MyCalendarAsync(CancellationToken ct = default)
     {
         RequireRead();
         var today = clock.Today;
-        var runs = Runs(await DaysAsync(today.AddDays(-7), today.AddDays(183), ct), clock.Days).Where(r => r.AnalystId == user.UserId).ToList();
+        var (from, to) = (today.AddDays(-7), today.AddDays(183));
+        // Read well past both ends and the runs in between kept whole. An event's UID comes from its run's dates, so a run
+        // cut at either end was another event each day the file was downloaded, and the calendar kept them all.
+        var runs = Runs(await DaysAsync(from.AddDays(-WholeRunDays), to.AddDays(WholeRunDays), ct), clock.Days)
+            .Where(r => r.AnalystId == user.UserId && r.To >= from && r.From <= to).ToList();
         return Ics.Write(runs.SelectMany(r => AroundHolidays(r.From, r.To, clock.Days)).Select(r => (r.From, r.To, $"Presenting the {clock.TeamName} daily brief")),
             "TIDE brief rotation");
     }
@@ -983,8 +997,22 @@ public sealed class RotationService(IAppDbContextFactory dbs, ICurrentUser user,
     private static bool InCycle(RotationMember m, IReadOnlyList<DateOnly> days) => days.All(d => m.InOn(WeekStart(d)));
 
     // Decisions (approve, decline, undo, a past cover) check who holds the days and then write; run one at a time, two
-    // decisions about overlapping days can't both pass the check. (TIDE runs as one process: ADR 0001.)
+    // decisions about overlapping days can't both pass the check. Changes to the weeks (OneAtATimeAsync) wait their turn
+    // with them. (TIDE runs as one process: ADR 0001.)
     private static readonly SemaphoreSlim Deciding = new(1, 1);
+
+    // A change to the weeks: a refill reads which weeks are exceptions and then writes the rest, so a week given by hand
+    // meanwhile would be overwritten.
+    private async Task<T> OneAtATimeAsync<T>(Func<IAppDbContext, Task<T>> change, CancellationToken ct)
+    {
+        await Deciding.WaitAsync(ct);
+        try
+        {
+            await using var db = await dbs.CreateAsync(ct);
+            return await change(db);
+        }
+        finally { Deciding.Release(); }
+    }
 
     private static async Task<RotationChange> Pending(IAppDbContext db, Guid id, CancellationToken ct)
     {

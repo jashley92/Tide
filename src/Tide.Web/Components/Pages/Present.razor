@@ -383,7 +383,7 @@ else
                                                         aria-pressed="@Ui.Aria(_rollReviewed.Contains(id))" aria-label="@($"Reviewed, no change: {label}")" @onclick="() => RollReviewed(o)"><span class="bi bi-check2" aria-hidden="true"></span> Reviewed</button>
                                                 <button type="button" class="btn btn-sm btn-outline-secondary" disabled="@_busy" aria-expanded="@Ui.Aria(_rollNoteFor == id)"
                                                         aria-label="@($"Add an update to {label}")" @onclick="() => ToggleRollNote(id)">Update&hellip;</button>
-                                                <select class="form-select form-select-sm" aria-label="@($"Status of {label}")" disabled="@_busy" @onchange="e => RollStatus(o, e)">
+                                                <select class="form-select form-select-sm" aria-label="@($"Status of {label}")" disabled="@_busy" @key="RollStatusResets" @onchange="e => RollStatus(o, e)">
                                                     @foreach (var st in ActionItem.OpenStatuses)
                                                     {
                                                         <option value="@st" selected="@(st == o.Row.Status)">@ActionService.StatusName(st)</option>
@@ -1380,7 +1380,8 @@ else
             LeaveMeeting();
             _followedToEnd = false;
             (_noteText, _noteOn, _addName, _editText, _editingNote, _showNotes) = (null, null, null, null, null, false);
-            (_actionDetail, _ownAction, _sharedSeen) = (null, false, null);
+            DropAction();
+            _sharedSeen = null;
             DropCard(forget: true);
             _seen.Clear();
             _follow = [];
@@ -1745,10 +1746,26 @@ else
         (_rollNoteFor, _rollNote) = (null, "");
     });
 
-    private Task RollStatus(OutstandingAction o, ChangeEventArgs e) =>
-        Enum.TryParse<ActionStatus>(e.Value?.ToString(), out var status) && status != o.Row.Status
-            ? RollStep(o, () => ActionSvc.MoveAsync(o.Row.Id, o.Row.Status, status))
-            : Task.CompletedTask;
+    /// <summary>How many times the open actions' status lists have been drawn afresh after a status that wasn't saved.</summary>
+    internal int RollStatusResets { get; private set; }
+
+    // A team that warns at its limit asks why first, as the quick add does. Cancelled or refused, the lists are read again
+    // (a colleague may have moved it) and drawn afresh, as the Assign list is: not left on the status that wasn't saved.
+    internal async Task RollStatus(OutstandingAction o, ChangeEventArgs e)
+    {
+        if (!Enum.TryParse<ActionStatus>(e.Value?.ToString(), out var status) || status == o.Row.Status) return;
+        var moved = false;
+        await Run(async () =>
+        {
+            try
+            {
+                moved = await _overLimit.RunAsync(reason => ActionSvc.MoveAsync(o.Row.Id, o.Row.Status, status, overLimitReason: reason));
+                if (moved) _rollReviewed.Add(o.Row.Id);
+            }
+            finally { await ReloadActionLists(); }
+        });
+        if (!moved) RollStatusResets++;
+    }
 
     private Task RollDue(OutstandingAction o, ChangeEventArgs e) =>
         DateOnly.TryParseExact(e.Value?.ToString(), "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture,
@@ -1808,7 +1825,8 @@ else
         if (Enum.TryParse<Edition>(e.Value?.ToString(), out var ed)) _edition = ed;
         if (!TeamEdition)
         {
-            (_showNotes, _actionDetail, _tagEdit) = (false, null, null);   // the meeting notes are the team's, like its actions
+            (_showNotes, _tagEdit) = (false, null);   // the meeting notes are the team's, like its actions
+            DropAction();
             DropCard(forget: true);   // and Our stack's notes, internal to it
         }
         _slide = SlideNamed(shown) ?? Math.Min(_slide, LastSlide);
@@ -1912,7 +1930,14 @@ else
 
     internal async Task OnChangedElsewhere(IReadOnlyList<Change> changes)
     {
-        if (_brief is null) return;
+        if (_brief is null)
+        {
+            // Opened before the day's brief was started: the day is read again once it is, joining its meeting if it's live.
+            if (!changes.Any(c => c.Topic == ChangeFeed.BriefDay(_date))) return;
+            await LoadDay();
+            StateHasChanged();
+            return;
+        }
         // A change to the action open over the slide: it's re-read in place.
         var actionTopic = _actionDetail is { } open ? ChangeFeed.Action(open.Action.Id) : null;
         if (actionTopic is not null && changes.Any(c => c.Topic == actionTopic)) await ReloadAction();
@@ -3350,6 +3375,10 @@ else
     private ActionDetail? _actionDetail;
     private int _actionVersion;
 
+    // The number of the action open, or of the one being read to open: a read the page has moved on from (it was closed,
+    // the slide changed, another was opened) isn't the one wanted any more, and is dropped.
+    private int? _actionWanted;
+
     // Opened by this page alone (a follower's own look), not the presenter's shown to the room; and the presenter's open
     // action this page last went along with, so one a follower closed for themselves stays closed until it changes.
     private bool _ownAction, _focusAction;
@@ -3461,7 +3490,7 @@ else
         _ownAction = _seat is not null && !Presenting;
         await LoadAction(number, focus: true);
         // Not found: the room isn't left with one the presenter can't see (or close).
-        if (Presenting && _actionDetail?.Action.Number != number && _view?.Action == number)
+        if (Presenting && _actionWanted != number && _view?.Action == number)
         {
             Meetings.Open(_seat!, null);
             Refresh();
@@ -3471,7 +3500,7 @@ else
     /// <summary>Closes the action: the presenter's, for everyone following; anyone else's, for themselves.</summary>
     internal Task CloseAction()
     {
-        if (_actionDetail is null || Held) return Task.CompletedTask;
+        if (_actionWanted is null || Held) return Task.CompletedTask;
         if (Presenting)
         {
             Meetings.Open(_seat!, null);
@@ -3484,32 +3513,41 @@ else
 
     private void DropAction()
     {
-        if (_actionDetail is null) return;
-        (_actionDetail, _ownAction, _focusAction) = (null, false, false);
+        if (_actionWanted is null) return;
+        (_actionDetail, _actionWanted, _ownAction, _focusAction) = (null, null, false, false);
         _follow = Followed();
     }
 
     private async Task LoadAction(int number, bool focus = false)
     {
-        ActionDetail? detail;
+        DropCard();   // one thing open over the slide at a time
+        _actionWanted = number;
+        ActionDetail? detail = null;
         try { detail = await ActionSvc.MeetingViewAsync(number, _teamMax); }
         catch (ForbiddenException) when (_visitor)
         {
-            DropAction();   // the presenter closed it a moment ago: a Visitor sees only the one open for the room
+            if (_actionWanted == number) DropAction();   // the presenter closed it a moment ago: a Visitor sees only the one open for the room
             return;
+        }
+        finally
+        {
+            // Not read: whatever was open still is.
+            if (detail is null && _actionWanted == number) _actionWanted = _actionDetail?.Action.Number;
         }
         if (detail is null)
         {
             Toasts.Error($"{Ui.ActionLabel(number)} wasn't found.");
             return;
         }
-        DropCard();   // one thing open over the slide at a time
+        if (_actionWanted != number) return;
         (_actionDetail, _focusAction) = (detail, focus);
         _actionVersion++;
         _follow = Followed();
     }
 
-    private Task ReloadAction() => _actionDetail is { } open ? LoadAction(open.Action.Number, _focusAction) : Task.CompletedTask;
+    // Not while another is being read to open in its place.
+    private Task ReloadAction() => _actionDetail is { } open && open.Action.Number == _actionWanted
+        ? LoadAction(open.Action.Number, _focusAction) : Task.CompletedTask;
 
     // A status move or a tick in the panel: re-read it, and the slides' lists that show its status, the actions that need
     // review among them (this page doesn't hear its own change, as the others following do).
@@ -3530,7 +3568,7 @@ else
         {
             _sharedSeen = shared;
             _ownAction = false;
-            if (_actionDetail?.Action.Number == shared) return;
+            if (_actionWanted == shared) return;
             if (shared is { } n) await LoadAction(n);
             else DropAction();
             return;
@@ -3658,6 +3696,7 @@ else
         switch (TeamEdition ? _popup.Shown : null)
         {
             case { Kind: MeetingCardKind.Product, Id: var id } shown:
+                DropAction();   // one still being read doesn't open over the card
                 Tide.Application.Stack.StackCard? card = null;
                 try { card = await StackSvc.CardAsync(id, _teamMax, ShownArticle()); }
                 catch (ForbiddenException) { /* not theirs to read: closed quietly */ }
@@ -3682,7 +3721,7 @@ else
     private async Task MirrorPresenter(LiveMeetingView live)
     {
         if (!TeamEdition) return;
-        if (live.Action != _actionDetail?.Action.Number)
+        if (live.Action != _actionWanted)
         {
             if (live.Action is { } n) await LoadAction(n);
             else DropAction();
@@ -3700,7 +3739,7 @@ else
         // Only what's still open for the room: the presenter may have opened another while this was read.
         if (_seat is null) return;
         var now = Meetings.Get(_date);
-        if (live.Action is not null && _actionDetail is null && now?.Action == live.Action) Meetings.Open(_seat, null);
+        if (live.Action is not null && _actionWanted is null && now?.Action == live.Action) Meetings.Open(_seat, null);
         if (live.Card is not null && !CardOpen && now?.Card == live.Card) Meetings.Show(_seat, null);
         Refresh();
     }
@@ -3747,7 +3786,7 @@ else
     internal Task Take(EditionAction r) => Run(async () =>
     {
         if (!InCharge) return;
-        await ActionSvc.TakeAsync(r.Id);
+        await ActionSvc.TakeAsync(r.Id, from: r.AssigneeId);
         await LoadActions();
         Toasts.Show($"{Ui.ActionLabel(r.Number)} is yours.");
     });

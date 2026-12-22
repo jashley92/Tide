@@ -136,6 +136,8 @@ Save saves it.
 
 On today's brief, `BriefStepper` walks to the article before or after this one in the running order. Stepped on again
 before an article has loaded, the editor drops that load (`ReadSequence`) and shows only the article in the address.
+Lines in *Paste several*, a report link not yet added and the indicator finder's text and finds belong to the article
+they were entered on: on another one, those boxes are empty.
 
 ### Keys
 
@@ -343,6 +345,9 @@ Paste anywhere on the page (Ctrl+V) or drop files (`wwwroot/js/paste-drop.js` ha
 4. stamps `Article.ScreenshotsChangedAtUtc`, before the save, so a failed save leaves an approval out of date rather
    than one standing that shouldn't.
 
+Stepping to another article doesn't wait for an upload or stop it: the images are saved on the article they were pasted
+into, marked from its TLP, and the toast names it with a link back.
+
 A failure deletes the files already written. Captions and per-screenshot TLP are saved with the form. Removing a
 screenshot deletes its row, its `StoredFile` and the file. A frozen send keeps its own copy, so the archive is
 unaffected (ADR [0007](../decisions/0007-frozen-sends-and-cid-email.md)). The inline image endpoint
@@ -401,6 +406,10 @@ source set to Never isn't fetched. When that fails, and the source is marked Ope
 **Several reports.** An article promoted from a group lists its other reports (`OtherSourcesAsync`), with text read in
 triage where it's kept. Fetch it, Fetch all (one at a time) or Add another report fill the rest. Every report with text
 is a numbered source, each cut to a fair share, at most 8 (`AssistService.MaxSources`).
+
+**Moving on while it works.** A fetch or a draft can take many seconds. One that comes back after the editor has moved to
+another article is dropped: it's never shown, or offered, as the next article's, whose buttons don't wait for it. A
+draft dropped this way was still sent, so its `AiDraft` row is kept.
 
 **The TLP limit.** Nothing above `Ai:MaxTlp` (GREEN by default) is sent. The input's marking is the highest of the
 article's TLP, the source's default TLP, and the default TLP of every feed a source text came from; one AMBER report

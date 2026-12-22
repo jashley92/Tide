@@ -334,6 +334,31 @@ public class FollowUpsRound4PageTests(TideApp app) : IClassFixture<TideApp>
 
     [Trait(Areas.Trait, Areas.Adversaries)]
     [Fact]
+    public async Task AMergeAskedAboutOneProfile_NeverMergesTheOneThePageMovedOnTo()
+    {
+        var asked = await NewProfile("R4 Asked");
+        var shown = await NewProfile("R4 Shown");
+        var into = await NewProfile("R4 Into");
+        await using var page = await RenderAsync<AdversariesPage>(app, $"/adversaries/{asked}", new() { ["Id"] = (Guid?)asked });
+        await page.Set(p => p.MergeInto = into);
+        // On its own flow, so the steps after don't end its sign-in (IHttpContextAccessor clears the one before).
+        var merging = Task.Run(() => page.Click(p => p.Merge()));
+        (await page.HtmlOnce("Merge R4 Asked")).Should().Contain("Merge R4 Asked");
+
+        // Back, with the question still open.
+        await page.Click(p => p.SetParametersAsync(Microsoft.AspNetCore.Components.ParameterView.FromDictionary(
+            new Dictionary<string, object?> { ["Id"] = (Guid?)shown })));
+        await page.Click(p => p.Confirmer.Confirm());
+        await merging.WaitAsync(TimeSpan.FromSeconds(30));
+
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        var live = (await scope.ServiceProvider.GetRequiredService<AdversaryService>().ListAsync()).Select(r => r.Adversary.Id);
+        live.Should().Contain([asked, shown, into], "nothing was merged");
+        page.Component.MergeInto.Should().BeNull("the choice was made on the other profile");
+    }
+
+    [Trait(Areas.Trait, Areas.Adversaries)]
+    [Fact]
     public async Task AnUntouchedProfile_TakesAColleaguesChange_AndAnotherProfilesChangeIsQuiet()
     {
         var id = await NewProfile("R4c Libra");

@@ -915,6 +915,7 @@ public sealed class ServiceWorld : IDisposable
             ("Scorecard.MoveCategory", () => db.Scorecard().MoveCategoryAsync(Guid.NewGuid(), 1)),
             ("Scorecard.MoveTag", () => db.Scorecard().MoveTagAsync(Guid.NewGuid(), 1)),
             ("Metrics.SaveValue", () => db.Metrics().SaveValueAsync(Guid.NewGuid(), db.SendDay, 1, null)),
+            ("Metrics.SaveNote", () => db.Metrics().SaveNoteAsync(Guid.NewGuid(), db.SendDay, "x")),
             ("Metrics.AddGroup", () => db.Metrics().AddGroupAsync("x")),
             ("Metrics.UpdateGroup", () => db.Metrics().UpdateGroupAsync(Guid.NewGuid(), "x", MetricChart.Bars)),
             ("Metrics.SetGroupRetired", () => db.Metrics().SetGroupRetiredAsync(Guid.NewGuid(), true)),

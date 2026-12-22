@@ -154,6 +154,33 @@ public class AdversaryServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task MitresGroups_RetiredOrMergedHere_ArentAddedAgain()
+    {
+        static string Group(string name, string id) =>
+            $$"""{ "type": "intrusion-set", "name": "{{name}}", "external_references": [ { "source_name": "mitre-attack", "external_id": "{{id}}" } ] }""";
+        Task<MitreImport> Import(params string[] groups) => _db.Adversaries().ImportMitreAsync(
+            new MemoryStream(Encoding.UTF8.GetBytes($$"""{ "type": "bundle", "objects": [ {{string.Join(", ", groups)}} ] }""")));
+        async Task<Dictionary<string, Guid>> Live() => (await _db.Adversaries().ListAsync()).ToDictionary(r => r.Adversary.Name, r => r.Adversary.Id);
+        await Import(Group("APT28", "G0007"), Group("Ember Bear", "G1003"), Group("Saint Bear", "G1031"));
+        var typed = await _db.Adversaries().SaveAsync(new AdversaryForm { Name = "Thrip" });
+        var live = await Live();
+        await _db.Adversaries().SetRetiredAsync(live["APT28"], true);
+        await _db.Adversaries().SetRetiredAsync(typed, true);
+        await _db.Adversaries().MergeAsync(live["Ember Bear"], live["Saint Bear"]);   // which has a MITRE id of its own
+
+        // Retired, renamed by MITRE since; merged; and one an analyst typed, with no MITRE id, retired.
+        var again = await Import(Group("Fancy Bear", "G0007"), Group("Ember Bear", "G1003"), Group("Saint Bear", "G1031"), Group("Thrip", "G0076"));
+
+        again.Should().Be(new MitreImport(Added: 0, Updated: 0, Skipped: 3));
+        (await Live()).Keys.Should().Equal("Saint Bear");
+
+        // A retired profile of the same name but another MITRE id is another group; one brought back gains names as before.
+        (await Import(Group("APT28", "G9007"))).Should().Be(new MitreImport(1, 0, 0));
+        await _db.Adversaries().SetRetiredAsync(typed, false);
+        (await Import(Group("Thrip", "G0076"))).Should().Be(new MitreImport(0, 1, 0));
+    }
+
+    [Fact]
     public async Task MitresGroups_AreFetchedFromItsTaxiiServer_WithTheTaxiiAcceptHeader()
     {
         _db.Http.Set(AdversaryService.MitreTaxiiUrl, """{ "objects": [ { "type": "intrusion-set", "name": "APT29", "aliases": ["APT29", "Cozy Bear"], "external_references": [ { "source_name": "mitre-attack", "external_id": "G0016" } ] } ] }""");

@@ -43,7 +43,7 @@ every TLP, as the article pages do; Readers have the published archive's own fil
 3. A network indicator is looked for both live and defanged (`SearchText.Forms`): `evil[.]com` finds `evil.com` and the
    other way round.
 4. A term of four characters or more that names ATT&CK techniques ("phishing", "T1566") also finds articles tagged with
-   them (`AttackCatalog.Search`), and one that names an adversary profile or alias finds articles tagged with it.
+   any of them (`AttackCatalog.Matches`), and one that names an adversary profile or alias finds articles tagged with it.
 
 | Hits | Fields searched | Order |
 |---|---|---|
@@ -67,6 +67,9 @@ lookup above the hits:
 | An IP, domain, URL, hash or email address (defanged or not) | every article carrying it (exact, case-insensitive, on the stored live value in its type family; a domain is also looked for as a host and a file name as a process, as those are never detected) and when it was briefed; indicators on the same host (`SearchText.HostOf`: subdomains, URLs and email addresses on the domain, a URL's domain); the actions raised from those articles, or carrying the indicator themselves (`ActionIndicator`), with how their hunts went; the hunt query from `HuntQueryBuilder` |
 | A CVE | its `CveRecord` set out in full once NVD has answered (`CveFacts`: affected product, CVSS and vector, EPSS and percentile, KEV dates and ransomware use, CISA's SSVC exploitation, NVD's publish date), **We run** for the Our stack products in use that the record's vendor and product name (`CveLookup.WeRun`, matched as Triage matches a title), the newest `SearchService.MaxTriageShown` (5) new items in Triage naming it for someone who triages (`CveLookup.InTriage`, each opening Triage at that item), the articles about it (newest first), and the actions raised from them; with no NVD data yet, **Look up now** for an analyst ([CVE enrichment](intake-and-triage.md#cve-enrichment)). Only stored records are read: the page calls no outside service |
 
+The lookup is of the whole value, up to the 2,000 characters an indicator is kept with (`SearchText.OnlyTerm`), while the
+word search under it looks for a term's first 200 (`SearchText.MaxTermLength`). A longer value gets no lookup.
+
 Both lookups open with one line (`LookupSummary`): how many articles the value is on, the last brief any of them
 was on, how many of the actions are open, and for an indicator how the hunts went. For someone who triages, a CVE's
 line also counts the new items in Triage's inbox that name it ("Not on any article yet · no action raised · 1 new in
@@ -86,7 +89,7 @@ no rail. In detail:
 - **Who is sweeping** (`IndicatorLookup.Sweeping`, in the rail): the open IOC sweeps and threat hunts raised from an
   article that carries the indicator, or carrying it themselves, each with its team, holder, status and hunt result,
   and *Open A-n*; "Nobody has swept for it yet" when there are none. *Take it* shows only to someone who may work that
-  team's actions, and goes through `ActionService.TakeAsync(onlyIfNobodys: true)`, which checks permission and staleness
+  team's actions, and goes through `ActionService.TakeAsync`, which checks permission and staleness
   and records history.
 - **Seen with** (`SeenWith`): the other indicators, CVEs, techniques and stories on the articles that carry the value
   (the newest 50 are read), the most shared first, at most 12 of each. Each is a link that looks that value up; a
@@ -278,7 +281,9 @@ ATT&CK's groups and campaigns from MITRE's TAXII 2.1 server through intake's gua
 (`ImportFromMitreAsync`). A server with no internet uploads a saved copy instead (the TAXII server's answer, or
 `enterprise-attack.json` from the attack-stix-data repository; `ImportMitreAsync`). A profile
 with the same MITRE id, name or alias gains the names it lacks; any other is added, not watched. Revoked and deprecated
-objects are skipped; notes, motivation and sectors are never touched.
+objects are skipped, and so is a group the team retired or merged into another profile here (a retired profile has its
+MITRE id, or its name and no other id): bring a retired profile back to have it updated again. Notes, motivation and sectors
+are never touched.
 
 The technique catalogue itself (ATT&CK Enterprise v20.1) is embedded data in `src/Tide.Application/Mitre/`; refreshing
 it is described in that folder's `README.md`.
@@ -287,7 +292,8 @@ it is described in that folder's `README.md`.
 
 Intelligence › Coverage (`/coverage`, `DetectionService.CoverageAsync`, analysts only) compares the ATT&CK techniques
 on articles first briefed in the last 90 days with the SOC's detection rules. "Covered" means a current, enabled rule
-is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). TIDE keeps each
+is **tagged** with the technique, its parent or one of its sub-techniques (`DetectionService.Covers`). A retired
+ATT&CK id counts as the technique that replaced it: a rule still tagged T1562.001 covers T1685. TIDE keeps each
 rule's name, id, technique tags, platform and enabled flag; it never reads, stores or runs a query
 ([ADR 0017](../decisions/0017-detection-rules-are-referenced-and-tagged.md)).
 

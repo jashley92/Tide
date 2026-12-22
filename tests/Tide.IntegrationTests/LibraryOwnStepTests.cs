@@ -1,8 +1,11 @@
 using System.Reflection;
 using AwesomeAssertions;
+using Microsoft.AspNetCore.Components;
 using Microsoft.Extensions.DependencyInjection;
+using Tide.Application.Abstractions;
 using Tide.Application.Adversaries;
 using Tide.Application.Stack;
+using Tide.Domain.Entities;
 using Tide.Web.Components.Pages;
 using static Tide.IntegrationTests.ComponentHarness;
 
@@ -30,6 +33,93 @@ public class LibraryOwnStepTests(TideApp app) : IClassFixture<TideApp>
         await using var scope = SignedIn(app, SignIn.Analyst);
         return await scope.ServiceProvider.GetRequiredService<StackService>()
             .SaveAsync(new StackForm { Name = "R8 Own " + Guid.NewGuid().ToString("N")[..8], Notes = "Saved notes" });
+    }
+
+    private async Task<Adversary> SavedProfile(Guid id)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return (await scope.ServiceProvider.GetRequiredService<AdversaryService>().GetAsync(id))!.Adversary;
+    }
+
+    private async Task<StackProduct> SavedProduct(Guid id)
+    {
+        await using var scope = SignedIn(app, SignIn.Analyst);
+        return (await scope.ServiceProvider.GetRequiredService<StackService>().GetAsync(id))!.Product;
+    }
+
+    // A colleague's service that saves through the page's own origin, which its live feed skips: the page doesn't hear it.
+    private static TService Unheard<TService, TPage>(AsyncServiceScope robin, Rendered<TPage> page) where TPage : IComponent =>
+        ActivatorUtilities.CreateInstance<TService>(robin.ServiceProvider, page.Scope.ServiceProvider.GetRequiredService<IAppDbContextFactory>());
+
+    private static readonly SignIn Colleague = new("dev:r4-own-robin", "Robin", "Analyst");
+
+    [Theory]
+    [InlineData("Watch")]
+    [InlineData("Retire")]
+    public async Task AProfilesOwnStep_JustAfterAColleaguesSave_LeavesSaveRefused_AndSaysSo(string step)
+    {
+        var id = await NewProfile();
+        await using var page = await RenderAsync<AdversariesPage>(app, $"/adversaries/{id}", new() { ["Id"] = id });
+        await page.Set(p => p.Form!.Sectors = "Typed sectors");
+        await using var robin = SignedIn(app, Colleague);
+        var theirs = Unheard<AdversaryService, AdversariesPage>(robin, page);
+        var form = AdversaryForm.From((await theirs.GetAsync(id))!.Adversary);
+        form.Notes = "Robin's notes";
+        await theirs.SaveAsync(form);
+
+        await page.Click(p => Step(p, step, true));
+
+        page.Component.Form!.Sectors.Should().Be("Typed sectors");
+        page.Component.ChangedBy.Should().Be("Someone else", "the page read their save, and the form is from before it");
+        await page.Click(p => p.Save());
+        (await SavedProfile(id)).Notes.Should().Be("Robin's notes", "saving the older form over it is refused");
+    }
+
+    [Fact]
+    public async Task RetiringAProduct_JustAfterAColleaguesSave_LeavesSaveRefused_AndSaysSo()
+    {
+        var id = await NewProduct();
+        await using var page = await RenderAsync<StackPage>(app, $"/stack/{id}", new() { ["Id"] = id });
+        await page.Set(p => p.Form!.Versions = "Typed versions");
+        await using var robin = SignedIn(app, Colleague);
+        var theirs = Unheard<StackService, StackPage>(robin, page);
+        var form = StackForm.From((await theirs.GetAsync(id))!.Product);
+        form.Notes = "Robin's notes";
+        await theirs.SaveAsync(form);
+
+        await page.Click(p => Step(p, "Retire", true));
+
+        page.Component.Form!.Versions.Should().Be("Typed versions");
+        page.Component.ChangedBy.Should().Be("Someone else", "the page read their save, and the form is from before it");
+        await page.Click(p => p.Save());
+        (await SavedProduct(id)).Notes.Should().Be("Robin's notes", "saving the older form over it is refused");
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task RetiringThenSaving_WithNoOneElsesSave_Works(bool profile)
+    {
+        if (profile)
+        {
+            var id = await NewProfile();
+            await using var page = await RenderAsync<AdversariesPage>(app, $"/adversaries/{id}", new() { ["Id"] = id });
+            await page.Set(p => p.Form!.Notes = "Typed, not saved");
+            await page.Click(p => Step(p, "Retire", true));
+            page.Component.ChangedBy.Should().BeNull();
+            await page.Click(p => p.Save());
+            (await SavedProfile(id)).Notes.Should().Be("Typed, not saved");
+        }
+        else
+        {
+            var id = await NewProduct();
+            await using var page = await RenderAsync<StackPage>(app, $"/stack/{id}", new() { ["Id"] = id });
+            await page.Set(p => p.Form!.Notes = "Typed, not saved");
+            await page.Click(p => Step(p, "Retire", true));
+            page.Component.ChangedBy.Should().BeNull();
+            await page.Click(p => p.Save());
+            (await SavedProduct(id)).Notes.Should().Be("Typed, not saved");
+        }
     }
 
     [Fact]

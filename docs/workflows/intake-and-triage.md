@@ -52,7 +52,7 @@ A `Source` is one of three kinds (`SourceKind`):
 |---|---|---|
 | `Feed` | An RSS 2.0, RSS 1.0 or Atom feed. | Yes, on its own interval. |
 | `CisaKev` | The CISA Known Exploited Vulnerabilities catalog (JSON). Each newly listed CVE is an item. | Yes. |
-| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". | Never. |
+| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". It can be renamed; its address, which names the caller, and its kind stay as made. | Never. |
 
 Each source carries what triage and drafting need from it:
 
@@ -238,7 +238,7 @@ whether a title or byline would be skipped and by which marker.
 
 Another system (a SIEM rule, a SOAR playbook) can propose an item with an API token holding the `triage:propose` scope
 (`IntakeService.ProposeAsync`). It lands in New under a source named after the caller, made the first time and never
-polled. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
+polled. The source is found by its address, which names the caller, so renaming it changes nothing for the caller. The same address twice is one item. A proposal is refused when an administrator has retired the caller's
 source, or when a non-API source already has that name. See [API.md](../API.md).
 
 ## CVE enrichment
@@ -704,7 +704,7 @@ to readers. It goes with its item.
   90 days (`TriageLearning.WindowDays`) or as long as dismissed items are kept, with at least 3 decisions of history
   (`MinHistory`). Each row says why in counts. Items naming what we run, a watched adversary or a KEV-listed CVE stay on
   top. Nothing is trained or stored: the counts are worked out from the items still kept. The sort choice is kept in the
-  browser (`triage.js` `pref`).
+  browser (`triage.js` `pref`); a link to an item (`at=`) shows the page that holds it in that order.
 - **Missed this week?** (`IntakeService.MissedAsync`) Dismissed items from the last 7 days that name a KEV-listed CVE no
   article covers, or a watched adversary no recent article is tagged with, five at a time, each with "Put back in New"
   and "Right to dismiss" (`KeepDismissedAsync`, with "All N were right to dismiss" for every item listed). Right to
@@ -720,7 +720,8 @@ to readers. It goes with its item.
 
 Once a day, `IntakeService.PruneAsync` deletes items fetched more than `Intake:RetentionDays` (90, at least 7) ago that
 are still New, Dismissed or Duplicate. A New item put back in New within that time is kept until that long after it
-was put back. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
+was put back. An item the feed gave no date is kept, New or decided: with no date to keep it out, a feed still listing
+it would bring it back at the top of New. So is a dismissed or duplicate one dated when it was fetched. Items that pointed at a pruned one (`SimilarToId`, `DuplicateOfId`) keep standing
 with the link dropped. The delete re-checks the state as it runs, so an item a colleague promoted, attached or
 shortlisted since it was read stays. Its `FeedItemText` and `TriageSplit` rows go with it (cascade). Each prune keeps
 its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the poll uses as above.
@@ -750,12 +751,13 @@ its cutoff in the `Intake:PrunedBefore` setting (it never moves back), which the
 | A feed with a hostile DOCTYPE or bad characters | Parsed without the DTD; bad control characters become spaces. |
 | A redirect to an internal address | `AddressPolicy` is checked on every hop and connection. |
 | A long-dead feed | Interval doubles per failure, up to 16 times. |
-| A feed that still lists pruned items | Items published before the retention cutoff, or before the last prune's cutoff, aren't taken in. |
+| A feed that still lists pruned items | Items published before the retention cutoff, or before the last prune's cutoff, aren't taken in. Items with no date aren't pruned, so they're still known. |
 | Feed items kept raised after a prune | The last prune's cutoff still holds, so pruned items don't come back as New. |
 | A feed with impossible dates | A wrong day name is ignored, a date before 1995 is no date (so the item isn't dropped as old), and a date after the fetch becomes the fetch time. |
 | Two first proposals from one API caller at once | The unique source name; the loser reads the winner's source. |
 | The same address proposed twice at once | The unique `UrlHash`; the second returns null. |
 | An ETag longer than its column | Dropped rather than cut, so the next poll is a plain one. |
+| A source's address or filter changed while it's being polled | That poll doesn't store the feed's ETag and Last-Modified (the source's `EditVersion` moved), so the next one reads the feed whole. |
 | An NVD answer that isn't JSON | The run stops with nothing marked, and the error says so. |
 | An invalid setting hand-edited into the server's file | The pass logs it and tries again in a minute; the app keeps running. |
 | Pruning races a promotion | The delete re-checks the state as it runs. |

@@ -74,14 +74,15 @@
     [Inject] private IJSRuntime JS { get; set; } = default!;
 
     // The address the last render was for. The router renders this layout again for every page it goes to, so a render
-    // for a new address is the new page on screen: the top bar's slow-page cue, if it showed, goes.
+    // for a new address is the new page on screen: the top bar's slow-page cue, if it showed, goes. The first render
+    // counts too: leaving present mode (BlankLayout) draws this layout anew for the page it goes to.
     private string? _renderedFor;
 
     protected override async Task OnAfterRenderAsync(bool firstRender)
     {
         if (_renderedFor == Nav.Uri) return;
         _renderedFor = Nav.Uri;
-        if (!firstRender) await JS.BestEffortAsync("tideNavCue.done");
+        await JS.BestEffortAsync("tideNavCue.done");
     }
 
     public static string Initials(string? name)
