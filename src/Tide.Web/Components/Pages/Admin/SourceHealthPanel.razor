@@ -38,7 +38,7 @@
                         <tr>
                             <td>
                                 <a href="@($"triage?source={r.Source.Id}")" title="Its items in triage">@r.Source.Name</a>
-                                @if (!r.Source.Enabled) { <Badge Class="ms-1">paused</Badge> }
+                                @if (r.Source.StandingOf() == SourceStanding.Paused) { <Badge Class="ms-1">paused</Badge> }
                             </td>
                             <td class="text-end">@Words.Num(r.PerWeek)</td>
                             <td class="text-end">@r.Decided</td>

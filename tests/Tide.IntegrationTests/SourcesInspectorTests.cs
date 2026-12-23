@@ -63,6 +63,28 @@ public class SourcesInspectorTests(TideApp app) : IClassFixture<TideApp>
             .And.NotContain("id=\"set-", "the defaults' settings aren't drawn under a source");
     }
 
+    // It's never polled: nothing about polling is said of it, and it isn't "paused".
+    [Fact]
+    public async Task AnApiSource_SaysNothingOfPolling_AndIsntPaused()
+    {
+        var name = Named("Playbook cases");
+        var id = await NewSource(name, kind: SourceKind.Api);
+        async Task<string> Inspector(Guid source)
+        {
+            var html = WebUtility.HtmlDecode(await app.CreateClient().GetStringAsync($"/admin/sources?item={source}"));
+            return html[html.IndexOf("<h2 class=\"tide-li-inspect-name\"", StringComparison.Ordinal)..];
+        }
+
+        var html = await Inspector(id);
+
+        html.Should().Contain($"Save {name}</button>").And.Contain("Nothing is polled; retire it to stop taking its proposals.").And.Contain("Healthy")
+            .And.Contain("Sent when its articles are read in triage.");
+        html.Should().NotContain("id=\"s-en\"").And.NotContain("id=\"s-poll\"").And.NotContain("src-poll-title").And.NotContain("Poll now")
+            .And.NotContain("Feed address").And.NotContain("Paused");
+
+        (await Inspector(await NewSource(Named("Quiet Wire")))).Should().Contain("id=\"s-en\"").And.Contain("src-poll-title").And.Contain("Paused", "a feed turned off still is");
+    }
+
     [Fact]
     public async Task AnAddressThatIsntASource_ShowsTheDefaults()
     {

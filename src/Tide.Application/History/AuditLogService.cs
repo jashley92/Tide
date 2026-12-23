@@ -627,6 +627,15 @@ internal static class AuditRecords
                 return Named(await db.MetricGroups.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.Id));
             case nameof(ApiToken):
                 return Named(await db.ApiTokens.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/api", x.Id));
+            // A webhook by the host it posts to: the rest of its address is a secret. One that's gone is named from the rows
+            // of its being added or removed, which hold its address, as a change to it in between doesn't.
+            case nameof(Webhook):
+                var hooks = Named(await db.Webhooks.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Url }).ToListAsync(ct), x => x.Id, x => SecretMask.HostName(x.Url), x => AdminItem.Href("admin/api", x.Id));
+                var gone = ids.Where(id => !hooks.ContainsKey(id)).Select(id => id.ToString()).ToList();
+                if (gone.Count == 0) return hooks;
+                foreach (var r in await db.AuditLog.AsNoTracking().Where(e => e.EntityType == type && gone.Contains(e.EntityKey) && e.Action != "Modified").ToListAsync(ct))
+                    if (Field(r.ChangesJson, nameof(Webhook.Url)) is { Length: > 0 } url) hooks[Id(r.EntityKey)] = (SecretMask.HostName(url), null);
+                return hooks;
             // A secret by the setting it stands in for, never by anything of its value.
             case nameof(StoredSecret):
                 return (await db.StoredSecrets.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Key }).ToListAsync(ct))

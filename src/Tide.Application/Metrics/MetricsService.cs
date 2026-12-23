@@ -218,7 +218,8 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
 
     // --- entering values -----------------------------------------------------------------------------------------
 
-    /// <summary>Sets (or, with a null value, clears) a metric's value for a brief date.</summary>
+    /// <summary>Sets (or, with a null value, clears) a metric's value and note for a brief date. A note with no value is
+    /// refused, and nothing changed: the note would go with the value and nobody be told.</summary>
     public Task SaveValueAsync(Guid metricId, DateOnly day, decimal? value, string? note, CancellationToken ct = default) =>
         SaveAsync(metricId, day, value, note, keepNote: false, ct);
 
@@ -238,7 +239,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         if (row is null)
         {
             if (cleanNote is null) return;
-            throw new InvalidOperationException($"Enter a value for {metric.Name} to keep its note.");
+            throw NoteAlone(metric);
         }
         SetNote(row, cleanNote);
         await db.SaveChangesAsync(ct);
@@ -264,6 +265,8 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
     private static InvalidOperationException Retired(MetricDefinition metric) => new(metric.IsRetired
         ? "That metric is retired; bring it back to enter values."
         : $"{metric.Name} is in a retired group, {metric.Group!.Name}; bring the group back to enter values.");
+
+    private static InvalidOperationException NoteAlone(MetricDefinition metric) => new($"Enter a value for {metric.Name} to keep its note.");
 
     private static void SetNote(MetricValue row, string? cleanNote)
     {
@@ -300,6 +303,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
         if (value is null)
         {
+            if (cleanNote is not null) throw metric.OutOfUse ? Retired(metric) : NoteAlone(metric);
             if (row is not null) db.MetricValues.Remove(row);
         }
         else

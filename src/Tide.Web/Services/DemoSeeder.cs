@@ -642,6 +642,10 @@ public static class DemoSeeder
                 Text = $"Escalated, {EscalationLadder.Lateness(day, Sent, clock.Days)}: flagged escalated.",
             });
             Add("Review sign-ins from unmanaged devices over the last 14 days", ActionKind.ThreatHunt, Priority.P2, sam, Sent);
+            // Raised twice and deleted: only Administration's Deleted actions lists it.
+            var twice = Add("Review sign-ins from unmanaged devices", ActionKind.ThreatHunt, Priority.P2, null, Sent);
+            (twice.DeletedAtUtc, twice.DeletedById, twice.DeletedByName) = (held.AddMinutes(30), sam.Id, sam.Name);
+            twice.DeleteReason = $"A duplicate of A-{twice.Number - 1}, raised twice from the same brief: the hunt is worked there.";
         }
 
         // --- Our stack ---------------------------------------------------------------------------------------------------

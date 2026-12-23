@@ -386,7 +386,7 @@ public sealed class SystemDiagnostics(
         {
             await using var db = await dbs.CreateAsync(ct);
             // Failing as the Sources page's chip says it (SourceStandings), the most failures in a row first.
-            var live = await db.Sources.AsNoTracking().Where(s => s.Enabled && !s.IsRetired)
+            var live = await db.Sources.AsNoTracking().Polled()
                 .Select(s => new Tide.Domain.Entities.Source { Name = s.Name, Enabled = s.Enabled, IsRetired = s.IsRetired, LastError = s.LastError, ConsecutiveFailures = s.ConsecutiveFailures })
                 .ToListAsync(ct);
             var failing = live.Where(s => s.StandingOf() == SourceStanding.Failing).OrderByDescending(s => s.ConsecutiveFailures).Select(s => s.Name).ToList();

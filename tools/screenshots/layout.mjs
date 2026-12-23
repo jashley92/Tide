@@ -2208,17 +2208,18 @@ const clearOfEdge = (row, px) => holds(`text clear of the edge: ${row}`, ([row, 
 
 /** Our stack's table as stacked rows (`true`: its headings hidden from view but still there, each product a grid of
  *  named cells) or as a table (`false`: the header row shown, each product a table row). */
-const stackRows = stacked => holds(stacked ? 'Our stack\'s rows stacked' : 'Our stack a table', stacked => {
-  const table = document.querySelector('.tide-stack-table');
+const stackRows = (stacked, selector = '.tide-stack-table', columns = 7) => holds(`${selector}: ${stacked ? 'its rows stacked' : 'a table'}`, ([stacked, selector, columns]) => {
+  const table = document.querySelector(selector);
   const head = table?.querySelector('thead'), rows = [...(table?.querySelectorAll('tbody > tr') ?? [])];
-  if (!head || !rows.length) return ['no Our stack table with rows'];
+  if (!head || !rows.length) return [`no ${selector} with rows`];
   const headShown = head.getBoundingClientRect().height > 2;
   const asRows = rows.filter(r => getComputedStyle(r).display === 'grid').length;
   if (stacked) return [...(headShown ? ['its header row is shown'] : []),
-    ...(head.querySelectorAll('th').length === 7 ? [] : ['its headings are gone, not hidden']),
-    ...(asRows === rows.length ? [] : [`${rows.length - asRows} of ${rows.length} rows aren't stacked`])];
+    ...(head.querySelectorAll('th').length === columns ? [] : ['its headings are gone, not hidden']),
+    ...(asRows === rows.length ? [] : [`${rows.length - asRows} of ${rows.length} rows aren't stacked`]),
+    ...rows.filter(r => r.getBoundingClientRect().width < table.clientWidth - 2).slice(0, 1).map(r => `a row is ${Math.round(r.getBoundingClientRect().width)}px wide in ${table.clientWidth}px`)];
   return [...(headShown ? [] : ['its header row is hidden']), ...(asRows === 0 ? [] : [`${asRows} of ${rows.length} rows are stacked`])];
-}, stacked);
+}, [stacked, selector, columns]);
 
 /** Every visible link matching `selector` is drawn alike: the same colour and the same underline (or none). */
 const linksAlike = selector => holds(`links alike: ${selector}`, selector => {
@@ -3931,6 +3932,29 @@ const toastsClearOfSaveBar = holds('toasts clear of the save bar', () => {
     .map(r => `a toast (${Math.round(r.top)}–${Math.round(r.bottom)}px) is over the save bar (${Math.round(bar.top)}–${Math.round(bar.bottom)}px)`);
 });
 
+/** Setup: a page of settings with one changed, so its save bar shows; wider letters. Nothing is saved. */
+const settingChanged = async page => {
+  await wideFont(page);
+  await page.locator('#org-name').fill('Cyber Defense and Threat Intelligence');
+  await page.locator('#org-name').blur();
+  await page.locator('.tide-savebar').waitFor();
+  await settle(page);
+};
+
+/** Setup: Deleted actions with only short words in it, so nothing but its rules makes a row as wide as its card. */
+const shortReasons = page => page.$$eval('.tide-deleted-table tbody tr', rows => rows.forEach(r => {
+  for (const cell of r.querySelectorAll('th, td:not(:last-child)')) cell.textContent = 'Twice';
+}));
+
+/** The page's scroll padding at its foot clears the save bar, whatever its height, by no more than a line. */
+const scrollsClearOfSaveBar = holds('what is scrolled to stops clear of the save bar', () => {
+  const bar = [...document.querySelectorAll('.tide-sticky-save, .tide-savebar')].find(e => e.getBoundingClientRect().height > 0);
+  if (!bar) return ['no save bar shown'];
+  const takes = bar.getBoundingClientRect().height + parseFloat(getComputedStyle(bar).bottom);
+  const room = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+  return room >= takes && room <= takes + 24 ? [] : [`${room}px kept for a bar that takes ${Math.round(takes)}px`];
+});
+
 /** Setup: wider letters, and a screenshot wider than any window in the article as the reviewer reads it. */
 const wideScreenshot = async page => {
   await wideFont(page);
@@ -4578,6 +4602,9 @@ const pages = [
   // A toast never covers the save bar's buttons, however many rows the bar wraps to.
   { name: 'editor-toast', route: '/articles/{vpnArticle}', setup: discardedToast, widths: [1920, 1100, 390], rules: [toastsClearOfSaveBar] },
   { name: 'editor-toast-history', route: '/articles/{vpnArticle}', setup: discardedToastOverHistory, widths: [1440, 390], rules: [toastsClearOfSaveBar] },
+  // What's scrolled to or focused stops clear of the save bar, an article's or a page of settings', wrapped or not.
+  { name: 'editor-save-bar-room', route: '/articles/{vpnArticle}', setup: wideFont, widths: [1440, 780, 390], rules: [scrollsClearOfSaveBar] },
+  { name: 'settings-save-bar-room', route: '/admin/organization', setup: settingChanged, widths: [1440, 780, 390], rules: [scrollsClearOfSaveBar] },
   // What the reviewer reads: a screenshot is no wider than the article.
   { name: 'review-wide-screenshot', route: '/articles/{vpnArticle}/review', setup: wideScreenshot, widths: [1440, 390],
     rules: [noSidewaysScroll, fits('.tide-edition-article')] },
@@ -5195,6 +5222,11 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#org-sent-by'), visible('#org-posted-by')] },
   { name: 'admin-organization-holidays', route: '/admin/organization?item=holidays', widths: [1440, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#holidays-title ~ *')] },
+  // Deleted actions: where the list is narrow each row's cells stack, so the table never scrolls sideways in its card.
+  { name: 'admin-deleted-actions', route: '/admin/deleted-actions', setup: wideFont, widths: [1920, 1440, 1100, 780, 390],
+    rules: [noSidewaysScroll, visible('.tide-deleted-table tbody tr'), fits('.tide-table-scroll'), fits('.tide-deleted-table'), oneLine('.tide-deleted-table .btn'),
+      [1440, stackRows(false, '.tide-deleted-table', 5)]] },
+  { name: 'admin-deleted-actions-stacked', route: '/admin/deleted-actions', setup: shortReasons, widths: [1100, 390], rules: [stackRows(true, '.tide-deleted-table', 5)] },
   // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
   { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },

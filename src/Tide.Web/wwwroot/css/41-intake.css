@@ -446,7 +446,7 @@
 .tide-conf-label { flex: 1 1 6rem; }
 /* PageSaveBar: the page's unsaved changes, at the bottom of the window while there are any (drawn hidden while there
    are none); what's scrolled to or focused (a setting the search went to) stops clear of it. */
-html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: 5rem; }
+html:has(.tide-savebar:not([hidden])) { scroll-padding-bottom: calc(var(--tide-savebar-h) + var(--tide-space-3) + var(--tide-space-2)); }   /* its height (editor.js), and its gap from the foot */
 .tide-savebar[hidden] { display: none; }
 .tide-savebar { position: sticky; bottom: var(--tide-space-3); z-index: var(--tide-z-panel); display: flex; flex-wrap: wrap; align-items: center;
     gap: var(--tide-space-3); margin-top: var(--tide-space-6); padding: var(--tide-space-3) var(--tide-space-4); border-radius: var(--tide-radius-lg);

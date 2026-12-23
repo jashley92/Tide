@@ -34,6 +34,24 @@ public class IntakeServiceTests : IDisposable
     private async Task<Guid> Source(SourceKind kind = SourceKind.Feed, string url = FeedUrl, TlpLevel tlp = TlpLevel.Clear) =>
         await _db.Intake().SaveSourceAsync(new SourceForm { Name = "News " + kind, Kind = kind, Url = url, DefaultTlp = tlp, PollMinutes = 30 });
 
+    // Diagnostics counts these as answering, so an API source someone once turned "Poll it" on for isn't among them.
+    [Fact]
+    public async Task PolledSources_AreTheOnesTideReads_NeverAnApiSource()
+    {
+        await using (var ctx = _db.Context())
+        {
+            Source Made(string name, SourceKind kind, bool enabled, bool retired = false) =>
+                new() { Name = name, Kind = kind, Url = $"https://{name}.example.org/", Enabled = enabled, IsRetired = retired, PollMinutes = 60 };
+            ctx.Sources.AddRange(Made("on", SourceKind.Feed, true), Made("off", SourceKind.Feed, false), Made("retired", SourceKind.Feed, true, true),
+                Made("api", SourceKind.Api, true), Made("api-off", SourceKind.Api, false));
+            await ctx.SaveChangesAsync();
+        }
+
+        await using var read = _db.Context();
+        (await read.Sources.Polled().Select(s => s.Name).ToListAsync()).Should().Equal("on");
+        (await read.Sources.ToListAsync()).Where(s => s.StandingOf() == SourceStanding.Paused).Select(s => s.Name).Should().Equal("off");
+    }
+
     [Fact]
     public async Task StarterSources_AreAddedPausedAndClear_AndOnesAlreadyHereAreLeftAlone()
     {

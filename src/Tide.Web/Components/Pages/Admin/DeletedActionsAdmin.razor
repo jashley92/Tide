@@ -33,22 +33,24 @@ else if (_rows.Count == 0)
 }
 else
 {
-    <div class="tide-card">
+    @* Each row's cells stack where the list is narrow (data-label names each); the roles keep it a table to screen readers
+       once they do, as on Our stack. *@
+    <div class="tide-card tide-stack-list">
         <TableScroll Label="Deleted actions">
-            <table class="tide-table">
+            <table class="tide-table tide-stacks tide-deleted-table" role="table">
                 <caption class="visually-hidden">Deleted actions, who deleted each, when and why</caption>
-                <thead><tr><th scope="col">Action</th><th scope="col">Team</th><th scope="col">Deleted</th><th scope="col">Why</th><th scope="col"></th></tr></thead>
-                <tbody>
+                <thead role="rowgroup"><tr role="row"><th scope="col" role="columnheader">Action</th><th scope="col" role="columnheader">Team</th><th scope="col" role="columnheader">Deleted</th><th scope="col" role="columnheader">Why</th><th scope="col" role="columnheader"></th></tr></thead>
+                <tbody role="rowgroup">
                     @foreach (var r in _rows)
                     {
-                        <tr @key="r.Id">
-                            <th scope="row"><ActionRef Number="r.Number" Title="@r.Title" Link="false" />
+                        <tr role="row" @key="r.Id">
+                            <th scope="row" role="rowheader"><ActionRef Number="r.Number" Title="@r.Title" Link="false" />
                                 <span class="small tide-muted d-block">@ActionService.StatusName(r.Status)</span></th>
-                            <td>@r.TeamName</td>
-                            <td class="text-nowrap">@Ui.When(Clock, r.DeletedAtUtc)<span class="small tide-muted d-block">by @(r.DeletedByName ?? "someone")</span></td>
-                            <td class="tide-pre-line">@r.Reason</td>
-                            <td class="text-end">
-                                <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || r.ParentDeleted)"
+                            <td role="cell" data-label="Team">@r.TeamName</td>
+                            <td role="cell" class="tide-deleted-when" data-label="Deleted">@Ui.When(Clock, r.DeletedAtUtc)<span class="small tide-muted d-block">by @(r.DeletedByName ?? "someone")</span></td>
+                            <td role="cell" class="tide-pre-line" data-label="Why">@r.Reason</td>
+                            <td role="cell" class="text-end">
+                                <button type="button" class="btn btn-outline-secondary btn-sm text-nowrap" disabled="@(_busy || r.ParentDeleted)"
                                         title="@(r.ParentDeleted ? "Its parent is deleted too: restore that first" : null)"
                                         aria-label="@($"Restore {Ui.ActionLabel(r.Number)}")" @onclick="() => Restore(r)">
                                     <span class="bi bi-arrow-counterclockwise" aria-hidden="true"></span> Restore

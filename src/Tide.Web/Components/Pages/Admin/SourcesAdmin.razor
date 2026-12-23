@@ -283,6 +283,7 @@
     private RenderFragment SourceInspector(Source s) => __builder =>
     {
         var record = RecordOf(s.Id);
+        var api = !s.Kind.IsPolled();
         <ListInspectorHead Title="@s.Name" Meta="@HeadMeta(s)">
             <Badges>
                 @StandingBadge(s.StandingOf(record))
@@ -291,7 +292,7 @@
                 <TlpBadge Level="s.DefaultTlp" />
             </Badges>
             <Actions>
-                @if (s.Kind != SourceKind.Api && !s.IsRetired)
+                @if (!api && !s.IsRetired)
                 {
                     <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" data-busy="@(_gate.On == s.Id.ToString())" @onclick="() => Poll(s)"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Poll now</button>
                 }
@@ -302,49 +303,52 @@
         <ChangedElsewhere By="@ChangedBy" What="source" OnReload="ReloadTheirs" />
         @if (_form is not null)
         {
-            <ListInspectorForm @ref="_sourceForm" Title="Feed" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="@($"Save {s.Name}")" Save="async a => a.Saved = await Save(go: !a.Leaving)"
+            <ListInspectorForm @ref="_sourceForm" Title="@(api ? "Source" : "Feed")" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="@($"Save {s.Name}")" Save="async a => a.Saved = await Save(go: !a.Leaving)"
                                Discard="DiscardSource" LeaveMessage="@($"You've changed {s.Name} and not saved it.")">
                 @SourceFields(_form, s)
             </ListInspectorForm>
         }
-        <section class="tide-card" aria-labelledby="src-poll-title">
-            <h3 id="src-poll-title">Last poll</h3>
-            <dl class="tide-meta-grid my-2">
-                <dt>Polled</dt>
-                <dd>@(s.LastPolledAtUtc is { } at ? Ui.When(Clock, at) : s.Kind == SourceKind.Api ? "Never: its items come through the API" : "Never")</dd>
-                <dt>Every</dt>
-                <dd>@s.PollMinutes min@(s.ConsecutiveFailures > 0 ? $" (backed off ×{1 << Math.Min(s.ConsecutiveFailures, 4)} after {Ui.Plural(s.ConsecutiveFailures, "failure")})" : "")</dd>
-                @if (s.LastError is not null)
-                {
-                    <dt>Failed</dt>
-                    <dd class="text-danger">@s.LastError@(s.LastSuccessAtUtc is { } ok ? $" · last read {Ui.When(Clock, ok)}" : "")</dd>
-                }
-                else if (s.LastSuccessAtUtc is not null)
-                {
-                    <dt>Brought in</dt>
-                    <dd>
-                        @s.LastNewItems new@(s.LastFilteredOut > 0 ? $" · {s.LastFilteredOut} filtered out" : "")
-                        @if (Sponsored.For(s.Id) is { Count: > 0 } skipped)
-                        {
-                            @* Why: which marker each sponsored item matched, from this server's last poll of the source. *@
-                            <details class="tide-muted small">
-                                <summary>@skipped.Count sponsored: @string.Join(", ", skipped.Sample.Select(k => $"'{k.Marker}'").Distinct())</summary>
-                                <ul class="mb-0 ps-3">
-                                    @foreach (var k in skipped.Sample) { <li>@k.Title <span class="tide-data">(@k.Field.ToLowerInvariant(): '@k.Marker')</span></li> }
-                                </ul>
-                            </details>
-                        }
-                    </dd>
-                }
-                @if (FilterSummary(s) is { } summary)
-                {
-                    <dt>Filter</dt>
-                    <dd>@summary</dd>
-                }
-            </dl>
-        </section>
+        @if (!api)
+        {
+            <section class="tide-card" aria-labelledby="src-poll-title">
+                <h3 id="src-poll-title">Last poll</h3>
+                <dl class="tide-meta-grid my-2">
+                    <dt>Polled</dt>
+                    <dd>@(s.LastPolledAtUtc is { } at ? Ui.When(Clock, at) : "Never")</dd>
+                    <dt>Every</dt>
+                    <dd>@s.PollMinutes min@(s.ConsecutiveFailures > 0 ? $" (backed off ×{1 << Math.Min(s.ConsecutiveFailures, 4)} after {Ui.Plural(s.ConsecutiveFailures, "failure")})" : "")</dd>
+                    @if (s.LastError is not null)
+                    {
+                        <dt>Failed</dt>
+                        <dd class="text-danger">@s.LastError@(s.LastSuccessAtUtc is { } ok ? $" · last read {Ui.When(Clock, ok)}" : "")</dd>
+                    }
+                    else if (s.LastSuccessAtUtc is not null)
+                    {
+                        <dt>Brought in</dt>
+                        <dd>
+                            @s.LastNewItems new@(s.LastFilteredOut > 0 ? $" · {s.LastFilteredOut} filtered out" : "")
+                            @if (Sponsored.For(s.Id) is { Count: > 0 } skipped)
+                            {
+                                @* Why: which marker each sponsored item matched, from this server's last poll of the source. *@
+                                <details class="tide-muted small">
+                                    <summary>@skipped.Count sponsored: @string.Join(", ", skipped.Sample.Select(k => $"'{k.Marker}'").Distinct())</summary>
+                                    <ul class="mb-0 ps-3">
+                                        @foreach (var k in skipped.Sample) { <li>@k.Title <span class="tide-data">(@k.Field.ToLowerInvariant(): '@k.Marker')</span></li> }
+                                    </ul>
+                                </details>
+                            }
+                        </dd>
+                    }
+                    @if (FilterSummary(s) is { } summary)
+                    {
+                        <dt>Filter</dt>
+                        <dd>@summary</dd>
+                    }
+                </dl>
+            </section>
+        }
         @if (record is not null) { @Health(record) }
-        else if (!s.IsRetired) { <p class="small tide-muted">Its volume and use show here once it's been read.</p> }
+        else if (!s.IsRetired) { <p class="small tide-muted">Its volume and use show here once @(api ? "something is proposed" : "it's been read").</p> }
     };
 
     // A source's volume and use (its Source health row) and the last fortnight day by day: items in, and those used.
@@ -457,28 +461,32 @@
     // A source's own fields, for the one chosen (s) or a new one: the feed, its filter and how its articles are read.
     private RenderFragment SourceFields(SourceForm f, Source? s) => __builder =>
     {
+        var api = !f.Kind.IsPolled();
         <SettingField Id="s-name" Label="Name">
             <input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="f.Name" @bind:event="oninput" />
         </SettingField>
-        <SettingField Id="s-kind" Label="Kind" Help="@(s?.Kind == SourceKind.Api ? "Made for a system that proposes items through the API." : "Picking the KEV catalog fills in its usual name and address.")">
-            <select id="s-kind" class="form-select form-select-sm" disabled="@(s?.Kind == SourceKind.Api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
+        <SettingField Id="s-kind" Label="Kind" Help="@(api ? "Made for a system that proposes items through the API. Nothing is polled; retire it to stop taking its proposals." : "Picking the KEV catalog fills in its usual name and address.")">
+            <select id="s-kind" class="form-select form-select-sm" disabled="@(api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
                 <option value="@SourceKind.Feed">RSS or Atom feed</option>
                 <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
-                @if (f.Kind == SourceKind.Api) { <option value="@SourceKind.Api">Proposed through the API</option> }
+                @if (api) { <option value="@SourceKind.Api">Proposed through the API</option> }
             </select>
         </SettingField>
-        <SettingField Id="s-url" Label="Feed address" Help="@(s is null ? null : s.Kind == SourceKind.Api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
-            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(s?.Kind == SourceKind.Api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
+        <SettingField Id="s-url" Label="@(api ? "Address" : "Feed address")" Help="@(s is null ? null : api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
+            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
                    placeholder="@(f.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" />
         </SettingField>
-        <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">
-            <div class="form-check form-switch">
-                <input id="s-en" class="form-check-input" type="checkbox" role="switch" @bind="f.Enabled" aria-describedby="s-en-help" />
-            </div>
-        </SettingField>
-        <SettingField Id="s-poll" Label="Poll every (minutes)" Help="@($"{IntakeOptionsMonitor.CurrentValue.MinPollMinutes} at the least, a week at the most. A source that keeps failing waits longer between tries.")">
-            <input id="s-poll" type="number" min="@IntakeOptionsMonitor.CurrentValue.MinPollMinutes" max="10080" class="form-control form-control-sm tide-maxw-xs" @bind="f.PollMinutes" aria-describedby="s-poll-help" />
-        </SettingField>
+        @if (!api)
+        {
+            <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">
+                <div class="form-check form-switch">
+                    <input id="s-en" class="form-check-input" type="checkbox" role="switch" @bind="f.Enabled" aria-describedby="s-en-help" />
+                </div>
+            </SettingField>
+            <SettingField Id="s-poll" Label="Poll every (minutes)" Help="@($"{IntakeOptionsMonitor.CurrentValue.MinPollMinutes} at the least, a week at the most. A source that keeps failing waits longer between tries.")">
+                <input id="s-poll" type="number" min="@IntakeOptionsMonitor.CurrentValue.MinPollMinutes" max="10080" class="form-control form-control-sm tide-maxw-xs" @bind="f.PollMinutes" aria-describedby="s-poll-help" />
+            </SettingField>
+        }
         <SettingField Id="src-default-tlp" Label="Articles start at">
             <TlpSelect @bind-Value="f.DefaultTlp" Id="src-default-tlp" Label="Default TLP" />
         </SettingField>
@@ -505,7 +513,7 @@
                        placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)" aria-describedby="@(SourceAgentProblem is null ? "s-ua-help" : "s-ua-error s-ua-help")" />
                 @if (SourceAgentProblem is { } sourceAgentProblem) { <div class="invalid-feedback d-block" id="s-ua-error">@sourceAgentProblem</div> }
             }
-            <div class="form-text" id="s-ua-help">Sent when its feed is pulled and its articles are read in triage (and by Test below).
+            <div class="form-text" id="s-ua-help">@(api ? "Sent when its articles are read in triage." : "Sent when its feed is pulled and its articles are read in triage (and by Test below).")
                 @(f.UserAgent == UserAgentChoice.Inherit ? "Now: " : "Sends: ")<span class="tide-data text-break">@(SourceAgent(f) ?? NoAgentYet)</span></div>
         </SettingField>
         @if (f.Kind == SourceKind.Feed)

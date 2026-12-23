@@ -101,7 +101,12 @@ public static partial class SecretMask
     /// <summary>An address that is itself the secret (a Slack or Teams webhook's: whoever has it can post) as its host
     /// only, "https://hooks.slack.com/••••".</summary>
     public static string HostOnly(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? $"{uri.Scheme}://{uri.Authority}/{Hidden}" : Hidden;
+        WithHost(value) is { } uri ? $"{uri.Scheme}://{uri.Authority}/{Hidden}" : Hidden;
+
+    /// <summary>The same address as a name for people, "hooks.slack.com".</summary>
+    public static string HostName(string value) => WithHost(value)?.Authority ?? Hidden;
+
+    private static Uri? WithHost(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri : null;
 
     /// <summary>True when the address carries user-info or a query value <see cref="Url"/> hides.</summary>
     public static bool UrlHasSecret(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && UrlHasSecret(uri);

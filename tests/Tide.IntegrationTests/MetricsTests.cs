@@ -48,6 +48,22 @@ public class MetricsServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task SaveValue_ANoteWithNoValue_IsRefused_AndNothingChanges()
+    {
+        var id = await Metric();
+        var svc = _db.Metrics();
+        await svc.SaveValueAsync(id, Mon, 7, "partial count");
+
+        foreach (var day in new[] { Mon, Fri })   // one with a value, one without
+            await svc.Invoking(s => s.SaveValueAsync(id, day, null, "relay outage")).Should().ThrowAsync<InvalidOperationException>().WithMessage("Enter a value for * to keep its note.");
+
+        var monday = (await svc.GetDayAsync(Mon)).Groups.Single().Tiles.Single();
+        (monday.Value, monday.Note).Should().Be((7m, "partial count"));
+        await svc.SaveValueAsync(id, Mon, null, "  ");
+        (await svc.GetDayAsync(Mon)).Groups.Single().Tiles.Single().Value.Should().BeNull("a blank note is none, so the value is cleared");
+    }
+
+    [Fact]
     public async Task SaveNumber_SetsTheValue_AndLeavesTheNoteAsItIs()
     {
         var id = await Metric();
@@ -197,6 +213,7 @@ public class MetricsServiceTests : IDisposable
 
         await svc.Invoking(s => s.SaveValueAsync(id, Fri, 4, null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
         await svc.Invoking(s => s.SaveNoteAsync(id, Fri, "Late")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
+        await svc.Invoking(s => s.SaveValueAsync(id, Fri, null, "Late")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
         await svc.SaveValueAsync(id, Fri, null, null);
 
         await using var ctx = _db.Context();

@@ -52,7 +52,7 @@ A `Source` is one of three kinds (`SourceKind`):
 |---|---|---|
 | `Feed` | An RSS 2.0, RSS 1.0 or Atom feed. | Yes, on its own interval. |
 | `CisaKev` | The CISA Known Exploited Vulnerabilities catalog (JSON). Each newly listed CVE is an item. | Yes. |
-| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". It can be renamed; its address, which names the caller, and its kind stay as made. | Never. |
+| `Api` | Items another system proposes through the API. Made the first time a caller proposes, named "{caller} (API)". It can be renamed; its address, which names the caller, and its kind stay as made. | Never, so its form has no polling settings and it never counts as paused. Retiring it stops its proposals. |
 
 Each source carries what triage and drafting need from it:
 
