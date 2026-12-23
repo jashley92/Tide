@@ -2216,7 +2216,8 @@ const stackRows = (stacked, selector = '.tide-stack-table', columns = 7) => hold
   const asRows = rows.filter(r => getComputedStyle(r).display === 'grid').length;
   if (stacked) return [...(headShown ? ['its header row is shown'] : []),
     ...(head.querySelectorAll('th').length === columns ? [] : ['its headings are gone, not hidden']),
-    ...(asRows === rows.length ? [] : [`${rows.length - asRows} of ${rows.length} rows aren't stacked`])];
+    ...(asRows === rows.length ? [] : [`${rows.length - asRows} of ${rows.length} rows aren't stacked`]),
+    ...rows.filter(r => r.getBoundingClientRect().width < table.clientWidth - 2).slice(0, 1).map(r => `a row is ${Math.round(r.getBoundingClientRect().width)}px wide in ${table.clientWidth}px`)];
   return [...(headShown ? [] : ['its header row is hidden']), ...(asRows === 0 ? [] : [`${asRows} of ${rows.length} rows are stacked`])];
 }, [stacked, selector, columns]);
 
@@ -3940,6 +3941,11 @@ const settingChanged = async page => {
   await settle(page);
 };
 
+/** Setup: Deleted actions with only short words in it, so nothing but its rules makes a row as wide as its card. */
+const shortReasons = page => page.$$eval('.tide-deleted-table tbody tr', rows => rows.forEach(r => {
+  for (const cell of r.querySelectorAll('th, td:not(:last-child)')) cell.textContent = 'Twice';
+}));
+
 /** The page's scroll padding at its foot clears the save bar, whatever its height, by no more than a line. */
 const scrollsClearOfSaveBar = holds('what is scrolled to stops clear of the save bar', () => {
   const bar = [...document.querySelectorAll('.tide-sticky-save, .tide-savebar')].find(e => e.getBoundingClientRect().height > 0);
@@ -5220,7 +5226,7 @@ const pages = [
   { name: 'admin-deleted-actions', route: '/admin/deleted-actions', setup: wideFont, widths: [1920, 1440, 1100, 780, 390],
     rules: [noSidewaysScroll, visible('.tide-deleted-table tbody tr'), fits('.tide-table-scroll'), fits('.tide-deleted-table'), oneLine('.tide-deleted-table .btn'),
       [1440, stackRows(false, '.tide-deleted-table', 5)]] },
-  { name: 'admin-deleted-actions-stacked', route: '/admin/deleted-actions', widths: [1100, 390], rules: [stackRows(true, '.tide-deleted-table', 5)] },
+  { name: 'admin-deleted-actions-stacked', route: '/admin/deleted-actions', setup: shortReasons, widths: [1100, 390], rules: [stackRows(true, '.tide-deleted-table', 5)] },
   // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
   { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },

@@ -143,7 +143,8 @@
 .tide-atkm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-top: 1px solid var(--tide-border); }
 @media (max-width: 640.98px) { .tide-atkm-panel { inset: 0; border-radius: 0; } .tide-atkm-search { flex-basis: 100%; } }
 /* Keeps focused or scrolled-to controls clear of the bar, as tall as it is, wrapped or not (editor.js). */
-html:has(.tide-sticky-save) { scroll-padding-bottom: calc(var(--tide-savebar-h, 5rem) + var(--tide-space-2)); }
+html { --tide-savebar-h: 5rem; }   /* one row; editor.js sets its real height */
+html:has(.tide-sticky-save) { scroll-padding-bottom: calc(var(--tide-savebar-h) + var(--tide-space-2)); }
 .tide-sticky-save { position: sticky; bottom: 0; background: var(--tide-bg); padding: .7rem 0; border-top: 1px solid var(--tide-border); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; z-index: 5; }
 .tide-dirty { color: var(--tide-warn); font-size: .86rem; }
 .tide-saved { color: var(--tide-text-muted); font-size: .86rem; }

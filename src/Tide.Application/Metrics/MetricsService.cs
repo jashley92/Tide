@@ -303,7 +303,7 @@ public sealed class MetricsService(IAppDbContextFactory dbs, ICurrentUser user, 
         var (metric, row) = await ForEntryAsync(db, metricId, day, ct);
         if (value is null)
         {
-            if (cleanNote is not null) throw NoteAlone(metric);
+            if (cleanNote is not null) throw metric.OutOfUse ? Retired(metric) : NoteAlone(metric);
             if (row is not null) db.MetricValues.Remove(row);
         }
         else

@@ -213,6 +213,7 @@ public class MetricsServiceTests : IDisposable
 
         await svc.Invoking(s => s.SaveValueAsync(id, Fri, 4, null)).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
         await svc.Invoking(s => s.SaveNoteAsync(id, Fri, "Late")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
+        await svc.Invoking(s => s.SaveValueAsync(id, Fri, null, "Late")).Should().ThrowAsync<InvalidOperationException>().WithMessage("*in a retired group*");
         await svc.SaveValueAsync(id, Fri, null, null);
 
         await using var ctx = _db.Context();

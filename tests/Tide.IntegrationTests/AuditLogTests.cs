@@ -370,13 +370,14 @@ public class AuditLogServiceTests : IDisposable
     {
         var kept = await _db.Webhooks().AddAsync("https://hooks.slack.com/services/T0/B0/sl4ckpath", [Tide.Application.Api.WebhookService.ActionRaised]);
         var gone = await _db.Webhooks().AddAsync("https://soar.example.org:8443/hooks/t1de", [Tide.Application.Api.WebhookService.ActionRaised]);
+        await _db.Webhooks().SetEnabledAsync(gone.Id, false);
         await _db.Webhooks().RemoveAsync(gone.Id);
 
         var rows = await Audit().ExportAsync(new AuditFilter { Kind = nameof(Webhook) });
 
         rows.Where(r => r.EntityKey == kept.Id.ToString()).Should().ContainSingle().Which.Should()
             .Match<AuditRow>(r => r.Record == "hooks.slack.com" && r.Href == $"admin/api?item={kept.Id}");
-        rows.Where(r => r.EntityKey == gone.Id.ToString()).Should().HaveCount(2)
+        rows.Where(r => r.EntityKey == gone.Id.ToString()).Should().HaveCount(3, "added, turned off and removed")
             .And.OnlyContain(r => r.Record == "soar.example.org:8443" && r.Href == null);
         AuditCsv.Write(rows, _db.Clock).Should().Contain(",hooks.slack.com,").And.NotContain("sl4ckpath").And.NotContain("t1de");
     }
