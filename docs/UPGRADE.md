@@ -240,6 +240,22 @@ anonymous request with 404, and the page says so.
 Each release's notes, newest first, under a `### vX.Y.Z` heading (a pre-release's under its own tag, when it has
 any). What changed for administrators: new settings, steps the upgrade needs, anything that behaves differently.
 
+### v1.21.1
+
+Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). No migrations, no new settings, and no new outbound hosts. From
+v1.20.0 or earlier, read v1.21.0's notes too: its steps before and after upgrading still apply.
+
+**Fixes**
+- **An API source no longer looks paused or offers polling settings.** TIDE never polls one: its items are proposed
+  through the API. Diagnostics no longer counts it among the sources that answer, and retiring it is what stops its
+  proposals.
+- **The audit log and its export name a webhook by its host**, such as `hooks.slack.com`, rather than by its ID. The
+  rest of its address stays hidden.
+- **Deleted actions** stacks each action's details on a narrow window, rather than scrolling sideways.
+- **The save bar no longer covers what you've moved to** on a settings page or in the article editor, whatever the bar's
+  height.
+- **A note typed without a metric's number** is kept in its box and marked as not saved, rather than lost.
+
 ### v1.21.0
 
 Upgrade as usual (`Upgrade-Tide.ps1 -Version latest`). It adds three migrations, and none of the earlier ones change:
