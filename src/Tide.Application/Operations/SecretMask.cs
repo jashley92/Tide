@@ -103,6 +103,10 @@ public static partial class SecretMask
     public static string HostOnly(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? $"{uri.Scheme}://{uri.Authority}/{Hidden}" : Hidden;
 
+    /// <summary>The same address as a name for people, "hooks.slack.com".</summary>
+    public static string HostName(string value) =>
+        Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.Host.Length > 0 ? uri.Authority : Hidden;
+
     /// <summary>True when the address carries user-info or a query value <see cref="Url"/> hides.</summary>
     public static bool UrlHasSecret(string value) => Uri.TryCreate(value, UriKind.Absolute, out var uri) && UrlHasSecret(uri);
 

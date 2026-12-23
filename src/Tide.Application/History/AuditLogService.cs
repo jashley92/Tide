@@ -531,6 +531,7 @@ internal static class AuditRecords
     {
         if (r.EntityType == nameof(AppSetting)) return Setting(r.EntityKey);
         if (r.EntityType == nameof(StoredSecret) && Field(r.ChangesJson, nameof(StoredSecret.Key)) is { } secretKey) return (Setting(secretKey).Item1, null);
+        if (r.EntityType == nameof(Webhook) && Field(r.ChangesJson, nameof(Webhook.Url)) is { Length: > 0 } url) return (SecretMask.HostName(url), null);
         if (!Children.ContainsKey(r.EntityType) && !Links.ContainsKey(r.EntityType) && OwnName(r.ChangesJson) is { } own) return (own, null);
         return (r.EntityKey, null);
     }
@@ -627,6 +628,9 @@ internal static class AuditRecords
                 return Named(await db.MetricGroups.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/metrics", x.Id));
             case nameof(ApiToken):
                 return Named(await db.ApiTokens.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Name }).ToListAsync(ct), x => x.Id, x => x.Name, x => AdminItem.Href("admin/api", x.Id));
+            // A webhook by the host it posts to: the rest of its address is a secret.
+            case nameof(Webhook):
+                return Named(await db.Webhooks.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Url }).ToListAsync(ct), x => x.Id, x => SecretMask.HostName(x.Url), x => AdminItem.Href("admin/api", x.Id));
             // A secret by the setting it stands in for, never by anything of its value.
             case nameof(StoredSecret):
                 return (await db.StoredSecrets.AsNoTracking().Where(x => ids.Contains(x.Id)).Select(x => new { x.Id, x.Key }).ToListAsync(ct))

@@ -739,7 +739,7 @@ AI drafting help is opt-in and capped by TLP (ADR [0004](../decisions/0004-opt-i
   dates, action and words, and exports at most 10,000 rows as CSV (`/admin/system/audit.csv`). Filters without an
   index (action, words) and no person are held to 92 days. Downloads show as the Download kind and the downloaded
   action (a "Downloads" pill), each named by the file it sent; "Only this record" lists every download of one file
-  or export.
+  or export. A webhook is named by its host, as the rest of its address is a secret.
 - **CSV cells** are written through `Csv.Cell`, which neutralises a leading formula character.
 
 ### Secret masking

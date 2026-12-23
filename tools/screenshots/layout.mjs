@@ -3931,6 +3931,24 @@ const toastsClearOfSaveBar = holds('toasts clear of the save bar', () => {
     .map(r => `a toast (${Math.round(r.top)}–${Math.round(r.bottom)}px) is over the save bar (${Math.round(bar.top)}–${Math.round(bar.bottom)}px)`);
 });
 
+/** Setup: a page of settings with one changed, so its save bar shows; wider letters. Nothing is saved. */
+const settingChanged = async page => {
+  await wideFont(page);
+  await page.locator('#org-name').fill('Cyber Defense and Threat Intelligence');
+  await page.locator('#org-name').blur();
+  await page.locator('.tide-savebar').waitFor();
+  await settle(page);
+};
+
+/** The page's scroll padding at its foot clears the save bar, whatever its height, by no more than a line. */
+const scrollsClearOfSaveBar = holds('what is scrolled to stops clear of the save bar', () => {
+  const bar = [...document.querySelectorAll('.tide-sticky-save, .tide-savebar')].find(e => e.getBoundingClientRect().height > 0);
+  if (!bar) return ['no save bar shown'];
+  const takes = bar.getBoundingClientRect().height + parseFloat(getComputedStyle(bar).bottom);
+  const room = parseFloat(getComputedStyle(document.documentElement).scrollPaddingBottom);
+  return room >= takes && room <= takes + 24 ? [] : [`${room}px kept for a bar that takes ${Math.round(takes)}px`];
+});
+
 /** Setup: wider letters, and a screenshot wider than any window in the article as the reviewer reads it. */
 const wideScreenshot = async page => {
   await wideFont(page);
@@ -4578,6 +4596,9 @@ const pages = [
   // A toast never covers the save bar's buttons, however many rows the bar wraps to.
   { name: 'editor-toast', route: '/articles/{vpnArticle}', setup: discardedToast, widths: [1920, 1100, 390], rules: [toastsClearOfSaveBar] },
   { name: 'editor-toast-history', route: '/articles/{vpnArticle}', setup: discardedToastOverHistory, widths: [1440, 390], rules: [toastsClearOfSaveBar] },
+  // What's scrolled to or focused stops clear of the save bar, an article's or a page of settings', wrapped or not.
+  { name: 'editor-save-bar-room', route: '/articles/{vpnArticle}', setup: wideFont, widths: [1440, 780, 390], rules: [scrollsClearOfSaveBar] },
+  { name: 'settings-save-bar-room', route: '/admin/organization', setup: settingChanged, widths: [1440, 780, 390], rules: [scrollsClearOfSaveBar] },
   // What the reviewer reads: a screenshot is no wider than the article.
   { name: 'review-wide-screenshot', route: '/articles/{vpnArticle}/review', setup: wideScreenshot, widths: [1440, 390],
     rules: [noSidewaysScroll, fits('.tide-edition-article')] },
@@ -5195,6 +5216,9 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#org-sent-by'), visible('#org-posted-by')] },
   { name: 'admin-organization-holidays', route: '/admin/organization?item=holidays', widths: [1440, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#holidays-title ~ *')] },
+  // Deleted actions: where the list is narrow each row's cells stack, so the table never scrolls sideways in its card.
+  { name: 'admin-deleted-actions', route: '/admin/deleted-actions', setup: wideFont, widths: [1920, 1440, 1100, 780, 390],
+    rules: [noSidewaysScroll, visible('.tide-deleted-table tbody tr'), fits('.tide-table-scroll'), fits('.tide-deleted-table'), oneLine('.tide-deleted-table .btn')] },
   // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
   { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },

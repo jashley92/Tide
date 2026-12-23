@@ -142,14 +142,14 @@
 .tide-atkm-retired { display: flex; flex-wrap: wrap; align-items: center; gap: .35rem; padding: .5rem 1rem 0; border-top: 1px solid var(--tide-border); }
 .tide-atkm-foot { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .6rem 1rem; border-top: 1px solid var(--tide-border); }
 @media (max-width: 640.98px) { .tide-atkm-panel { inset: 0; border-radius: 0; } .tide-atkm-search { flex-basis: 100%; } }
-html:has(.tide-sticky-save) { scroll-padding-bottom: 5rem; } /* keeps focused or scrolled-to controls clear of the bar */
+/* Keeps focused or scrolled-to controls clear of the bar, as tall as it is, wrapped or not (editor.js). */
+html:has(.tide-sticky-save) { scroll-padding-bottom: calc(var(--tide-savebar-h, 5rem) + var(--tide-space-2)); }
 .tide-sticky-save { position: sticky; bottom: 0; background: var(--tide-bg); padding: .7rem 0; border-top: 1px solid var(--tide-border); display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; z-index: 5; }
 .tide-dirty { color: var(--tide-warn); font-size: .86rem; }
 .tide-saved { color: var(--tide-text-muted); font-size: .86rem; }
 .tide-on-brief { color: var(--tide-text-muted); font-size: .86rem; white-space: nowrap; }
 /* On a phone the bar wraps: the save state takes a line of its own above the buttons, and buttons keep their words whole. */
 @media (max-width: 640.98px) {
-    html:has(.tide-sticky-save) { scroll-padding-bottom: 9rem; }
     .tide-sticky-save .btn { white-space: nowrap; }
     .tide-sticky-save .tide-dirty, .tide-sticky-save .tide-saved { flex-basis: 100%; }
 }

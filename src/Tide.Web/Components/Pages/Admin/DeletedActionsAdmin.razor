@@ -33,9 +33,9 @@ else if (_rows.Count == 0)
 }
 else
 {
-    <div class="tide-card">
+    <div class="tide-card tide-stack-list">
         <TableScroll Label="Deleted actions">
-            <table class="tide-table">
+            <table class="tide-table tide-deleted-table">
                 <caption class="visually-hidden">Deleted actions, who deleted each, when and why</caption>
                 <thead><tr><th scope="col">Action</th><th scope="col">Team</th><th scope="col">Deleted</th><th scope="col">Why</th><th scope="col"></th></tr></thead>
                 <tbody>
@@ -44,9 +44,9 @@ else
                         <tr @key="r.Id">
                             <th scope="row"><ActionRef Number="r.Number" Title="@r.Title" Link="false" />
                                 <span class="small tide-muted d-block">@ActionService.StatusName(r.Status)</span></th>
-                            <td>@r.TeamName</td>
-                            <td class="text-nowrap">@Ui.When(Clock, r.DeletedAtUtc)<span class="small tide-muted d-block">by @(r.DeletedByName ?? "someone")</span></td>
-                            <td class="tide-pre-line">@r.Reason</td>
+                            <td data-label="Team">@r.TeamName</td>
+                            <td class="tide-deleted-when" data-label="Deleted">@Ui.When(Clock, r.DeletedAtUtc)<span class="small tide-muted d-block">by @(r.DeletedByName ?? "someone")</span></td>
+                            <td class="tide-pre-line" data-label="Why">@r.Reason</td>
                             <td class="text-end">
                                 <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@(_busy || r.ParentDeleted)"
                                         title="@(r.ParentDeleted ? "Its parent is deleted too: restore that first" : null)"

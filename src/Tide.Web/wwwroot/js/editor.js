@@ -140,22 +140,29 @@ window.tideEditor = (function () {
     };
 })();
 
-// The section index's height (one row of pills, or two on a narrower window) for the page's scroll-padding-top, so a
-// section jumped to stops below the pills whatever their height (20-editor.css).
+// The heights of what sticks to the window's edges, for the page's scroll-padding, so what's jumped to or focused stops
+// clear of them whatever their height: the section index (one row of pills, or two on a narrower window) at the top
+// (20-editor.css), and the save bar, an article's or a page's, wrapped or not, at the foot (41-intake.css too).
 (function () {
     if (!window.ResizeObserver || !window.MutationObserver) return;
-    let seen = null;
-    const sized = new ResizeObserver(function (es) {
-        const h = es[0] && es[0].target.isConnected ? es[0].target.getBoundingClientRect().height : 0;
-        document.documentElement.style.setProperty('--tide-pills-h', h + 'px');
-    });
-    const look = function () {
-        const pills = document.querySelector('.tide-section-pills');
-        if (pills === seen) return;
-        if (seen) sized.unobserve(seen);
-        seen = pills;
-        if (pills) sized.observe(pills); else document.documentElement.style.removeProperty('--tide-pills-h');
+    const root = document.documentElement;
+    const follow = function (selector, property) {
+        let seen = null;
+        const sized = new ResizeObserver(function (es) {
+            const el = es[0].target;
+            root.style.setProperty(property, (el.isConnected ? el.getBoundingClientRect().height : 0) + 'px');
+        });
+        return function () {
+            const el = document.querySelector(selector);
+            if (el === seen) return;
+            if (seen) sized.unobserve(seen);
+            seen = el;
+            if (el) sized.observe(el); else root.style.removeProperty(property);
+        };
     };
+    const pills = follow('.tide-section-pills', '--tide-pills-h');
+    const bar = follow('.tide-sticky-save, .tide-savebar', '--tide-savebar-h');
+    const look = function () { pills(); bar(); };
     const start = function () { look(); new MutationObserver(look).observe(document.body, { childList: true, subtree: true }); };
     if (document.body) start(); else document.addEventListener('DOMContentLoaded', start);
 })();

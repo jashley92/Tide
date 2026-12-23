@@ -244,7 +244,8 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             ? UserAgents.Valid(form.CustomUserAgent) ?? throw new ArgumentException(UserAgents.Problem(form.CustomUserAgent))
             : null;
         var min = MinPollMinutes;
-        if (form.PollMinutes < min || form.PollMinutes > 7 * 24 * 60) throw new ArgumentException($"Poll every {min} minutes to once a week.");
+        // An API source is never polled, and its form doesn't show how often.
+        if (form.Kind != SourceKind.Api && (form.PollMinutes < min || form.PollMinutes > 7 * 24 * 60)) throw new ArgumentException($"Poll every {min} minutes to once a week.");
         await using var db = await dbs.CreateAsync(ct);
         // Matched ignoring case on both providers (LIKE, as search does: ADR 0011): SQL Server's collation would refuse
         // "news" beside "News" at the unique index anyway, so the friendly message comes first there, and SQLite agrees.
@@ -1012,7 +1013,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             var waits = decided.Where(i => i.StatusAtUtc >= i.FetchedAtUtc).Select(i => i.StatusAtUtc!.Value - i.FetchedAtUtc).Order().ToList();
             var weeks = Math.Max(1d, Math.Min(days, (now - s.CreatedAtUtc).TotalDays)) / 7d;
             var recent = all.Where(i => i.FetchedAtUtc >= quiet).ToList();
-            var pause = s.Enabled && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
+            var pause = s.Enabled && s.Kind != SourceKind.Api && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
                         && !recent.Any(i => Used(i.Status));
             // Day by day over the last fortnight, from the items read already (the pause check's window is longer).
             var received = new int[chartDays];
