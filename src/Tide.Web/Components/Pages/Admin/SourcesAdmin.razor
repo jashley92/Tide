@@ -283,6 +283,7 @@
     private RenderFragment SourceInspector(Source s) => __builder =>
     {
         var record = RecordOf(s.Id);
+        var api = !s.Kind.IsPolled();
         <ListInspectorHead Title="@s.Name" Meta="@HeadMeta(s)">
             <Badges>
                 @StandingBadge(s.StandingOf(record))
@@ -291,7 +292,7 @@
                 <TlpBadge Level="s.DefaultTlp" />
             </Badges>
             <Actions>
-                @if (s.Kind != SourceKind.Api && !s.IsRetired)
+                @if (!api && !s.IsRetired)
                 {
                     <button type="button" class="btn btn-outline-secondary btn-sm" disabled="@_gate.Busy" data-busy="@(_gate.On == s.Id.ToString())" @onclick="() => Poll(s)"><span class="bi bi-arrow-repeat" aria-hidden="true"></span> Poll now</button>
                 }
@@ -302,12 +303,12 @@
         <ChangedElsewhere By="@ChangedBy" What="source" OnReload="ReloadTheirs" />
         @if (_form is not null)
         {
-            <ListInspectorForm @ref="_sourceForm" Title="@(s.Kind == SourceKind.Api ? "Source" : "Feed")" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="@($"Save {s.Name}")" Save="async a => a.Saved = await Save(go: !a.Leaving)"
+            <ListInspectorForm @ref="_sourceForm" Title="@(api ? "Source" : "Feed")" Dirty="() => SourceDirty" Busy="_gate.Busy" SaveText="@($"Save {s.Name}")" Save="async a => a.Saved = await Save(go: !a.Leaving)"
                                Discard="DiscardSource" LeaveMessage="@($"You've changed {s.Name} and not saved it.")">
                 @SourceFields(_form, s)
             </ListInspectorForm>
         }
-        @if (s.Kind != SourceKind.Api)
+        @if (!api)
         {
             <section class="tide-card" aria-labelledby="src-poll-title">
                 <h3 id="src-poll-title">Last poll</h3>
@@ -347,7 +348,7 @@
             </section>
         }
         @if (record is not null) { @Health(record) }
-        else if (!s.IsRetired) { <p class="small tide-muted">Its volume and use show here once @(s.Kind == SourceKind.Api ? "something is proposed" : "it's been read").</p> }
+        else if (!s.IsRetired) { <p class="small tide-muted">Its volume and use show here once @(api ? "something is proposed" : "it's been read").</p> }
     };
 
     // A source's volume and use (its Source health row) and the last fortnight day by day: items in, and those used.
@@ -460,21 +461,22 @@
     // A source's own fields, for the one chosen (s) or a new one: the feed, its filter and how its articles are read.
     private RenderFragment SourceFields(SourceForm f, Source? s) => __builder =>
     {
+        var api = !f.Kind.IsPolled();
         <SettingField Id="s-name" Label="Name">
             <input id="s-name" class="form-control form-control-sm" maxlength="100" @bind="f.Name" @bind:event="oninput" />
         </SettingField>
-        <SettingField Id="s-kind" Label="Kind" Help="@(s?.Kind == SourceKind.Api ? "Made for a system that proposes items through the API. Nothing is polled; retire it to stop taking its proposals." : "Picking the KEV catalog fills in its usual name and address.")">
-            <select id="s-kind" class="form-select form-select-sm" disabled="@(s?.Kind == SourceKind.Api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
+        <SettingField Id="s-kind" Label="Kind" Help="@(api ? "Made for a system that proposes items through the API. Nothing is polled; retire it to stop taking its proposals." : "Picking the KEV catalog fills in its usual name and address.")">
+            <select id="s-kind" class="form-select form-select-sm" disabled="@(api)" @bind="f.Kind" @bind:after="KindChanged" aria-describedby="s-kind-help">
                 <option value="@SourceKind.Feed">RSS or Atom feed</option>
                 <option value="@SourceKind.CisaKev">CISA KEV catalog</option>
-                @if (f.Kind == SourceKind.Api) { <option value="@SourceKind.Api">Proposed through the API</option> }
+                @if (api) { <option value="@SourceKind.Api">Proposed through the API</option> }
             </select>
         </SettingField>
-        <SettingField Id="s-url" Label="@(s?.Kind == SourceKind.Api ? "Address" : "Feed address")" Help="@(s is null ? null : s.Kind == SourceKind.Api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
-            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(s?.Kind == SourceKind.Api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
+        <SettingField Id="s-url" Label="@(api ? "Address" : "Feed address")" Help="@(s is null ? null : api ? "Names the system that proposes its items, so it can't be changed." : "As stored, with any key in it; the list hides one.")">
+            <input id="s-url" class="form-control form-control-sm tide-data" maxlength="2000" readonly="@(api)" @bind="f.Url" @bind:event="oninput" aria-describedby="@(s is null ? null : "s-url-help")"
                    placeholder="@(f.Kind == SourceKind.CisaKev ? Cves.Options.KevUrl : "https://example.org/feed.xml")" />
         </SettingField>
-        @if (f.Kind != SourceKind.Api)
+        @if (!api)
         {
             <SettingField Id="s-en" Label="Poll it" Help="Off: paused. Its items stay, and Poll now still reads it.">
                 <div class="form-check form-switch">
@@ -511,7 +513,7 @@
                        placeholder="Mozilla/5.0 (compatible; ExampleReader/1.0)" aria-describedby="@(SourceAgentProblem is null ? "s-ua-help" : "s-ua-error s-ua-help")" />
                 @if (SourceAgentProblem is { } sourceAgentProblem) { <div class="invalid-feedback d-block" id="s-ua-error">@sourceAgentProblem</div> }
             }
-            <div class="form-text" id="s-ua-help">@(f.Kind == SourceKind.Api ? "Sent when its articles are read in triage." : "Sent when its feed is pulled and its articles are read in triage (and by Test below).")
+            <div class="form-text" id="s-ua-help">@(api ? "Sent when its articles are read in triage." : "Sent when its feed is pulled and its articles are read in triage (and by Test below).")
                 @(f.UserAgent == UserAgentChoice.Inherit ? "Now: " : "Sends: ")<span class="tide-data text-break">@(SourceAgent(f) ?? NoAgentYet)</span></div>
         </SettingField>
         @if (f.Kind == SourceKind.Feed)

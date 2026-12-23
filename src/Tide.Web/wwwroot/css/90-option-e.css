@@ -103,22 +103,21 @@
    never scrolls sideways inside its card. The headings are hidden from view but stay for screen readers. Narrow by the
    list's own width, not the window's: beside the docked context rail a 1500px window leaves it less room than a 1100px
    one with the rail shut. Its seven columns need 800px with wide fonts (shorter, "Vulnerability" broke mid-word).
-   Administration's Deleted actions stack the same way. */
+   A table that stacks like this has the class tide-stacks: Administration's Deleted actions does too. */
 .tide-stack-team { width: auto; }
 .tide-stack-list { container: stack / inline-size; }
-@container stack (max-width: 799.98px) {
-    :is(.tide-stack-table, .tide-deleted-table) thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-    :is(.tide-stack-table, .tide-deleted-table) tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tide-space-1) var(--tide-space-3);
-        padding: var(--tide-space-2) 0; border-bottom: 1px solid var(--tide-border); }
-    :is(.tide-stack-table, .tide-deleted-table) td, .tide-deleted-table tbody th { display: block; padding: 0; border: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
-    .tide-stack-table td:first-child, .tide-stack-table td.tide-stack-now, .tide-deleted-table :is(tbody th, .tide-pre-line, td:last-child) { grid-column: 1 / -1; }
-    :is(.tide-stack-table, .tide-deleted-table) td[data-label]::before { content: attr(data-label); display: block; font-size: var(--tide-text-xs); color: var(--tide-text-muted); }
-}
-/* An action's cell heads its row: as a cell reads, not as a column's heading. */
-.tide-deleted-table tbody th { font-size: inherit; text-transform: none; letter-spacing: normal; color: inherit; vertical-align: top; white-space: normal; }
+/* Deleted actions: an action's cell heads its row, and reads as a cell does, not as a column's heading. */
+.tide-deleted-table tbody th { font-size: inherit; text-transform: none; letter-spacing: normal; color: inherit; vertical-align: top; white-space: normal; padding: .6rem; }
 .tide-deleted-table :is(tbody th, .tide-pre-line) { overflow-wrap: anywhere; }
-.tide-deleted-table .btn { white-space: nowrap; }
-@container stack (min-width: 800px) { .tide-deleted-table tbody th { padding: .6rem; } .tide-deleted-when { white-space: nowrap; } }
+@container stack (max-width: 799.98px) {
+    .tide-stacks thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+    .tide-stacks tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--tide-space-1) var(--tide-space-3);
+        padding: var(--tide-space-2) 0; border-bottom: 1px solid var(--tide-border); }
+    .tide-stacks tbody :is(th, td) { display: block; padding: 0; border: 0; text-align: left; min-width: 0; overflow-wrap: anywhere; }
+    .tide-stack-table td:first-child, .tide-stack-table td.tide-stack-now, .tide-deleted-table :is(tbody th, .tide-pre-line, td:last-child) { grid-column: 1 / -1; }
+    .tide-stacks td[data-label]::before { content: attr(data-label); display: block; font-size: var(--tide-text-xs); color: var(--tide-text-muted); }
+}
+@container stack (min-width: 800px) { .tide-deleted-when { white-space: nowrap; } }
 /* ---- end Option E 2.x ---- */
 
 /* ---- Actions list and board, as designed (ActionsBoard.razor, ActionKanban.razor, ActionTable.razor). The board's page

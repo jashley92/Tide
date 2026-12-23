@@ -544,7 +544,7 @@ public partial class StackPageTests(TideApp app) : IClassFixture<TideApp>
 
         await using var page = await ComponentHarness.RenderAsync<StackPage>(app, "/stack");
         var html = await After(page, p => p.SetWords("rolecall"));
-        html.Should().Contain("<table class=\"tide-table tide-stack-table\" role=\"table\">")
+        html.Should().Contain("<table class=\"tide-table tide-stacks tide-stack-table\" role=\"table\">")
             .And.Contain("<thead role=\"rowgroup\"><tr role=\"row\"><th scope=\"col\" role=\"columnheader\">Product</th>")
             .And.Contain("<tbody role=\"rowgroup\">");
         var row = html[html.LastIndexOf("<tr ", html.IndexOf(">Rolecall Router</a>", StringComparison.Ordinal), StringComparison.Ordinal)..];

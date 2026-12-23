@@ -245,7 +245,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             : null;
         var min = MinPollMinutes;
         // An API source is never polled, and its form doesn't show how often.
-        if (form.Kind != SourceKind.Api && (form.PollMinutes < min || form.PollMinutes > 7 * 24 * 60)) throw new ArgumentException($"Poll every {min} minutes to once a week.");
+        if (form.Kind.IsPolled() && (form.PollMinutes < min || form.PollMinutes > 7 * 24 * 60)) throw new ArgumentException($"Poll every {min} minutes to once a week.");
         await using var db = await dbs.CreateAsync(ct);
         // Matched ignoring case on both providers (LIKE, as search does: ADR 0011): SQL Server's collation would refuse
         // "news" beside "News" at the unique index anyway, so the friendly message comes first there, and SQLite agrees.
@@ -389,7 +389,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     {
         RequireTriage();
         await using var db = await dbs.CreateAsync(ct);
-        var sources = await ByName(Polled(db.Sources.AsNoTracking())).ToListAsync(ct);
+        var sources = await ByName(db.Sources.AsNoTracking().Polled()).ToListAsync(ct);
         var window = PullWindow;
         return [.. sources.Select(s => new PolledSource(s.Id, s.Name, s.Kind, s.LastPolledAtUtc, s.LastPolledAtUtc + Interval(s),
             s.LastSuccessAtUtc is null ? null : s.LastNewItems, s.LastError, s.LastPolledAtUtc + window, _polls.IsRunning(s.Id)))];
@@ -499,9 +499,6 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         finally { _polls.Finished(sourceId); }
     }
 
-    private static IQueryable<Source> Polled(IQueryable<Source> sources) =>
-        sources.Where(s => s.Enabled && !s.IsRetired && s.Kind != SourceKind.Api);
-
     // --- polling ----------------------------------------------------------------------------------------------
 
     /// <summary>Polls every enabled source that's due, when intake is switched on. Returns how many new items came in.</summary>
@@ -512,7 +509,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
         List<Guid> due;
         await using (var db = await dbs.CreateAsync(ct))
         {
-            var sources = await Polled(db.Sources.AsNoTracking()).ToListAsync(ct);
+            var sources = await db.Sources.AsNoTracking().Polled().ToListAsync(ct);
             due = sources.Where(s => s.LastPolledAtUtc is null || now - s.LastPolledAtUtc >= Interval(s)).Select(s => s.Id).ToList();
         }
         var added = 0;
@@ -528,7 +525,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
     private async Task<bool> StillDueAsync(Guid id, CancellationToken ct)
     {
         await using var db = await dbs.CreateAsync(ct);
-        var source = await Polled(db.Sources.AsNoTracking()).FirstOrDefaultAsync(s => s.Id == id, ct);
+        var source = await db.Sources.AsNoTracking().Polled().FirstOrDefaultAsync(s => s.Id == id, ct);
         return source is not null && (source.LastPolledAtUtc is null || time.GetUtcNow() - source.LastPolledAtUtc >= Interval(source));
     }
 
@@ -1013,7 +1010,7 @@ public sealed class IntakeService(IAppDbContextFactory dbs, ICurrentUser user, I
             var waits = decided.Where(i => i.StatusAtUtc >= i.FetchedAtUtc).Select(i => i.StatusAtUtc!.Value - i.FetchedAtUtc).Order().ToList();
             var weeks = Math.Max(1d, Math.Min(days, (now - s.CreatedAtUtc).TotalDays)) / 7d;
             var recent = all.Where(i => i.FetchedAtUtc >= quiet).ToList();
-            var pause = s.Enabled && s.Kind != SourceKind.Api && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
+            var pause = s.Enabled && s.Kind.IsPolled() && s.CreatedAtUtc <= quiet && recent.Count >= PauseMinItems
                         && !recent.Any(i => Used(i.Status));
             // Day by day over the last fortnight, from the items read already (the pause check's window is longer).
             var received = new int[chartDays];

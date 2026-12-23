@@ -2208,17 +2208,17 @@ const clearOfEdge = (row, px) => holds(`text clear of the edge: ${row}`, ([row, 
 
 /** Our stack's table as stacked rows (`true`: its headings hidden from view but still there, each product a grid of
  *  named cells) or as a table (`false`: the header row shown, each product a table row). */
-const stackRows = stacked => holds(stacked ? 'Our stack\'s rows stacked' : 'Our stack a table', stacked => {
-  const table = document.querySelector('.tide-stack-table');
+const stackRows = (stacked, selector = '.tide-stack-table', columns = 7) => holds(`${selector}: ${stacked ? 'its rows stacked' : 'a table'}`, ([stacked, selector, columns]) => {
+  const table = document.querySelector(selector);
   const head = table?.querySelector('thead'), rows = [...(table?.querySelectorAll('tbody > tr') ?? [])];
-  if (!head || !rows.length) return ['no Our stack table with rows'];
+  if (!head || !rows.length) return [`no ${selector} with rows`];
   const headShown = head.getBoundingClientRect().height > 2;
   const asRows = rows.filter(r => getComputedStyle(r).display === 'grid').length;
   if (stacked) return [...(headShown ? ['its header row is shown'] : []),
-    ...(head.querySelectorAll('th').length === 7 ? [] : ['its headings are gone, not hidden']),
+    ...(head.querySelectorAll('th').length === columns ? [] : ['its headings are gone, not hidden']),
     ...(asRows === rows.length ? [] : [`${rows.length - asRows} of ${rows.length} rows aren't stacked`])];
   return [...(headShown ? [] : ['its header row is hidden']), ...(asRows === 0 ? [] : [`${asRows} of ${rows.length} rows are stacked`])];
-}, stacked);
+}, [stacked, selector, columns]);
 
 /** Every visible link matching `selector` is drawn alike: the same colour and the same underline (or none). */
 const linksAlike = selector => holds(`links alike: ${selector}`, selector => {
@@ -5218,7 +5218,9 @@ const pages = [
     rules: [noSidewaysScroll, fits('.tide-li-inspector'), visible('#holidays-title ~ *')] },
   // Deleted actions: where the list is narrow each row's cells stack, so the table never scrolls sideways in its card.
   { name: 'admin-deleted-actions', route: '/admin/deleted-actions', setup: wideFont, widths: [1920, 1440, 1100, 780, 390],
-    rules: [noSidewaysScroll, visible('.tide-deleted-table tbody tr'), fits('.tide-table-scroll'), fits('.tide-deleted-table'), oneLine('.tide-deleted-table .btn')] },
+    rules: [noSidewaysScroll, visible('.tide-deleted-table tbody tr'), fits('.tide-table-scroll'), fits('.tide-deleted-table'), oneLine('.tide-deleted-table .btn'),
+      [1440, stackRows(false, '.tide-deleted-table', 5)]] },
+  { name: 'admin-deleted-actions-stacked', route: '/admin/deleted-actions', widths: [1100, 390], rules: [stackRows(true, '.tide-deleted-table', 5)] },
   // Access & distribution likewise: the edition ceilings with nothing chosen, and the roles with their folded matrix.
   { name: 'admin-access', route: '/admin/access', widths: [1440, 1100, 780, 400],
     rules: [noSidewaysScroll, fits('.tide-li-list'), fits('.tide-li-inspector'), visible('#ceiling-public'), visible('.tide-li-row[aria-current]')] },
